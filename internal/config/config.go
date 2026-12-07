@@ -1,11 +1,22 @@
 package config
 
 import (
-	"fmt"
+	"errors"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+)
+
+var (
+	errSMTPPortRequired        = errors.New("SMTP_PORT is required when SMTP is configured")
+	errSMTPPortInvalid         = errors.New("SMTP_PORT must be between 1 and 65535")
+	errSMTPHostAndFromRequired = errors.New("SMTP_HOST and SMTP_FROM are required when SMTP is configured")
+	errSMTPAuthConfiguration   = errors.New("SMTP_USER and SMTP_PASSWORD must both be configured or both be empty")
+	errSMTPBaseURLRequired     = errors.New("BASE_URL is required when SMTP is configured")
+	errSMTPUnencryptedRemote   = errors.New("unencrypted SMTP is allowed only for localhost, 127.0.0.1, or mailpit")
+	errCookieSecretTooShort    = errors.New("COOKIE_SECRET must contain at least 32 bytes")
+	errBaseURLInvalid          = errors.New("BASE_URL must be an absolute URL")
 )
 
 // Config содержит настройки, зависящие от окружения.
@@ -38,32 +49,32 @@ func Load() (Config, error) {
 	if smtpConfigured {
 		var err error
 		if portText == "" {
-			return Config{}, fmt.Errorf("SMTP_PORT is required when SMTP is configured")
+			return Config{}, errSMTPPortRequired
 		}
 		if cfg.SMTPPort, err = strconv.Atoi(portText); err != nil || cfg.SMTPPort < 1 || cfg.SMTPPort > 65535 {
-			return Config{}, fmt.Errorf("SMTP_PORT must be between 1 and 65535")
+			return Config{}, errSMTPPortInvalid
 		}
 		if cfg.SMTPHost == "" || cfg.SMTPFrom == "" {
-			return Config{}, fmt.Errorf("SMTP_HOST and SMTP_FROM are required when SMTP is configured")
+			return Config{}, errSMTPHostAndFromRequired
 		}
 		if (cfg.SMTPUser == "") != (cfg.SMTPPassword == "") {
-			return Config{}, fmt.Errorf("SMTP_USER and SMTP_PASSWORD must both be configured or both be empty")
+			return Config{}, errSMTPAuthConfiguration
 		}
 		if cfg.BaseURL == "" {
-			return Config{}, fmt.Errorf("BASE_URL is required when SMTP is configured")
+			return Config{}, errSMTPBaseURLRequired
 		}
 		if cfg.SMTPPort != 465 && cfg.SMTPPort != 587 && !isLocalSMTPHost(cfg.SMTPHost) {
-			return Config{}, fmt.Errorf("unencrypted SMTP is allowed only for localhost, 127.0.0.1, or mailpit")
+			return Config{}, errSMTPUnencryptedRemote
 		}
 	}
 
 	if len(cfg.CookieSecret) < 32 {
-		return Config{}, fmt.Errorf("COOKIE_SECRET must contain at least 32 bytes")
+		return Config{}, errCookieSecretTooShort
 	}
 	if cfg.BaseURL != "" {
 		parsed, err := url.ParseRequestURI(cfg.BaseURL)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return Config{}, fmt.Errorf("BASE_URL must be an absolute URL")
+			return Config{}, errBaseURLInvalid
 		}
 	}
 

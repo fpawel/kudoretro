@@ -16,8 +16,10 @@ import (
 	goosedb "github.com/pressly/goose/v3/database"
 )
 
-//go:embed migrations/*.sql schema/schema.sql
-var embeddedFiles embed.FS
+var (
+	//go:embed migrations/*.sql schema/schema.sql
+	embeddedFiles embed.FS
+)
 
 // Open открывает SQLite с WAL, внешними ключами и ограничением на соединения.
 func Open(ctx context.Context, path string) (*sql.DB, error) {

@@ -22,6 +22,12 @@ import (
 	"github.com/fpawel/kudoretro/internal/config"
 )
 
+var (
+	errUsage               = errors.New("usage: kudoretro team create --name <name> | kudoretro team reset-password --name <name>")
+	errTeamNameRequired    = errors.New("team name is required")
+	errUnexpectedArguments = errors.New("unexpected arguments; usage: kudoretro team")
+)
+
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	var err error
@@ -38,7 +44,7 @@ func main() {
 
 func runCommand(ctx context.Context, args []string) (returnErr error) {
 	if len(args) < 2 || args[0] != "team" || (args[1] != "create" && args[1] != "reset-password") {
-		return errors.New("usage: kudoretro team create --name <name> | kudoretro team reset-password --name <name>")
+		return errUsage
 	}
 	command := args[1]
 	flags := flag.NewFlagSet("team "+command, flag.ContinueOnError)
@@ -47,10 +53,10 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		return err
 	}
 	if flags.NArg() != 0 {
-		return fmt.Errorf("unexpected arguments; usage: kudoretro team %s --name <name>", command)
+		return fmt.Errorf("%w %s --name <name>", errUnexpectedArguments, command)
 	}
 	if strings.TrimSpace(*name) == "" {
-		return errors.New("team name is required")
+		return errTeamNameRequired
 	}
 	db, err := sqlite.Open(ctx, config.DatabasePath())
 	if err != nil {
@@ -126,7 +132,7 @@ func run() error {
 		}
 	}()
 	events := sseadapter.NewHub()
-	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events)
+	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events, cfg.CookieSecret, time.Now)
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

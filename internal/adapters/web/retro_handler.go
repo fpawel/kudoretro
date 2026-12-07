@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/hmac"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -27,8 +28,17 @@ type boardPageData struct {
 	Board           domain.RetroBoard
 	TeamName        string
 	Language        string
+	Messages        []string
 	CardGroups      map[domain.ID][]domain.Card
 	ColumnTitles    map[domain.ID]string
+	CardRemaining   map[domain.ID]int
+	KudosRemaining  int
+	CardAvailable   bool
+	KudosAvailable  bool
+	CardDraft       string
+	CardDraftColumn domain.ID
+	KudosDraft      string
+	KudosRecipient  domain.ID
 	OwnCards        []domain.Card
 	OwnKudos        []domain.Kudos
 	Members         []app.Member
@@ -193,9 +203,13 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	_, token, err := h.retros.AddCard(r.Context(), sess.MemberID, retroID, domain.ID(r.FormValue("column_id")), r.FormValue("body"))
+	columnID, body := domain.ID(r.FormValue("column_id")), r.FormValue("body")
+	_, token, err := h.retros.AddCard(r.Context(), sess.MemberID, retroID, columnID, body)
 	if err != nil {
-		http.NotFound(w, r)
+		if h.renderQuotaError(w, r, sess, retroID, err, body, columnID, "", "") {
+			return
+		}
+		h.entryCreationError(w, r, err)
 		return
 	}
 	tokens := h.cardTokens(r, retroID)
@@ -213,9 +227,13 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	_, token, err := h.retros.AddKudos(r.Context(), sess.MemberID, retroID, domain.ID(r.FormValue("column_id")), domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message"))
+	columnID, message, recipientID := domain.ID(r.FormValue("column_id")), r.FormValue("message"), domain.ID(r.FormValue("recipient_member_id"))
+	_, token, err := h.retros.AddKudos(r.Context(), sess.MemberID, retroID, columnID, recipientID, message)
 	if err != nil {
-		http.NotFound(w, r)
+		if h.renderQuotaError(w, r, sess, retroID, err, "", "", message, recipientID) {
+			return
+		}
+		h.entryCreationError(w, r, err)
 		return
 	}
 	tokens := h.cardTokens(r, retroID)
@@ -227,6 +245,53 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
 }
 
+func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess session, retroID domain.ID, cause error, cardDraft string, cardColumn domain.ID, kudosDraft string, kudosRecipient domain.ID) bool {
+	status := http.StatusConflict
+	var message string
+	switch {
+	case errors.Is(cause, app.ErrCreationRate):
+		status = http.StatusTooManyRequests
+		message = "Подождите 2 секунды перед следующей карточкой или kudos."
+	case errors.Is(cause, app.ErrEntryLimit):
+		message = "Лимит записей для этой колонки исчерпан. Удалите одну из своих записей, чтобы добавить новую."
+	case errors.Is(cause, app.ErrRetroCapacity):
+		message = "В ретро достигнут общий лимит записей."
+	default:
+		return false
+	}
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		h.internalError(w, r, "Failed to reload board after entry limit", err)
+		return true
+	}
+	data, err := h.boardData(r, sess, board)
+	if err != nil {
+		h.internalError(w, r, "Failed to render board after entry limit", err)
+		return true
+	}
+	data.Messages = []string{message}
+	data.CardDraft, data.CardDraftColumn = cardDraft, cardColumn
+	data.KudosDraft, data.KudosRecipient = kudosDraft, kudosRecipient
+	h.renderStatus(r.Context(), w, "retro_board.html", data, status)
+	return true
+}
+
+func (h *Handler) entryCreationError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, app.ErrNotFound) || errors.Is(err, app.ErrInvalidCard) || errors.Is(err, app.ErrInvalidRetro) {
+		http.NotFound(w, r)
+		return
+	}
+	h.internalError(w, r, "Failed to create retrospective entry", err)
+}
+
+func (h *Handler) entryMutationError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, app.ErrNotFound) || errors.Is(err, app.ErrInvalidCard) || errors.Is(err, app.ErrInvalidRetro) {
+		http.NotFound(w, r)
+		return
+	}
+	h.internalError(w, r, "Failed to update or delete retrospective entry", err)
+}
+
 func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeParticipantPost(w, r)
 	if !ok {
@@ -235,7 +300,7 @@ func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	_, err := h.retros.UpdateOwnedKudos(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("kudos_id")), h.cardTokens(r, retroID), domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message"))
 	if err != nil {
-		http.NotFound(w, r)
+		h.entryMutationError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
@@ -249,7 +314,7 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	token, err := h.retros.DeleteOwnedKudos(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("kudos_id")), h.cardTokens(r, retroID))
 	if err != nil {
-		http.NotFound(w, r)
+		h.entryMutationError(w, r, err)
 		return
 	}
 	tokens := h.cardTokens(r, retroID)
@@ -296,7 +361,7 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := h.retros.UpdateOwnedCard(r.Context(), sess.MemberID, retroID, cardID, h.cardTokens(r, retroID), r.FormValue("body")); err != nil {
-		http.NotFound(w, r)
+		h.entryMutationError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
@@ -314,7 +379,7 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := h.retros.DeleteOwnedCard(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("card_id")), h.cardTokens(r, retroID))
 	if err != nil {
-		http.NotFound(w, r)
+		h.entryMutationError(w, r, err)
 		return
 	}
 	tokens := h.cardTokens(r, retroID)
@@ -361,7 +426,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanCreateNext: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string)}
+	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanCreateNext: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int)}
 	if sess.Role == "participant" {
 		retros, err := h.retros.List(r.Context(), sess.TeamID)
 		if err != nil {
@@ -394,7 +459,27 @@ func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoa
 	}
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
 	if board.Retro.Phase == domain.PhaseCollect && sess.Role == "participant" {
-		var err error
+		usage, err := h.retros.QuotaUsage(r.Context(), board.Retro.ID, sess.MemberID)
+		if err != nil {
+			return boardPageData{}, err
+		}
+		for _, column := range board.Columns {
+			switch column.Kind {
+			case domain.ColumnRegular:
+				remaining := app.MaxCardsPerMemberPerColumn - usage[column.ID]
+				if remaining < 0 {
+					remaining = 0
+				}
+				data.CardRemaining[column.ID] = remaining
+				data.CardAvailable = data.CardAvailable || remaining > 0
+			case domain.ColumnKudos:
+				data.KudosRemaining = app.MaxKudosPerMember - usage[column.ID]
+				if data.KudosRemaining < 0 {
+					data.KudosRemaining = 0
+				}
+				data.KudosAvailable = data.KudosRemaining > 0
+			}
+		}
 		data.OwnCards, err = h.retros.OwnCards(r.Context(), sess.TeamID, board.Retro.ID, h.cardTokens(r, board.Retro.ID))
 		if err != nil {
 			return boardPageData{}, err

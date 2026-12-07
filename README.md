@@ -68,6 +68,8 @@ The service uses Go's `net/http`, the pure-Go `modernc.org/sqlite` driver with W
 
 See [the architecture and database plan](docs/architecture-plan.md) for package boundaries, the data model, and the anonymity rules.
 
+See the [product roadmap](docs/roadmap.md) for planned stages and follow-up work.
+
 ## Contributing
 
 Every schema change updates both the migration chain in `internal/adapters/sqlite/migrations/` and the consolidated schema in `internal/adapters/sqlite/schema/schema.sql`. Until the first `v0.1.0` tag, edit `00001_initial.sql` directly. After that release, do not edit existing migration files; add a new migration instead.

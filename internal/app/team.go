@@ -24,12 +24,6 @@ import (
 const passwordIterations = 600_000
 const LoginTokenLifetime = 15 * time.Minute
 
-var (
-	ErrNotFound       = errors.New("not found")
-	ErrDuplicateEmail = errors.New("email already exists in team")
-	ErrRateLimited    = errors.New("login request rate limited")
-)
-
 type Team struct {
 	ID                domain.ID
 	Name              string
@@ -73,7 +67,7 @@ func NewTeamService(repository TeamRepository) *TeamService {
 func (s *TeamService) CreateTeam(ctx context.Context, name string) (Team, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 100 {
-		return Team{}, "", errors.New("team name must contain between 1 and 100 characters")
+		return Team{}, "", errInvalidTeamName
 	}
 	password := randomToken()
 	hash, err := hashPassword(password)
@@ -138,11 +132,11 @@ func (s *TeamService) ListMembers(ctx context.Context, teamID domain.ID) ([]Memb
 func (s *TeamService) AddMember(ctx context.Context, teamID domain.ID, displayName, email string) (Member, error) {
 	displayName = strings.TrimSpace(displayName)
 	if displayName == "" || utf8.RuneCountInString(displayName) > 100 {
-		return Member{}, errors.New("display name must contain between 1 and 100 characters")
+		return Member{}, errInvalidDisplayName
 	}
 	email = NormalizeEmail(email)
 	if !ValidEmail(email) {
-		return Member{}, errors.New("valid email is required")
+		return Member{}, errInvalidEmail
 	}
 	exists, err := s.repository.MemberEmailExists(ctx, teamID, email)
 	if err != nil {
@@ -179,7 +173,7 @@ type DisabledMailer struct{}
 func (DisabledMailer) Enabled() bool { return false }
 
 func (DisabledMailer) SendLoginLink(context.Context, string, string, string) error {
-	return errors.New("email delivery is disabled")
+	return errEmailDeliveryDisabled
 }
 
 type LoginService struct {

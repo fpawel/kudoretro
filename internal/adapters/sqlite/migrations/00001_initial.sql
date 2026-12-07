@@ -65,7 +65,7 @@ CREATE TABLE cards (
     retro_id TEXT NOT NULL,
     column_id TEXT NOT NULL,
     body TEXT NOT NULL,
-    edit_token_hash TEXT NOT NULL,
+    edit_token_hash TEXT,
     position INTEGER,
     UNIQUE (retro_id, id),
     FOREIGN KEY (retro_id) REFERENCES retrospectives (id),
@@ -74,6 +74,16 @@ CREATE TABLE cards (
 
 CREATE INDEX cards_by_retro_column_position
     ON cards (retro_id, column_id, position, id);
+
+CREATE TABLE entry_quota (
+    retro_id TEXT NOT NULL,
+    owner_key TEXT NOT NULL,
+    column_id TEXT NOT NULL,
+    used INTEGER NOT NULL CHECK (used >= 0),
+    PRIMARY KEY (retro_id, owner_key, column_id),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id),
+    FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
+) WITHOUT ROWID;
 
 CREATE TABLE themes (
     id TEXT PRIMARY KEY,
@@ -119,8 +129,8 @@ CREATE TABLE kudos (
     column_id TEXT NOT NULL,
     recipient_member_id TEXT NOT NULL,
     message TEXT NOT NULL,
-    edit_token_hash TEXT NOT NULL,
-    position INTEGER NOT NULL,
+    edit_token_hash TEXT,
+    position INTEGER,
     UNIQUE (retro_id, id),
     FOREIGN KEY (team_id, retro_id) REFERENCES retrospectives (team_id, id),
     FOREIGN KEY (team_id, recipient_member_id) REFERENCES team_members (team_id, id),

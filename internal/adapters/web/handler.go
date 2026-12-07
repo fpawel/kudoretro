@@ -24,8 +24,14 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
-//go:embed templates/*.html static/*
-var templateFiles embed.FS
+var (
+	errInvalidSession          = errors.New("invalid session")
+	errInvalidSessionSignature = errors.New("invalid session signature")
+	errInvalidSessionPayload   = errors.New("invalid session payload")
+	errInvalidRosterRow        = errors.New("invalid roster row")
+	//go:embed templates/*.html static/*
+	templateFiles embed.FS
+)
 
 const sessionCookieName = "kudoretro_session"
 const adminSessionLifetime = 30 * 24 * time.Hour
@@ -529,6 +535,9 @@ func makePageView(name string, data any, status int) pageView {
 		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
 		view.KudosURL = page.KudosURL
+		for _, message := range page.Messages {
+			addMessage(message, true)
+		}
 	case archiveConfirmPageData:
 		view.Title, view.TeamName, view.Role, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, "admin", page.CSRF
 	case map[string]string:
@@ -676,24 +685,24 @@ func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess 
 func (h *Handler) verifySession(value string) (session, error) {
 	parts := strings.Split(value, ".")
 	if len(parts) != 2 {
-		return session{}, errors.New("invalid session")
+		return session{}, errInvalidSession
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return session{}, errors.New("invalid session signature")
+		return session{}, errInvalidSessionSignature
 	}
 	mac := hmac.New(sha256.New, h.cookieKey)
 	_, _ = mac.Write([]byte(parts[0]))
 	if !hmac.Equal(signature, mac.Sum(nil)) {
-		return session{}, errors.New("invalid session signature")
+		return session{}, errInvalidSessionSignature
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return session{}, errors.New("invalid session payload")
+		return session{}, errInvalidSessionPayload
 	}
 	var sess session
 	if err := json.Unmarshal(payload, &sess); err != nil {
-		return session{}, errors.New("invalid session payload")
+		return session{}, errInvalidSessionPayload
 	}
 	return sess, nil
 }
@@ -711,12 +720,12 @@ func parseRosterLine(line string) (string, string, error) {
 	start := strings.LastIndex(line, "<")
 	end := strings.LastIndex(line, ">")
 	if start <= 0 || end != len(line)-1 || end < start {
-		return "", "", errors.New("invalid roster row")
+		return "", "", errInvalidRosterRow
 	}
 	name := strings.TrimSpace(line[:start])
 	email := app.NormalizeEmail(line[start+1 : end])
 	if name == "" || !app.ValidEmail(email) {
-		return "", "", errors.New("invalid roster row")
+		return "", "", errInvalidRosterRow
 	}
 	return name, email, nil
 }

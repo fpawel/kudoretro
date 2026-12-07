@@ -8,18 +8,20 @@
   <h2>Добавить карточку</h2>
   <form method="post" action="/retrospectives/{{.Data.Board.Retro.ID}}/cards">
     <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-    <label for="column-id">Колонка</label><select id="column-id" name="column_id">{{range .Data.Board.Columns}}{{if eq .Kind "regular"}}<option value="{{.ID}}">{{.Title}}</option>{{end}}{{end}}</select>
-    <label for="card-body">Новая карточка</label><textarea id="card-body" name="body" required maxlength="2000"></textarea>
-    <button class="primary" type="submit">Добавить анонимно</button>
+    <label for="column-id">Колонка</label><select id="column-id" name="column_id">{{range .Data.Board.Columns}}{{if eq .Kind "regular"}}{{$remaining := index $.Data.CardRemaining .ID}}<option value="{{.ID}}" {{if eq .ID $.Data.CardDraftColumn}}selected{{end}} {{if eq $remaining 0}}disabled{{end}}>{{.Title}} (осталось {{$remaining}} из 3)</option>{{end}}{{end}}</select>
+    <label for="card-body">Новая карточка</label><textarea id="card-body" name="body" required maxlength="2000">{{.Data.CardDraft}}</textarea>
+    <button class="primary" type="submit" {{if not .Data.CardAvailable}}disabled{{end}}>Добавить анонимно</button>
+    {{if not .Data.CardAvailable}}<small>Лимит карточек в обычных колонках исчерпан. Удалите свою карточку, чтобы добавить новую.</small>{{end}}
   </form>
 </section>{{end}}
 {{if .Data.CanAddCards}}<section id="kudos-entry" aria-label="Отправить kudos">
-  <h2>Отправить kudos</h2>
+  <h2>Отправить kudos <small>осталось {{.Data.KudosRemaining}} из 3</small></h2>
   {{range .Data.Board.Columns}}{{if eq .Kind "kudos"}}<form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/kudos">
     <input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><input type="hidden" name="column_id" value="{{.ID}}">
-    <label for="kudos-recipient">Кому</label><select id="kudos-recipient" name="recipient_member_id" required>{{range $.Data.Members}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select>
-    <label for="kudos-message">За что</label><textarea id="kudos-message" name="message" required minlength="1" maxlength="500"></textarea>
-    <button class="primary" type="submit">Отправить kudos анонимно</button>
+    <label for="kudos-recipient">Кому</label><select id="kudos-recipient" name="recipient_member_id" required {{if not $.Data.KudosAvailable}}disabled{{end}}>{{range $.Data.Members}}<option value="{{.ID}}" {{if eq .ID $.Data.KudosRecipient}}selected{{end}}>{{.DisplayName}}</option>{{end}}</select>
+    <label for="kudos-message">За что</label><textarea id="kudos-message" name="message" required minlength="1" maxlength="500" {{if not $.Data.KudosAvailable}}disabled{{end}}>{{$.Data.KudosDraft}}</textarea>
+    <button class="primary" type="submit" {{if not $.Data.KudosAvailable}}disabled{{end}}>Отправить kudos анонимно</button>
+    {{if not $.Data.KudosAvailable}}<small>Лимит kudos исчерпан. Удалите свой kudos, чтобы отправить новый.</small>{{end}}
   </form>{{end}}{{end}}
 </section>{{end}}
 {{if or .Data.OwnCards .Data.OwnKudos}}<section id="owned-entries" class="owned-entries" aria-label="Мои карточки">

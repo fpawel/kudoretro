@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpawel/kudoretro/internal/adapters/sqlite"
+	webadapter "github.com/fpawel/kudoretro/internal/adapters/web"
+	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
@@ -81,12 +86,18 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	}
 	secondBody := "Ещё один скрытый текст"
 	secondCardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {secondBody}}
+	rateLimited := serve(t, h.handler, http.MethodPost, boardPath+"/cards", secondCardForm.Encode(), ownCookies)
+	if rateLimited.Code != http.StatusTooManyRequests || !strings.Contains(rateLimited.Body.String(), secondBody) {
+		t.Fatalf("rapid card submission = %d, draft not preserved: %s", rateLimited.Code, rateLimited.Body.String())
+	}
+	h.advance(app.CreationInterval)
 	secondAdded := serve(t, h.handler, http.MethodPost, boardPath+"/cards", secondCardForm.Encode(), ownCookies)
 	if secondAdded.Code != http.StatusSeeOther {
 		t.Fatalf("add second card response = %d: %s", secondAdded.Code, secondAdded.Body.String())
 	}
 	cardCookie = findCookie(t, secondAdded, "kudoretro_cards_"+retroID)
 	ownCookies = []*http.Cookie{participantCookie, cardCookie}
+	h.advance(app.CreationInterval)
 	thirdCardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {"Карточка для удаления"}}
 	thirdAdded := serve(t, h.handler, http.MethodPost, boardPath+"/cards", thirdCardForm.Encode(), ownCookies)
 	if thirdAdded.Code != http.StatusSeeOther {
@@ -196,6 +207,156 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	}
 }
 
+func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	csrf := csrfFrom(t, h.handler, admin)
+	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
+		"csrf": {csrf}, "title": {"Quota test"}, "facilitator_member_id": {string(h.member.ID)},
+	}.Encode(), []*http.Cookie{admin})
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("create retro: %d %s", created.Code, created.Body.String())
+	}
+	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+	path := "/retrospectives/" + retroID
+	var cardColumn, kudosColumn string
+	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='regular' ORDER BY position LIMIT 1`, retroID).Scan(&cardColumn); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='kudos'`, retroID).Scan(&kudosColumn); err != nil {
+		t.Fatal(err)
+	}
+	participant, participantCSRF := participantSession(t, h, h.team.ID, h.member.ID)
+	var editCookie *http.Cookie
+	addCard := func(body string) *httptest.ResponseRecorder {
+		cookies := []*http.Cookie{participant}
+		if editCookie != nil {
+			cookies = append(cookies, editCookie)
+		}
+		return serve(t, h.handler, http.MethodPost, path+"/cards", url.Values{"csrf": {participantCSRF}, "column_id": {cardColumn}, "body": {body}}.Encode(), cookies)
+	}
+	for i := 1; i <= app.MaxCardsPerMemberPerColumn; i++ {
+		if i > 1 {
+			h.advance(app.CreationInterval)
+		}
+		response := addCard(fmt.Sprintf("Card %d", i))
+		if response.Code != http.StatusSeeOther {
+			t.Fatalf("create card %d: %d %s", i, response.Code, response.Body.String())
+		}
+		editCookie = findCookie(t, response, "kudoretro_cards_"+retroID)
+	}
+	var ownerKey string
+	var used int
+	if err := h.db.QueryRow(`SELECT owner_key, used FROM entry_quota WHERE retro_id=? AND column_id=?`, retroID, cardColumn).Scan(&ownerKey, &used); err != nil {
+		t.Fatal(err)
+	}
+	if used != app.MaxCardsPerMemberPerColumn || ownerKey == string(h.member.ID) {
+		t.Fatalf("quota owner=%q used=%d, expected opaque owner key and used=%d", ownerKey, used, app.MaxCardsPerMemberPerColumn)
+	}
+	columns, err := h.db.Query(`PRAGMA table_info(entry_quota)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for columns.Next() {
+		var cid, notNull, primaryKey int
+		var name, dataType string
+		var defaultValue sql.NullString
+		if err := columns.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.ToLower(name), "member") || name == "sender_id" {
+			t.Fatalf("entry_quota contains participant identity column %q", name)
+		}
+	}
+	if err := columns.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.QueryRow(`SELECT count(*) FROM entry_quota WHERE retro_id=? AND owner_key=? AND column_id=?`, retroID, ownerKey, cardColumn).Scan(&used); err != nil || used != 1 {
+		t.Fatalf("quota row count=%d, err=%v", used, err)
+	}
+
+	// Simulate a process restart: persistent quota must still reject a fourth card.
+	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, "01234567890123456789012345678901", h.now)
+	h.retros = restarted
+	h.handler, err = webadapter.NewHandler(h.teams, h.logins, restarted, h.events, "01234567890123456789012345678901", "http://example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.advance(app.CreationInterval)
+	limited := addCard("Card after restart")
+	if limited.Code != http.StatusConflict || !strings.Contains(limited.Body.String(), "Card after restart") {
+		t.Fatalf("card quota after restart = %d, draft not preserved: %s", limited.Code, limited.Body.String())
+	}
+	var cardID string
+	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id=? LIMIT 1`, retroID).Scan(&cardID); err != nil {
+		t.Fatal(err)
+	}
+	deleted := serve(t, h.handler, http.MethodPost, path+"/cards/"+cardID+"/delete", url.Values{"csrf": {participantCSRF}}.Encode(), []*http.Cookie{participant, editCookie})
+	if deleted.Code != http.StatusSeeOther {
+		t.Fatalf("delete card to free quota: %d %s", deleted.Code, deleted.Body.String())
+	}
+	editCookie = findCookie(t, deleted, "kudoretro_cards_"+retroID)
+	if err := h.db.QueryRow(`SELECT used FROM entry_quota WHERE retro_id=? AND owner_key=? AND column_id=?`, retroID, ownerKey, cardColumn).Scan(&used); err != nil || used != 2 {
+		t.Fatalf("quota after deletion=%d, err=%v", used, err)
+	}
+	h.advance(app.CreationInterval)
+	responseAfterDelete := addCard("Card after deletion")
+	if responseAfterDelete.Code != http.StatusSeeOther {
+		t.Fatalf("card creation after freeing quota = %d: %s", responseAfterDelete.Code, responseAfterDelete.Body.String())
+	}
+	editCookie = findCookie(t, responseAfterDelete, "kudoretro_cards_"+retroID)
+
+	addKudos := func(message string) *httptest.ResponseRecorder {
+		cookies := []*http.Cookie{participant}
+		if editCookie != nil {
+			cookies = append(cookies, editCookie)
+		}
+		return serve(t, h.handler, http.MethodPost, path+"/kudos", url.Values{"csrf": {participantCSRF}, "column_id": {kudosColumn}, "recipient_member_id": {string(bob.ID)}, "message": {message}}.Encode(), cookies)
+	}
+	for i := 1; i <= app.MaxKudosPerMember; i++ {
+		h.advance(app.CreationInterval)
+		response := addKudos(fmt.Sprintf("Kudos %d", i))
+		if response.Code != http.StatusSeeOther {
+			t.Fatalf("create kudos %d: %d %s", i, response.Code, response.Body.String())
+		}
+		editCookie = findCookie(t, response, "kudoretro_cards_"+retroID)
+	}
+	h.advance(app.CreationInterval)
+	limited = addKudos("Kudos over personal limit")
+	if limited.Code != http.StatusConflict || !strings.Contains(limited.Body.String(), "Kudos over personal limit") {
+		t.Fatalf("kudos limit = %d, draft not preserved: %s", limited.Code, limited.Body.String())
+	}
+	if err := h.db.QueryRow(`SELECT used FROM entry_quota WHERE retro_id=? AND owner_key=? AND column_id=?`, retroID, ownerKey, kudosColumn).Scan(&used); err != nil || used != app.MaxKudosPerMember {
+		t.Fatalf("kudos quota=%d, err=%v", used, err)
+	}
+
+	cardCount := app.MaxCardsPerRetro
+	for i := app.MaxCardsPerMemberPerColumn; i < cardCount; i++ {
+		if _, err := h.db.Exec(`INSERT INTO cards (id, retro_id, column_id, body) VALUES (?, ?, ?, ?)`, domain.NewID(), retroID, cardColumn, "capacity fixture"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.advance(app.CreationInterval)
+	limited = addCard("Card over retro limit")
+	if limited.Code != http.StatusConflict || !strings.Contains(limited.Body.String(), "Card over retro limit") {
+		t.Fatalf("retro card capacity = %d, draft not preserved: %s", limited.Code, limited.Body.String())
+	}
+	for i := app.MaxKudosPerMember; i < app.MaxKudosPerRetro; i++ {
+		if _, err := h.db.Exec(`INSERT INTO kudos (id, team_id, retro_id, column_id, recipient_member_id, message) VALUES (?, ?, ?, ?, ?, ?)`, domain.NewID(), h.team.ID, retroID, kudosColumn, bob.ID, "capacity fixture"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.advance(app.CreationInterval)
+	limited = addKudos("Kudos over retro limit")
+	if limited.Code != http.StatusConflict || !strings.Contains(limited.Body.String(), "Kudos over retro limit") {
+		t.Fatalf("retro kudos capacity = %d, draft not preserved: %s", limited.Code, limited.Body.String())
+	}
+}
+
 func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
@@ -245,6 +406,11 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if first.Code != http.StatusSeeOther {
 		t.Fatalf("create kudos: %d %s", first.Code, first.Body.String())
 	}
+	tooSoon := postKudos(aliceCookie, aliceCSRF, bob.ID, "Черновик при ограничении частоты")
+	if tooSoon.Code != http.StatusTooManyRequests || !strings.Contains(tooSoon.Body.String(), "Черновик при ограничении частоты") {
+		t.Fatalf("rapid kudos submission = %d, draft not preserved: %s", tooSoon.Code, tooSoon.Body.String())
+	}
+	h.advance(app.CreationInterval)
 	aliceEditCookie := findCookie(t, first, "kudoretro_cards_"+retroID)
 	if aliceEditCookie.MaxAge != int((30 * 24 * time.Hour).Seconds()) {
 		t.Fatalf("edit cookie max-age %d", aliceEditCookie.MaxAge)
@@ -326,6 +492,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 		t.Fatalf("edit with another participant token status %d", response.Code)
 	}
 	// Добавить и удалить ещё один собственный kudos: удаление также требует edit token.
+	h.advance(app.CreationInterval)
 	extra := postKudos(aliceCookie, aliceCSRF, bob.ID, "Удалить эту запись")
 	aliceEditCookie = findCookie(t, extra, "kudoretro_cards_"+retroID)
 	var extraID string
@@ -339,6 +506,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if deleted.Code != http.StatusSeeOther {
 		t.Fatalf("delete own kudos: %d", deleted.Code)
 	}
+	h.advance(app.CreationInterval)
 	finalKudos := postKudos(aliceCookie, aliceCSRF, bob.ID, "Ещё спасибо Бобу")
 	if finalKudos.Code != http.StatusSeeOther {
 		t.Fatalf("create final kudos: %d", finalKudos.Code)
@@ -349,6 +517,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if err := h.teams.ArchiveMember(context.Background(), h.team.ID, carol.ID); err != nil {
 		t.Fatal(err)
 	}
+	h.advance(app.CreationInterval)
 	if response := postKudos(aliceCookie, aliceCSRF, carol.ID, "Архивированному"); response.Code != http.StatusNotFound {
 		t.Fatalf("archived recipient status %d", response.Code)
 	}
@@ -366,6 +535,19 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	}
 	if cleared := findCookie(t, reveal, "kudoretro_cards_"+retroID); cleared.MaxAge != -1 {
 		t.Fatalf("reveal did not clear edit cookie: %#v", cleared)
+	}
+	for _, query := range []string{
+		`SELECT count(*) FROM cards WHERE retro_id=? AND edit_token_hash IS NOT NULL`,
+		`SELECT count(*) FROM kudos WHERE retro_id=? AND edit_token_hash IS NOT NULL`,
+		`SELECT count(*) FROM entry_quota WHERE retro_id=?`,
+	} {
+		var remaining int
+		if err := h.db.QueryRow(query, retroID).Scan(&remaining); err != nil {
+			t.Fatal(err)
+		}
+		if remaining != 0 {
+			t.Errorf("reveal left %d private token or quota rows for query %q", remaining, query)
+		}
 	}
 	if late := postKudos(aliceCookie, aliceCSRF, bob.ID, "После раскрытия"); late.Code != http.StatusNotFound {
 		t.Fatalf("kudos after reveal status %d", late.Code)
