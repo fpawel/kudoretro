@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/hmac"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -21,16 +22,18 @@ type retrospectivesPageData struct {
 }
 
 type boardPageData struct {
-	Board       domain.RetroBoard
-	CardGroups  map[domain.ID][]domain.Card
-	OwnCards    []domain.Card
-	CSRF        string
-	CanManage   bool
-	CanAddCards bool
+	Board           domain.RetroBoard
+	CardGroups      map[domain.ID][]domain.Card
+	OwnCards        []domain.Card
+	OwnKudos        []domain.Kudos
+	KudosRecipients []app.Member
+	CSRF            string
+	CanManage       bool
+	CanAddCards     bool
 }
 
-const cardTokensCookiePrefix = "kudoretro_cards_"
-const maxCardTokens = 16
+const editTokensCookiePrefix = "kudoretro_edit_tokens_"
+const maxRetroEditTokens = 16
 
 func (h *Handler) adminRetrospectives(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorize(w, r, "admin")
@@ -136,9 +139,9 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if board.Retro.Phase != domain.PhaseCollect {
-		h.clearCardTokens(w, retroID)
+		h.clearEditTokens(w, retroID)
 	}
-	data, err := h.boardData(r, sess, board)
+	data, err := h.boardData(r, sess, board, true)
 	if err != nil {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
@@ -161,12 +164,12 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	tokens := h.cardTokens(r, retroID)
+	tokens := h.editTokens(r, retroID)
 	tokens = append(tokens, token)
-	if len(tokens) > maxCardTokens {
-		tokens = tokens[len(tokens)-maxCardTokens:]
+	if len(tokens) > maxRetroEditTokens {
+		tokens = tokens[len(tokens)-maxRetroEditTokens:]
 	}
-	h.setCardTokens(w, r, retroID, tokens)
+	h.setEditTokens(w, r, retroID, tokens)
 	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
 }
 
@@ -180,7 +183,7 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if _, err := h.retros.UpdateOwnedCard(r.Context(), sess.MemberID, retroID, cardID, h.cardTokens(r, retroID), r.FormValue("body")); err != nil {
+	if _, err := h.retros.UpdateOwnedCard(r.Context(), sess.MemberID, retroID, cardID, h.editTokens(r, retroID), r.FormValue("body")); err != nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -197,20 +200,80 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	token, err := h.retros.DeleteOwnedCard(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("card_id")), h.cardTokens(r, retroID))
+	token, err := h.retros.DeleteOwnedCard(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("card_id")), h.editTokens(r, retroID))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	tokens := h.cardTokens(r, retroID)
+	h.removeEditToken(w, r, retroID, token)
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+}
+
+func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	_, token, err := h.retros.AddKudos(r.Context(), sess.TeamID, sess.MemberID, retroID, domain.ID(r.FormValue("column_id")), domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message"))
+	if err != nil {
+		if errors.Is(err, app.ErrKudosToSelf) {
+			http.Error(w, "Нельзя отправить kudos себе", http.StatusBadRequest)
+		} else {
+			http.NotFound(w, r)
+		}
+		return
+	}
+	tokens := append(h.editTokens(r, retroID), token)
+	if len(tokens) > maxRetroEditTokens {
+		tokens = tokens[len(tokens)-maxRetroEditTokens:]
+	}
+	h.setEditTokens(w, r, retroID, tokens)
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+}
+
+func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	retroID, kudosID := domain.ID(r.PathValue("id")), domain.ID(r.PathValue("kudos_id"))
+	_, err := h.retros.UpdateOwnedKudos(r.Context(), sess.TeamID, sess.MemberID, retroID, kudosID, domain.ID(r.FormValue("recipient_member_id")), h.editTokens(r, retroID), r.FormValue("message"))
+	if err != nil {
+		if errors.Is(err, app.ErrKudosToSelf) {
+			http.Error(w, "Нельзя отправить kudos себе", http.StatusBadRequest)
+		} else {
+			http.NotFound(w, r)
+		}
+		return
+	}
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+}
+
+func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	retroID, kudosID := domain.ID(r.PathValue("id")), domain.ID(r.PathValue("kudos_id"))
+	token, err := h.retros.DeleteOwnedKudos(r.Context(), sess.TeamID, sess.MemberID, retroID, kudosID, h.editTokens(r, retroID))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	h.removeEditToken(w, r, retroID, token)
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+}
+
+func (h *Handler) removeEditToken(w http.ResponseWriter, r *http.Request, retroID domain.ID, token string) {
+	tokens := h.editTokens(r, retroID)
 	for i, t := range tokens {
 		if t == token {
 			tokens = append(tokens[:i], tokens[i+1:]...)
 			break
 		}
 	}
-	h.setCardTokens(w, r, retroID, tokens)
-	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	h.setEditTokens(w, r, retroID, tokens)
 }
 
 func (h *Handler) renderBoard(ctx context.Context, w http.ResponseWriter, data boardPageData) {
@@ -234,9 +297,9 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if board.Retro.Phase != domain.PhaseCollect {
-		h.clearCardTokens(w, id)
+		h.clearEditTokens(w, id)
 	}
-	data, err := h.boardData(r, sess, board)
+	data, err := h.boardData(r, sess, board, false)
 	if err != nil {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
@@ -245,16 +308,29 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 	h.render(r.Context(), w, "retro_board_fragment.html", data)
 }
 
-func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
+func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard, includePersonal bool) (boardPageData, error) {
 	data := boardPageData{Board: board, CSRF: sess.CSRF, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}}
 	for _, c := range board.Cards {
 		data.CardGroups[c.ColumnID] = append(data.CardGroups[c.ColumnID], c)
 	}
-	if board.Retro.Phase == domain.PhaseCollect && sess.Role == "participant" {
+	if includePersonal && board.Retro.Phase == domain.PhaseCollect && sess.Role == "participant" {
 		var err error
-		data.OwnCards, err = h.retros.OwnCards(r.Context(), sess.TeamID, board.Retro.ID, h.cardTokens(r, board.Retro.ID))
+		data.OwnCards, err = h.retros.OwnCards(r.Context(), sess.TeamID, board.Retro.ID, h.editTokens(r, board.Retro.ID))
 		if err != nil {
 			return boardPageData{}, err
+		}
+		data.OwnKudos, err = h.retros.OwnKudos(r.Context(), sess.TeamID, board.Retro.ID, h.editTokens(r, board.Retro.ID))
+		if err != nil {
+			return boardPageData{}, err
+		}
+		members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
+		if err != nil {
+			return boardPageData{}, err
+		}
+		for _, member := range members {
+			if member.ArchivedAt == nil && member.ID != sess.MemberID {
+				data.KudosRecipients = append(data.KudosRecipients, member)
+			}
 		}
 	}
 	return data, nil
@@ -276,9 +352,9 @@ func (h *Handler) authorizeBoardPost(w http.ResponseWriter, r *http.Request) (se
 	return sess, true
 }
 
-func cardCookieName(id domain.ID) string { return cardTokensCookiePrefix + string(id) }
-func (h *Handler) cardTokens(r *http.Request, id domain.ID) []string {
-	c, e := r.Cookie(cardCookieName(id))
+func editTokensCookieName(id domain.ID) string { return editTokensCookiePrefix + string(id) }
+func (h *Handler) editTokens(r *http.Request, id domain.ID) []string {
+	c, e := r.Cookie(editTokensCookieName(id))
 	if e != nil {
 		return nil
 	}
@@ -288,16 +364,16 @@ func (h *Handler) cardTokens(r *http.Request, id domain.ID) []string {
 			out = append(out, t)
 		}
 	}
-	if len(out) > maxCardTokens {
-		out = out[len(out)-maxCardTokens:]
+	if len(out) > maxRetroEditTokens {
+		out = out[len(out)-maxRetroEditTokens:]
 	}
 	return out
 }
-func (h *Handler) setCardTokens(w http.ResponseWriter, r *http.Request, id domain.ID, tokens []string) {
-	w.Header().Add("Set-Cookie", (&http.Cookie{Name: cardCookieName(id), Value: strings.Join(tokens, ","), Path: "/retrospectives/" + string(id), HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode}).String())
+func (h *Handler) setEditTokens(w http.ResponseWriter, r *http.Request, id domain.ID, tokens []string) {
+	w.Header().Add("Set-Cookie", (&http.Cookie{Name: editTokensCookieName(id), Value: strings.Join(tokens, ","), Path: "/retrospectives/" + string(id), HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode}).String())
 }
-func (h *Handler) clearCardTokens(w http.ResponseWriter, id domain.ID) {
-	http.SetCookie(w, &http.Cookie{Name: cardCookieName(id), Value: "", Path: "/retrospectives/" + string(id), HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+func (h *Handler) clearEditTokens(w http.ResponseWriter, id domain.ID) {
+	http.SetCookie(w, &http.Cookie{Name: editTokensCookieName(id), Value: "", Path: "/retrospectives/" + string(id), HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }
 
 func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (session, bool) {

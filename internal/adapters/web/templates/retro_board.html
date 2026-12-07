@@ -10,16 +10,28 @@
     <h1>{{.Board.Retro.Title}}</h1>
     {{if and .CanManage (eq .Board.Retro.Phase "collect")}}<form id="reveal-form" method="post" action="/admin/retrospectives/{{.Board.Retro.ID}}/reveal"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Завершить сбор и раскрыть карточки</button></form>{{end}}
     <div hx-ext="sse" sse-connect="/retrospectives/{{.Board.Retro.ID}}/events">{{template "retro_board_fragment.html" .}}</div>
-    {{if .CanAddCards}}<section aria-label="Добавить карточку"><h2>Добавить карточку</h2><form method="post" action="/retrospectives/{{.Board.Retro.ID}}/cards">
-      <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Колонка<select name="column_id">{{range .Board.Columns}}{{if eq .Kind "regular"}}<option value="{{.ID}}">{{.Title}}</option>{{end}}{{end}}</select></label>
-      <label>Новая карточка<textarea name="body" required maxlength="2000"></textarea></label><button type="submit">Добавить анонимно</button>
-    </form></section>{{end}}
-    {{if .OwnCards}}<section aria-label="Мои карточки"><h2>Мои карточки</h2>{{range .OwnCards}}<article>
-      <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/cards/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.CSRF}}"><label>Текст карточки<textarea name="body" required maxlength="2000">{{.Body}}</textarea></label><button>Изменить</button></form>
-      <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/cards/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Удалить</button></form>
-    </article>{{end}}</section>{{end}}
+    {{if .CanAddCards}}<section id="retro-entry-forms" aria-label="Добавить запись">
+      <h2>Добавить карточку</h2><form method="post" action="/retrospectives/{{.Board.Retro.ID}}/cards">
+        <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Колонка<select name="column_id">{{range .Board.Columns}}{{if eq .Kind "regular"}}<option value="{{.ID}}">{{.Title}}</option>{{end}}{{end}}</select></label>
+        <label>Новая карточка<textarea name="body" required maxlength="2000"></textarea></label><button type="submit">Добавить анонимно</button>
+      </form>
+      {{range .Board.Columns}}{{if eq .Kind "kudos"}}<h2>Отправить kudos</h2>
+        {{if $.KudosRecipients}}<form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/kudos">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="column_id" value="{{.ID}}">
+          <label>Кому<select name="recipient_member_id" required><option value="">Выберите участника</option>{{range $.KudosRecipients}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select></label>
+          <label>За что<textarea name="message" required maxlength="1000"></textarea></label><button type="submit">Отправить анонимно</button>
+        </form>{{else}}<p>Пока нет других активных участников, которым можно отправить kudos.</p>{{end}}
+      {{end}}{{end}}
+    </section>{{end}}
+    {{if or .OwnCards .OwnKudos}}<section id="owned-entries" aria-label="Мои записи">{{if .OwnCards}}<h2>Мои карточки</h2>{{end}}
+      {{range .OwnCards}}<article><form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/cards/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.CSRF}}"><label>Текст карточки<textarea name="body" required maxlength="2000">{{.Body}}</textarea></label><button>Изменить карточку</button></form>
+        <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/cards/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Удалить карточку</button></form></article>{{end}}
+      {{if .OwnKudos}}<h2>Мои kudos</h2>{{range .OwnKudos}}{{$kudos := .}}<article><p>Сейчас получатель: {{.RecipientName}}</p>
+        <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/kudos/{{$kudos.ID}}/edit"><input type="hidden" name="csrf" value="{{$.CSRF}}"><label>Получатель<select name="recipient_member_id"><option value="">Не менять получателя</option>{{range $.KudosRecipients}}<option value="{{.ID}}" {{if eq .ID $kudos.RecipientMemberID}}selected{{end}}>{{.DisplayName}}</option>{{end}}</select></label><label>Текст kudos<textarea name="message" required maxlength="1000">{{$kudos.Message}}</textarea></label><button>Изменить kudos</button></form>
+        <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/kudos/{{$kudos.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Удалить kudos</button></form></article>{{end}}{{end}}
+    </section>{{end}}
     <p><a href="/retrospectives">К списку ретроспектив</a></p>
   </main>
-  <script>document.body.addEventListener('htmx:afterSwap', function () { const phase = document.getElementById('retro-board')?.dataset.phase; const reveal = document.getElementById('reveal-form'); if (reveal) reveal.hidden = phase !== 'collect'; if (phase !== 'collect') document.querySelectorAll('form[action$="/cards"] button[type="submit"]').forEach(button => button.disabled = true); });</script>
+  <script>document.body.addEventListener('htmx:afterSwap', function () { const phase = document.getElementById('retro-board')?.dataset.phase; const reveal = document.getElementById('reveal-form'); if (reveal) reveal.hidden = phase !== 'collect'; if (phase !== 'collect') document.querySelectorAll('#retro-entry-forms button, #owned-entries button').forEach(button => button.disabled = true); });</script>
   </body>
 </html>

@@ -107,6 +107,9 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("POST /retrospectives/{id}/cards", handler.addRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/edit", handler.editRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/delete", handler.deleteRetroCard)
+	mux.HandleFunc("POST /retrospectives/{id}/kudos", handler.addRetroKudos)
+	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/edit", handler.editRetroKudos)
+	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/delete", handler.deleteRetroKudos)
 	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
 	return mux, nil
 }

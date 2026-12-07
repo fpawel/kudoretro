@@ -51,7 +51,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if added.Code != http.StatusSeeOther {
 		t.Fatalf("add card response = %d: %s", added.Code, added.Body.String())
 	}
-	cardCookie := findCookie(t, added, "kudoretro_cards_"+retroID)
+	cardCookie := findCookie(t, added, "kudoretro_edit_tokens_"+retroID)
 	if !cardCookie.HttpOnly || cardCookie.Path != boardPath {
 		t.Fatalf("card cookie attributes = %#v", cardCookie)
 	}
@@ -66,14 +66,14 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if secondAdded.Code != http.StatusSeeOther {
 		t.Fatalf("add second card response = %d: %s", secondAdded.Code, secondAdded.Body.String())
 	}
-	cardCookie = findCookie(t, secondAdded, "kudoretro_cards_"+retroID)
+	cardCookie = findCookie(t, secondAdded, "kudoretro_edit_tokens_"+retroID)
 	ownCookies = []*http.Cookie{participantCookie, cardCookie}
 	thirdCardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {"Карточка для удаления"}}
 	thirdAdded := serve(t, h.handler, http.MethodPost, boardPath+"/cards", thirdCardForm.Encode(), ownCookies)
 	if thirdAdded.Code != http.StatusSeeOther {
 		t.Fatalf("add third card response = %d", thirdAdded.Code)
 	}
-	cardCookie = findCookie(t, thirdAdded, "kudoretro_cards_"+retroID)
+	cardCookie = findCookie(t, thirdAdded, "kudoretro_edit_tokens_"+retroID)
 	ownCookies = []*http.Cookie{participantCookie, cardCookie}
 	var thirdID string
 	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id=? AND body=?`, retroID, "Карточка для удаления").Scan(&thirdID); err != nil {
@@ -83,7 +83,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if deleted.Code != http.StatusSeeOther {
 		t.Fatalf("delete card response = %d: %s", deleted.Code, deleted.Body.String())
 	}
-	cardCookie = findCookie(t, deleted, "kudoretro_cards_"+retroID)
+	cardCookie = findCookie(t, deleted, "kudoretro_edit_tokens_"+retroID)
 	ownCookies = []*http.Cookie{participantCookie, cardCookie}
 	editToken := strings.Split(cardCookie.Value, ",")[0]
 	digest := sha256.Sum256([]byte(editToken))
@@ -158,6 +158,172 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	}
 	if res := serve(t, h.handler, http.MethodPost, path, url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitator}); res.Code != http.StatusSeeOther {
 		t.Fatalf("facilitator reveal status %d: %s", res.Code, res.Body.String())
+	}
+}
+
+func TestKudosUseActiveRecipientsAndSavedOrderWithRetroCookie(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, err := h.teams.AddMember(context.Background(), h.team.ID, "Carol", "carol@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dave, err := h.teams.AddMember(context.Background(), h.team.ID, "Dave", "dave@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Kudos"}, "facilitator_member_id": {string(h.member.ID)}}.Encode(), []*http.Cookie{admin})
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("create retrospective: %d %s", created.Code, created.Body.String())
+	}
+	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+	var kudosColumn string
+	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='kudos'`, retroID).Scan(&kudosColumn); err != nil {
+		t.Fatal(err)
+	}
+	var regularColumn string
+	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='regular' ORDER BY position LIMIT 1`, retroID).Scan(&regularColumn); err != nil {
+		t.Fatal(err)
+	}
+	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	path := "/retrospectives/" + retroID
+	cardAdded := serve(t, h.handler, http.MethodPost, path+"/cards", url.Values{"csrf": {csrf}, "column_id": {regularColumn}, "body": {"Card token shares the cookie"}}.Encode(), []*http.Cookie{participant})
+	if cardAdded.Code != http.StatusSeeOther {
+		t.Fatalf("add card for shared-cookie check: %d", cardAdded.Code)
+	}
+	cardEditCookie := findCookie(t, cardAdded, "kudoretro_edit_tokens_"+retroID)
+	postKudos := func(recipient domain.ID, message string, cookies []*http.Cookie) *httptest.ResponseRecorder {
+		form := url.Values{"csrf": {csrf}, "column_id": {kudosColumn}, "recipient_member_id": {string(recipient)}, "message": {message}}
+		return serve(t, h.handler, http.MethodPost, path+"/kudos", form.Encode(), cookies)
+	}
+	wrongColumn := url.Values{"csrf": {csrf}, "column_id": {regularColumn}, "recipient_member_id": {string(bob.ID)}, "message": {"Wrong column"}}
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos", wrongColumn.Encode(), []*http.Cookie{participant, cardEditCookie}); response.Code != http.StatusNotFound {
+		t.Fatalf("kudos into regular column status=%d, want 404", response.Code)
+	}
+	if response := postKudos(h.member.ID, "Self kudos", []*http.Cookie{participant, cardEditCookie}); response.Code != http.StatusBadRequest {
+		t.Fatalf("self kudos status=%d, want 400", response.Code)
+	}
+	if err := h.teams.ArchiveMember(context.Background(), h.team.ID, dave.ID); err != nil {
+		t.Fatal(err)
+	}
+	if response := postKudos(dave.ID, "Archived recipient", []*http.Cookie{participant, cardEditCookie}); response.Code != http.StatusNotFound {
+		t.Fatalf("archived recipient status=%d, want 404", response.Code)
+	}
+	added := postKudos(bob.ID, "Kudos A", []*http.Cookie{participant, cardEditCookie})
+	if added.Code != http.StatusSeeOther {
+		t.Fatalf("add kudos A: %d %s", added.Code, added.Body.String())
+	}
+	editCookie := findCookie(t, added, "kudoretro_edit_tokens_"+retroID)
+	if !editCookie.HttpOnly || editCookie.Path != path || editCookie.SameSite != http.SameSiteLaxMode || editCookie.Name != cardEditCookie.Name {
+		t.Fatalf("edit cookie attributes=%#v", editCookie)
+	}
+	if strings.Contains(added.Body.String(), editCookie.Value) {
+		t.Fatal("kudos edit token was returned in HTML")
+	}
+	cookies := []*http.Cookie{participant, editCookie}
+	added = postKudos(carol.ID, "Kudos B", cookies)
+	if added.Code != http.StatusSeeOther {
+		t.Fatalf("add kudos B: %d", added.Code)
+	}
+	editCookie = findCookie(t, added, "kudoretro_edit_tokens_"+retroID)
+	cookies = []*http.Cookie{participant, editCookie}
+	added = postKudos(bob.ID, "Kudos C", cookies)
+	if added.Code != http.StatusSeeOther {
+		t.Fatalf("add kudos C: %d", added.Code)
+	}
+	editCookie = findCookie(t, added, "kudoretro_edit_tokens_"+retroID)
+	cookies = []*http.Cookie{participant, editCookie}
+	owner := serve(t, h.handler, http.MethodGet, path, "", cookies)
+	if !strings.Contains(owner.Body.String(), "Мои kudos") || !strings.Contains(owner.Body.String(), "Kudos A") || strings.Contains(owner.Body.String(), editCookie.Value) {
+		t.Fatalf("own kudos block or cookie-token handling failed: %s", owner.Body.String())
+	}
+	for _, token := range strings.Split(editCookie.Value, ",") {
+		if strings.Contains(owner.Body.String(), token) {
+			t.Fatal("raw kudos edit token leaked into the page")
+		}
+	}
+	for _, excluded := range []domain.ID{h.member.ID, dave.ID} {
+		if strings.Contains(owner.Body.String(), `value="`+string(excluded)+`"`) {
+			t.Fatalf("self or archived member %s is offered as a kudos recipient", excluded)
+		}
+	}
+	var editID, deleteID string
+	if err := h.db.QueryRow(`SELECT id FROM kudos WHERE retro_id=? AND message='Kudos C'`, retroID).Scan(&editID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.QueryRow(`SELECT id FROM kudos WHERE retro_id=? AND message='Kudos B'`, retroID).Scan(&deleteID); err != nil {
+		t.Fatal(err)
+	}
+	editForm := url.Values{"csrf": {csrf}, "recipient_member_id": {string(carol.ID)}, "message": {"Kudos C edited"}}
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+editID+"/edit", editForm.Encode(), cookies); response.Code != http.StatusSeeOther {
+		t.Fatalf("edit kudos status=%d: %s", response.Code, response.Body.String())
+	}
+	deleteForm := url.Values{"csrf": {csrf}}
+	deleted := serve(t, h.handler, http.MethodPost, path+"/kudos/"+deleteID+"/delete", deleteForm.Encode(), cookies)
+	if deleted.Code != http.StatusSeeOther {
+		t.Fatalf("delete kudos status=%d", deleted.Code)
+	}
+	editCookie = findCookie(t, deleted, "kudoretro_edit_tokens_"+retroID)
+	if len(strings.Split(editCookie.Value, ",")) != 3 {
+		t.Fatalf("edit cookie still contains deleted token: %q", editCookie.Value)
+	}
+	var tokenHash string
+	if err := h.db.QueryRow(`SELECT edit_token_hash FROM kudos WHERE retro_id=? AND message='Kudos A'`, retroID).Scan(&tokenHash); err != nil {
+		t.Fatal(err)
+	}
+	matchedHash := false
+	for _, token := range strings.Split(editCookie.Value, ",") {
+		digest := sha256.Sum256([]byte(token))
+		if tokenHash == hex.EncodeToString(digest[:]) {
+			matchedHash = true
+		}
+	}
+	if !matchedHash {
+		t.Fatal("kudos token hash does not match the retro cookie")
+	}
+	other, _ := participantSession(t, h, h.team.ID, bob.ID)
+	blind := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{other})
+	if strings.Contains(blind.Body.String(), "Kudos A") || strings.Contains(blind.Body.String(), "Bob") || !strings.Contains(blind.Body.String(), "Kudos собрано: 2") {
+		t.Fatalf("kudos details were disclosed during collection: %s", blind.Body.String())
+	}
+	facilitator, facilitatorCSRF := participantSession(t, h, h.team.ID, h.member.ID)
+	revealed := serve(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitator})
+	if revealed.Code != http.StatusSeeOther {
+		t.Fatalf("reveal status=%d", revealed.Code)
+	}
+	fragment := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{other})
+	if fragment.Code != http.StatusOK || strings.Contains(strings.ToLower(fragment.Body.String()), "<form") {
+		t.Fatalf("revealed board fragment=%d %s", fragment.Code, fragment.Body.String())
+	}
+	var first, second string
+	rows, err := h.db.Query(`SELECT message FROM kudos WHERE retro_id=? ORDER BY position`, retroID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rows.Next() || rows.Scan(&first) != nil || !rows.Next() || rows.Scan(&second) != nil {
+		t.Fatal("expected two revealed kudos positions")
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fragment.Body.String(), first) || strings.Index(fragment.Body.String(), second) < strings.Index(fragment.Body.String(), first) {
+		t.Fatalf("fragment order differs from saved positions: first=%q second=%q body=%s", first, second, fragment.Body.String())
+	}
+	carolSession, _ := participantSession(t, h, h.team.ID, carol.ID)
+	secondClient := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{carolSession})
+	if !strings.Contains(secondClient.Body.String(), first) || strings.Index(secondClient.Body.String(), second) < strings.Index(secondClient.Body.String(), first) {
+		t.Fatalf("second client sees a different kudos order: %s", secondClient.Body.String())
+	}
+	var authorColumns int
+	if err := h.db.QueryRow(`SELECT count(*) FROM pragma_table_info('kudos') WHERE name LIKE '%sender%' OR name LIKE '%author%'`).Scan(&authorColumns); err != nil {
+		t.Fatal(err)
+	}
+	if authorColumns != 0 {
+		t.Fatal("kudos schema stores sender identity")
 	}
 }
 
