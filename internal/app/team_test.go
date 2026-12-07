@@ -2,8 +2,7 @@ package app
 
 import (
 	"context"
-	"io"
-	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,13 +14,16 @@ type loginTestRepository struct {
 	member         Member
 	lookupStarted  chan struct{}
 	continueLookup chan struct{}
+	lookupOnce     sync.Once
 }
 
 func (*loginTestRepository) CreateTeam(context.Context, Team) error { return nil }
 func (r *loginTestRepository) FindTeamByName(context.Context, string) (Team, error) {
 	if r.lookupStarted != nil {
-		r.lookupStarted <- struct{}{}
-		<-r.continueLookup
+		r.lookupOnce.Do(func() {
+			r.lookupStarted <- struct{}{}
+			<-r.continueLookup
+		})
 	}
 	return r.team, nil
 }
@@ -69,7 +71,7 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 		lookupStarted: make(chan struct{}, 1), continueLookup: make(chan struct{}),
 	}
 	mailer := &loginTestMailer{calls: make(chan struct{}, 1)}
-	service := NewLoginService(repository, mailer, NewLoginRateLimiter(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	service := NewLoginService(repository, mailer, NewLoginRateLimiter())
 	released := false
 	releaseLookup := func() {
 		if !released {
@@ -108,5 +110,36 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 	case <-mailer.calls:
 	case <-time.After(time.Second):
 		t.Fatal("queued request did not reach the sender")
+	}
+}
+
+func TestFullLoginQueueDoesNotBlock(t *testing.T) {
+	repository := &loginTestRepository{team: Team{ID: "team-id"}, member: Member{ID: "member-id"}, lookupStarted: make(chan struct{}, 1), continueLookup: make(chan struct{})}
+	service := NewLoginService(repository, &loginTestMailer{calls: make(chan struct{}, 128)}, NewLoginRateLimiter())
+	if err := service.enqueue(context.Background(), loginRequest{}); err != nil {
+		t.Fatalf("fill queue with first request: %v", err)
+	}
+	select {
+	case <-repository.lookupStarted:
+	case <-time.After(time.Second):
+		t.Fatal("email worker did not block on initial request")
+	}
+	service.queueMu.Lock()
+	for i := 0; i < cap(service.queue); i++ {
+		service.queue <- loginRequest{}
+	}
+	service.queueMu.Unlock()
+	started := time.Now()
+	if err := service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://example.test", "en"); err != nil {
+		t.Fatalf("request email login with full queue: %v", err)
+	}
+	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
+		t.Fatalf("request with full queue blocked for %s", elapsed)
+	}
+	close(repository.continueLookup)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := service.Shutdown(ctx); err != nil {
+		t.Errorf("shutdown login service: %v", err)
 	}
 }

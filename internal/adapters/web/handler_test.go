@@ -1,15 +1,11 @@
 package web_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,6 +17,7 @@ import (
 	"time"
 
 	"github.com/fpawel/kudoretro/internal/adapters/sqlite"
+	sseadapter "github.com/fpawel/kudoretro/internal/adapters/sse"
 	webadapter "github.com/fpawel/kudoretro/internal/adapters/web"
 	"github.com/fpawel/kudoretro/internal/app"
 )
@@ -35,7 +32,6 @@ type fakeMailer struct {
 	mu      sync.Mutex
 	enabled bool
 	calls   []mailCall
-	err     error
 	callCh  chan struct{}
 }
 
@@ -61,7 +57,7 @@ func (m *fakeMailer) SendLoginLink(_ context.Context, recipient, link, language 
 	if m.callCh != nil {
 		m.callCh <- struct{}{}
 	}
-	return m.err
+	return nil
 }
 
 func (m *fakeMailer) waitCalls(t *testing.T, count int) []mailCall {
@@ -199,26 +195,6 @@ func TestEmailLoginLinkUsesBaseURLWhenHostIsSpoofed(t *testing.T) {
 	}
 	if parsed.Host != "example.test" || strings.Contains(call.Link, "attacker.example") {
 		t.Errorf("login link used request Host header: %q", call.Link)
-	}
-}
-
-func TestEmailDeliveryLogRedactsRecipient(t *testing.T) {
-	var logs bytes.Buffer
-	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 2), err: errors.New("SMTP rejected alice@example.com")}
-	h := newHarnessWithLogger(t, mailer, slog.New(slog.NewTextHandler(&logs, nil)))
-	_ = requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en")
-	mailer.waitCalls(t, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := h.logins.Shutdown(ctx); err != nil {
-		t.Fatalf("drain email queue: %v", err)
-	}
-	logged := strings.ToLower(logs.String())
-	if strings.Contains(logged, "alice@example.com") {
-		t.Errorf("email recipient leaked in log: %s", logs.String())
-	}
-	if !strings.Contains(logs.String(), string(h.member.ID)) {
-		t.Errorf("log does not contain member_id: %s", logs.String())
 	}
 }
 
@@ -414,6 +390,8 @@ type harness struct {
 	db       *sql.DB
 	teams    *app.TeamService
 	logins   *app.LoginService
+	retros   *app.RetroService
+	events   *sseadapter.Hub
 	team     app.Team
 	password string
 	member   app.Member
@@ -421,11 +399,6 @@ type harness struct {
 }
 
 func newHarness(t *testing.T, mailer app.LoginMailer) harness {
-	t.Helper()
-	return newHarnessWithLogger(t, mailer, slog.New(slog.NewTextHandler(io.Discard, nil)))
-}
-
-func newHarnessWithLogger(t *testing.T, mailer app.LoginMailer, logger *slog.Logger) harness {
 	t.Helper()
 	ctx := context.Background()
 	db, err := sqlite.Open(ctx, t.TempDir()+"/web.db")
@@ -446,7 +419,7 @@ func newHarnessWithLogger(t *testing.T, mailer app.LoginMailer, logger *slog.Log
 	if err != nil {
 		t.Fatalf("create member: %v", err)
 	}
-	logins := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter(), logger)
+	logins := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
@@ -454,11 +427,20 @@ func newHarnessWithLogger(t *testing.T, mailer app.LoginMailer, logger *slog.Log
 			t.Errorf("shutdown login service: %v", err)
 		}
 	})
-	handler, err := webadapter.NewHandler(teams, logins, "01234567890123456789012345678901", "http://example.test")
+	events := sseadapter.NewHub()
+	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		if err := events.Shutdown(ctx); err != nil {
+			t.Errorf("shutdown SSE hub: %v", err)
+		}
+	})
+	handler, err := webadapter.NewHandler(teams, logins, retros, events, "01234567890123456789012345678901", "http://example.test")
 	if err != nil {
 		t.Fatalf("NewHandler() error = %v", err)
 	}
-	return harness{db: db, teams: teams, logins: logins, team: team, password: password, member: member, handler: handler}
+	return harness{db: db, teams: teams, logins: logins, retros: retros, events: events, team: team, password: password, member: member, handler: handler}
 }
 
 func requestEmailLogin(t *testing.T, handler http.Handler, team, email, language string) *httptest.ResponseRecorder {

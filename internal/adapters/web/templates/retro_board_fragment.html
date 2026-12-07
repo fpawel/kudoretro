@@ -1,0 +1,10 @@
+<div id="retro-board" data-phase="{{.Board.Retro.Phase}}" hx-get="/retrospectives/{{.Board.Retro.ID}}/fragment" hx-trigger="sse:board-change" hx-swap="outerHTML">
+  <p>Этап: {{.Board.Retro.Phase}}</p>
+  <section aria-label="Колонки ретроспективы">
+    {{range .Board.Columns}}{{if eq .Kind "regular"}}
+    <section><h2>{{.Title}}</h2>
+      {{if eq $.Board.Retro.Phase "collect"}}<p>Карточек собрано: {{index $.Board.CardCounts .ID}}. Содержимое откроется после завершения сбора.</p>
+      {{else}}{{range index $.CardGroups .ID}}<article><p>{{.Body}}</p></article>{{else}}<p>Карточек пока нет.</p>{{end}}{{end}}
+    </section>{{end}}{{end}}
+  </section>
+</div>

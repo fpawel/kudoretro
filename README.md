@@ -33,6 +33,8 @@ docker compose run --rm kudoretro team create --name "Example Team"
 
 Then open <http://localhost:8080/admin/login> and sign in with the team name and generated password. Add people from the roster page with rows like `Anna Example <anna@example.com>`. The email login page is available at <http://localhost:8080/login>. An admin can create a one-time sign-in link from the roster with or without SMTP. Team registration and password reset are available only through the CLI; use `kudoretro team reset-password --name "Example Team"` to issue a new administrator password. This invalidates existing administrator sessions.
 
+Create a retrospective from the administrator page at <http://localhost:8080/admin/retrospectives> and choose a facilitator from the active roster. Participants open <http://localhost:8080/retrospectives> to find the board. During collection, everyone sees only card counts; card text stays hidden until an administrator ends collection. The reveal order is saved and shared across clients. Board changes are sent over SSE.
+
 Configure all SMTP values in `.env` to send email login links. Links expire after 15 minutes and can be used once. Participant sessions last 90 days.
 
 For local development without an external mail provider, set `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `SMTP_FROM=no-reply@example.com`, and leave `SMTP_USER` and `SMTP_PASSWORD` empty. Start both services with:
@@ -61,7 +63,7 @@ For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro te
 
 ## Design
 
-The service uses Go's `net/http`, the pure-Go `modernc.org/sqlite` driver with WAL, embedded SQL migrations, and server-rendered HTML with `html/template` and htmx. SQLite runs without CGO. This keeps the application in one binary and avoids a Node build step.
+The service uses Go's `net/http`, the pure-Go `modernc.org/sqlite` driver with WAL, `go-sse` for board updates, embedded SQL migrations, and server-rendered HTML with `html/template` and htmx. SQLite runs without CGO. This keeps the application in one binary and avoids a Node build step.
 
 See [the architecture and database plan](docs/architecture-plan.md) for package boundaries, the data model, and the anonymity rules.
 

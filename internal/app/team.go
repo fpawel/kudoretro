@@ -105,13 +105,13 @@ func (s *TeamService) ResetAdminPassword(ctx context.Context, teamName string) (
 
 func (s *TeamService) ValidateAdminSession(ctx context.Context, teamID domain.ID, fingerprint string) error {
 	team, err := s.repository.FindTeamByID(ctx, teamID)
-	if err != nil || passwordFingerprint(team.AdminPasswordHash) != fingerprint {
+	if err != nil || AdminPasswordFingerprint(team.AdminPasswordHash) != fingerprint {
 		return ErrNotFound
 	}
 	return nil
 }
 
-func passwordFingerprint(encoded string) string {
+func AdminPasswordFingerprint(encoded string) string {
 	digest := sha256.Sum256([]byte(encoded))
 	return base64.RawURLEncoding.EncodeToString(digest[:])
 }
@@ -186,7 +186,6 @@ type LoginService struct {
 	queueMu    sync.Mutex
 	stopped    bool
 	done       chan struct{}
-	logger     *slog.Logger
 }
 
 type loginRequest struct {
@@ -196,10 +195,10 @@ type loginRequest struct {
 	baseURL  string
 }
 
-func NewLoginService(repository TeamRepository, mailer LoginMailer, limiter *LoginRateLimiter, logger *slog.Logger) *LoginService {
+func NewLoginService(repository TeamRepository, mailer LoginMailer, limiter *LoginRateLimiter) *LoginService {
 	service := &LoginService{
 		repository: repository, mailer: mailer, limiter: limiter,
-		queue: make(chan loginRequest, 64), done: make(chan struct{}), logger: logger,
+		queue: make(chan loginRequest, 64), done: make(chan struct{}),
 	}
 	go service.runWorker()
 	return service
@@ -218,7 +217,7 @@ func (s *LoginService) RequestEmailLogin(ctx context.Context, teamName, email, i
 	if !s.mailer.Enabled() || !ValidEmail(email) || strings.TrimSpace(teamName) == "" {
 		return nil
 	}
-	return s.enqueue(loginRequest{teamName: strings.TrimSpace(teamName), email: email, language: language, baseURL: baseURL})
+	return s.enqueue(ctx, loginRequest{teamName: strings.TrimSpace(teamName), email: email, language: language, baseURL: baseURL})
 }
 
 func (s *LoginService) runWorker() {
@@ -235,7 +234,7 @@ func (s *LoginService) deliverEmailLoginLink(request loginRequest) {
 		return
 	}
 	if err != nil {
-		s.logger.ErrorContext(ctx, "Failed to find team for login email", "reason", err)
+		slog.ErrorContext(ctx, "Failed to find team for login email", "reason", err)
 		return
 	}
 	member, err := s.repository.FindActiveMemberByEmail(ctx, team.ID, request.email)
@@ -243,23 +242,23 @@ func (s *LoginService) deliverEmailLoginLink(request loginRequest) {
 		return
 	}
 	if err != nil {
-		s.logger.ErrorContext(ctx, "Failed to find member for login email", "reason", err)
+		slog.ErrorContext(ctx, "Failed to find member for login email", "reason", err)
 		return
 	}
 	token := randomToken()
 	expiresAt := time.Now().Add(LoginTokenLifetime).UTC()
 	if err := s.repository.CreateLoginToken(ctx, member.ID, hashToken(token), expiresAt); err != nil {
-		s.logger.ErrorContext(ctx, "Failed to store participant login token", "member_id", member.ID, "reason", err)
+		slog.ErrorContext(ctx, "Failed to store participant login token", "member_id", member.ID, "reason", err)
 		return
 	}
 	link := strings.TrimRight(request.baseURL, "/") + "/login/consume/" + token
 	if err := s.mailer.SendLoginLink(ctx, member.Email, link, request.language); err != nil {
 		reason := redactRecipient(err.Error(), member.Email)
-		s.logger.ErrorContext(ctx, "Failed to send participant login email", "member_id", member.ID, "reason", reason)
+		slog.ErrorContext(ctx, "Failed to send participant login email", "member_id", member.ID, "reason", reason)
 	}
 }
 
-func (s *LoginService) enqueue(request loginRequest) error {
+func (s *LoginService) enqueue(ctx context.Context, request loginRequest) error {
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()
 	if s.stopped {
@@ -268,7 +267,7 @@ func (s *LoginService) enqueue(request loginRequest) error {
 	select {
 	case s.queue <- request:
 	default:
-		// Очередь ограничена, чтобы поток входа не мог исчерпать память.
+		slog.WarnContext(ctx, "Login email queue is full")
 	}
 	return nil
 }

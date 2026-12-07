@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{.CSRF}}"><title>{{.Board.Retro.Title}} · KudoRetro</title>
+    <script src="/static/htmx.min.js"></script>
+    <script src="/static/htmx-ext-sse.js"></script>
+  </head>
+  <body><main>
+    <h1>{{.Board.Retro.Title}}</h1>
+    {{if and .CanManage (eq .Board.Retro.Phase "collect")}}<form id="reveal-form" method="post" action="/admin/retrospectives/{{.Board.Retro.ID}}/reveal"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Завершить сбор и раскрыть карточки</button></form>{{end}}
+    <div hx-ext="sse" sse-connect="/retrospectives/{{.Board.Retro.ID}}/events">{{template "retro_board_fragment.html" .}}</div>
+    {{if .CanAddCards}}<section aria-label="Добавить карточку"><h2>Добавить карточку</h2><form method="post" action="/retrospectives/{{.Board.Retro.ID}}/cards">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Колонка<select name="column_id">{{range .Board.Columns}}{{if eq .Kind "regular"}}<option value="{{.ID}}">{{.Title}}</option>{{end}}{{end}}</select></label>
+      <label>Новая карточка<textarea name="body" required maxlength="2000"></textarea></label><button type="submit">Добавить анонимно</button>
+    </form></section>{{end}}
+    {{if .OwnCards}}<section aria-label="Мои карточки"><h2>Мои карточки</h2>{{range .OwnCards}}<article>
+      <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/cards/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.CSRF}}"><label>Текст карточки<textarea name="body" required maxlength="2000">{{.Body}}</textarea></label><button>Изменить</button></form>
+      <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/cards/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Удалить</button></form>
+    </article>{{end}}</section>{{end}}
+    <p><a href="/retrospectives">К списку ретроспектив</a></p>
+  </main>
+  <script>document.body.addEventListener('htmx:afterSwap', function () { const phase = document.getElementById('retro-board')?.dataset.phase; const reveal = document.getElementById('reveal-form'); if (reveal) reveal.hidden = phase !== 'collect'; if (phase !== 'collect') document.querySelectorAll('form[action$="/cards"] button[type="submit"]').forEach(button => button.disabled = true); });</script>
+  </body>
+</html>
