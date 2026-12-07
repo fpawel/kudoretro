@@ -23,10 +23,10 @@ type RetroRepository interface {
 	GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
 	EnsureTeamRetrospective(context.Context, domain.ID, domain.ID) error
 	CreateCard(context.Context, domain.ID, domain.Card) error
+	ListOwnedCards(context.Context, domain.ID, domain.ID, []string) ([]domain.Card, error)
 	UpdateCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error
 	DeleteCard(context.Context, domain.ID, domain.ID, domain.ID, string) error
-	ListCardIDsForReveal(context.Context, domain.ID, domain.ID) ([]domain.ID, error)
-	RevealCards(context.Context, domain.ID, domain.ID, []domain.ID) error
+	RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error
 }
 
 type BoardEventPublisher interface {
@@ -91,6 +91,32 @@ func (s *RetroService) AddCard(ctx context.Context, memberID, retroID, columnID 
 	return card, token, nil
 }
 
+func (s *RetroService) OwnCards(ctx context.Context, teamID, retroID domain.ID, tokens []string) ([]domain.Card, error) {
+	hashes := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		hashes = append(hashes, hashEditToken(token))
+	}
+	return s.repository.ListOwnedCards(ctx, teamID, retroID, hashes)
+}
+
+func (s *RetroService) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, tokens []string, body string) (string, error) {
+	for _, token := range tokens {
+		if err := s.UpdateCard(ctx, memberID, retroID, cardID, token, body); err == nil {
+			return token, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
+func (s *RetroService) DeleteOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, tokens []string) (string, error) {
+	for _, token := range tokens {
+		if err := s.DeleteCard(ctx, memberID, retroID, cardID, token); err == nil {
+			return token, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
 func (s *RetroService) UpdateCard(ctx context.Context, memberID, retroID, cardID domain.ID, token, body string) error {
 	body = strings.TrimSpace(body)
 	if body == "" || utf8.RuneCountInString(body) > 2000 {
@@ -112,10 +138,14 @@ func (s *RetroService) DeleteCard(ctx context.Context, memberID, retroID, cardID
 }
 
 func (s *RetroService) Reveal(ctx context.Context, teamID, retroID domain.ID) error {
-	ids, err := s.repository.ListCardIDsForReveal(ctx, teamID, retroID)
-	if err != nil {
-		return fmt.Errorf("list cards before reveal: %w", err)
+	if err := s.repository.RevealCards(ctx, teamID, retroID, shuffleIDs); err != nil {
+		return fmt.Errorf("reveal retrospective cards: %w", err)
 	}
+	s.events.PublishBoardChanged(retroID)
+	return nil
+}
+
+func shuffleIDs(ids []domain.ID) error {
 	for i := len(ids) - 1; i > 0; i-- {
 		j, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
 		if err != nil {
@@ -123,10 +153,6 @@ func (s *RetroService) Reveal(ctx context.Context, teamID, retroID domain.ID) er
 		}
 		ids[i], ids[j.Int64()] = ids[j.Int64()], ids[i]
 	}
-	if err := s.repository.RevealCards(ctx, teamID, retroID, ids); err != nil {
-		return fmt.Errorf("reveal retrospective cards: %w", err)
-	}
-	s.events.PublishBoardChanged(retroID)
 	return nil
 }
 

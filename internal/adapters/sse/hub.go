@@ -5,38 +5,97 @@ import (
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/fpawel/kudoretro/internal/domain"
 	gosse "github.com/tmaxmax/go-sse"
 )
 
-type SessionAuthorizer func(http.ResponseWriter, *http.Request) ([]string, bool)
+const HeartbeatInterval = 25 * time.Second
 
 type Hub struct {
 	server      *gosse.Server
+	logger      *slog.Logger
 	shutdownMu  sync.Mutex
 	shutdownErr error
 	shutdown    bool
 }
 
-func NewHub() *Hub {
-	return &Hub{server: &gosse.Server{}}
+func NewHub(logger *slog.Logger) *Hub {
+	return newHub(logger, HeartbeatInterval)
 }
 
-func (h *Hub) SetSessionAuthorizer(authorizer SessionAuthorizer) {
-	h.server.OnSession = authorizer
+func newHub(logger *slog.Logger, interval time.Duration) *Hub {
+	provider := &gosse.Joe{}
+	return &Hub{server: &gosse.Server{Provider: heartbeatProvider{provider: provider, interval: interval}}, logger: logger}
 }
 
-func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h.server.ServeHTTP(w, r)
+func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request, topic string) {
+	(&gosse.Server{Provider: h.server.Provider, Logger: func(*http.Request) *slog.Logger { return h.logger }, OnSession: func(http.ResponseWriter, *http.Request) ([]string, bool) { return []string{topic}, true }}).ServeHTTP(w, r)
 }
 
 func (h *Hub) PublishBoardChanged(retroID domain.ID) {
 	message := &gosse.Message{Type: gosse.Type("board-change")}
 	message.AppendData("refresh")
 	if err := h.server.Publish(message, Topic(retroID)); err != nil {
-		slog.Warn("Failed to publish retrospective board event", "reason", err)
+		if h.logger != nil {
+			h.logger.Warn("Failed to publish retrospective board event", "reason", err)
+		}
 	}
+}
+
+type heartbeatProvider struct {
+	provider gosse.Provider
+	interval time.Duration
+}
+
+func (p heartbeatProvider) Subscribe(ctx context.Context, sub gosse.Subscription) error {
+	w := &lockedWriter{MessageWriter: sub.Client}
+	sub.Client = w
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(p.interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stop:
+				return
+			case <-ticker.C:
+				msg := &gosse.Message{}
+				msg.AppendComment("keep-alive")
+				_ = w.Send(msg)
+				_ = w.Flush()
+			}
+		}
+	}()
+	err := p.provider.Subscribe(ctx, sub)
+	close(stop)
+	<-done
+	return err
+}
+func (p heartbeatProvider) Publish(m *gosse.Message, topics []string) error {
+	return p.provider.Publish(m, topics)
+}
+func (p heartbeatProvider) Shutdown(ctx context.Context) error { return p.provider.Shutdown(ctx) }
+
+type lockedWriter struct {
+	gosse.MessageWriter
+	mu sync.Mutex
+}
+
+func (w *lockedWriter) Send(m *gosse.Message) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.MessageWriter.Send(m)
+}
+func (w *lockedWriter) Flush() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.MessageWriter.Flush()
 }
 
 func (h *Hub) Shutdown(ctx context.Context) error {

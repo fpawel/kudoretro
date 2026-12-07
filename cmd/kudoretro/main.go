@@ -124,7 +124,7 @@ func run(logger *slog.Logger) error {
 			logger.Error("Failed to drain participant login email queue", "error", err)
 		}
 	}()
-	events := sseadapter.NewHub()
+	events := sseadapter.NewHub(logger)
 	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events)
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

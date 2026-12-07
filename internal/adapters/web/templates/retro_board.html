@@ -1,95 +1,25 @@
 <!doctype html>
 <html lang="ru">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="csrf-token" content="{{.CSRF}}">
-    <title>{{.Board.Retro.Title}} · KudoRetro</title>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{.CSRF}}"><title>{{.Board.Retro.Title}} · KudoRetro</title>
+    <script src="/static/htmx.min.js"></script>
+    <script src="/static/htmx-ext-sse.js"></script>
   </head>
-  <body>
-    <main>
-      <h1>{{.Board.Retro.Title}}</h1>
-      <p>Этап: {{.Board.Retro.Phase}}</p>
-      {{if .Message}}<p role="status">{{.Message}}</p>{{end}}
-      {{if and .CanManage (eq .Board.Retro.Phase "collect")}}
-      <form method="post" action="/admin/retrospectives/{{.Board.Retro.ID}}/reveal">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button type="submit">Завершить сбор и раскрыть карточки</button>
-      </form>
-      {{end}}
-      <section aria-label="Колонки ретроспективы">
-        {{range .Board.Columns}}
-          {{if eq .Kind "regular"}}
-          <section>
-            <h2>{{.Title}}</h2>
-            {{if eq $.Board.Retro.Phase "collect"}}
-              <p>Карточек собрано: {{index $.Board.CardCounts .ID}}. Содержимое откроется после завершения сбора.</p>
-              {{if $.CanAddCards}}
-              <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/cards">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <input type="hidden" name="column_id" value="{{.ID}}">
-                <label>Новая карточка <textarea name="body" required maxlength="2000"></textarea></label>
-                <button type="submit">Добавить анонимно</button>
-              </form>
-              {{end}}
-            {{else}}
-              {{range index $.CardGroups .ID}}
-                <article><p>{{.Body}}</p></article>
-              {{else}}
-                <p>Карточек пока нет.</p>
-              {{end}}
-            {{end}}
-          </section>
-          {{end}}
-        {{end}}
-      </section>
-      {{if .OwnCard}}
-      <section aria-label="Управление своей карточкой">
-        <h2>Ваша карточка</h2>
-        <p>Этот код даёт право исправить или удалить карточку. Сохраните его, если он понадобится позже: <code>{{.EditToken}}</code></p>
-      </section>
-      {{end}}
-      <section id="owned-cards" aria-label="Мои карточки"></section>
-      <div id="card-state"
-        data-retro-id="{{.Board.Retro.ID}}"
-        data-csrf="{{.CSRF}}"
-        {{if .OwnCard}}data-card-id="{{.OwnCard.ID}}" data-edit-token="{{.EditToken}}" data-body="{{.OwnCard.Body}}"{{end}}
-        {{if .DeletedCardID}}data-deleted-card-id="{{.DeletedCardID}}"{{end}}></div>
-      <p><a href="/retrospectives">К списку ретроспектив</a></p>
-    </main>
-    <script>
-      const state = document.getElementById('card-state');
-      const events = new EventSource('/retrospectives/{{.Board.Retro.ID}}/events');
-      events.addEventListener('board-change', () => {
-        if (!document.querySelector('form[data-submitting="true"]')) window.location.reload();
-      });
-      const storageKey = 'kudoretro-cards:' + state.dataset.retroId;
-      let cards = {};
-      try { cards = JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch { localStorage.removeItem(storageKey); }
-      if (state.dataset.deletedCardId) delete cards[state.dataset.deletedCardId];
-      if (state.dataset.cardId) cards[state.dataset.cardId] = {token: state.dataset.editToken, body: state.dataset.body};
-      localStorage.setItem(storageKey, JSON.stringify(cards));
-      const container = document.getElementById('owned-cards');
-      const addHidden = (form, name, value) => {
-        const input = document.createElement('input');
-        input.type = 'hidden'; input.name = name; input.value = value; form.append(input);
-      };
-      for (const [cardID, card] of Object.entries(cards)) {
-        const section = document.createElement('section');
-        const heading = document.createElement('h2'); heading.textContent = 'Моя карточка'; section.append(heading);
-        const form = document.createElement('form'); form.method = 'post'; form.action = '/retrospectives/' + state.dataset.retroId + '/cards/' + cardID + '/edit';
-        const label = document.createElement('label'); label.textContent = 'Текст карточки';
-        const textarea = document.createElement('textarea'); textarea.name = 'body'; textarea.required = true; textarea.maxLength = 2000; textarea.value = card.body;
-        label.append(textarea); form.append(label); addHidden(form, 'csrf', state.dataset.csrf); addHidden(form, 'edit_token', card.token);
-        const save = document.createElement('button'); save.type = 'submit'; save.textContent = 'Сохранить'; form.append(save);
-        const removeForm = document.createElement('form'); removeForm.method = 'post'; removeForm.action = '/retrospectives/' + state.dataset.retroId + '/cards/' + cardID + '/delete';
-        addHidden(removeForm, 'csrf', state.dataset.csrf); addHidden(removeForm, 'edit_token', card.token);
-        const remove = document.createElement('button'); remove.type = 'submit'; remove.textContent = 'Удалить карточку'; removeForm.append(remove);
-        form.addEventListener('submit', () => { form.dataset.submitting = 'true'; cards[cardID].body = textarea.value; localStorage.setItem(storageKey, JSON.stringify(cards)); });
-        removeForm.addEventListener('submit', () => { removeForm.dataset.submitting = 'true'; });
-        section.append(form, removeForm); container.append(section);
-      }
-      document.querySelectorAll('form[method="post"]').forEach(form => form.addEventListener('submit', () => { form.dataset.submitting = 'true'; }));
-    </script>
+  <body><main>
+    <h1>{{.Board.Retro.Title}}</h1>
+    {{if and .CanManage (eq .Board.Retro.Phase "collect")}}<form id="reveal-form" method="post" action="/admin/retrospectives/{{.Board.Retro.ID}}/reveal"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Завершить сбор и раскрыть карточки</button></form>{{end}}
+    <div hx-ext="sse" sse-connect="/retrospectives/{{.Board.Retro.ID}}/events">{{template "retro_board_fragment.html" .}}</div>
+    {{if .CanAddCards}}<section aria-label="Добавить карточку"><h2>Добавить карточку</h2><form method="post" action="/retrospectives/{{.Board.Retro.ID}}/cards">
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><label>Колонка<select name="column_id">{{range .Board.Columns}}{{if eq .Kind "regular"}}<option value="{{.ID}}">{{.Title}}</option>{{end}}{{end}}</select></label>
+      <label>Новая карточка<textarea name="body" required maxlength="2000"></textarea></label><button type="submit">Добавить анонимно</button>
+    </form></section>{{end}}
+    {{if .OwnCards}}<section aria-label="Мои карточки"><h2>Мои карточки</h2>{{range .OwnCards}}<article>
+      <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/cards/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.CSRF}}"><label>Текст карточки<textarea name="body" required maxlength="2000">{{.Body}}</textarea></label><button>Изменить</button></form>
+      <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/cards/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Удалить</button></form>
+    </article>{{end}}</section>{{end}}
+    <p><a href="/retrospectives">К списку ретроспектив</a></p>
+  </main>
+  <script>document.body.addEventListener('htmx:afterSwap', function () { const phase = document.getElementById('retro-board')?.dataset.phase; const reveal = document.getElementById('reveal-form'); if (reveal) reveal.hidden = phase !== 'collect'; if (phase !== 'collect') document.querySelectorAll('form[action$="/cards"] button[type="submit"]').forEach(button => button.disabled = true); });</script>
   </body>
 </html>

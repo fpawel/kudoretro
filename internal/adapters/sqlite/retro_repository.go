@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/fpawel/kudoretro/internal/app"
@@ -184,6 +185,37 @@ func (r *RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, ca
 	return nil
 }
 
+func (r *RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID domain.ID, hashes []string) ([]domain.Card, error) {
+	if len(hashes) == 0 {
+		return nil, nil
+	}
+	marks := strings.TrimRight(strings.Repeat("?,", len(hashes)), ",")
+	args := []any{teamID, retroID}
+	for _, hash := range hashes {
+		args = append(args, hash)
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT c.id, c.retro_id, c.column_id, c.body, c.position FROM cards c
+		JOIN retrospectives r ON r.id = c.retro_id WHERE r.team_id = ? AND r.id = ? AND r.phase = 'collect' AND c.edit_token_hash IN (`+marks+`) ORDER BY c.id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query owned retrospective cards: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var cards []domain.Card
+	for rows.Next() {
+		var c domain.Card
+		var position sql.NullInt64
+		if err := rows.Scan(&c.ID, &c.RetroID, &c.ColumnID, &c.Body, &position); err != nil {
+			return nil, err
+		}
+		if position.Valid {
+			p := int(position.Int64)
+			c.Position = &p
+		}
+		cards = append(cards, c)
+	}
+	return cards, rows.Err()
+}
+
 func (r *RetroRepository) UpdateCard(ctx context.Context, memberID, retroID, cardID domain.ID, tokenHash, body string) error {
 	result, err := r.db.ExecContext(ctx, `UPDATE cards SET body = ? WHERE retro_id = ? AND id = ? AND edit_token_hash = ?
 		AND EXISTS (SELECT 1 FROM retrospectives r JOIN team_members m ON m.team_id = r.team_id
@@ -198,61 +230,28 @@ func (r *RetroRepository) DeleteCard(ctx context.Context, memberID, retroID, car
 	return requireOneRow(result, err)
 }
 
-func (r *RetroRepository) ListCardIDsForReveal(ctx context.Context, teamID, retroID domain.ID) (ids []domain.ID, returnErr error) {
-	if err := r.EnsureTeamRetrospective(ctx, teamID, retroID); err != nil {
-		return nil, err
-	}
-	var phase domain.RetroPhase
-	if err := r.db.QueryRowContext(ctx, `SELECT phase FROM retrospectives WHERE id = ?`, retroID).Scan(&phase); err != nil {
-		return nil, fmt.Errorf("read retrospective phase: %w", err)
-	}
-	if phase != domain.PhaseCollect {
-		return nil, app.ErrNotFound
-	}
-	rows, err := r.db.QueryContext(ctx, `SELECT id FROM cards WHERE retro_id = ?`, retroID)
-	if err != nil {
-		return nil, fmt.Errorf("query card IDs for reveal: %w", err)
-	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close card ID rows: %w", err))
-		}
-	}()
-	for rows.Next() {
-		var id domain.ID
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan card ID: %w", err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate card IDs: %w", err)
-	}
-	return ids, nil
-}
-
-func (r *RetroRepository) RevealCards(ctx context.Context, teamID, retroID domain.ID, ids []domain.ID) error {
+func (r *RetroRepository) RevealCards(ctx context.Context, teamID, retroID domain.ID, shuffle func([]domain.ID) error) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin card reveal: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	result, err := tx.ExecContext(ctx, `UPDATE retrospectives SET phase = 'grouping' WHERE team_id = ? AND id = ? AND phase = 'collect'`, teamID, retroID)
+	result, err := tx.ExecContext(ctx, `UPDATE retrospectives SET phase = phase WHERE team_id = ? AND id = ? AND phase = 'collect'`, teamID, retroID)
 	if err := requireOneRow(result, err); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM cards WHERE retro_id = ?`, retroID)
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM cards WHERE retro_id = ? ORDER BY id`, retroID)
 	if err != nil {
 		return fmt.Errorf("query cards for reveal validation: %w", err)
 	}
-	known := make(map[domain.ID]struct{}, len(ids))
+	var ids []domain.ID
 	for rows.Next() {
 		var id domain.ID
 		if err := rows.Scan(&id); err != nil {
 			_ = rows.Close()
 			return fmt.Errorf("scan reveal card ID: %w", err)
 		}
-		known[id] = struct{}{}
+		ids = append(ids, id)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
@@ -261,17 +260,17 @@ func (r *RetroRepository) RevealCards(ctx context.Context, teamID, retroID domai
 	if err := rows.Close(); err != nil {
 		return fmt.Errorf("close reveal cards: %w", err)
 	}
-	if len(ids) != len(known) {
-		return fmt.Errorf("%w: card list changed during reveal", app.ErrInvalidRetro)
+	if err := shuffle(ids); err != nil {
+		return fmt.Errorf("shuffle cards for reveal: %w", err)
 	}
 	for position, id := range ids {
-		if _, ok := known[id]; !ok {
-			return fmt.Errorf("%w: reveal contains an unknown card", app.ErrInvalidRetro)
-		}
-		delete(known, id)
 		if _, err := tx.ExecContext(ctx, `UPDATE cards SET position = ? WHERE retro_id = ? AND id = ?`, position, retroID, id); err != nil {
 			return fmt.Errorf("set revealed card position: %w", err)
 		}
+	}
+	result, err = tx.ExecContext(ctx, `UPDATE retrospectives SET phase = 'grouping' WHERE team_id = ? AND id = ? AND phase = 'collect'`, teamID, retroID)
+	if err := requireOneRow(result, err); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit card reveal: %w", err)

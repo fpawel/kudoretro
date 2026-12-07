@@ -20,16 +20,16 @@ type retrospectivesPageData struct {
 }
 
 type boardPageData struct {
-	Board         domain.RetroBoard
-	CardGroups    map[domain.ID][]domain.Card
-	CSRF          string
-	CanManage     bool
-	CanAddCards   bool
-	OwnCard       *domain.Card
-	EditToken     string
-	DeletedCardID string
-	Message       string
+	Board       domain.RetroBoard
+	CardGroups  map[domain.ID][]domain.Card
+	OwnCards    []domain.Card
+	CSRF        string
+	CanManage   bool
+	CanAddCards bool
 }
+
+const cardTokensCookiePrefix = "kudoretro_cards_"
+const maxCardTokens = 16
 
 func (h *Handler) adminRetrospectives(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorize(w, r, "admin")
@@ -106,11 +106,16 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeAdminPost(w, r)
+	sess, ok := h.authorizeBoardPost(w, r)
 	if !ok {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil || (sess.Role != "admin" && board.Retro.FacilitatorMemberID != sess.MemberID) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	if err := h.retros.Reveal(r.Context(), sess.TeamID, retroID); err != nil {
 		http.NotFound(w, r)
 		return
@@ -123,12 +128,21 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	board, err := h.retros.Board(r.Context(), sess.TeamID, domain.ID(r.PathValue("id")))
+	retroID := domain.ID(r.PathValue("id"))
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	h.renderBoard(w, boardPageData{Board: board, CSRF: sess.CSRF, CanManage: sess.Role == "admin", CanAddCards: sess.Role == "participant"})
+	if board.Retro.Phase != domain.PhaseCollect {
+		h.clearCardTokens(w, retroID)
+	}
+	data, err := h.boardData(r, sess, board)
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	h.renderBoard(w, data)
 }
 
 func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -141,17 +155,18 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	card, token, err := h.retros.AddCard(r.Context(), sess.MemberID, retroID, domain.ID(r.FormValue("column_id")), r.FormValue("body"))
+	_, token, err := h.retros.AddCard(r.Context(), sess.MemberID, retroID, domain.ID(r.FormValue("column_id")), r.FormValue("body"))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
-	if err != nil {
-		http.NotFound(w, r)
-		return
+	tokens := h.cardTokens(r, retroID)
+	tokens = append(tokens, token)
+	if len(tokens) > maxCardTokens {
+		tokens = tokens[len(tokens)-maxCardTokens:]
 	}
-	h.renderBoard(w, boardPageData{Board: board, CSRF: sess.CSRF, CanAddCards: true, OwnCard: &card, EditToken: token, Message: "Карточка добавлена. Другие участники не видят её до раскрытия."})
+	h.setCardTokens(w, r, retroID, tokens)
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
 }
 
 func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -164,17 +179,11 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if err := h.retros.UpdateCard(r.Context(), sess.MemberID, retroID, cardID, r.FormValue("edit_token"), r.FormValue("body")); err != nil {
+	if _, err := h.retros.UpdateOwnedCard(r.Context(), sess.MemberID, retroID, cardID, h.cardTokens(r, retroID), r.FormValue("body")); err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	card := domain.Card{ID: cardID, RetroID: retroID, Body: strings.TrimSpace(r.FormValue("body"))}
-	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	h.renderBoard(w, boardPageData{Board: board, CSRF: sess.CSRF, CanAddCards: true, OwnCard: &card, EditToken: r.FormValue("edit_token"), Message: "Карточка обновлена."})
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
 }
 
 func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -187,16 +196,20 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if err := h.retros.DeleteCard(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("card_id")), r.FormValue("edit_token")); err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	token, err := h.retros.DeleteOwnedCard(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("card_id")), h.cardTokens(r, retroID))
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	h.renderBoard(w, boardPageData{Board: board, CSRF: sess.CSRF, CanAddCards: true, DeletedCardID: string(r.PathValue("card_id")), Message: "Карточка удалена."})
+	tokens := h.cardTokens(r, retroID)
+	for i, t := range tokens {
+		if t == token {
+			tokens = append(tokens[:i], tokens[i+1:]...)
+			break
+		}
+	}
+	h.setCardTokens(w, r, retroID, tokens)
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
 }
 
 func (h *Handler) renderBoard(w http.ResponseWriter, data boardPageData) {
@@ -206,6 +219,84 @@ func (h *Handler) renderBoard(w http.ResponseWriter, data boardPageData) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	h.render(w, "retro_board.html", data)
+}
+
+func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoard(w, r)
+	if !ok {
+		return
+	}
+	id := domain.ID(r.PathValue("id"))
+	board, err := h.retros.Board(r.Context(), sess.TeamID, id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if board.Retro.Phase != domain.PhaseCollect {
+		h.clearCardTokens(w, id)
+	}
+	data, err := h.boardData(r, sess, board)
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	h.render(w, "retro_board_fragment.html", data)
+}
+
+func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
+	data := boardPageData{Board: board, CSRF: sess.CSRF, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}}
+	for _, c := range board.Cards {
+		data.CardGroups[c.ColumnID] = append(data.CardGroups[c.ColumnID], c)
+	}
+	if board.Retro.Phase == domain.PhaseCollect && sess.Role == "participant" {
+		var err error
+		data.OwnCards, err = h.retros.OwnCards(r.Context(), sess.TeamID, board.Retro.ID, h.cardTokens(r, board.Retro.ID))
+		if err != nil {
+			return boardPageData{}, err
+		}
+	}
+	return data, nil
+}
+
+func (h *Handler) authorizeBoardPost(w http.ResponseWriter, r *http.Request) (session, bool) {
+	sess, ok := h.authorizeBoard(w, r)
+	if !ok {
+		return session{}, false
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", 400)
+		return session{}, false
+	}
+	if !hmacEqual(sess.CSRF, r.FormValue("csrf")) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return session{}, false
+	}
+	return sess, true
+}
+
+func cardCookieName(id domain.ID) string { return cardTokensCookiePrefix + string(id) }
+func (h *Handler) cardTokens(r *http.Request, id domain.ID) []string {
+	c, e := r.Cookie(cardCookieName(id))
+	if e != nil {
+		return nil
+	}
+	var out []string
+	for _, t := range strings.Split(c.Value, ",") {
+		if t != "" {
+			out = append(out, t)
+		}
+	}
+	if len(out) > maxCardTokens {
+		out = out[len(out)-maxCardTokens:]
+	}
+	return out
+}
+func (h *Handler) setCardTokens(w http.ResponseWriter, r *http.Request, id domain.ID, tokens []string) {
+	w.Header().Add("Set-Cookie", (&http.Cookie{Name: cardCookieName(id), Value: strings.Join(tokens, ","), Path: "/retrospectives/" + string(id), HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode}).String())
+}
+func (h *Handler) clearCardTokens(w http.ResponseWriter, id domain.ID) {
+	http.SetCookie(w, &http.Cookie{Name: cardCookieName(id), Value: "", Path: "/retrospectives/" + string(id), HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }
 
 func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -285,6 +376,14 @@ func (h *Handler) authorizeSSE(w http.ResponseWriter, r *http.Request) ([]string
 		return nil, false
 	}
 	return []string{sse.Topic(retroID)}, true
+}
+
+func (h *Handler) retroEvents(w http.ResponseWriter, r *http.Request) {
+	topics, ok := h.authorizeSSE(w, r)
+	if !ok {
+		return
+	}
+	h.events.ServeHTTP(w, r, topics[0])
 }
 
 func hmacEqual(a, b string) bool {

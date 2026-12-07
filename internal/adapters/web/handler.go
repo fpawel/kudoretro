@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -21,7 +22,7 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
-//go:embed templates/*.html
+//go:embed templates/*.html static/*
 var templateFiles embed.FS
 
 const sessionCookieName = "kudoretro_session"
@@ -79,6 +80,11 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 		secureCookie: strings.HasPrefix(strings.ToLower(baseURL), "https://"),
 	}
 	mux := http.NewServeMux()
+	staticFiles, err := fs.Sub(templateFiles, "static")
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFiles))))
 	mux.HandleFunc("GET /{$}", handler.landing)
 	mux.HandleFunc("GET /admin/login", handler.adminLoginPage)
 	mux.HandleFunc("POST /admin/login", handler.adminLogin)
@@ -96,11 +102,11 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("GET /team", handler.participantHome)
 	mux.HandleFunc("GET /retrospectives", handler.participantRetrospectives)
 	mux.HandleFunc("GET /retrospectives/{id}", handler.retroBoard)
+	mux.HandleFunc("GET /retrospectives/{id}/fragment", handler.boardFragment)
 	mux.HandleFunc("POST /retrospectives/{id}/cards", handler.addRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/edit", handler.editRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/delete", handler.deleteRetroCard)
-	mux.Handle("GET /retrospectives/{id}/events", events)
-	events.SetSessionAuthorizer(handler.authorizeSSE)
+	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
 	return mux, nil
 }
 

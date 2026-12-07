@@ -41,22 +41,51 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if initialBoard.Code != http.StatusOK || !strings.Contains(initialBoard.Body.String(), "Карточек собрано: 0") {
 		t.Fatalf("initial board = %d: %s", initialBoard.Code, initialBoard.Body.String())
 	}
+	fragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
+	if fragment.Code != http.StatusOK || strings.Contains(strings.ToLower(fragment.Body.String()), "<form") {
+		t.Fatalf("board fragment must be served separately without forms: %d %s", fragment.Code, fragment.Body.String())
+	}
 	body := "Скрытый текст обратной связи"
 	cardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {body}}
 	added := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), []*http.Cookie{participantCookie})
-	if added.Code != http.StatusOK || !strings.Contains(added.Body.String(), body) {
+	if added.Code != http.StatusSeeOther {
 		t.Fatalf("add card response = %d: %s", added.Code, added.Body.String())
 	}
-	tokenMatch := regexp.MustCompile(`data-edit-token="([A-Za-z0-9_-]+)"`).FindStringSubmatch(added.Body.String())
-	if len(tokenMatch) != 2 {
-		t.Fatalf("card edit token was not rendered in the author's response: %s", added.Body.String())
+	cardCookie := findCookie(t, added, "kudoretro_cards_"+retroID)
+	if !cardCookie.HttpOnly || cardCookie.Path != boardPath {
+		t.Fatalf("card cookie attributes = %#v", cardCookie)
 	}
-	editToken := tokenMatch[1]
+	ownCookies := []*http.Cookie{participantCookie, cardCookie}
+	ownerBoard := serve(t, h.handler, http.MethodGet, boardPath, "", ownCookies)
+	if strings.Contains(ownerBoard.Body.String(), cardCookie.Value) || !strings.Contains(ownerBoard.Body.String(), body) || strings.Contains(strings.ToLower(ownerBoard.Body.String()), "сохраните его") {
+		t.Fatalf("owner did not receive own-card controls or leaked token UI: %s", ownerBoard.Body.String())
+	}
 	secondBody := "Ещё один скрытый текст"
 	secondCardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {secondBody}}
-	if response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", secondCardForm.Encode(), []*http.Cookie{participantCookie}); response.Code != http.StatusOK {
-		t.Fatalf("add second card response = %d: %s", response.Code, response.Body.String())
+	secondAdded := serve(t, h.handler, http.MethodPost, boardPath+"/cards", secondCardForm.Encode(), ownCookies)
+	if secondAdded.Code != http.StatusSeeOther {
+		t.Fatalf("add second card response = %d: %s", secondAdded.Code, secondAdded.Body.String())
 	}
+	cardCookie = findCookie(t, secondAdded, "kudoretro_cards_"+retroID)
+	ownCookies = []*http.Cookie{participantCookie, cardCookie}
+	thirdCardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {"Карточка для удаления"}}
+	thirdAdded := serve(t, h.handler, http.MethodPost, boardPath+"/cards", thirdCardForm.Encode(), ownCookies)
+	if thirdAdded.Code != http.StatusSeeOther {
+		t.Fatalf("add third card response = %d", thirdAdded.Code)
+	}
+	cardCookie = findCookie(t, thirdAdded, "kudoretro_cards_"+retroID)
+	ownCookies = []*http.Cookie{participantCookie, cardCookie}
+	var thirdID string
+	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id=? AND body=?`, retroID, "Карточка для удаления").Scan(&thirdID); err != nil {
+		t.Fatal(err)
+	}
+	deleted := serve(t, h.handler, http.MethodPost, boardPath+"/cards/"+thirdID+"/delete", url.Values{"csrf": {participantCSRF}}.Encode(), ownCookies)
+	if deleted.Code != http.StatusSeeOther {
+		t.Fatalf("delete card response = %d: %s", deleted.Code, deleted.Body.String())
+	}
+	cardCookie = findCookie(t, deleted, "kudoretro_cards_"+retroID)
+	ownCookies = []*http.Cookie{participantCookie, cardCookie}
+	editToken := strings.Split(cardCookie.Value, ",")[0]
 	digest := sha256.Sum256([]byte(editToken))
 	var storedHash string
 	if err := h.db.QueryRow(`SELECT edit_token_hash FROM cards WHERE retro_id = ? AND body = ?`, retroID, body).Scan(&storedHash); err != nil {
@@ -73,12 +102,8 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id = ? AND body = ?`, retroID, body).Scan(&cardID); err != nil {
 		t.Fatalf("read card ID: %v", err)
 	}
-	editForm := url.Values{"csrf": {participantCSRF}, "edit_token": {editToken}, "body": {"Обновлённый текст"}}
-	wrongTokenForm := url.Values{"csrf": {participantCSRF}, "edit_token": {"wrong-token"}, "body": {"Несанкционированное изменение"}}
-	if response := serve(t, h.handler, http.MethodPost, boardPath+"/cards/"+cardID+"/edit", wrongTokenForm.Encode(), []*http.Cookie{participantCookie}); response.Code != http.StatusNotFound {
-		t.Errorf("edit with wrong token status = %d, want 404", response.Code)
-	}
-	if response := serve(t, h.handler, http.MethodPost, boardPath+"/cards/"+cardID+"/edit", editForm.Encode(), []*http.Cookie{participantCookie}); response.Code != http.StatusOK {
+	editForm := url.Values{"csrf": {participantCSRF}, "body": {"Обновлённый текст"}}
+	if response := serve(t, h.handler, http.MethodPost, boardPath+"/cards/"+cardID+"/edit", editForm.Encode(), ownCookies); response.Code != http.StatusSeeOther {
 		t.Fatalf("edit with valid token response = %d: %s", response.Code, response.Body.String())
 	}
 	revealForm := url.Values{"csrf": {adminCSRF}}
@@ -102,8 +127,37 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if !strings.Contains(visibleBoard.Body.String(), secondBody) {
 		t.Error("revealed board is missing the second card")
 	}
-	if response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), []*http.Cookie{participantCookie}); response.Code != http.StatusNotFound {
+	if response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), ownCookies); response.Code != http.StatusNotFound {
 		t.Errorf("card submission after reveal status = %d, want 404", response.Code)
+	}
+}
+
+func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	member, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	form := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Facilitator"}, "facilitator_member_id": {string(h.member.ID)}}
+	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", form.Encode(), []*http.Cookie{admin})
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("create status %d", created.Code)
+	}
+	id := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+	facilitator, facilitatorCSRF := participantSession(t, h, h.team.ID, h.member.ID)
+	ordinary, ordinaryCSRF := participantSession(t, h, h.team.ID, member.ID)
+	facilitatorBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{facilitator})
+	ordinaryBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{ordinary})
+	if !strings.Contains(facilitatorBoard.Body.String(), "Завершить сбор") || strings.Contains(ordinaryBoard.Body.String(), "Завершить сбор") {
+		t.Fatal("phase button visibility does not match facilitator permissions")
+	}
+	path := "/admin/retrospectives/" + id + "/reveal"
+	if res := serve(t, h.handler, http.MethodPost, path, url.Values{"csrf": {ordinaryCSRF}}.Encode(), []*http.Cookie{ordinary}); res.Code != http.StatusForbidden {
+		t.Fatalf("ordinary participant reveal status %d, want 403", res.Code)
+	}
+	if res := serve(t, h.handler, http.MethodPost, path, url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitator}); res.Code != http.StatusSeeOther {
+		t.Fatalf("facilitator reveal status %d: %s", res.Code, res.Body.String())
 	}
 }
 

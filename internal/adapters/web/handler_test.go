@@ -457,7 +457,7 @@ func newHarnessWithLogger(t *testing.T, mailer app.LoginMailer, logger *slog.Log
 			t.Errorf("shutdown login service: %v", err)
 		}
 	})
-	events := sseadapter.NewHub()
+	events := sseadapter.NewHub(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
