@@ -78,6 +78,16 @@ type archiveConfirmPageData struct {
 	CSRF     string
 }
 
+type memberFormPageData struct {
+	TeamName    string
+	Member      app.Member
+	DisplayName string
+	Email       string
+	CSRF        string
+	Restore     bool
+	Messages    []string
+}
+
 type loginPageData struct {
 	Language     string
 	Title        string
@@ -237,6 +247,10 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("GET /admin/members", handler.adminRoster)
 	mux.HandleFunc("GET /admin/members/new", handler.newMemberPage)
 	mux.HandleFunc("POST /admin/members", handler.addMembers)
+	mux.HandleFunc("GET /admin/members/{id}/edit", handler.editMemberPage)
+	mux.HandleFunc("POST /admin/members/{id}/edit", handler.updateMember)
+	mux.HandleFunc("GET /admin/members/{id}/restore", handler.restoreMemberPage)
+	mux.HandleFunc("POST /admin/members/{id}/restore", handler.restoreMember)
 	mux.HandleFunc("POST /admin/members/{id}/login-link", handler.manualLoginLink)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
 	mux.HandleFunc("GET /admin/members/{id}/archive/confirm", handler.confirmArchiveMemberPage)
@@ -331,6 +345,97 @@ func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.renderAdmin(w, r, sess, adminPageData{NewMember: true})
+}
+
+func (h *Handler) editMemberPage(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	member, ok := h.rosterMember(w, r, sess, false)
+	if ok {
+		h.render(r.Context(), w, "member_form.html", memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: member.DisplayName, Email: member.Email, CSRF: sess.CSRF})
+	}
+}
+
+func (h *Handler) restoreMemberPage(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	member, ok := h.rosterMember(w, r, sess, true)
+	if ok {
+		h.render(r.Context(), w, "member_form.html", memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: member.DisplayName, CSRF: sess.CSRF, Restore: true})
+	}
+}
+
+func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeAdminPost(w, r)
+	if !ok {
+		return
+	}
+	h.saveMemberDetails(w, r, sess, false)
+}
+
+func (h *Handler) restoreMember(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeAdminPost(w, r)
+	if !ok {
+		return
+	}
+	h.saveMemberDetails(w, r, sess, true)
+}
+
+func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess session, archived bool) (app.Member, bool) {
+	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
+	if err != nil {
+		h.internalError(w, r, "Failed to load team member", err)
+		return app.Member{}, false
+	}
+	memberID := domain.ID(r.PathValue("id"))
+	for _, member := range members {
+		if member.ID == memberID && (member.ArchivedAt != nil) == archived {
+			return member, true
+		}
+	}
+	http.NotFound(w, r)
+	return app.Member{}, false
+}
+
+func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess session, restore bool) {
+	member, ok := h.rosterMember(w, r, sess, restore)
+	if !ok {
+		return
+	}
+	data := memberFormPageData{
+		TeamName: sess.TeamName, Member: member, DisplayName: r.FormValue("display_name"),
+		Email: r.FormValue("email"), CSRF: sess.CSRF, Restore: restore,
+	}
+	var err error
+	if restore {
+		err = h.teams.RestoreMember(r.Context(), sess.TeamID, member.ID, data.DisplayName, data.Email)
+	} else {
+		err = h.teams.UpdateMember(r.Context(), sess.TeamID, member.ID, data.DisplayName, data.Email)
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, app.ErrDuplicateEmail):
+			data.Messages = []string{"Этот email уже используется в команде"}
+			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
+		case errors.Is(err, app.ErrInvalidMemberDetails):
+			data.Messages = []string{"Проверьте имя и email"}
+			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
+		case errors.Is(err, app.ErrNotFound):
+			http.NotFound(w, r)
+		default:
+			h.internalError(w, r, "Failed to save team member", err)
+		}
+		return
+	}
+	message := "Изменения участника сохранены"
+	if restore {
+		message = "Участник восстановлен"
+	}
+	h.renderAdminStatus(w, r, sess, message, http.StatusOK)
 }
 
 func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
@@ -656,6 +761,15 @@ func makePageView(name string, data any, status int) pageView {
 	case archiveConfirmPageData:
 		view.Title, view.TeamName, view.Role, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, "admin", page.CSRF
 		view.UserName, view.ActiveNav = "Администратор", "members"
+	case memberFormPageData:
+		view.Title, view.TeamName, view.Role, view.CSRF = "Изменить участника · KudoRetro", page.TeamName, "admin", page.CSRF
+		view.UserName, view.ActiveNav = "Администратор", "members"
+		if page.Restore {
+			view.Title = "Восстановить участника · KudoRetro"
+		}
+		for _, message := range page.Messages {
+			addMessage(message, true)
+		}
 	case map[string]string:
 		switch name {
 		case "admin_login.html":
@@ -679,6 +793,11 @@ func makePageView(name string, data any, status int) pageView {
 	}
 	if name == "archive_confirm.html" {
 		view.Language = "ru"
+	}
+	if name == "member_form.html" && status >= http.StatusBadRequest {
+		for i := range view.Messages {
+			view.Messages[i].Kind, view.Messages[i].Role = "error", "alert"
+		}
 	}
 	if name == "admin.html" && status >= http.StatusBadRequest {
 		for i := range view.Messages {

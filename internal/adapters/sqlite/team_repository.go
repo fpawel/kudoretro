@@ -125,13 +125,73 @@ func (r *TeamRepository) CreateMember(ctx context.Context, member app.Member) er
 		SELECT ?, ?, ?, ?, COALESCE(MAX(position), -1) + 1 FROM team_members WHERE team_id = ?`,
 		member.ID, member.TeamID, member.DisplayName, member.Email, member.TeamID)
 	if err != nil {
-		var sqliteErr *modernsqlite.Error
-		if errors.As(err, &sqliteErr) && sqliteErr.Code() == 2067 {
+		if isDuplicateMemberEmail(err) {
 			return app.ErrDuplicateEmail
 		}
 		return fmt.Errorf("insert team member: %w", err)
 	}
 	return nil
+}
+
+func (r *TeamRepository) UpdateMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin member update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var currentEmail string
+	err = tx.QueryRowContext(ctx, `SELECT email FROM team_members WHERE team_id = ? AND id = ? AND archived_at IS NULL`, teamID, memberID).Scan(&currentEmail)
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load member before update: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE team_members SET display_name = ?, email = ?
+		WHERE team_id = ? AND id = ? AND archived_at IS NULL`, displayName, email, teamID, memberID)
+	if isDuplicateMemberEmail(err) {
+		return app.ErrDuplicateEmail
+	}
+	if err := requireOneRow(result, err); err != nil {
+		return err
+	}
+	if currentEmail != email {
+		if _, err := tx.ExecContext(ctx, `UPDATE login_tokens SET used_at = ? WHERE member_id = ? AND used_at IS NULL`, formatTime(time.Now().UTC()), memberID); err != nil {
+			return fmt.Errorf("invalidate member login tokens after email change: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit member update: %w", err)
+	}
+	return nil
+}
+
+func (r *TeamRepository) RestoreMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin member restore: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `UPDATE team_members SET display_name = ?, email = ?, archived_at = NULL
+		WHERE team_id = ? AND id = ? AND archived_at IS NOT NULL`, displayName, email, teamID, memberID)
+	if isDuplicateMemberEmail(err) {
+		return app.ErrDuplicateEmail
+	}
+	if err := requireOneRow(result, err); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE login_tokens SET used_at = ? WHERE member_id = ? AND used_at IS NULL`, formatTime(time.Now().UTC()), memberID); err != nil {
+		return fmt.Errorf("invalidate restored member login tokens: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit member restore: %w", err)
+	}
+	return nil
+}
+
+func isDuplicateMemberEmail(err error) bool {
+	var sqliteErr *modernsqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code() == 2067
 }
 
 func (r *TeamRepository) ArchiveMember(ctx context.Context, teamID, memberID domain.ID, archivedAt time.Time) error {

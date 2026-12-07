@@ -423,6 +423,95 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	}
 }
 
+func TestAdminCanEditMembersAndEmailChangeInvalidatesLoginLinks(t *testing.T) {
+	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 2)}
+	h := newHarness(t, mailer)
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	if response := requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en"); response.Code != http.StatusOK {
+		t.Fatalf("request login link: %d %s", response.Code, response.Body.String())
+	}
+	calls := mailer.waitCalls(t, 1)
+	token := tokenFromLink(t, calls[0].Link)
+	editPage := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/edit", "", []*http.Cookie{admin})
+	if editPage.Code != http.StatusOK || !strings.Contains(editPage.Body.String(), `value="alice@example.com"`) {
+		t.Fatalf("member edit page = %d: %s", editPage.Code, editPage.Body.String())
+	}
+	form := url.Values{
+		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Updated"}, "email": {" ALICE.NEW@EXAMPLE.COM "},
+	}
+	updated := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", form.Encode(), []*http.Cookie{admin})
+	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), "Изменения участника сохранены") {
+		t.Fatalf("update member = %d: %s", updated.Code, updated.Body.String())
+	}
+	var name, email string
+	if err := h.db.QueryRow(`SELECT display_name, email FROM team_members WHERE id=?`, h.member.ID).Scan(&name, &email); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Alice Updated" || email != "alice.new@example.com" {
+		t.Fatalf("updated member = %q <%q>", name, email)
+	}
+	if response := postLoginConsume(t, h.handler, token); response.Code != http.StatusNotFound {
+		t.Fatalf("old email login token status = %d, want 404", response.Code)
+	}
+	duplicate := url.Values{
+		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Updated"}, "email": {"alice.new@example.com"},
+	}
+	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", duplicate.Encode(), []*http.Cookie{admin}); response.Code != http.StatusOK {
+		t.Fatalf("saving unchanged normalized email status = %d, want 200", response.Code)
+	}
+	conflict := url.Values{
+		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Updated"}, "email": {bob.Email},
+	}
+	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", conflict.Encode(), []*http.Cookie{admin}); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "Этот email уже используется") {
+		t.Fatalf("duplicate email update = %d: %s", response.Code, response.Body.String())
+	}
+}
+
+func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	if err := h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID); err != nil {
+		t.Fatal(err)
+	}
+	page := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/restore", "", []*http.Cookie{admin})
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Восстановить участника") {
+		t.Fatalf("restore page = %d: %s", page.Code, page.Body.String())
+	}
+	roster := serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{admin})
+	if !strings.Contains(roster.Body.String(), `href="/admin/members/`+string(h.member.ID)+`/restore"`) {
+		t.Fatal("archived roster row does not offer a restore action")
+	}
+	conflict := url.Values{
+		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Restored"}, "email": {bob.Email},
+	}
+	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/restore", conflict.Encode(), []*http.Cookie{admin}); response.Code != http.StatusConflict {
+		t.Fatalf("restore with duplicate email = %d: %s", response.Code, response.Body.String())
+	}
+	form := url.Values{
+		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Restored"}, "email": {" ALICE.RESTORED@EXAMPLE.COM "},
+	}
+	response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/restore", form.Encode(), []*http.Cookie{admin})
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Участник восстановлен") {
+		t.Fatalf("restore member = %d: %s", response.Code, response.Body.String())
+	}
+	var name, email string
+	var archived sql.NullString
+	if err := h.db.QueryRow(`SELECT display_name, email, archived_at FROM team_members WHERE id=?`, h.member.ID).Scan(&name, &email, &archived); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Alice Restored" || email != "alice.restored@example.com" || archived.Valid {
+		t.Fatalf("restored member = %q <%q>, archived_at=%v", name, email, archived)
+	}
+}
+
 func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
