@@ -25,10 +25,10 @@ type RetroRepository interface {
 	UpdateOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, []string, string) (string, error)
 	DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, []string) (domain.ID, string, error)
 	RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error
-	CreateKudos(context.Context, domain.ID, string, domain.Kudos) error
+	CreateKudos(context.Context, domain.ID, string, string, domain.Kudos) error
 	ListOwnedKudos(context.Context, domain.ID, domain.ID, []string) ([]domain.Kudos, error)
-	UpdateOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, []string, string, string) (string, error)
-	DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, []string) (domain.ID, string, error)
+	UpdateOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, []string, func(domain.ID) string, string, string) (string, error)
+	DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, []string, func(domain.ID) string) (domain.ID, string, error)
 	QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error)
 }
 
@@ -40,12 +40,12 @@ type RetroService struct {
 	repository RetroRepository
 	teams      *TeamService
 	events     BoardEventPublisher
-	quotaKey   []byte
+	cookieKey  []byte
 	rateLimit  *creationRateLimiter
 }
 
 func NewRetroService(repository RetroRepository, teams *TeamService, events BoardEventPublisher, cookieSecret string, now func() time.Time) *RetroService {
-	return &RetroService{repository: repository, teams: teams, events: events, quotaKey: []byte(cookieSecret), rateLimit: newCreationRateLimiter(now)}
+	return &RetroService{repository: repository, teams: teams, events: events, cookieKey: []byte(cookieSecret), rateLimit: newCreationRateLimiter(now)}
 }
 
 func (s *RetroService) Create(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID) (domain.Retrospective, error) {
@@ -156,7 +156,7 @@ func (s *RetroService) AddKudos(ctx context.Context, memberID, retroID, columnID
 	}()
 	token := randomToken()
 	kudos := domain.Kudos{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, RecipientMemberID: recipientID, Message: message, EditTokenHash: hashEditToken(token)}
-	if err := s.repository.CreateKudos(ctx, memberID, s.quotaOwnerKey(retroID, memberID), kudos); err != nil {
+	if err := s.repository.CreateKudos(ctx, memberID, s.quotaOwnerKey(retroID, memberID), s.kudosPairKey(retroID, memberID, recipientID), kudos); err != nil {
 		return domain.Kudos{}, "", fmt.Errorf("create kudos: %w", err)
 	}
 	commitRate(true)
@@ -175,7 +175,8 @@ func (s *RetroService) UpdateOwnedKudos(ctx context.Context, memberID, retroID, 
 	if message == "" || utf8.RuneCountInString(message) > 500 || memberID == recipientID {
 		return "", ErrNotFound
 	}
-	matchedHash, err := s.repository.UpdateOwnedKudos(ctx, memberID, retroID, kudosID, tokenHashes(tokens), string(recipientID), message)
+	keyForRecipient := func(id domain.ID) string { return s.kudosPairKey(retroID, memberID, id) }
+	matchedHash, err := s.repository.UpdateOwnedKudos(ctx, memberID, retroID, kudosID, tokenHashes(tokens), keyForRecipient, string(recipientID), message)
 	if err != nil {
 		return "", err
 	}
@@ -184,7 +185,8 @@ func (s *RetroService) UpdateOwnedKudos(ctx context.Context, memberID, retroID, 
 }
 
 func (s *RetroService) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, tokens []string) (string, error) {
-	_, matchedHash, err := s.repository.DeleteOwnedKudos(ctx, memberID, retroID, kudosID, s.quotaOwnerKey(retroID, memberID), tokenHashes(tokens))
+	keyForRecipient := func(id domain.ID) string { return s.kudosPairKey(retroID, memberID, id) }
+	_, matchedHash, err := s.repository.DeleteOwnedKudos(ctx, memberID, retroID, kudosID, s.quotaOwnerKey(retroID, memberID), tokenHashes(tokens), keyForRecipient)
 	if err != nil {
 		return "", err
 	}
@@ -206,8 +208,16 @@ func (s *RetroService) QuotaUsage(ctx context.Context, retroID, memberID domain.
 }
 
 func (s *RetroService) quotaOwnerKey(retroID, memberID domain.ID) string {
-	mac := hmac.New(sha256.New, s.quotaKey)
-	_, _ = mac.Write([]byte("quota|" + string(retroID) + "|" + string(memberID)))
+	return s.hmacKey("quota|" + string(retroID) + "|" + string(memberID))
+}
+
+func (s *RetroService) kudosPairKey(retroID, senderID, recipientID domain.ID) string {
+	return s.hmacKey("kudos-pair|" + string(retroID) + "|" + string(senderID) + "|" + string(recipientID))
+}
+
+func (s *RetroService) hmacKey(value string) string {
+	mac := hmac.New(sha256.New, s.cookieKey)
+	_, _ = mac.Write([]byte(value))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 

@@ -403,6 +403,10 @@ input[readonly] {
   gap: 0.4rem;
 }
 
+.owned-item-actions {
+  align-items: flex-start;
+}
+
 .owned-item-actions form,
 .owned-edit form {
   margin: 0;
@@ -410,6 +414,7 @@ input[readonly] {
 
 .owned-edit {
   position: relative;
+  margin: 0;
 }
 
 .owned-edit > summary,
@@ -423,9 +428,19 @@ input[readonly] {
   border: 1px solid var(--pico-muted-border-color);
   border-radius: var(--pico-border-radius);
   background: transparent;
-  color: var(--pico-color);
+  color: var(--pico-muted-color);
   cursor: pointer;
   list-style: none;
+}
+
+.owned-edit > summary:hover,
+.owned-icon-button:hover {
+  border-color: var(--pico-muted-border-color);
+  background-color: var(--pico-muted-border-color);
+}
+
+.owned-delete:hover {
+  color: var(--pico-del-color);
 }
 
 .owned-edit > summary::-webkit-details-marker {
