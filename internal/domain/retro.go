@@ -34,12 +34,17 @@ type RetroColumn struct {
 }
 
 type Card struct {
-	ID            ID
-	RetroID       ID
-	ColumnID      ID
-	Body          string
-	EditTokenHash string
-	Position      *int
+	ID       ID
+	RetroID  ID
+	ColumnID ID
+	Body     string
+	OwnerTag string
+	Position *int
+}
+
+type EntryOwnerTag struct {
+	ID       ID
+	OwnerTag string
 }
 
 type Kudos struct {
@@ -50,7 +55,7 @@ type Kudos struct {
 	RecipientName     string
 	RecipientColor    string
 	Message           string
-	EditTokenHash     string
+	OwnerTag          string
 	Position          int
 }
 

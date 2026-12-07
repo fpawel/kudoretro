@@ -62,7 +62,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 		t.Fatalf("insert archived member without a login token: %v", err)
 	}
 
-	if _, err := db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, edit_token_hash) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-b", "text", "token"); err == nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, owner_tag) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-b", "text", "token"); err == nil {
 		t.Fatal("insert card with a column from another retro succeeded")
 	}
 
@@ -70,7 +70,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 		t.Fatal("insert vote without a target succeeded")
 	}
 
-	if _, err := db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, edit_token_hash) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-a", "text", "token"); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, owner_tag) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-a", "text", "token"); err != nil {
 		t.Fatalf("insert card: %v", err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO votes (id, team_id, retro_id, voter_member_id, card_id) VALUES (?, ?, ?, ?, ?)`, "vote-a", "team-a", "retro-team-a", "member-team-a", "card-a"); err != nil {

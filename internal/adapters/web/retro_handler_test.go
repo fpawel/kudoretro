@@ -23,24 +23,22 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
-func editCookieName(retroID string, memberID domain.ID) string {
+func ownerTagForTest(retroID string, memberID, entryID domain.ID) string {
 	mac := hmac.New(sha256.New, []byte(testCookieSecret))
-	_, _ = mac.Write([]byte("edit-cookie|" + retroID + "|" + string(memberID)))
-	suffix := hex.EncodeToString(mac.Sum(nil))[:16]
-	return "kudoretro_cards_" + retroID + "_" + suffix
+	_, _ = mac.Write([]byte("owner-tag|" + retroID + "|" + string(memberID) + "|" + string(entryID)))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func updateCookie(jar []*http.Cookie, cookie *http.Cookie) []*http.Cookie {
-	updated := make([]*http.Cookie, 0, len(jar)+1)
-	for _, current := range jar {
-		if current.Name != cookie.Name {
-			updated = append(updated, current)
+func assertNoEditTokenCookie(t *testing.T, response *httptest.ResponseRecorder) {
+	t.Helper()
+	for _, cookie := range response.Result().Cookies() {
+		if strings.HasPrefix(cookie.Name, "kudoretro_cards_") {
+			t.Errorf("response set obsolete edit-token cookie %q", cookie.Name)
 		}
 	}
-	return append(updated, cookie)
 }
 
-func TestEditCookiesAreBoundToParticipant(t *testing.T) {
+func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
 	if err != nil {
@@ -52,7 +50,7 @@ func TestEditCookiesAreBoundToParticipant(t *testing.T) {
 	}
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
-		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Edit token isolation"}, "facilitator_member_id": {string(h.member.ID)},
+		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Owner tag isolation"}, "facilitator_member_id": {string(h.member.ID)},
 	}.Encode(), []*http.Cookie{admin})
 	if created.Code != http.StatusSeeOther {
 		t.Fatalf("create retro: %d %s", created.Code, created.Body.String())
@@ -68,43 +66,48 @@ func TestEditCookiesAreBoundToParticipant(t *testing.T) {
 	}
 	aliceSession, aliceCSRF := participantSession(t, h, h.team.ID, h.member.ID)
 	bobSession, bobCSRF := participantSession(t, h, h.team.ID, bob.ID)
+	aliceBrowserA := []*http.Cookie{aliceSession}
 	aliceCard := serve(t, h.handler, http.MethodPost, path+"/cards", url.Values{
 		"csrf": {aliceCSRF}, "column_id": {cardColumn}, "body": {"Alice private card"},
-	}.Encode(), []*http.Cookie{aliceSession})
+	}.Encode(), aliceBrowserA)
 	if aliceCard.Code != http.StatusSeeOther {
 		t.Fatalf("Alice creates card: %d %s", aliceCard.Code, aliceCard.Body.String())
 	}
-	aliceTokenCookie := findCookie(t, aliceCard, editCookieName(retroID, h.member.ID))
-	legacyCookie := &http.Cookie{Name: "kudoretro_cards_" + retroID, Value: aliceTokenCookie.Value, Path: path}
+	assertNoEditTokenCookie(t, aliceCard)
 	h.advance(app.CreationInterval)
 	aliceKudos := serve(t, h.handler, http.MethodPost, path+"/kudos", url.Values{
 		"csrf": {aliceCSRF}, "column_id": {kudosColumn}, "recipient_member_id": {string(bob.ID)}, "message": {"Alice private kudos"},
-	}.Encode(), []*http.Cookie{aliceSession, aliceTokenCookie, legacyCookie})
+	}.Encode(), aliceBrowserA)
 	if aliceKudos.Code != http.StatusSeeOther {
 		t.Fatalf("Alice creates kudos: %d %s", aliceKudos.Code, aliceKudos.Body.String())
 	}
-	aliceTokenCookie = findCookie(t, aliceKudos, editCookieName(retroID, h.member.ID))
-	var aliceCardID, aliceKudosID string
-	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id=? AND body='Alice private card'`, retroID).Scan(&aliceCardID); err != nil {
+	assertNoEditTokenCookie(t, aliceKudos)
+	var aliceCardID, aliceCardOwnerTag, aliceKudosID, aliceKudosOwnerTag string
+	if err := h.db.QueryRow(`SELECT id, owner_tag FROM cards WHERE retro_id=? AND body='Alice private card'`, retroID).Scan(&aliceCardID, &aliceCardOwnerTag); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.db.QueryRow(`SELECT id FROM kudos WHERE retro_id=? AND message='Alice private kudos'`, retroID).Scan(&aliceKudosID); err != nil {
+	if err := h.db.QueryRow(`SELECT id, owner_tag FROM kudos WHERE retro_id=? AND message='Alice private kudos'`, retroID).Scan(&aliceKudosID, &aliceKudosOwnerTag); err != nil {
 		t.Fatal(err)
 	}
-	adminBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
-	if strings.Contains(adminBoard.Body.String(), "Alice private card") || strings.Contains(adminBoard.Body.String(), "Alice private kudos") {
-		t.Fatal("admin without a participant session can see participant-owned entries")
+	if aliceCardOwnerTag != ownerTagForTest(retroID, h.member.ID, domain.ID(aliceCardID)) || aliceKudosOwnerTag != ownerTagForTest(retroID, h.member.ID, domain.ID(aliceKudosID)) {
+		t.Fatal("entry owner tags do not match the HMAC over retro, member, and entry IDs")
+	}
+	if aliceCardOwnerTag == aliceKudosOwnerTag {
+		t.Fatal("different entries by the same participant have linked owner tags")
 	}
 
-	aliceName := editCookieName(retroID, h.member.ID)
-	bobName := editCookieName(retroID, bob.ID)
-	if aliceName == bobName || len(strings.TrimPrefix(aliceName, "kudoretro_cards_"+retroID+"_")) != 16 {
-		t.Fatalf("edit cookie names are not participant-bound: %q, %q", aliceName, bobName)
+	// A second browser for Alice carries the same signed member session and no entry token cookie.
+	aliceBrowserB := []*http.Cookie{aliceSession}
+	aliceBoard := serve(t, h.handler, http.MethodGet, path, "", aliceBrowserB)
+	if !strings.Contains(aliceBoard.Body.String(), "Alice private card") || !strings.Contains(aliceBoard.Body.String(), "Alice private kudos") {
+		t.Fatal("Alice cannot see her entries from another browser")
 	}
-	bobJar := []*http.Cookie{bobSession, aliceTokenCookie, legacyCookie}
+
+	legacyCookie := &http.Cookie{Name: "kudoretro_cards_" + retroID, Value: aliceCardOwnerTag + "," + aliceKudosOwnerTag, Path: path}
+	bobJar := []*http.Cookie{bobSession, legacyCookie}
 	bobBoard := serve(t, h.handler, http.MethodGet, path, "", bobJar)
 	if strings.Contains(bobBoard.Body.String(), "Alice private card") || strings.Contains(bobBoard.Body.String(), "Alice private kudos") {
-		t.Fatal("Bob can see Alice's private entries")
+		t.Fatal("Bob can see Alice's entries from the same browser jar")
 	}
 	for _, test := range []struct {
 		endpoint string
@@ -120,50 +123,45 @@ func TestEditCookiesAreBoundToParticipant(t *testing.T) {
 			t.Errorf("Bob action against Alice entry %s status = %d, want 404", test.endpoint, response.Code)
 		}
 	}
-	var bobTokenCookie *http.Cookie
-	if response := serve(t, h.handler, http.MethodPost, path+"/cards", url.Values{
+	bobCard := serve(t, h.handler, http.MethodPost, path+"/cards", url.Values{
 		"csrf": {bobCSRF}, "column_id": {cardColumn}, "body": {"Bob private card"},
-	}.Encode(), bobJar); response.Code != http.StatusSeeOther {
-		t.Fatalf("Bob creates own card: %d %s", response.Code, response.Body.String())
-	} else {
-		bobTokenCookie = findCookie(t, response, bobName)
-		bobJar = append(bobJar, bobTokenCookie)
+	}.Encode(), bobJar)
+	if bobCard.Code != http.StatusSeeOther {
+		t.Fatalf("Bob creates own card: %d %s", bobCard.Code, bobCard.Body.String())
 	}
 	h.advance(app.CreationInterval)
-	if response := serve(t, h.handler, http.MethodPost, path+"/kudos", url.Values{
+	bobKudos := serve(t, h.handler, http.MethodPost, path+"/kudos", url.Values{
 		"csrf": {bobCSRF}, "column_id": {kudosColumn}, "recipient_member_id": {string(carol.ID)}, "message": {"Bob private kudos"},
-	}.Encode(), bobJar); response.Code != http.StatusSeeOther {
-		t.Fatalf("Bob creates own kudos: %d %s", response.Code, response.Body.String())
-	} else {
-		bobTokenCookie = findCookie(t, response, bobName)
-		bobJar = updateCookie(bobJar, bobTokenCookie)
+	}.Encode(), bobJar)
+	if bobKudos.Code != http.StatusSeeOther {
+		t.Fatalf("Bob creates own kudos: %d %s", bobKudos.Code, bobKudos.Body.String())
 	}
-	var bobCardID, bobKudosID string
-	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id=? AND body='Bob private card'`, retroID).Scan(&bobCardID); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.db.QueryRow(`SELECT id FROM kudos WHERE retro_id=? AND message='Bob private kudos'`, retroID).Scan(&bobKudosID); err != nil {
-		t.Fatal(err)
-	}
+	assertNoEditTokenCookie(t, bobCard)
+	assertNoEditTokenCookie(t, bobKudos)
 	bobBoard = serve(t, h.handler, http.MethodGet, path, "", bobJar)
 	if !strings.Contains(bobBoard.Body.String(), "Bob private card") || !strings.Contains(bobBoard.Body.String(), "Bob private kudos") || strings.Contains(bobBoard.Body.String(), "Alice private card") || strings.Contains(bobBoard.Body.String(), "Alice private kudos") {
 		t.Fatal("Bob cannot see only his own records")
 	}
-	h.advance(app.CreationInterval)
-	if response := serve(t, h.handler, http.MethodPost, path+"/cards/"+bobCardID+"/edit", url.Values{
-		"csrf": {bobCSRF}, "body": {"Bob edited card"},
-	}.Encode(), bobJar); response.Code != http.StatusSeeOther {
-		t.Fatalf("Bob edits own card: %d %s", response.Code, response.Body.String())
-	}
-	h.advance(app.CreationInterval)
-	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+bobKudosID+"/edit", url.Values{
-		"csrf": {bobCSRF}, "recipient_member_id": {string(h.member.ID)}, "message": {"Bob edited kudos"},
-	}.Encode(), bobJar); response.Code != http.StatusSeeOther {
-		t.Fatalf("Bob edits own kudos: %d %s", response.Code, response.Body.String())
-	}
-	aliceBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceSession, aliceTokenCookie, bobTokenCookie, legacyCookie})
-	if !strings.Contains(aliceBoard.Body.String(), "Alice private card") || !strings.Contains(aliceBoard.Body.String(), "Alice private kudos") || strings.Contains(aliceBoard.Body.String(), "Bob edited card") || strings.Contains(aliceBoard.Body.String(), "Bob edited kudos") {
+
+	aliceBoard = serve(t, h.handler, http.MethodGet, path, "", aliceBrowserB)
+	if !strings.Contains(aliceBoard.Body.String(), "Alice private card") || !strings.Contains(aliceBoard.Body.String(), "Alice private kudos") || strings.Contains(aliceBoard.Body.String(), "Bob private card") || strings.Contains(aliceBoard.Body.String(), "Bob private kudos") {
 		t.Fatal("Alice did not recover only her own entries after switching back")
+	}
+	if response := serve(t, h.handler, http.MethodPost, path+"/cards/"+aliceCardID+"/edit", url.Values{
+		"csrf": {aliceCSRF}, "body": {"Alice edited card from another browser"},
+	}.Encode(), aliceBrowserB); response.Code != http.StatusSeeOther {
+		t.Fatalf("Alice edits own card from another browser: %d %s", response.Code, response.Body.String())
+	}
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", url.Values{
+		"csrf": {aliceCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Alice edited kudos from another browser"},
+	}.Encode(), aliceBrowserB); response.Code != http.StatusSeeOther {
+		t.Fatalf("Alice edits own kudos from another browser: %d %s", response.Code, response.Body.String())
+	}
+	if response := serve(t, h.handler, http.MethodPost, path+"/cards/"+aliceCardID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), aliceBrowserB); response.Code != http.StatusSeeOther {
+		t.Fatalf("Alice deletes own card from another browser: %d %s", response.Code, response.Body.String())
+	}
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), aliceBrowserB); response.Code != http.StatusSeeOther {
+		t.Fatalf("Alice deletes own kudos from another browser: %d %s", response.Code, response.Body.String())
 	}
 }
 
@@ -230,13 +228,10 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if added.Code != http.StatusSeeOther {
 		t.Fatalf("add card response = %d: %s", added.Code, added.Body.String())
 	}
-	cardCookie := findCookie(t, added, editCookieName(retroID, h.member.ID))
-	if !cardCookie.HttpOnly || cardCookie.Path != boardPath {
-		t.Fatalf("card cookie attributes = %#v", cardCookie)
-	}
-	ownCookies := []*http.Cookie{participantCookie, cardCookie}
+	assertNoEditTokenCookie(t, added)
+	ownCookies := []*http.Cookie{participantCookie}
 	ownerBoard := serve(t, h.handler, http.MethodGet, boardPath, "", ownCookies)
-	if strings.Contains(ownerBoard.Body.String(), cardCookie.Value) || !strings.Contains(ownerBoard.Body.String(), body) || strings.Contains(strings.ToLower(ownerBoard.Body.String()), "сохраните его") {
+	if !strings.Contains(ownerBoard.Body.String(), body) || strings.Contains(strings.ToLower(ownerBoard.Body.String()), "сохраните его") {
 		t.Fatalf("owner did not receive own-card controls or leaked token UI: %s", ownerBoard.Body.String())
 	}
 	for _, expected := range []string{`class="column-owned"`, "Видно только вам", `aria-label="Изменить карточку"`, `aria-label="Удалить карточку"`, `aria-label="Текст карточки"`, `hx-confirm="Удалить карточку?"`} {
@@ -258,16 +253,14 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if secondAdded.Code != http.StatusSeeOther {
 		t.Fatalf("add second card response = %d: %s", secondAdded.Code, secondAdded.Body.String())
 	}
-	cardCookie = findCookie(t, secondAdded, editCookieName(retroID, h.member.ID))
-	ownCookies = []*http.Cookie{participantCookie, cardCookie}
+	assertNoEditTokenCookie(t, secondAdded)
 	h.advance(app.CreationInterval)
 	thirdCardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {"Карточка для удаления"}}
 	thirdAdded := serve(t, h.handler, http.MethodPost, boardPath+"/cards", thirdCardForm.Encode(), ownCookies)
 	if thirdAdded.Code != http.StatusSeeOther {
 		t.Fatalf("add third card response = %d", thirdAdded.Code)
 	}
-	cardCookie = findCookie(t, thirdAdded, editCookieName(retroID, h.member.ID))
-	ownCookies = []*http.Cookie{participantCookie, cardCookie}
+	assertNoEditTokenCookie(t, thirdAdded)
 	var thirdID string
 	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id=? AND body=?`, retroID, "Карточка для удаления").Scan(&thirdID); err != nil {
 		t.Fatal(err)
@@ -276,42 +269,36 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if deleted.Code != http.StatusSeeOther {
 		t.Fatalf("delete card response = %d: %s", deleted.Code, deleted.Body.String())
 	}
-	cardCookie = findCookie(t, deleted, editCookieName(retroID, h.member.ID))
-	ownCookies = []*http.Cookie{participantCookie, cardCookie}
-	editToken := strings.Split(cardCookie.Value, ",")[0]
-	digest := sha256.Sum256([]byte(editToken))
-	var storedHash string
-	if err := h.db.QueryRow(`SELECT edit_token_hash FROM cards WHERE retro_id = ? AND body = ?`, retroID, body).Scan(&storedHash); err != nil {
-		t.Fatalf("read card edit token hash: %v", err)
+	var storedOwnerTag string
+	var cardID string
+	if err := h.db.QueryRow(`SELECT id, owner_tag FROM cards WHERE retro_id = ? AND body = ?`, retroID, body).Scan(&cardID, &storedOwnerTag); err != nil {
+		t.Fatalf("read card owner tag: %v", err)
 	}
-	if storedHash != hex.EncodeToString(digest[:]) {
-		t.Fatal("card edit token was stored without hashing")
+	if storedOwnerTag != ownerTagForTest(retroID, h.member.ID, domain.ID(cardID)) {
+		t.Fatal("card owner tag does not match the HMAC over retro, member, and entry IDs")
 	}
 	otherBoard := serve(t, h.handler, http.MethodGet, boardPath, "", []*http.Cookie{otherCookie})
 	if otherBoard.Code != http.StatusOK || strings.Contains(otherBoard.Body.String(), body) || strings.Contains(otherBoard.Body.String(), secondBody) || !strings.Contains(otherBoard.Body.String(), "2 карточки") {
 		t.Fatalf("blind collection leaked card text or missed its count: %d %s", otherBoard.Code, otherBoard.Body.String())
 	}
-	var cardID string
-	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id = ? AND body = ?`, retroID, body).Scan(&cardID); err != nil {
-		t.Fatalf("read card ID: %v", err)
-	}
 	editForm := url.Values{"csrf": {participantCSRF}, "body": {"Обновлённый текст"}}
 	if response := serve(t, h.handler, http.MethodPost, boardPath+"/cards/"+cardID+"/edit", editForm.Encode(), ownCookies); response.Code != http.StatusSeeOther {
 		t.Fatalf("edit with valid token response = %d: %s", response.Code, response.Body.String())
 	}
-	revealForm := url.Values{"csrf": {participantCSRF}}
-	revealed := serve(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", revealForm.Encode(), ownCookies)
+	revealForm := url.Values{"csrf": {adminCSRF}}
+	revealed := serve(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", revealForm.Encode(), []*http.Cookie{adminCookie})
 	if revealed.Code != http.StatusSeeOther {
 		t.Fatalf("reveal response = %d: %s", revealed.Code, revealed.Body.String())
 	}
-	clearedEditCookie := false
-	for _, cookie := range revealed.Result().Cookies() {
-		if cookie.Name == editCookieName(retroID, h.member.ID) && cookie.MaxAge < 0 {
-			clearedEditCookie = true
+	assertNoEditTokenCookie(t, revealed)
+	for _, query := range []string{
+		`SELECT count(*) FROM cards WHERE retro_id=? AND owner_tag IS NOT NULL`,
+		`SELECT count(*) FROM kudos WHERE retro_id=? AND owner_tag IS NOT NULL`,
+	} {
+		var remaining int
+		if err := h.db.QueryRow(query, retroID).Scan(&remaining); err != nil || remaining != 0 {
+			t.Errorf("reveal left %d owner tags for query %q (err=%v)", remaining, query, err)
 		}
-	}
-	if !clearedEditCookie {
-		t.Fatal("revealing participant's retro did not clear its bound edit cookie")
 	}
 	visibleBoard := serve(t, h.handler, http.MethodGet, boardPath, "", []*http.Cookie{otherCookie})
 	if visibleBoard.Code != http.StatusOK || !strings.Contains(visibleBoard.Body.String(), "Обновлённый текст") || !strings.Contains(visibleBoard.Body.String(), "Группировка") || strings.Contains(visibleBoard.Body.String(), ">grouping<") {
@@ -429,13 +416,8 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	participant, participantCSRF := participantSession(t, h, h.team.ID, h.member.ID)
-	var editCookie *http.Cookie
 	addCard := func(body string) *httptest.ResponseRecorder {
-		cookies := []*http.Cookie{participant}
-		if editCookie != nil {
-			cookies = append(cookies, editCookie)
-		}
-		return serve(t, h.handler, http.MethodPost, path+"/cards", url.Values{"csrf": {participantCSRF}, "column_id": {cardColumn}, "body": {body}}.Encode(), cookies)
+		return serve(t, h.handler, http.MethodPost, path+"/cards", url.Values{"csrf": {participantCSRF}, "column_id": {cardColumn}, "body": {body}}.Encode(), []*http.Cookie{participant})
 	}
 	for i := 1; i <= app.MaxCardsPerMemberPerColumn; i++ {
 		if i > 1 {
@@ -445,7 +427,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 		if response.Code != http.StatusSeeOther {
 			t.Fatalf("create card %d: %d %s", i, response.Code, response.Body.String())
 		}
-		editCookie = findCookie(t, response, editCookieName(retroID, h.member.ID))
+		assertNoEditTokenCookie(t, response)
 	}
 	var ownerKey string
 	var used int
@@ -493,11 +475,10 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id=? LIMIT 1`, retroID).Scan(&cardID); err != nil {
 		t.Fatal(err)
 	}
-	deleted := serve(t, h.handler, http.MethodPost, path+"/cards/"+cardID+"/delete", url.Values{"csrf": {participantCSRF}}.Encode(), []*http.Cookie{participant, editCookie})
+	deleted := serve(t, h.handler, http.MethodPost, path+"/cards/"+cardID+"/delete", url.Values{"csrf": {participantCSRF}}.Encode(), []*http.Cookie{participant})
 	if deleted.Code != http.StatusSeeOther {
 		t.Fatalf("delete card to free quota: %d %s", deleted.Code, deleted.Body.String())
 	}
-	editCookie = findCookie(t, deleted, editCookieName(retroID, h.member.ID))
 	if err := h.db.QueryRow(`SELECT used FROM entry_quota WHERE retro_id=? AND owner_key=? AND column_id=?`, retroID, ownerKey, cardColumn).Scan(&used); err != nil || used != 2 {
 		t.Fatalf("quota after deletion=%d, err=%v", used, err)
 	}
@@ -506,14 +487,10 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	if responseAfterDelete.Code != http.StatusSeeOther {
 		t.Fatalf("card creation after freeing quota = %d: %s", responseAfterDelete.Code, responseAfterDelete.Body.String())
 	}
-	editCookie = findCookie(t, responseAfterDelete, editCookieName(retroID, h.member.ID))
+	assertNoEditTokenCookie(t, responseAfterDelete)
 
 	addKudos := func(recipient domain.ID, message string) *httptest.ResponseRecorder {
-		cookies := []*http.Cookie{participant}
-		if editCookie != nil {
-			cookies = append(cookies, editCookie)
-		}
-		return serve(t, h.handler, http.MethodPost, path+"/kudos", url.Values{"csrf": {participantCSRF}, "column_id": {kudosColumn}, "recipient_member_id": {string(recipient)}, "message": {message}}.Encode(), cookies)
+		return serve(t, h.handler, http.MethodPost, path+"/kudos", url.Values{"csrf": {participantCSRF}, "column_id": {kudosColumn}, "recipient_member_id": {string(recipient)}, "message": {message}}.Encode(), []*http.Cookie{participant})
 	}
 	recipients := []domain.ID{bob.ID, carol.ID, dave.ID}
 	for i := 1; i <= app.MaxKudosPerMember; i++ {
@@ -522,7 +499,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 		if response.Code != http.StatusSeeOther {
 			t.Fatalf("create kudos %d: %d %s", i, response.Code, response.Body.String())
 		}
-		editCookie = findCookie(t, response, editCookieName(retroID, h.member.ID))
+		assertNoEditTokenCookie(t, response)
 	}
 	h.advance(app.CreationInterval)
 	limited = addKudos(eve.ID, "Kudos over personal limit")
@@ -605,7 +582,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if first.Code != http.StatusSeeOther {
 		t.Fatalf("create kudos: %d %s", first.Code, first.Body.String())
 	}
-	aliceEditCookie := findCookie(t, first, editCookieName(retroID, h.member.ID))
+	assertNoEditTokenCookie(t, first)
 	tooSoon := postKudos(aliceCookie, aliceCSRF, bob.ID, "Черновик при ограничении частоты")
 	if tooSoon.Code != http.StatusTooManyRequests || !strings.Contains(tooSoon.Body.String(), "Черновик при ограничении частоты") {
 		t.Fatalf("rapid kudos submission = %d, draft not preserved: %s", tooSoon.Code, tooSoon.Body.String())
@@ -613,23 +590,19 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	h.advance(app.CreationInterval)
 	duplicate := serve(t, h.handler, http.MethodPost, path+"/kudos", url.Values{
 		"csrf": {aliceCSRF}, "column_id": {kudosColumn}, "recipient_member_id": {string(bob.ID)}, "message": {"Повторный kudos тому же человеку"},
-	}.Encode(), []*http.Cookie{aliceCookie, aliceEditCookie})
+	}.Encode(), []*http.Cookie{aliceCookie})
 	if duplicate.Code != http.StatusConflict || !strings.Contains(duplicate.Body.String(), "уже отправили kudos этому участнику") || !strings.Contains(duplicate.Body.String(), "Повторный kudos тому же человеку") {
 		t.Fatalf("duplicate recipient response = %d, draft or message lost: %s", duplicate.Code, duplicate.Body.String())
 	}
 	if !strings.Contains(duplicate.Body.String(), `value="`+string(bob.ID)+`"`) || !strings.Contains(duplicate.Body.String(), `disabled`) || !strings.Contains(duplicate.Body.String(), `Bob Example (уже отмечен)`) {
 		t.Fatal("already noted recipient was not disabled with an explanation")
 	}
-	if aliceEditCookie.MaxAge != int((30 * 24 * time.Hour).Seconds()) {
-		t.Fatalf("edit cookie max-age %d", aliceEditCookie.MaxAge)
-	}
-	var aliceKudosID, storedHash string
-	if err := h.db.QueryRow(`SELECT id, edit_token_hash FROM kudos WHERE retro_id=?`, retroID).Scan(&aliceKudosID, &storedHash); err != nil {
+	var aliceKudosID, storedOwnerTag string
+	if err := h.db.QueryRow(`SELECT id, owner_tag FROM kudos WHERE retro_id=?`, retroID).Scan(&aliceKudosID, &storedOwnerTag); err != nil {
 		t.Fatal(err)
 	}
-	digest := sha256.Sum256([]byte(aliceEditCookie.Value))
-	if storedHash != hex.EncodeToString(digest[:]) {
-		t.Fatal("kudos edit token was not hashed")
+	if storedOwnerTag != ownerTagForTest(retroID, h.member.ID, domain.ID(aliceKudosID)) {
+		t.Fatal("kudos owner tag does not match the HMAC over retro, member, and entry IDs")
 	}
 	rows, err := h.db.Query(`SELECT * FROM kudos WHERE id=?`, aliceKudosID)
 	if err != nil {
@@ -714,7 +687,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 			t.Errorf("kudos_pair does not contain expected HMAC key %q", expected)
 		}
 	}
-	bobEditCookie := findCookie(t, second, editCookieName(retroID, bob.ID))
+	assertNoEditTokenCookie(t, second)
 	blind := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
 	fragment := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
 	adminBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
@@ -725,10 +698,11 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if len(recipientSelect) != 2 || strings.Contains(recipientSelect[1], string(bob.ID)) || strings.Contains(recipientSelect[1], "bob@example.com") {
 		t.Fatalf("kudos recipient select includes the sender or exposes email: %q", recipientSelect)
 	}
-	for _, response := range []*httptest.ResponseRecorder{blind, fragment} {
-		if strings.Contains(response.Body.String(), "Спасибо за помощь с релизом") || strings.Contains(response.Body.String(), "Спасибо за поддержку") || strings.Contains(response.Body.String(), "Спасибо за ревью") {
-			t.Fatal("kudos message leaked during collection")
-		}
+	if strings.Contains(blind.Body.String(), "Спасибо за помощь с релизом") || strings.Contains(blind.Body.String(), "Спасибо за ревью") {
+		t.Fatal("another participant's kudos message leaked during collection")
+	}
+	if strings.Contains(fragment.Body.String(), "Спасибо за помощь с релизом") || strings.Contains(fragment.Body.String(), "Спасибо за поддержку") || strings.Contains(fragment.Body.String(), "Спасибо за ревью") {
+		t.Fatal("kudos message leaked in the shared board fragment during collection")
 	}
 	if !strings.Contains(blind.Body.String(), "3 kudos") || !strings.Contains(fragment.Body.String(), "3 kudos") {
 		t.Fatal("collection views must show only the kudos count")
@@ -736,7 +710,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if !strings.Contains(blind.Body.String(), "Отправить kudos") || !strings.Contains(blind.Body.String(), "#kudos-entry") {
 		t.Fatal("participant header lacks the active retro kudos link")
 	}
-	ownKudosBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie, aliceEditCookie})
+	ownKudosBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
 	if !strings.Contains(ownKudosBoard.Body.String(), "Спасибо за помощь с релизом") {
 		t.Fatal("author cannot see own kudos during collection")
 	}
@@ -744,32 +718,33 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 		t.Error("owned kudos should use the compact recipient-grouped controls")
 	}
 	editForm := url.Values{"csrf": {aliceCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Спасибо за архитектуру"}}
-	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", editForm.Encode(), []*http.Cookie{aliceCookie, aliceEditCookie}); response.Code != http.StatusSeeOther {
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", editForm.Encode(), []*http.Cookie{aliceCookie}); response.Code != http.StatusSeeOther {
 		t.Fatalf("edit own kudos: %d %s", response.Code, response.Body.String())
 	}
-	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", editForm.Encode(), []*http.Cookie{aliceCookie, bobEditCookie}); response.Code != http.StatusNotFound {
-		t.Fatalf("edit with another participant token status %d", response.Code)
+	foreignEditForm := url.Values{"csrf": {bobCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Unauthorized"}}
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", foreignEditForm.Encode(), []*http.Cookie{bobCookie}); response.Code != http.StatusNotFound {
+		t.Fatalf("edit with another participant session status %d", response.Code)
 	}
-	// Добавить и удалить ещё один собственный kudos: удаление также требует edit token.
+	// Добавить и удалить ещё один собственный kudos.
 	h.advance(app.CreationInterval)
 	extra := postKudos(aliceCookie, aliceCSRF, bob.ID, "Удалить эту запись")
-	aliceEditCookie = findCookie(t, extra, editCookieName(retroID, h.member.ID))
+	assertNoEditTokenCookie(t, extra)
 	var extraID string
 	if err := h.db.QueryRow(`SELECT id FROM kudos WHERE message='Удалить эту запись'`).Scan(&extraID); err != nil {
 		t.Fatal(err)
 	}
 	duplicateEdit := url.Values{"csrf": {aliceCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Черновик изменения получателя"}}
-	conflictEdit := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/edit", duplicateEdit.Encode(), []*http.Cookie{aliceCookie, aliceEditCookie})
+	conflictEdit := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/edit", duplicateEdit.Encode(), []*http.Cookie{aliceCookie})
 	if conflictEdit.Code != http.StatusConflict || !strings.Contains(conflictEdit.Body.String(), "Черновик изменения получателя") || !strings.Contains(conflictEdit.Body.String(), "уже отправили kudos этому участнику") {
 		t.Fatalf("edit to already noted recipient = %d, draft or message lost: %s", conflictEdit.Code, conflictEdit.Body.String())
 	}
 	if !strings.Contains(conflictEdit.Body.String(), "owned-edit\" open") {
 		t.Fatal("conflicting kudos edit draft was not left open")
 	}
-	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie, bobEditCookie}); response.Code != http.StatusNotFound {
-		t.Fatalf("delete with foreign token status %d", response.Code)
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {bobCSRF}}.Encode(), []*http.Cookie{bobCookie}); response.Code != http.StatusNotFound {
+		t.Fatalf("delete with foreign participant session status %d", response.Code)
 	}
-	deleted := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie, aliceEditCookie})
+	deleted := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie})
 	if deleted.Code != http.StatusSeeOther {
 		t.Fatalf("delete own kudos: %d", deleted.Code)
 	}
@@ -778,6 +753,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if finalKudos.Code != http.StatusSeeOther {
 		t.Fatalf("create final kudos: %d", finalKudos.Code)
 	}
+	assertNoEditTokenCookie(t, finalKudos)
 	if response := postKudos(aliceCookie, aliceCSRF, h.member.ID, "Самому себе"); response.Code != http.StatusNotFound {
 		t.Fatalf("self kudos status %d", response.Code)
 	}
@@ -796,17 +772,14 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if response := serve(t, h.handler, http.MethodPost, path+"/kudos", wrongColumn.Encode(), []*http.Cookie{aliceCookie}); response.Code != http.StatusNotFound {
 		t.Fatalf("kudos in regular column status %d", response.Code)
 	}
-	aliceEditCookie = findCookie(t, finalKudos, editCookieName(retroID, h.member.ID))
-	reveal := serve(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie, aliceEditCookie})
+	reveal := serve(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie})
 	if reveal.Code != http.StatusSeeOther {
 		t.Fatalf("reveal response %d: %s", reveal.Code, reveal.Body.String())
 	}
-	if cleared := findCookie(t, reveal, editCookieName(retroID, h.member.ID)); cleared.MaxAge != -1 {
-		t.Fatalf("reveal did not clear edit cookie: %#v", cleared)
-	}
+	assertNoEditTokenCookie(t, reveal)
 	for _, query := range []string{
-		`SELECT count(*) FROM cards WHERE retro_id=? AND edit_token_hash IS NOT NULL`,
-		`SELECT count(*) FROM kudos WHERE retro_id=? AND edit_token_hash IS NOT NULL`,
+		`SELECT count(*) FROM cards WHERE retro_id=? AND owner_tag IS NOT NULL`,
+		`SELECT count(*) FROM kudos WHERE retro_id=? AND owner_tag IS NOT NULL`,
 		`SELECT count(*) FROM entry_quota WHERE retro_id=?`,
 		`SELECT count(*) FROM kudos_pair WHERE retro_id=?`,
 	} {
@@ -1018,7 +991,7 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 		select {
 		case <-connected:
 			time.Sleep(50 * time.Millisecond)
-			if _, _, addErr := h.retros.AddKudos(context.Background(), h.member.ID, domain.ID(retroID), domain.ID(kudosColumn), recipient.ID, "Скрытый текст SSE"); addErr != nil {
+			if _, addErr := h.retros.AddKudos(context.Background(), h.member.ID, domain.ID(retroID), domain.ID(kudosColumn), recipient.ID, "Скрытый текст SSE"); addErr != nil {
 				eventRead <- eventResult{err: addErr}
 				return
 			}
