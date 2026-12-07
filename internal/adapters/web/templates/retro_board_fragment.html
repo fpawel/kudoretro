@@ -3,4 +3,6 @@
   {{range .Board.Columns}}
     {{template "board-column-live" (boardColumn $data .)}}
   {{end}}
+  {{template "retro-phase-steps" .}}
+  {{template "retro-board-action" .}}
 {{end}}

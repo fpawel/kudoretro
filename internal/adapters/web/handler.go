@@ -552,7 +552,7 @@ func (h *Handler) internalError(w http.ResponseWriter, r *http.Request, message 
 func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name string, data any, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if name == "retro_board_fragment.html" || name == "retro_column_fragment.html" || name == "retro_phase_fragment.html" || name == "retro_action_fragment.html" {
+	if name == "retro_board_fragment.html" {
 		if err := h.page.ExecuteTemplate(w, name, data); err != nil {
 			slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
 		}

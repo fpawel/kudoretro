@@ -66,8 +66,19 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 		t.Fatalf("English phase label was not rendered: %s", englishResponse.Body.String())
 	}
 	fragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
-	if fragment.Code != http.StatusOK || strings.Contains(strings.ToLower(fragment.Body.String()), "<form") {
-		t.Fatalf("board fragment must be served separately without forms: %d %s", fragment.Code, fragment.Body.String())
+	if fragment.Code != http.StatusOK || strings.Contains(fragment.Body.String(), "<textarea") || strings.Contains(fragment.Body.String(), `name="body"`) || strings.Contains(fragment.Body.String(), `name="message"`) {
+		t.Fatalf("board fragment must not replace entry forms: %d %s", fragment.Code, fragment.Body.String())
+	}
+	if got := strings.Count(initialBoard.Body.String(), `sse:board-change`); got != 1 {
+		t.Fatalf("board should make one request per SSE event, got %d listeners", got)
+	}
+	for _, target := range []string{`id="board-column-live-`, `id="retro-phase-live"`, `id="retro-board-action"`} {
+		if !strings.Contains(fragment.Body.String(), target) {
+			t.Errorf("board update fragment does not include %q", target)
+		}
+	}
+	if got := strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`); got != 5 {
+		t.Errorf("board update fragment should swap all three columns, phase, and action, got %d OOB elements", got)
 	}
 	body := "Скрытый текст обратной связи"
 	cardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {body}}

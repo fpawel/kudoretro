@@ -61,7 +61,7 @@ type boardPageData struct {
 	CanAddCards          bool
 	Role                 string
 	UserName             string
-	SelectedColumnID     domain.ID
+	OOB                  bool
 }
 
 type boardColumnTemplateData struct {
@@ -610,19 +610,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if r.URL.Query().Get("phase") == "1" {
-		h.render(r.Context(), w, "retro_phase_fragment.html", data)
-		return
-	}
-	if r.URL.Query().Get("action") == "1" {
-		h.render(r.Context(), w, "retro_action_fragment.html", data)
-		return
-	}
-	data.SelectedColumnID = domain.ID(r.URL.Query().Get("column_id"))
-	if data.SelectedColumnID != "" {
-		h.render(r.Context(), w, "retro_column_fragment.html", data)
-		return
-	}
+	data.OOB = true
 	h.render(r.Context(), w, "retro_board_fragment.html", data)
 }
 

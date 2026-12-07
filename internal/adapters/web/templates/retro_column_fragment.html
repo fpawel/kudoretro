@@ -1,7 +1,0 @@
-{{define "retro_column_fragment.html"}}
-  {{range .Board.Columns}}
-    {{if eq .ID $.SelectedColumnID}}
-      {{template "board-column-live" (boardColumn $ .)}}
-    {{end}}
-  {{end}}
-{{end}}

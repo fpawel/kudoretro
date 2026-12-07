@@ -5,9 +5,7 @@
   class="board-column-live"
   id="board-column-live-{{$column.ID}}"
   data-phase="{{$data.Board.Retro.Phase}}"
-  hx-get="/retrospectives/{{$data.Board.Retro.ID}}/fragment?column_id={{$column.ID}}"
-  hx-trigger="sse:board-change"
-  hx-swap="outerHTML"
+  {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   {{$count := 0}}
   {{if eq $column.Kind "kudos"}}

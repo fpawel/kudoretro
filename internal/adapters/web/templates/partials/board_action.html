@@ -2,9 +2,7 @@
 <div
   class="board-heading-action"
   id="retro-board-action"
-  hx-get="/retrospectives/{{.Board.Retro.ID}}/fragment?action=1"
-  hx-trigger="sse:board-change"
-  hx-swap="outerHTML"
+  {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   {{if .CanManage}}
     {{if eq .Board.Retro.Phase "collect"}}

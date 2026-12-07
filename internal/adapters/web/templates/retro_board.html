@@ -6,6 +6,9 @@
   <div
     hx-ext="sse"
     sse-connect="/retrospectives/{{.Data.Board.Retro.ID}}/events"
+    hx-get="/retrospectives/{{.Data.Board.Retro.ID}}/fragment"
+    hx-trigger="sse:board-change"
+    hx-swap="none"
   >
     <header class="board-heading">
       <div>
