@@ -1,0 +1,16 @@
+version: "2"
+
+linters:
+  enable:
+    - err113
+    - grouper
+    - errname
+  settings:
+    grouper:
+      var-require-single-var: true
+      var-require-grouping: true
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - err113

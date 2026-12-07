@@ -52,6 +52,7 @@ For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro te
 | Variable | Default | Description |
 | --- | --- | --- |
 | `HTTP_ADDR` | `:8080` | HTTP listen address |
+| `TZ` | `UTC` | Time zone used to display retrospective creation dates; for example `Europe/Moscow` |
 | `DATABASE_PATH` | `/data/kudoretro.db` | SQLite database file |
 | `COOKIE_SECRET` | Required | Secret of at least 32 bytes for signing cookies |
 | `BASE_URL` | Empty | Public absolute URL used when generating links; set this to the HTTPS address in production |
@@ -66,6 +67,8 @@ For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro te
 The service uses Go's `net/http`, the pure-Go `modernc.org/sqlite` driver with WAL, `go-sse` for board updates, embedded SQL migrations, and server-rendered HTML with `html/template` and htmx. SQLite runs without CGO. This keeps the application in one binary and avoids a Node build step.
 
 See [the architecture and database plan](docs/architecture-plan.md) for package boundaries, the data model, and the anonymity rules.
+
+See the [product roadmap](docs/roadmap.md) for planned stages and follow-up work.
 
 ## Contributing
 

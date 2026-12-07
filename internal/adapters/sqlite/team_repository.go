@@ -17,11 +17,13 @@ type TeamRepository struct {
 	db *sql.DB
 }
 
+var (
+	_ app.TeamRepository = (*TeamRepository)(nil)
+)
+
 func NewTeamRepository(db *sql.DB) *TeamRepository {
 	return &TeamRepository{db: db}
 }
-
-var _ app.TeamRepository = (*TeamRepository)(nil)
 
 func (r *TeamRepository) CreateTeam(ctx context.Context, team app.Team) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at)

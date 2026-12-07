@@ -64,3 +64,12 @@ func TestLoginMessageHasRussianAndEnglishTextAndHTMLWithoutTracking(t *testing.T
 		}
 	}
 }
+
+func TestSMTPHelloDomainUsesBaseURLHostOrFromDomainForLocalHosts(t *testing.T) {
+	for _, test := range []struct{ baseURL, want string }{{"https://retro.example.com:8443", "retro.example.com"}, {"http://localhost:8080", "example.com"}, {"http://127.0.0.1:8080", "example.com"}, {"http://[::1]:8080", "example.com"}} {
+		got, err := smtpHelloDomain(test.baseURL, "no-reply@example.com")
+		if err != nil || got != test.want {
+			t.Errorf("smtpHelloDomain(%q)=(%q,%v), want %q", test.baseURL, got, err, test.want)
+		}
+	}
+}

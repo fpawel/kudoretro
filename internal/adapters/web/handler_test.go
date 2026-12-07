@@ -422,6 +422,8 @@ type harness struct {
 	password string
 	member   app.Member
 	handler  http.Handler
+	advance  func(time.Duration)
+	now      func() time.Time
 }
 
 func newHarness(t *testing.T, mailer app.LoginMailer) harness {
@@ -454,7 +456,19 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 		}
 	})
 	events := sseadapter.NewHub()
-	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events)
+	clockMu := sync.Mutex{}
+	clockNow := time.Now()
+	now := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clockNow
+	}
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		clockNow = clockNow.Add(d)
+	}
+	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events, "01234567890123456789012345678901", now)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
@@ -466,7 +480,7 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 	if err != nil {
 		t.Fatalf("NewHandler() error = %v", err)
 	}
-	return harness{db: db, teams: teams, logins: logins, retros: retros, events: events, team: team, password: password, member: member, handler: handler}
+	return harness{db: db, teams: teams, logins: logins, retros: retros, events: events, team: team, password: password, member: member, handler: handler, advance: advance, now: now}
 }
 
 func requestEmailLogin(t *testing.T, handler http.Handler, team, email, language string) *httptest.ResponseRecorder {

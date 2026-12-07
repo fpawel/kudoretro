@@ -32,11 +32,12 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = listener.Close() })
 			message := make(chan string, 1)
+			helo := make(chan string, 2)
 			serverErr := make(chan error, 1)
 			done := make(chan struct{})
-			go serveTestSMTP(listener, port == 465, port == 587, serverTLS, message, serverErr, done)
+			go serveTestSMTP(listener, port == 465, port == 587, serverTLS, message, helo, serverErr, done)
 
-			sender, err := NewSender("localhost", port, "", "", "KudoRetro <no-reply@example.com>")
+			sender, err := NewSender("localhost", port, "", "", "KudoRetro <no-reply@example.com>", "https://retro.example.com:8443")
 			if err != nil {
 				t.Fatalf("NewSender: %v", err)
 			}
@@ -44,6 +45,14 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 			sender.tlsRoots = roots
 			if err := sender.SendLoginLink(context.Background(), "member@example.com", "https://retro.example.com/login/consume/test-token", "en"); err != nil {
 				t.Fatalf("SendLoginLink on %d: %v", port, err)
+			}
+			select {
+			case got := <-helo:
+				if got != "retro.example.com" {
+					t.Errorf("SMTP EHLO domain = %q, want retro.example.com", got)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("SMTP server did not receive EHLO")
 			}
 			select {
 			case got := <-message:
@@ -79,17 +88,26 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = listener.Close() })
 		message := make(chan string, 1)
+		helo := make(chan string, 2)
 		serverErr := make(chan error, 1)
 		done := make(chan struct{})
-		go serveTestSMTP(listener, false, false, serverTLS, message, serverErr, done)
+		go serveTestSMTP(listener, false, false, serverTLS, message, helo, serverErr, done)
 
-		sender, err := NewSender("mailpit", 1025, "", "", "no-reply@example.com")
+		sender, err := NewSender("mailpit", 1025, "", "", "no-reply@example.com", "http://localhost:8080")
 		if err != nil {
 			t.Fatalf("NewSender for Mailpit: %v", err)
 		}
 		sender.address = listener.Addr().String()
 		if err := sender.SendLoginLink(context.Background(), "member@example.com", "https://retro.example.com/login/consume/test-token", "en"); err != nil {
 			t.Fatalf("SendLoginLink to local Mailpit: %v", err)
+		}
+		select {
+		case got := <-helo:
+			if got != "example.com" {
+				t.Errorf("SMTP EHLO domain = %q, want example.com fallback", got)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("local SMTP server did not receive EHLO")
 		}
 		select {
 		case got := <-message:
@@ -175,7 +193,7 @@ func testTLSConfigs(t *testing.T) (*tls.Config, *x509.CertPool) {
 	return &tls.Config{Certificates: []tls.Certificate{keyPair}, MinVersion: tls.VersionTLS12}, roots
 }
 
-func serveTestSMTP(listener net.Listener, implicitTLS, advertiseSTARTTLS bool, tlsConfig *tls.Config, message chan<- string, result chan<- error, done chan<- struct{}) {
+func serveTestSMTP(listener net.Listener, implicitTLS, advertiseSTARTTLS bool, tlsConfig *tls.Config, message chan<- string, helo chan<- string, result chan<- error, done chan<- struct{}) {
 	defer close(done)
 	connection, err := listener.Accept()
 	if err != nil {
@@ -206,6 +224,10 @@ func serveTestSMTP(listener net.Listener, implicitTLS, advertiseSTARTTLS bool, t
 		command := strings.ToUpper(strings.TrimSpace(line))
 		switch {
 		case strings.HasPrefix(command, "EHLO "):
+			fields := strings.Fields(command)
+			if len(fields) > 1 {
+				helo <- strings.ToLower(fields[1])
+			}
 			if _, err := fmt.Fprint(writer, "250-localhost\r\n"); err != nil {
 				result <- err
 				return

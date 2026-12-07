@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -23,8 +24,14 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
-//go:embed templates/*.html static/*
-var templateFiles embed.FS
+var (
+	errInvalidSession          = errors.New("invalid session")
+	errInvalidSessionSignature = errors.New("invalid session signature")
+	errInvalidSessionPayload   = errors.New("invalid session payload")
+	errInvalidRosterRow        = errors.New("invalid roster row")
+	//go:embed templates/*.html static/*
+	templateFiles embed.FS
+)
 
 const sessionCookieName = "kudoretro_session"
 const adminSessionLifetime = 30 * 24 * time.Hour
@@ -92,6 +99,7 @@ type pageView struct {
 	CSRFMeta string
 	WithHTMX bool
 	Messages []pageMessage
+	KudosURL string
 	Data     any
 }
 
@@ -102,9 +110,29 @@ type phasePresentation struct {
 
 func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	page, err := template.New("pages").Funcs(template.FuncMap{
-		"phase": presentPhase,
-		"count": cardCountLabel,
-		"date":  formatDate,
+		"phase":       presentPhase,
+		"count":       cardCountLabel,
+		"date":        formatDate,
+		"kudosCount":  kudosCountLabel,
+		"initials":    memberInitials,
+		"avatarColor": avatarColor,
+		"cardsInColumn": func(cards []domain.Card, columnID domain.ID) []domain.Card {
+			var result []domain.Card
+			for _, card := range cards {
+				if card.ColumnID == columnID {
+					result = append(result, card)
+				}
+			}
+			return result
+		},
+		"kudosByRecipient": func(items []domain.Kudos) []kudosRecipientGroup {
+			if len(items) == 0 {
+				return nil
+			}
+			groups := make(map[domain.ID][]kudosRecipientGroup)
+			groupKudosByRecipient(items, groups)
+			return groups[items[0].ColumnID]
+		},
 	}).ParseFS(templateFiles, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -142,6 +170,10 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("POST /retrospectives/{id}/cards", handler.addRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/edit", handler.editRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/delete", handler.deleteRetroCard)
+	mux.HandleFunc("POST /retrospectives/{id}/kudos", handler.addRetroKudos)
+	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/edit", handler.editRetroKudos)
+	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/delete", handler.deleteRetroKudos)
+	mux.HandleFunc("POST /retrospectives/{id}/next", handler.createNextRetrospective)
 	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
 	return mux, nil
 }
@@ -198,7 +230,7 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	retros, err := h.retros.List(r.Context(), sess.TeamID)
 	if err != nil {
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		h.internalError(w, r, "Failed to handle request", err)
 		return
 	}
 	for _, retro := range retros {
@@ -281,7 +313,7 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 	}
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		h.internalError(w, r, "Failed to handle request", err)
 		return
 	}
 	memberID := domain.ID(r.PathValue("id"))
@@ -355,7 +387,19 @@ func (h *Handler) participantHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	h.render(r.Context(), w, "member.html", map[string]string{"Name": member.DisplayName, "TeamName": sess.TeamName, "CSRF": sess.CSRF})
+	kudosURL := ""
+	retros, err := h.retros.List(r.Context(), sess.TeamID)
+	if err != nil {
+		h.internalError(w, r, "Failed to load retrospectives for participant home", err)
+		return
+	}
+	for i := len(retros) - 1; i >= 0; i-- {
+		if retros[i].Phase == domain.PhaseCollect {
+			kudosURL = "/retrospectives/" + string(retros[i].ID) + "#kudos-entry"
+			break
+		}
+	}
+	h.render(r.Context(), w, "member.html", map[string]string{"Name": member.DisplayName, "TeamName": sess.TeamName, "CSRF": sess.CSRF, "KudosURL": kudosURL})
 }
 
 func (h *Handler) authorizeAdminPost(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -399,7 +443,7 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, role string)
 func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess session, pageData adminPageData) {
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		h.internalError(w, r, "Failed to handle request", err)
 		return
 	}
 	pageData.TeamName = sess.TeamName
@@ -416,7 +460,7 @@ func (h *Handler) renderAdminStatus(w http.ResponseWriter, r *http.Request, sess
 func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Request, sess session, messages []string, status int) {
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		h.internalError(w, r, "Failed to handle request", err)
 		return
 	}
 	h.renderStatus(r.Context(), w, "admin.html", adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, EmailEnabled: h.logins.EmailEnabled(), Messages: messages}, status)
@@ -435,6 +479,11 @@ func (h *Handler) renderLogin(ctx context.Context, w http.ResponseWriter, langua
 
 func (h *Handler) render(ctx context.Context, w http.ResponseWriter, name string, data any) {
 	h.renderStatus(ctx, w, name, data, http.StatusOK)
+}
+
+func (h *Handler) internalError(w http.ResponseWriter, r *http.Request, message string, err error) {
+	slog.ErrorContext(r.Context(), message, "path", r.URL.Path, "reason", err)
+	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }
 
 func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name string, data any, status int) {
@@ -478,12 +527,17 @@ func makePageView(name string, data any, status int) pageView {
 	case retrospectivesPageData:
 		view.Title, view.TeamName, view.Role, view.Language = "Ретроспективы · KudoRetro", page.TeamName, page.Role, page.Language
 		view.CSRF = page.CSRF
+		view.KudosURL = page.KudosURL
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
 	case boardPageData:
 		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
+		view.KudosURL = page.KudosURL
+		for _, message := range page.Messages {
+			addMessage(message, true)
+		}
 	case archiveConfirmPageData:
 		view.Title, view.TeamName, view.Role, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, "admin", page.CSRF
 	case map[string]string:
@@ -495,6 +549,7 @@ func makePageView(name string, data any, status int) pageView {
 			view.Title = "Подтверждение входа · KudoRetro"
 		case "member.html":
 			view.Title, view.Role, view.CSRF, view.CSRFMeta, view.TeamName = "KudoRetro", "participant", page["CSRF"], page["CSRF"], page["TeamName"]
+			view.KudosURL = page["KudosURL"]
 		}
 		if name == "admin_login.html" {
 			view.Data = page
@@ -554,10 +609,66 @@ func cardCountLabel(count int, language string) string {
 }
 
 func formatDate(date time.Time, language string) string {
+	date = date.In(displayLocation())
 	if language == "en" {
 		return date.Format("Jan 2, 2006 15:04")
 	}
 	return date.Format("02.01.2006 15:04")
+}
+
+func kudosCountLabel(count int, language string) string {
+	if language == "en" {
+		return strconv.Itoa(count) + " kudos"
+	}
+	word := "похвал"
+	lastTwo, last := count%100, count%10
+	switch {
+	case lastTwo >= 11 && lastTwo <= 14:
+		word = "похвал"
+	case last == 1:
+		word = "похвала"
+	case last >= 2 && last <= 4:
+		word = "похвалы"
+	}
+	return strconv.Itoa(count) + " " + word
+}
+
+func displayLocation() *time.Location {
+	name := strings.TrimSpace(os.Getenv("TZ"))
+	if name == "" {
+		name = "UTC"
+	}
+	location, err := time.LoadLocation(name)
+	if err != nil {
+		return time.UTC
+	}
+	return location
+}
+
+func memberInitials(name string) string {
+	parts := strings.Fields(name)
+	if len(parts) == 0 {
+		return "?"
+	}
+	first := []rune(parts[0])
+	out := string(first[0])
+	if len(parts) > 1 {
+		r := []rune(parts[len(parts)-1])
+		out += string(r[0])
+	}
+	return strings.ToUpper(out)
+}
+
+func avatarColor(id domain.ID, configured string) string {
+	if configured != "" {
+		return configured
+	}
+	palette := []string{"#7c3aed", "#0369a1", "#15803d", "#be123c", "#a16207", "#0f766e"}
+	var n int
+	for _, r := range string(id) {
+		n = (n*31 + int(r)) % len(palette)
+	}
+	return palette[n]
 }
 
 func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess session) {
@@ -574,24 +685,24 @@ func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess 
 func (h *Handler) verifySession(value string) (session, error) {
 	parts := strings.Split(value, ".")
 	if len(parts) != 2 {
-		return session{}, errors.New("invalid session")
+		return session{}, errInvalidSession
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return session{}, errors.New("invalid session signature")
+		return session{}, errInvalidSessionSignature
 	}
 	mac := hmac.New(sha256.New, h.cookieKey)
 	_, _ = mac.Write([]byte(parts[0]))
 	if !hmac.Equal(signature, mac.Sum(nil)) {
-		return session{}, errors.New("invalid session signature")
+		return session{}, errInvalidSessionSignature
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
 	if err != nil {
-		return session{}, errors.New("invalid session payload")
+		return session{}, errInvalidSessionPayload
 	}
 	var sess session
 	if err := json.Unmarshal(payload, &sess); err != nil {
-		return session{}, errors.New("invalid session payload")
+		return session{}, errInvalidSessionPayload
 	}
 	return sess, nil
 }
@@ -609,12 +720,12 @@ func parseRosterLine(line string) (string, string, error) {
 	start := strings.LastIndex(line, "<")
 	end := strings.LastIndex(line, ">")
 	if start <= 0 || end != len(line)-1 || end < start {
-		return "", "", errors.New("invalid roster row")
+		return "", "", errInvalidRosterRow
 	}
 	name := strings.TrimSpace(line[:start])
 	email := app.NormalizeEmail(line[start+1 : end])
 	if name == "" || !app.ValidEmail(email) {
-		return "", "", errors.New("invalid roster row")
+		return "", "", errInvalidRosterRow
 	}
 	return name, email, nil
 }

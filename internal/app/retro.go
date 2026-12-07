@@ -2,10 +2,10 @@ package app
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -15,18 +15,21 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
-var ErrInvalidRetro = errors.New("invalid retrospective")
-
 type RetroRepository interface {
 	CreateRetrospective(context.Context, domain.Retrospective, []domain.RetroColumn) error
 	ListRetrospectives(context.Context, domain.ID) ([]domain.Retrospective, error)
 	GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
 	EnsureTeamRetrospective(context.Context, domain.ID, domain.ID) error
-	CreateCard(context.Context, domain.ID, domain.Card) error
+	CreateCard(context.Context, domain.ID, string, domain.Card) error
 	ListOwnedCards(context.Context, domain.ID, domain.ID, []string) ([]domain.Card, error)
-	UpdateCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error
-	DeleteCard(context.Context, domain.ID, domain.ID, domain.ID, string) error
+	UpdateOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, []string, string) (string, error)
+	DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, []string) (domain.ID, string, error)
 	RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error
+	CreateKudos(context.Context, domain.ID, string, domain.Kudos) error
+	ListOwnedKudos(context.Context, domain.ID, domain.ID, []string) ([]domain.Kudos, error)
+	UpdateOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, []string, string, string) (string, error)
+	DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, []string) (domain.ID, string, error)
+	QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error)
 }
 
 type BoardEventPublisher interface {
@@ -37,10 +40,12 @@ type RetroService struct {
 	repository RetroRepository
 	teams      *TeamService
 	events     BoardEventPublisher
+	quotaKey   []byte
+	rateLimit  *creationRateLimiter
 }
 
-func NewRetroService(repository RetroRepository, teams *TeamService, events BoardEventPublisher) *RetroService {
-	return &RetroService{repository: repository, teams: teams, events: events}
+func NewRetroService(repository RetroRepository, teams *TeamService, events BoardEventPublisher, cookieSecret string, now func() time.Time) *RetroService {
+	return &RetroService{repository: repository, teams: teams, events: events, quotaKey: []byte(cookieSecret), rateLimit: newCreationRateLimiter(now)}
 }
 
 func (s *RetroService) Create(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID) (domain.Retrospective, error) {
@@ -79,13 +84,25 @@ func (s *RetroService) AuthorizeTeam(ctx context.Context, teamID, retroID domain
 func (s *RetroService) AddCard(ctx context.Context, memberID, retroID, columnID domain.ID, body string) (domain.Card, string, error) {
 	body = strings.TrimSpace(body)
 	if body == "" || utf8.RuneCountInString(body) > 2000 {
-		return domain.Card{}, "", errors.New("card text must contain between 1 and 2000 characters")
+		return domain.Card{}, "", ErrInvalidCard
 	}
+	commitRate, err := s.rateLimit.reserve(retroID, memberID)
+	if err != nil {
+		return domain.Card{}, "", err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			commitRate(false)
+		}
+	}()
 	token := randomToken()
 	card := domain.Card{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, Body: body, EditTokenHash: hashEditToken(token)}
-	if err := s.repository.CreateCard(ctx, memberID, card); err != nil {
+	if err := s.repository.CreateCard(ctx, memberID, s.quotaOwnerKey(retroID, memberID), card); err != nil {
 		return domain.Card{}, "", fmt.Errorf("create card: %w", err)
 	}
+	commitRate(true)
+	committed = true
 	s.events.PublishBoardChanged(ctx, retroID)
 	card.EditTokenHash = ""
 	return card, token, nil
@@ -100,49 +117,115 @@ func (s *RetroService) OwnCards(ctx context.Context, teamID, retroID domain.ID, 
 }
 
 func (s *RetroService) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, tokens []string, body string) (string, error) {
-	for _, token := range tokens {
-		if err := s.UpdateCard(ctx, memberID, retroID, cardID, token, body); err == nil {
-			return token, nil
-		}
+	body = strings.TrimSpace(body)
+	if body == "" || utf8.RuneCountInString(body) > 2000 {
+		return "", ErrInvalidCard
 	}
-	return "", ErrNotFound
+	hashes := tokenHashes(tokens)
+	matchedHash, err := s.repository.UpdateOwnedCard(ctx, memberID, retroID, cardID, hashes, body)
+	if err != nil {
+		return "", err
+	}
+	s.events.PublishBoardChanged(ctx, retroID)
+	return matchingToken(tokens, matchedHash), nil
 }
 
 func (s *RetroService) DeleteOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, tokens []string) (string, error) {
-	for _, token := range tokens {
-		if err := s.DeleteCard(ctx, memberID, retroID, cardID, token); err == nil {
-			return token, nil
+	_, matchedHash, err := s.repository.DeleteOwnedCard(ctx, memberID, retroID, cardID, s.quotaOwnerKey(retroID, memberID), tokenHashes(tokens))
+	if err != nil {
+		return "", err
+	}
+	s.events.PublishBoardChanged(ctx, retroID)
+	return matchingToken(tokens, matchedHash), nil
+}
+
+func (s *RetroService) AddKudos(ctx context.Context, memberID, retroID, columnID, recipientID domain.ID, message string) (domain.Kudos, string, error) {
+	message = strings.TrimSpace(message)
+	if message == "" || utf8.RuneCountInString(message) > 500 || memberID == recipientID {
+		return domain.Kudos{}, "", ErrInvalidRetro
+	}
+	commitRate, err := s.rateLimit.reserve(retroID, memberID)
+	if err != nil {
+		return domain.Kudos{}, "", err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			commitRate(false)
 		}
+	}()
+	token := randomToken()
+	kudos := domain.Kudos{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, RecipientMemberID: recipientID, Message: message, EditTokenHash: hashEditToken(token)}
+	if err := s.repository.CreateKudos(ctx, memberID, s.quotaOwnerKey(retroID, memberID), kudos); err != nil {
+		return domain.Kudos{}, "", fmt.Errorf("create kudos: %w", err)
 	}
-	return "", ErrNotFound
+	commitRate(true)
+	committed = true
+	s.events.PublishBoardChanged(ctx, retroID)
+	kudos.EditTokenHash = ""
+	return kudos, token, nil
 }
 
-func (s *RetroService) UpdateCard(ctx context.Context, memberID, retroID, cardID domain.ID, token, body string) error {
-	body = strings.TrimSpace(body)
-	if body == "" || utf8.RuneCountInString(body) > 2000 {
-		return errors.New("card text must contain between 1 and 2000 characters")
-	}
-	if err := s.repository.UpdateCard(ctx, memberID, retroID, cardID, hashEditToken(token), body); err != nil {
-		return fmt.Errorf("update card: %w", err)
-	}
-	s.events.PublishBoardChanged(ctx, retroID)
-	return nil
+func (s *RetroService) OwnKudos(ctx context.Context, teamID, retroID domain.ID, tokens []string) ([]domain.Kudos, error) {
+	return s.repository.ListOwnedKudos(ctx, teamID, retroID, tokenHashes(tokens))
 }
 
-func (s *RetroService) DeleteCard(ctx context.Context, memberID, retroID, cardID domain.ID, token string) error {
-	if err := s.repository.DeleteCard(ctx, memberID, retroID, cardID, hashEditToken(token)); err != nil {
-		return fmt.Errorf("delete card: %w", err)
+func (s *RetroService) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, tokens []string, recipientID domain.ID, message string) (string, error) {
+	message = strings.TrimSpace(message)
+	if message == "" || utf8.RuneCountInString(message) > 500 || memberID == recipientID {
+		return "", ErrNotFound
+	}
+	matchedHash, err := s.repository.UpdateOwnedKudos(ctx, memberID, retroID, kudosID, tokenHashes(tokens), string(recipientID), message)
+	if err != nil {
+		return "", err
 	}
 	s.events.PublishBoardChanged(ctx, retroID)
-	return nil
+	return matchingToken(tokens, matchedHash), nil
+}
+
+func (s *RetroService) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, tokens []string) (string, error) {
+	_, matchedHash, err := s.repository.DeleteOwnedKudos(ctx, memberID, retroID, kudosID, s.quotaOwnerKey(retroID, memberID), tokenHashes(tokens))
+	if err != nil {
+		return "", err
+	}
+	s.events.PublishBoardChanged(ctx, retroID)
+	return matchingToken(tokens, matchedHash), nil
 }
 
 func (s *RetroService) Reveal(ctx context.Context, teamID, retroID domain.ID) error {
 	if err := s.repository.RevealCards(ctx, teamID, retroID, shuffleIDs); err != nil {
 		return fmt.Errorf("reveal retrospective cards: %w", err)
 	}
+	s.rateLimit.clearRetro(retroID)
 	s.events.PublishBoardChanged(ctx, retroID)
 	return nil
+}
+
+func (s *RetroService) QuotaUsage(ctx context.Context, retroID, memberID domain.ID) (map[domain.ID]int, error) {
+	return s.repository.QuotaUsage(ctx, retroID, s.quotaOwnerKey(retroID, memberID))
+}
+
+func (s *RetroService) quotaOwnerKey(retroID, memberID domain.ID) string {
+	mac := hmac.New(sha256.New, s.quotaKey)
+	_, _ = mac.Write([]byte("quota|" + string(retroID) + "|" + string(memberID)))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func tokenHashes(tokens []string) []string {
+	hashes := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		hashes = append(hashes, hashEditToken(token))
+	}
+	return hashes
+}
+
+func matchingToken(tokens []string, targetHash string) string {
+	for _, token := range tokens {
+		if hashEditToken(token) == targetHash {
+			return token
+		}
+	}
+	return ""
 }
 
 func shuffleIDs(ids []domain.ID) error {

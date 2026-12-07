@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html"
 	"mime"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/mail"
 	netsmtp "net/smtp"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -20,30 +22,60 @@ import (
 	"github.com/fpawel/kudoretro/internal/app"
 )
 
+var (
+	errUnencryptedRemoteSMTP                 = errors.New("unencrypted SMTP is allowed only for localhost, 127.0.0.1, or mailpit")
+	errSMTPHostRequired                      = errors.New("SMTP host is required")
+	errSMTPBaseURLHost                       = errors.New("parse BASE_URL host for SMTP EHLO")
+	errSMTPFromDomainLocal                   = errors.New("SMTP_FROM address must include a domain for local BASE_URL")
+	errSMTPStartTLSRequired                  = errors.New("SMTP server does not advertise STARTTLS on port 587")
+	errSMTPAuthRequiresTLS                   = errors.New("SMTP authentication requires TLS")
+	errSMTPFromDomain                        = errors.New("SMTP_FROM address must include a domain")
+	_                        app.LoginMailer = (*Sender)(nil)
+)
+
 type Sender struct {
-	host     string
-	port     int
-	address  string
-	user     string
-	password string
-	from     mail.Address
-	tlsRoots *x509.CertPool
+	host       string
+	port       int
+	address    string
+	user       string
+	password   string
+	from       mail.Address
+	heloDomain string
+	tlsRoots   *x509.CertPool
 }
 
-var _ app.LoginMailer = (*Sender)(nil)
-
-func NewSender(host string, port int, user, password, from string) (*Sender, error) {
+func NewSender(host string, port int, user, password, from, baseURL string) (*Sender, error) {
 	if port < 1 || port > 65535 || (port != 465 && port != 587 && !isLocalSMTPHost(host)) {
-		return nil, fmt.Errorf("unencrypted SMTP is allowed only for localhost, 127.0.0.1, or mailpit")
+		return nil, errUnencryptedRemoteSMTP
 	}
 	if strings.TrimSpace(host) == "" || strings.ContainsAny(host, "\r\n") {
-		return nil, fmt.Errorf("SMTP host is required")
+		return nil, errSMTPHostRequired
 	}
 	parsedFrom, err := mail.ParseAddress(from)
 	if err != nil {
 		return nil, fmt.Errorf("parse SMTP_FROM address: %w", err)
 	}
-	return &Sender{host: host, port: port, address: net.JoinHostPort(host, strconv.Itoa(port)), user: user, password: password, from: *parsedFrom}, nil
+	heloDomain, err := smtpHelloDomain(baseURL, parsedFrom.Address)
+	if err != nil {
+		return nil, err
+	}
+	return &Sender{host: host, port: port, address: net.JoinHostPort(host, strconv.Itoa(port)), user: user, password: password, from: *parsedFrom, heloDomain: heloDomain}, nil
+}
+
+func smtpHelloDomain(baseURL, from string) (string, error) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Hostname() == "" {
+		return "", errSMTPBaseURLHost
+	}
+	domain := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	if domain == "localhost" || net.ParseIP(domain) != nil {
+		at := strings.LastIndex(from, "@")
+		if at < 1 || at == len(from)-1 {
+			return "", errSMTPFromDomainLocal
+		}
+		domain = strings.TrimSuffix(strings.ToLower(from[at+1:]), ".")
+	}
+	return domain, nil
 }
 
 func isLocalSMTPHost(host string) bool {
@@ -75,11 +107,14 @@ func (s *Sender) SendLoginLink(ctx context.Context, recipient, link, language st
 		return fmt.Errorf("create SMTP client: %w", err)
 	}
 	defer func() { _ = client.Close() }()
+	if err := client.Hello(s.heloDomain); err != nil {
+		return fmt.Errorf("introduce SMTP client as %s: %w", s.heloDomain, err)
+	}
 
 	secured := s.port == 465
 	if s.port == 587 {
 		if ok, _ := client.Extension("STARTTLS"); !ok {
-			return fmt.Errorf("SMTP server does not advertise STARTTLS on port 587")
+			return errSMTPStartTLSRequired
 		}
 		if err := client.StartTLS(s.tlsConfig()); err != nil {
 			return fmt.Errorf("start SMTP TLS: %w", err)
@@ -88,7 +123,7 @@ func (s *Sender) SendLoginLink(ctx context.Context, recipient, link, language st
 	}
 	if s.user != "" {
 		if !secured {
-			return fmt.Errorf("SMTP authentication requires TLS")
+			return errSMTPAuthRequiresTLS
 		}
 		if err := client.Auth(netsmtp.PlainAuth("", s.user, s.password, s.host)); err != nil {
 			return fmt.Errorf("authenticate with SMTP server: %w", err)
@@ -143,7 +178,7 @@ func loginMessage(from mail.Address, recipient, link, language string) ([]byte, 
 	boundary := "kudoretro-alternative-message"
 	fromAt := strings.LastIndex(from.Address, "@")
 	if fromAt < 1 || fromAt == len(from.Address)-1 {
-		return nil, fmt.Errorf("SMTP_FROM address must include a domain")
+		return nil, errSMTPFromDomain
 	}
 	messageID := "<" + rand.Text() + "@" + from.Address[fromAt+1:] + ">"
 	var message strings.Builder
