@@ -1,0 +1,144 @@
+-- +goose Up
+CREATE TABLE teams (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    admin_password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE team_members (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    avatar_color TEXT,
+    position INTEGER NOT NULL,
+    login_token_hash TEXT UNIQUE,
+    archived_at TEXT,
+    UNIQUE (team_id, id),
+    FOREIGN KEY (team_id) REFERENCES teams (id)
+) WITHOUT ROWID;
+
+CREATE TABLE retrospectives (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    phase TEXT NOT NULL CHECK (phase IN ('collect', 'grouping', 'voting', 'discussion', 'results')),
+    votes_per_participant INTEGER NOT NULL DEFAULT 3 CHECK (votes_per_participant > 0),
+    facilitator_member_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (team_id, id),
+    FOREIGN KEY (team_id) REFERENCES teams (id),
+    FOREIGN KEY (team_id, facilitator_member_id) REFERENCES team_members (team_id, id)
+) WITHOUT ROWID;
+
+CREATE TABLE retro_columns (
+    id TEXT PRIMARY KEY,
+    retro_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('regular', 'kudos')),
+    position INTEGER NOT NULL,
+    UNIQUE (retro_id, id),
+    UNIQUE (retro_id, position),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id)
+) WITHOUT ROWID;
+
+CREATE UNIQUE INDEX retro_columns_one_kudos_column
+    ON retro_columns (retro_id)
+    WHERE kind = 'kudos';
+
+CREATE TABLE cards (
+    id TEXT PRIMARY KEY,
+    retro_id TEXT NOT NULL,
+    column_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    edit_token_hash TEXT NOT NULL,
+    position INTEGER,
+    UNIQUE (retro_id, id),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id),
+    FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
+) WITHOUT ROWID;
+
+CREATE INDEX cards_by_retro_column_position
+    ON cards (retro_id, column_id, position, id);
+
+CREATE TABLE themes (
+    id TEXT PRIMARY KEY,
+    retro_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    UNIQUE (retro_id, id),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id)
+) WITHOUT ROWID;
+
+CREATE TABLE theme_cards (
+    retro_id TEXT NOT NULL,
+    card_id TEXT NOT NULL,
+    theme_id TEXT NOT NULL,
+    PRIMARY KEY (retro_id, card_id),
+    FOREIGN KEY (retro_id, card_id) REFERENCES cards (retro_id, id),
+    FOREIGN KEY (retro_id, theme_id) REFERENCES themes (retro_id, id)
+) WITHOUT ROWID;
+
+CREATE TABLE votes (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    retro_id TEXT NOT NULL,
+    voter_member_id TEXT NOT NULL,
+    card_id TEXT,
+    theme_id TEXT,
+    CHECK ((card_id IS NOT NULL) <> (theme_id IS NOT NULL)),
+    UNIQUE (voter_member_id, card_id),
+    UNIQUE (voter_member_id, theme_id),
+    FOREIGN KEY (team_id, retro_id) REFERENCES retrospectives (team_id, id),
+    FOREIGN KEY (team_id, voter_member_id) REFERENCES team_members (team_id, id),
+    FOREIGN KEY (retro_id, card_id) REFERENCES cards (retro_id, id),
+    FOREIGN KEY (retro_id, theme_id) REFERENCES themes (retro_id, id)
+) WITHOUT ROWID;
+
+CREATE INDEX votes_by_retro_member
+    ON votes (retro_id, voter_member_id);
+
+CREATE TABLE kudos (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    retro_id TEXT NOT NULL,
+    column_id TEXT NOT NULL,
+    recipient_member_id TEXT NOT NULL,
+    message TEXT NOT NULL,
+    edit_token_hash TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    UNIQUE (retro_id, id),
+    FOREIGN KEY (team_id, retro_id) REFERENCES retrospectives (team_id, id),
+    FOREIGN KEY (team_id, recipient_member_id) REFERENCES team_members (team_id, id),
+    FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
+) WITHOUT ROWID;
+
+CREATE INDEX kudos_by_retro_column_position
+    ON kudos (retro_id, column_id, position, id);
+
+CREATE TABLE action_items (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    retro_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    responsible_member_id TEXT,
+    completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (team_id, retro_id) REFERENCES retrospectives (team_id, id),
+    FOREIGN KEY (team_id, responsible_member_id) REFERENCES team_members (team_id, id)
+) WITHOUT ROWID;
+
+CREATE INDEX action_items_by_team_status
+    ON action_items (team_id, completed, retro_id);
+
+-- +goose Down
+DROP TABLE action_items;
+DROP TABLE kudos;
+DROP TABLE votes;
+DROP TABLE theme_cards;
+DROP TABLE themes;
+DROP TABLE cards;
+DROP TABLE retro_columns;
+DROP TABLE retrospectives;
+DROP TABLE team_members;
+DROP TABLE teams;

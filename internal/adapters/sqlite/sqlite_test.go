@@ -1,0 +1,127 @@
+package sqlite
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "nested", "kudoretro.db"))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+
+	for _, teamID := range []string{"team-a", "team-b"} {
+		memberID := "member-" + teamID
+		retroID := "retro-" + teamID
+		regularColumnID := "regular-" + teamID
+		kudosColumnID := "kudos-" + teamID
+		if _, err := db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES (?, ?, ?, ?)`, teamID, teamID, "hash", "2026-01-01T00:00:00Z"); err != nil {
+			t.Fatalf("insert team: %v", err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, position, login_token_hash) VALUES (?, ?, ?, ?, ?)`, memberID, teamID, memberID, 0, "login-"+teamID); err != nil {
+			t.Fatalf("insert member: %v", err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`, retroID, teamID, retroID, "collect", memberID, "2026-01-01T00:00:00Z"); err != nil {
+			t.Fatalf("insert retrospective: %v", err)
+		}
+		for _, column := range []struct {
+			id, kind string
+			position int
+		}{{regularColumnID, "regular", 0}, {kudosColumnID, "kudos", 1}} {
+			if _, err := db.ExecContext(ctx, `INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES (?, ?, ?, ?, ?)`, column.id, retroID, column.id, column.kind, column.position); err != nil {
+				t.Fatalf("insert column: %v", err)
+			}
+		}
+	}
+
+	if _, err := db.ExecContext(ctx, `INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES (?, ?, ?, ?, ?)`, "duplicate-position", "retro-team-a", "Duplicate", "regular", 1); err == nil {
+		t.Fatal("insert column at an occupied position succeeded")
+	}
+
+	if _, err := db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`, "invalid-phase-retro", "team-a", "invalid", "unknown", "member-team-a", "2026-01-01T00:00:00Z"); err == nil {
+		t.Fatal("insert retrospective with an unsupported phase succeeded")
+	}
+
+	if _, err := db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, position, login_token_hash, archived_at) VALUES (?, ?, ?, ?, NULL, ?)`, "archived-member", "team-a", "Archived", 2, "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatalf("insert archived member without a login token: %v", err)
+	}
+
+	if _, err := db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, edit_token_hash) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-b", "text", "token"); err == nil {
+		t.Fatal("insert card with a column from another retro succeeded")
+	}
+
+	if _, err := db.ExecContext(ctx, `INSERT INTO votes (id, team_id, retro_id, voter_member_id) VALUES (?, ?, ?, ?)`, "vote-empty", "team-a", "retro-team-a", "member-team-a"); err == nil {
+		t.Fatal("insert vote without a target succeeded")
+	}
+
+	if _, err := db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, edit_token_hash) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-a", "text", "token"); err != nil {
+		t.Fatalf("insert card: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO votes (id, team_id, retro_id, voter_member_id, card_id) VALUES (?, ?, ?, ?, ?)`, "vote-a", "team-a", "retro-team-a", "member-team-a", "card-a"); err != nil {
+		t.Fatalf("insert vote: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO votes (id, team_id, retro_id, voter_member_id, card_id) VALUES (?, ?, ?, ?, ?)`, "vote-duplicate", "team-a", "retro-team-a", "member-team-a", "card-a"); err == nil {
+		t.Fatal("duplicate vote for the same card succeeded")
+	}
+
+	var foreignKeys int
+	if err := db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&foreignKeys); err != nil {
+		t.Fatalf("read foreign_keys pragma: %v", err)
+	}
+	if foreignKeys != 1 {
+		t.Fatalf("foreign_keys pragma = %d, want 1", foreignKeys)
+	}
+
+	var journalMode string
+	if err := db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&journalMode); err != nil {
+		t.Fatalf("read journal_mode pragma: %v", err)
+	}
+	if journalMode != "wal" {
+		t.Fatalf("journal_mode = %q, want %q", journalMode, "wal")
+	}
+}
+
+func TestMigrateDoesNotCreateSequentialIDColumns(t *testing.T) {
+	db, err := Open(context.Background(), filepath.Join(t.TempDir(), "kudoretro.db"))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+	if err := Migrate(context.Background(), db); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+
+	for _, table := range []string{"teams", "team_members", "retrospectives", "retro_columns", "cards", "themes", "votes", "kudos", "action_items"} {
+		var createSQL string
+		if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&createSQL); err != nil {
+			t.Fatalf("read schema for %s: %v", table, err)
+		}
+		upperSQL := strings.ToUpper(createSQL)
+		if !strings.Contains(upperSQL, "ID TEXT PRIMARY KEY") {
+			t.Errorf("schema for %s does not use a text primary key", table)
+		}
+		if strings.Contains(upperSQL, "AUTOINCREMENT") {
+			t.Errorf("schema for %s uses AUTOINCREMENT", table)
+		}
+		if !strings.Contains(upperSQL, "WITHOUT ROWID") {
+			t.Errorf("schema for %s does not declare WITHOUT ROWID", table)
+		}
+	}
+}
