@@ -2,10 +2,7 @@ package sqlite
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,8 +13,7 @@ import (
 )
 
 type RetroRepository struct {
-	db           *sql.DB
-	cookieSecret []byte
+	db *sql.DB
 }
 
 var (
@@ -25,8 +21,8 @@ var (
 	errKudosPairMissing                     = errors.New("kudos recipient pair is missing")
 )
 
-func NewRetroRepository(db *sql.DB, cookieSecret string) *RetroRepository {
-	return &RetroRepository{db: db, cookieSecret: []byte(cookieSecret)}
+func NewRetroRepository(db *sql.DB) *RetroRepository {
+	return &RetroRepository{db: db}
 }
 
 func (r *RetroRepository) CreateRetrospective(ctx context.Context, retro domain.Retrospective, columns []domain.RetroColumn) error {
@@ -313,7 +309,7 @@ func (r *RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID
 	return columnID, matchedHash, nil
 }
 
-func (r *RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, ownerKey string, item domain.Kudos) error {
+func (r *RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, ownerKey, pairKey string, item domain.Kudos) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin kudos creation: %w", err)
@@ -332,7 +328,7 @@ func (r *RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, o
 	if !allowed {
 		return app.ErrNotFound
 	}
-	if err := insertKudosPair(ctx, tx, item.RetroID, r.kudosPairKey(item.RetroID, senderID, item.RecipientMemberID)); err != nil {
+	if err := insertKudosPair(ctx, tx, item.RetroID, pairKey); err != nil {
 		return err
 	}
 	var count int
@@ -387,7 +383,7 @@ func (r *RetroRepository) ListOwnedKudos(ctx context.Context, teamID, retroID do
 	return items, rows.Err()
 }
 
-func (r *RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, hashes []string, recipientID, message string) (string, error) {
+func (r *RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, hashes []string, keyForRecipient func(domain.ID) string, recipientID, message string) (string, error) {
 	if len(hashes) == 0 {
 		return "", app.ErrNotFound
 	}
@@ -412,8 +408,8 @@ func (r *RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroI
 	if err != nil {
 		return "", fmt.Errorf("find owned retrospective kudos: %w", err)
 	}
-	oldPairKey := r.kudosPairKey(retroID, memberID, oldRecipientID)
-	newPairKey := r.kudosPairKey(retroID, memberID, domain.ID(recipientID))
+	oldPairKey := keyForRecipient(oldRecipientID)
+	newPairKey := keyForRecipient(domain.ID(recipientID))
 	if err := deleteKudosPair(ctx, tx, retroID, oldPairKey); err != nil {
 		return "", err
 	}
@@ -436,7 +432,7 @@ func (r *RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroI
 	return matchedHash, nil
 }
 
-func (r *RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, ownerKey string, hashes []string) (domain.ID, string, error) {
+func (r *RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, ownerKey string, hashes []string, keyForRecipient func(domain.ID) string) (domain.ID, string, error) {
 	if len(hashes) == 0 {
 		return "", "", app.ErrNotFound
 	}
@@ -461,7 +457,7 @@ func (r *RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroI
 	if err != nil {
 		return "", "", fmt.Errorf("delete owned retrospective kudos: %w", err)
 	}
-	if err := deleteKudosPair(ctx, tx, retroID, r.kudosPairKey(retroID, memberID, recipientID)); err != nil {
+	if err := deleteKudosPair(ctx, tx, retroID, keyForRecipient(recipientID)); err != nil {
 		return "", "", err
 	}
 	if err := decrementQuota(ctx, tx, retroID, ownerKey, columnID); err != nil {
@@ -525,12 +521,6 @@ func placeholders(args []any, values []string) (string, []any) {
 		args = append(args, value)
 	}
 	return marks, args
-}
-
-func (r *RetroRepository) kudosPairKey(retroID, senderID, recipientID domain.ID) string {
-	mac := hmac.New(sha256.New, r.cookieSecret)
-	_, _ = mac.Write([]byte("kudos-pair|" + string(retroID) + "|" + string(senderID) + "|" + string(recipientID)))
-	return hex.EncodeToString(mac.Sum(nil))
 }
 
 func insertKudosPair(ctx context.Context, tx *sql.Tx, retroID domain.ID, pairKey string) error {

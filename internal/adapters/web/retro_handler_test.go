@@ -300,7 +300,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	}
 
 	// Simulate a process restart: persistent quota must still reject a fourth card.
-	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db, "01234567890123456789012345678901"), h.teams, h.events, "01234567890123456789012345678901", h.now)
+	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, "01234567890123456789012345678901", h.now)
 	h.retros = restarted
 	h.handler, err = webadapter.NewHandler(h.teams, h.logins, restarted, h.events, "01234567890123456789012345678901", "http://example.test")
 	if err != nil {

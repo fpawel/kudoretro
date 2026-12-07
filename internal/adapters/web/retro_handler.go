@@ -40,7 +40,7 @@ type boardPageData struct {
 	KudosDraft           string
 	KudosRecipient       domain.ID
 	KudosRecipientsNoted map[domain.ID]bool
-	KudosEditDrafts      map[domain.ID]*kudosEditDraft
+	KudosEditDrafts      map[domain.ID]kudosEditDraft
 	OwnCards             []domain.Card
 	OwnKudos             []domain.Kudos
 	Members              []app.Member
@@ -63,6 +63,7 @@ type kudosRecipientGroup struct {
 }
 
 type kudosEditDraft struct {
+	Present     bool
 	RecipientID domain.ID
 	Message     string
 }
@@ -333,7 +334,7 @@ func (h *Handler) renderKudosEditConflict(w http.ResponseWriter, r *http.Request
 		return
 	}
 	data.Messages = []string{"Вы уже отправили kudos этому участнику в этом ретро."}
-	data.KudosEditDrafts[kudosID] = &kudosEditDraft{RecipientID: recipientID, Message: message}
+	data.KudosEditDrafts[kudosID] = kudosEditDraft{Present: true, RecipientID: recipientID, Message: message}
 	h.renderStatus(r.Context(), w, "retro_board.html", data, http.StatusConflict)
 }
 
@@ -457,7 +458,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanCreateNext: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]*kudosEditDraft)}
+	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanCreateNext: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft)}
 	if sess.Role == "participant" {
 		retros, err := h.retros.List(r.Context(), sess.TeamID)
 		if err != nil {

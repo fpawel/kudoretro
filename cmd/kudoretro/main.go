@@ -155,7 +155,7 @@ func run() error {
 		}
 	}()
 	events := sseadapter.NewHub()
-	retroService := app.NewRetroService(sqlite.NewRetroRepository(db, cfg.CookieSecret), teamService, events, cfg.CookieSecret, time.Now)
+	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events, cfg.CookieSecret, time.Now)
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

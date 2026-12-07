@@ -468,7 +468,7 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 		defer clockMu.Unlock()
 		clockNow = clockNow.Add(d)
 	}
-	retros := app.NewRetroService(sqlite.NewRetroRepository(db, "01234567890123456789012345678901"), teams, events, "01234567890123456789012345678901", now)
+	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events, "01234567890123456789012345678901", now)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
