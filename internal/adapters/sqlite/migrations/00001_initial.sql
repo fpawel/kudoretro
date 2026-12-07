@@ -140,6 +140,13 @@ CREATE TABLE kudos (
 CREATE INDEX kudos_by_retro_column_position
     ON kudos (retro_id, column_id, position, id);
 
+CREATE TABLE kudos_pair (
+    retro_id TEXT NOT NULL,
+    pair_key TEXT NOT NULL,
+    PRIMARY KEY (retro_id, pair_key),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id)
+) WITHOUT ROWID;
+
 CREATE TABLE action_items (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,
@@ -157,6 +164,7 @@ CREATE INDEX action_items_by_team_status
 
 -- +goose Down
 DROP TABLE action_items;
+DROP TABLE kudos_pair;
 DROP TABLE kudos;
 DROP TABLE login_tokens;
 DROP TABLE votes;

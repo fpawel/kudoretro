@@ -25,31 +25,33 @@ type retrospectivesPageData struct {
 }
 
 type boardPageData struct {
-	Board           domain.RetroBoard
-	TeamName        string
-	Language        string
-	Messages        []string
-	CardGroups      map[domain.ID][]domain.Card
-	ColumnTitles    map[domain.ID]string
-	CardRemaining   map[domain.ID]int
-	KudosRemaining  int
-	CardAvailable   bool
-	KudosAvailable  bool
-	CardDraft       string
-	CardDraftColumn domain.ID
-	KudosDraft      string
-	KudosRecipient  domain.ID
-	OwnCards        []domain.Card
-	OwnKudos        []domain.Kudos
-	Members         []app.Member
-	KudosGroups     map[domain.ID][]kudosRecipientGroup
-	CanCreateNext   bool
-	KudosURL        string
-	FacilitatorName string
-	CSRF            string
-	CanManage       bool
-	CanAddCards     bool
-	Role            string
+	Board                domain.RetroBoard
+	TeamName             string
+	Language             string
+	Messages             []string
+	CardGroups           map[domain.ID][]domain.Card
+	ColumnTitles         map[domain.ID]string
+	CardRemaining        map[domain.ID]int
+	KudosRemaining       int
+	CardAvailable        bool
+	KudosAvailable       bool
+	CardDraft            string
+	CardDraftColumn      domain.ID
+	KudosDraft           string
+	KudosRecipient       domain.ID
+	KudosRecipientsNoted map[domain.ID]bool
+	KudosEditDrafts      map[domain.ID]*kudosEditDraft
+	OwnCards             []domain.Card
+	OwnKudos             []domain.Kudos
+	Members              []app.Member
+	KudosGroups          map[domain.ID][]kudosRecipientGroup
+	CanCreateNext        bool
+	KudosURL             string
+	FacilitatorName      string
+	CSRF                 string
+	CanManage            bool
+	CanAddCards          bool
+	Role                 string
 }
 
 type kudosRecipientGroup struct {
@@ -58,6 +60,11 @@ type kudosRecipientGroup struct {
 	Color    string
 	Count    int
 	Items    []domain.Kudos
+}
+
+type kudosEditDraft struct {
+	RecipientID domain.ID
+	Message     string
 }
 
 func pageLanguage(r *http.Request) string {
@@ -256,6 +263,8 @@ func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess 
 		message = "Лимит записей для этой колонки исчерпан. Удалите одну из своих записей, чтобы добавить новую."
 	case errors.Is(cause, app.ErrRetroCapacity):
 		message = "В ретро достигнут общий лимит записей."
+	case errors.Is(cause, app.ErrKudosRecipientAlreadyNoted):
+		message = "Вы уже отправили kudos этому участнику в этом ретро."
 	default:
 		return false
 	}
@@ -298,12 +307,34 @@ func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	_, err := h.retros.UpdateOwnedKudos(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("kudos_id")), h.cardTokens(r, retroID), domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message"))
+	kudosID := domain.ID(r.PathValue("kudos_id"))
+	recipientID, message := domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message")
+	_, err := h.retros.UpdateOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID, h.cardTokens(r, retroID), recipientID, message)
 	if err != nil {
+		if errors.Is(err, app.ErrKudosRecipientAlreadyNoted) {
+			h.renderKudosEditConflict(w, r, sess, retroID, kudosID, recipientID, message)
+			return
+		}
 		h.entryMutationError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+}
+
+func (h *Handler) renderKudosEditConflict(w http.ResponseWriter, r *http.Request, sess session, retroID, kudosID, recipientID domain.ID, message string) {
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		h.internalError(w, r, "Failed to reload board after duplicate kudos", err)
+		return
+	}
+	data, err := h.boardData(r, sess, board)
+	if err != nil {
+		h.internalError(w, r, "Failed to render board after duplicate kudos", err)
+		return
+	}
+	data.Messages = []string{"Вы уже отправили kudos этому участнику в этом ретро."}
+	data.KudosEditDrafts[kudosID] = &kudosEditDraft{RecipientID: recipientID, Message: message}
+	h.renderStatus(r.Context(), w, "retro_board.html", data, http.StatusConflict)
 }
 
 func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
@@ -426,7 +457,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanCreateNext: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int)}
+	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanCreateNext: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]*kudosEditDraft)}
 	if sess.Role == "participant" {
 		retros, err := h.retros.List(r.Context(), sess.TeamID)
 		if err != nil {
@@ -487,6 +518,9 @@ func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoa
 		data.OwnKudos, err = h.retros.OwnKudos(r.Context(), sess.TeamID, board.Retro.ID, h.cardTokens(r, board.Retro.ID))
 		if err != nil {
 			return boardPageData{}, err
+		}
+		for _, kudos := range data.OwnKudos {
+			data.KudosRecipientsNoted[kudos.RecipientMemberID] = true
 		}
 		members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 		if err != nil {
