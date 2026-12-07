@@ -1,0 +1,17 @@
+FROM golang:1.27.4-alpine AS build
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/kudoretro ./cmd/kudoretro
+RUN mkdir -p /out/data && chown 65532:65532 /out/data
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build --chown=65532:65532 /out/kudoretro /usr/local/bin/kudoretro
+COPY --from=build --chown=65532:65532 /out/data /data
+
+ENV HTTP_ADDR=:8080
+ENV DATABASE_PATH=/data/kudoretro.db
+EXPOSE 8080
+ENTRYPOINT ["/usr/local/bin/kudoretro"]
