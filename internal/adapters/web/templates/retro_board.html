@@ -13,12 +13,26 @@
     <button class="primary" type="submit">Добавить анонимно</button>
   </form>
 </section>{{end}}
+{{if .Data.CanAddCards}}<section id="kudos-entry" aria-label="Отправить kudos">
+  <h2>Отправить kudos</h2>
+  {{range .Data.Board.Columns}}{{if eq .Kind "kudos"}}<form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/kudos">
+    <input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><input type="hidden" name="column_id" value="{{.ID}}">
+    <label for="kudos-recipient">Кому</label><select id="kudos-recipient" name="recipient_member_id" required>{{range $.Data.Members}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select>
+    <label for="kudos-message">За что</label><textarea id="kudos-message" name="message" required minlength="1" maxlength="500"></textarea>
+    <button class="primary" type="submit">Отправить kudos анонимно</button>
+  </form>{{end}}{{end}}
+</section>{{end}}
 {{if .Data.OwnCards}}<section id="owned-entries" class="owned-entries" aria-label="Мои карточки"><h2>Мои карточки</h2><p>Этот блок видите только вы.</p>{{range .Data.OwnCards}}<article class="owned-card">
   <p class="owned-card-column">Колонка: {{index $.Data.ColumnTitles .ColumnID}}</p>
   <form id="edit-card-{{.ID}}" method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/cards/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><label for="card-{{.ID}}">Текст карточки</label><textarea id="card-{{.ID}}" name="body" required maxlength="2000">{{.Body}}</textarea></form>
   <div class="board-actions"><button class="primary" form="edit-card-{{.ID}}">Изменить</button>
   <form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/cards/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><button class="secondary outline">Удалить</button></form></div>
 </article>{{end}}</section>{{end}}
+{{if .Data.OwnKudos}}<section id="owned-kudos" class="owned-entries" aria-label="Мои kudos"><h2>Мои kudos</h2><p>Этот блок видите только вы.</p>{{range .Data.OwnKudos}}{{$ownedKudos := .}}<article class="owned-card"><p><strong>Получатель:</strong> {{.RecipientName}}</p>
+  <form id="edit-kudos-{{.ID}}" method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/kudos/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><label for="kudos-recipient-{{.ID}}">Кому</label><select id="kudos-recipient-{{.ID}}" name="recipient_member_id" required>{{range $.Data.Members}}<option value="{{.ID}}" {{if eq .ID $ownedKudos.RecipientMemberID}}selected{{end}}>{{.DisplayName}}</option>{{end}}</select><label for="kudos-message-{{.ID}}">За что</label><textarea id="kudos-message-{{.ID}}" name="message" required maxlength="500">{{.Message}}</textarea></form>
+  <div class="board-actions"><button class="primary" form="edit-kudos-{{.ID}}">Изменить</button><form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/kudos/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><button class="secondary outline">Удалить</button></form></div>
+</article>{{end}}</section>{{end}}
+{{if .Data.CanCreateNext}}<article class="next-retro-hint" {{if eq .Data.Board.Retro.Phase "collect"}}hidden{{end}}><h2>Создать следующее ретро</h2><p>Начните новый сбор для следующего спринта. Фасилитатор: {{.Data.FacilitatorName}}.</p><form method="post" action="/retrospectives/{{.Data.Board.Retro.ID}}/next"><input type="hidden" name="csrf" value="{{.Data.CSRF}}"><input type="hidden" name="facilitator_member_id" value="{{.Data.Board.Retro.FacilitatorMemberID}}"><label for="next-retro-title">Название</label><input id="next-retro-title" name="title" required maxlength="160"><button class="primary">Создать следующее ретро</button></form></article>{{end}}
 <p><a href="/retrospectives">К списку ретроспектив</a></p>
-<script>document.body.addEventListener('htmx:afterSwap', function () { const phase = document.getElementById('retro-board')?.dataset.phase; const reveal = document.getElementById('reveal-form'); if (reveal) reveal.hidden = phase !== 'collect'; if (phase !== 'collect') document.querySelectorAll('#retro-entry-forms button, #owned-entries button').forEach(button => button.disabled = true); });</script>
+<script>document.body.addEventListener('htmx:afterSwap', function () { const phase = document.getElementById('retro-board')?.dataset.phase; const reveal = document.getElementById('reveal-form'); if (reveal) reveal.hidden = phase !== 'collect'; const next = document.querySelector('.next-retro-hint'); if (next) next.hidden = phase === 'collect'; if (phase !== 'collect') ['retro-entry-forms', 'kudos-entry', 'owned-entries', 'owned-kudos'].forEach(id => { const section = document.getElementById(id); if (section) section.hidden = true; }); });</script>
 {{template "layout-end" .}}{{end}}

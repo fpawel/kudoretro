@@ -98,6 +98,7 @@ input[readonly] {
   display: inline-flex;
   width: 8.5rem;
   min-height: 2.5rem;
+  height: 2.5rem;
   align-items: center;
   justify-content: center;
   margin: 0;
@@ -150,6 +151,59 @@ input[readonly] {
 
 .board-card p:last-child {
   margin-bottom: 0;
+}
+
+.board-column--kudos {
+  border-top: 0.25rem solid var(--retro-accent);
+}
+
+.kudos-summary {
+  padding: 0.75rem;
+  border-radius: var(--pico-border-radius);
+  background: color-mix(in srgb, var(--retro-accent) 9%, var(--pico-card-background-color));
+}
+
+.kudos-summary h3 {
+  font-size: 1rem;
+}
+
+.kudos-summary ul {
+  margin-bottom: 0;
+}
+
+.kudos-card {
+  overflow-wrap: anywhere;
+}
+
+.kudos-card > header {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.member-avatar {
+  display: inline-grid;
+  flex: 0 0 2.75rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 700;
+}
+
+.kudos-card > p {
+  margin-top: 0.75rem;
+  white-space: pre-wrap;
+}
+
+.next-retro-hint {
+  margin-top: 2rem;
+}
+
+.site-nav [aria-disabled="true"] {
+  color: var(--pico-muted-color);
+  cursor: not-allowed;
 }
 
 .board-phase {

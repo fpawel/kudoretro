@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/mail"
 	netsmtp "net/smtp"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -21,18 +22,19 @@ import (
 )
 
 type Sender struct {
-	host     string
-	port     int
-	address  string
-	user     string
-	password string
-	from     mail.Address
-	tlsRoots *x509.CertPool
+	host       string
+	port       int
+	address    string
+	user       string
+	password   string
+	from       mail.Address
+	heloDomain string
+	tlsRoots   *x509.CertPool
 }
 
 var _ app.LoginMailer = (*Sender)(nil)
 
-func NewSender(host string, port int, user, password, from string) (*Sender, error) {
+func NewSender(host string, port int, user, password, from, baseURL string) (*Sender, error) {
 	if port < 1 || port > 65535 || (port != 465 && port != 587 && !isLocalSMTPHost(host)) {
 		return nil, fmt.Errorf("unencrypted SMTP is allowed only for localhost, 127.0.0.1, or mailpit")
 	}
@@ -43,7 +45,27 @@ func NewSender(host string, port int, user, password, from string) (*Sender, err
 	if err != nil {
 		return nil, fmt.Errorf("parse SMTP_FROM address: %w", err)
 	}
-	return &Sender{host: host, port: port, address: net.JoinHostPort(host, strconv.Itoa(port)), user: user, password: password, from: *parsedFrom}, nil
+	heloDomain, err := smtpHelloDomain(baseURL, parsedFrom.Address)
+	if err != nil {
+		return nil, err
+	}
+	return &Sender{host: host, port: port, address: net.JoinHostPort(host, strconv.Itoa(port)), user: user, password: password, from: *parsedFrom, heloDomain: heloDomain}, nil
+}
+
+func smtpHelloDomain(baseURL, from string) (string, error) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Hostname() == "" {
+		return "", fmt.Errorf("parse BASE_URL host for SMTP EHLO")
+	}
+	domain := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	if domain == "localhost" || net.ParseIP(domain) != nil {
+		at := strings.LastIndex(from, "@")
+		if at < 1 || at == len(from)-1 {
+			return "", fmt.Errorf("SMTP_FROM address must include a domain for local BASE_URL")
+		}
+		domain = strings.TrimSuffix(strings.ToLower(from[at+1:]), ".")
+	}
+	return domain, nil
 }
 
 func isLocalSMTPHost(host string) bool {
@@ -75,6 +97,9 @@ func (s *Sender) SendLoginLink(ctx context.Context, recipient, link, language st
 		return fmt.Errorf("create SMTP client: %w", err)
 	}
 	defer func() { _ = client.Close() }()
+	if err := client.Hello(s.heloDomain); err != nil {
+		return fmt.Errorf("introduce SMTP client as %s: %w", s.heloDomain, err)
+	}
 
 	secured := s.port == 465
 	if s.port == 587 {

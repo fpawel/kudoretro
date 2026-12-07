@@ -19,6 +19,7 @@
           <li><a href="/admin/retrospectives">Ретро</a></li>
           {{else}}
           <li><a href="/retrospectives">Ретро</a></li>
+          <li>{{if .KudosURL}}<a href="{{.KudosURL}}">Отправить kudos</a>{{else}}<span title="Ретро ещё не создано" aria-disabled="true">Отправить kudos <small>(Ретро ещё не создано)</small></span>{{end}}</li>
           {{end}}
           <li><form method="post" action="/logout" class="nav-logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary outline">Выйти</button></form></li>
         </ul>{{end}}

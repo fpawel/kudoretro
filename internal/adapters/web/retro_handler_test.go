@@ -41,8 +41,8 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if initialBoard.Code != http.StatusOK || !strings.Contains(initialBoard.Body.String(), `class="phase-badge phase-badge--collect">Сбор</span>`) || !strings.Contains(initialBoard.Body.String(), "0 карточек") || strings.Contains(initialBoard.Body.String(), "Карточек собрано:") || !strings.Contains(initialBoard.Body.String(), "Откроется после завершения сбора") {
 		t.Fatalf("initial board = %d: %s", initialBoard.Code, initialBoard.Body.String())
 	}
-	if !strings.Contains(initialBoard.Body.String(), `class="board-column board-column--kudos"`) || !strings.Contains(initialBoard.Body.String(), "Отправка kudos появится позже") {
-		t.Fatal("board does not show the future kudos column")
+	if !strings.Contains(initialBoard.Body.String(), `class="board-column board-column--kudos"`) || !strings.Contains(initialBoard.Body.String(), "0 kudos") {
+		t.Fatal("board does not show the kudos count")
 	}
 	englishRequest := httptest.NewRequest(http.MethodGet, boardPath, nil)
 	englishRequest.Header.Set("Accept-Language", "en")
@@ -170,6 +170,250 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	if res := serve(t, h.handler, http.MethodPost, path, url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitator}); res.Code != http.StatusSeeOther {
 		t.Fatalf("facilitator reveal status %d: %s", res.Code, res.Body.String())
 	}
+	facilitatorBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{facilitator})
+	if !strings.Contains(facilitatorBoard.Body.String(), "Создать следующее ретро") || !strings.Contains(facilitatorBoard.Body.String(), `name="facilitator_member_id" value="`+string(h.member.ID)+`"`) {
+		t.Fatalf("next retro prompt missing or facilitator not defaulted: %s", facilitatorBoard.Body.String())
+	}
+	if res := serve(t, h.handler, http.MethodPost, "/retrospectives/"+id+"/next", url.Values{"csrf": {ordinaryCSRF}, "title": {"Unauthorized next"}}.Encode(), []*http.Cookie{ordinary}); res.Code != http.StatusNotFound {
+		t.Fatalf("ordinary participant next-retro status %d", res.Code)
+	}
+	createdNext := serve(t, h.handler, http.MethodPost, "/retrospectives/"+id+"/next", url.Values{"csrf": {facilitatorCSRF}, "title": {"Next sprint"}}.Encode(), []*http.Cookie{facilitator})
+	if createdNext.Code != http.StatusSeeOther {
+		t.Fatalf("facilitator next-retro status %d: %s", createdNext.Code, createdNext.Body.String())
+	}
+	newID := strings.TrimPrefix(createdNext.Header().Get("Location"), "/retrospectives/")
+	var nextFacilitator string
+	if err := h.db.QueryRow(`SELECT facilitator_member_id FROM retrospectives WHERE id=?`, newID).Scan(&nextFacilitator); err != nil || nextFacilitator != string(h.member.ID) {
+		t.Fatalf("next facilitator=%q, err=%v", nextFacilitator, err)
+	}
+}
+
+func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, err := h.teams.AddMember(context.Background(), h.team.ID, "Carol Example", "carol@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherTeam, _, err := h.teams.CreateTeam(context.Background(), "Other Team")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other Person", "other@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Kudos retro"}, "facilitator_member_id": {string(h.member.ID)}}.Encode(), []*http.Cookie{admin})
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("create retro: %d %s", created.Code, created.Body.String())
+	}
+	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+	path := "/retrospectives/" + retroID
+	var kudosColumn string
+	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='kudos'`, retroID).Scan(&kudosColumn); err != nil {
+		t.Fatal(err)
+	}
+	aliceCookie, aliceCSRF := participantSession(t, h, h.team.ID, h.member.ID)
+	bobCookie, bobCSRF := participantSession(t, h, h.team.ID, bob.ID)
+	carolCookie, carolCSRF := participantSession(t, h, h.team.ID, carol.ID)
+	postKudos := func(cookie *http.Cookie, csrf string, recipient domain.ID, message string) *httptest.ResponseRecorder {
+		return serve(t, h.handler, http.MethodPost, path+"/kudos", url.Values{"csrf": {csrf}, "column_id": {kudosColumn}, "recipient_member_id": {string(recipient)}, "message": {message}}.Encode(), []*http.Cookie{cookie})
+	}
+	if response := postKudos(aliceCookie, aliceCSRF, otherMember.ID, "Другой команде"); response.Code != http.StatusNotFound {
+		t.Fatalf("cross-team recipient status %d", response.Code)
+	}
+	cardInKudos := url.Values{"csrf": {aliceCSRF}, "column_id": {kudosColumn}, "body": {"card in kudos"}}
+	if response := serve(t, h.handler, http.MethodPost, path+"/cards", cardInKudos.Encode(), []*http.Cookie{aliceCookie}); response.Code != http.StatusNotFound {
+		t.Fatalf("card in kudos column status %d", response.Code)
+	}
+	first := postKudos(aliceCookie, aliceCSRF, bob.ID, "Спасибо за помощь с релизом")
+	if first.Code != http.StatusSeeOther {
+		t.Fatalf("create kudos: %d %s", first.Code, first.Body.String())
+	}
+	aliceEditCookie := findCookie(t, first, "kudoretro_cards_"+retroID)
+	if aliceEditCookie.MaxAge != int((30 * 24 * time.Hour).Seconds()) {
+		t.Fatalf("edit cookie max-age %d", aliceEditCookie.MaxAge)
+	}
+	var aliceKudosID, storedHash string
+	if err := h.db.QueryRow(`SELECT id, edit_token_hash FROM kudos WHERE retro_id=?`, retroID).Scan(&aliceKudosID, &storedHash); err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte(aliceEditCookie.Value))
+	if storedHash != hex.EncodeToString(digest[:]) {
+		t.Fatal("kudos edit token was not hashed")
+	}
+	rows, err := h.db.Query(`SELECT * FROM kudos WHERE id=?`, aliceKudosID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns, _ := rows.Columns()
+	values := make([]any, len(columns))
+	dest := make([]any, len(columns))
+	for i := range values {
+		dest[i] = &values[i]
+	}
+	if !rows.Next() {
+		t.Fatal("created kudos row missing")
+	}
+	if err := rows.Scan(dest...); err != nil {
+		t.Fatal(err)
+	}
+	for i, v := range values {
+		if text, ok := v.(string); ok && text == string(h.member.ID) {
+			t.Fatalf("sender ID is persisted in column %s", columns[i])
+		}
+	}
+	_ = rows.Close()
+	for _, column := range columns {
+		if column == "sender_member_id" || column == "author_member_id" {
+			t.Fatal("kudos schema contains sender column")
+		}
+	}
+	second := postKudos(bobCookie, bobCSRF, h.member.ID, "Спасибо за поддержку")
+	third := postKudos(carolCookie, carolCSRF, bob.ID, "Спасибо за ревью")
+	if second.Code != http.StatusSeeOther || third.Code != http.StatusSeeOther {
+		t.Fatalf("other participant kudos responses = %d, %d", second.Code, third.Code)
+	}
+	bobEditCookie := findCookie(t, second, "kudoretro_cards_"+retroID)
+	blind := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
+	fragment := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
+	adminBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
+	if strings.Contains(adminBoard.Body.String(), `id="kudos-entry"`) {
+		t.Fatal("administrator without participant session received a kudos form")
+	}
+	recipientSelect := regexp.MustCompile(`(?s)<select id="kudos-recipient"[^>]*>(.*?)</select>`).FindStringSubmatch(blind.Body.String())
+	if len(recipientSelect) != 2 || strings.Contains(recipientSelect[1], string(bob.ID)) || strings.Contains(recipientSelect[1], "bob@example.com") {
+		t.Fatalf("kudos recipient select includes the sender or exposes email: %q", recipientSelect)
+	}
+	for _, response := range []*httptest.ResponseRecorder{blind, fragment} {
+		if strings.Contains(response.Body.String(), "Спасибо за помощь с релизом") || strings.Contains(response.Body.String(), "Спасибо за поддержку") || strings.Contains(response.Body.String(), "Спасибо за ревью") {
+			t.Fatal("kudos message leaked during collection")
+		}
+	}
+	if !strings.Contains(blind.Body.String(), "3 kudos") || !strings.Contains(fragment.Body.String(), "3 kudos") {
+		t.Fatal("collection views must show only the kudos count")
+	}
+	if !strings.Contains(blind.Body.String(), "Отправить kudos") || !strings.Contains(blind.Body.String(), "#kudos-entry") {
+		t.Fatal("participant header lacks the active retro kudos link")
+	}
+	if !strings.Contains(serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie, aliceEditCookie}).Body.String(), "Спасибо за помощь с релизом") {
+		t.Fatal("author cannot see own kudos during collection")
+	}
+	editForm := url.Values{"csrf": {aliceCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Спасибо за архитектуру"}}
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", editForm.Encode(), []*http.Cookie{aliceCookie, aliceEditCookie}); response.Code != http.StatusSeeOther {
+		t.Fatalf("edit own kudos: %d %s", response.Code, response.Body.String())
+	}
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", editForm.Encode(), []*http.Cookie{aliceCookie, bobEditCookie}); response.Code != http.StatusNotFound {
+		t.Fatalf("edit with another participant token status %d", response.Code)
+	}
+	// Добавить и удалить ещё один собственный kudos: удаление также требует edit token.
+	extra := postKudos(aliceCookie, aliceCSRF, bob.ID, "Удалить эту запись")
+	aliceEditCookie = findCookie(t, extra, "kudoretro_cards_"+retroID)
+	var extraID string
+	if err := h.db.QueryRow(`SELECT id FROM kudos WHERE message='Удалить эту запись'`).Scan(&extraID); err != nil {
+		t.Fatal(err)
+	}
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie, bobEditCookie}); response.Code != http.StatusNotFound {
+		t.Fatalf("delete with foreign token status %d", response.Code)
+	}
+	deleted := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie, aliceEditCookie})
+	if deleted.Code != http.StatusSeeOther {
+		t.Fatalf("delete own kudos: %d", deleted.Code)
+	}
+	finalKudos := postKudos(aliceCookie, aliceCSRF, bob.ID, "Ещё спасибо Бобу")
+	if finalKudos.Code != http.StatusSeeOther {
+		t.Fatalf("create final kudos: %d", finalKudos.Code)
+	}
+	if response := postKudos(aliceCookie, aliceCSRF, h.member.ID, "Самому себе"); response.Code != http.StatusNotFound {
+		t.Fatalf("self kudos status %d", response.Code)
+	}
+	if err := h.teams.ArchiveMember(context.Background(), h.team.ID, carol.ID); err != nil {
+		t.Fatal(err)
+	}
+	if response := postKudos(aliceCookie, aliceCSRF, carol.ID, "Архивированному"); response.Code != http.StatusNotFound {
+		t.Fatalf("archived recipient status %d", response.Code)
+	}
+	var regularColumn string
+	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='regular' LIMIT 1`, retroID).Scan(&regularColumn); err != nil {
+		t.Fatal(err)
+	}
+	wrongColumn := url.Values{"csrf": {aliceCSRF}, "column_id": {regularColumn}, "recipient_member_id": {string(bob.ID)}, "message": {"Неправильная колонка"}}
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos", wrongColumn.Encode(), []*http.Cookie{aliceCookie}); response.Code != http.StatusNotFound {
+		t.Fatalf("kudos in regular column status %d", response.Code)
+	}
+	reveal := serve(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}.Encode(), []*http.Cookie{admin})
+	if reveal.Code != http.StatusSeeOther {
+		t.Fatalf("reveal response %d: %s", reveal.Code, reveal.Body.String())
+	}
+	if cleared := findCookie(t, reveal, "kudoretro_cards_"+retroID); cleared.MaxAge != -1 {
+		t.Fatalf("reveal did not clear edit cookie: %#v", cleared)
+	}
+	if late := postKudos(aliceCookie, aliceCSRF, bob.ID, "После раскрытия"); late.Code != http.StatusNotFound {
+		t.Fatalf("kudos after reveal status %d", late.Code)
+	}
+	if err := h.teams.ArchiveMember(context.Background(), h.team.ID, bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	visible := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
+	if !strings.Contains(visible.Body.String(), "Кого отметили") || !strings.Contains(visible.Body.String(), "Bob Example: 2 kudos") || !strings.Contains(visible.Body.String(), "Спасибо за архитектуру") {
+		t.Fatalf("revealed kudos board or summary wrong: %s", visible.Body.String())
+	}
+	if strings.Index(visible.Body.String(), "Alice: 1 kudos") > strings.Index(visible.Body.String(), "Carol Example: 1 kudos") {
+		t.Fatal("equal-count kudos summary is not sorted by recipient name")
+	}
+	if !strings.Contains(visible.Body.String(), "Carol Example") {
+		t.Fatal("archived kudos recipient disappeared from revealed history")
+	}
+	var orderBefore, orderAfter string
+	if err := h.db.QueryRow(`SELECT group_concat(id, ',') FROM (SELECT id FROM kudos WHERE retro_id=? ORDER BY position,id)`, retroID).Scan(&orderBefore); err != nil {
+		t.Fatal(err)
+	}
+	_ = serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
+	if err := h.db.QueryRow(`SELECT group_concat(id, ',') FROM (SELECT id FROM kudos WHERE retro_id=? ORDER BY position,id)`, retroID).Scan(&orderAfter); err != nil {
+		t.Fatal(err)
+	}
+	if orderBefore != orderAfter {
+		t.Fatalf("kudos reveal order changed: %q != %q", orderBefore, orderAfter)
+	}
+	var positioned int
+	if err := h.db.QueryRow(`SELECT count(*) FROM kudos WHERE retro_id=? AND position IS NOT NULL`, retroID).Scan(&positioned); err != nil || positioned != 4 {
+		t.Fatalf("revealed kudos positions count %d, err=%v", positioned, err)
+	}
+}
+
+func TestParticipantKudosHeaderUsesEarliestCollectingRetro(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	participant, _ := participantSession(t, h, h.team.ID, h.member.ID)
+	noRetro := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
+	if !strings.Contains(noRetro.Body.String(), "aria-disabled=\"true\"") || !strings.Contains(noRetro.Body.String(), "Ретро ещё не создано") {
+		t.Fatal("kudos header should be disabled before the first retro")
+	}
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	create := func(title string) string {
+		response := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {title}, "facilitator_member_id": {string(h.member.ID)}}.Encode(), []*http.Cookie{admin})
+		if response.Code != http.StatusSeeOther {
+			t.Fatalf("create %s: %d %s", title, response.Code, response.Body.String())
+		}
+		return strings.TrimPrefix(response.Header().Get("Location"), "/retrospectives/")
+	}
+	older, newer := create("Older"), create("Newer")
+	if _, err := h.db.Exec(`UPDATE retrospectives SET created_at='2026-01-01T00:00:00Z' WHERE id=?`, older); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.db.Exec(`UPDATE retrospectives SET created_at='2026-02-01T00:00:00Z' WHERE id=?`, newer); err != nil {
+		t.Fatal(err)
+	}
+	page := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
+	if !strings.Contains(page.Body.String(), "href=\"/retrospectives/"+older+"#kudos-entry\"") {
+		t.Fatalf("kudos header did not select the earliest collecting retro: %s", page.Body.String())
+	}
+	if !strings.Contains(page.Body.String(), "Отправить kudos") {
+		t.Fatal("participant header is missing the kudos action")
+	}
 }
 
 func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {
@@ -206,6 +450,10 @@ func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {
 
 func TestSSEPublishesGenericBoardChange(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
+	recipient, err := h.teams.AddMember(context.Background(), h.team.ID, "Recipient", "recipient@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
 	adminCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}, "title": {"Live"}, "facilitator_member_id": {string(h.member.ID)}}
 	response := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{adminCookie})
@@ -213,6 +461,10 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 		t.Fatalf("create retrospective response = %d", response.Code)
 	}
 	retroID := strings.TrimPrefix(response.Header().Get("Location"), "/retrospectives/")
+	var kudosColumn string
+	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='kudos'`, retroID).Scan(&kudosColumn); err != nil {
+		t.Fatal(err)
+	}
 	participantCookie, _ := participantSession(t, h, h.team.ID, h.member.ID)
 	server := httptest.NewServer(h.handler)
 	defer server.Close()
@@ -226,9 +478,11 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 	type eventResult struct {
 		status      int
 		contentType string
+		data        string
 		err         error
 	}
 	eventRead := make(chan eventResult, 1)
+	connected := make(chan struct{})
 	go func() {
 		responseStream, err := http.DefaultClient.Do(request)
 		if err != nil {
@@ -236,6 +490,7 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 			return
 		}
 		defer func() { _ = responseStream.Body.Close() }()
+		close(connected)
 		reader := bufio.NewReader(responseStream.Body)
 		for {
 			line, err := reader.ReadString('\n')
@@ -244,7 +499,7 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 				return
 			}
 			if strings.TrimSpace(line) == "data: refresh" {
-				eventRead <- eventResult{status: responseStream.StatusCode, contentType: responseStream.Header.Get("Content-Type")}
+				eventRead <- eventResult{status: responseStream.StatusCode, contentType: responseStream.Header.Get("Content-Type"), data: strings.TrimSpace(line)}
 				return
 			}
 		}
@@ -252,6 +507,16 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 	timer := time.NewTimer(2 * time.Second)
 	defer timer.Stop()
 	for {
+		select {
+		case <-connected:
+			time.Sleep(50 * time.Millisecond)
+			if _, _, addErr := h.retros.AddKudos(context.Background(), h.member.ID, domain.ID(retroID), domain.ID(kudosColumn), recipient.ID, "Скрытый текст SSE"); addErr != nil {
+				eventRead <- eventResult{err: addErr}
+				return
+			}
+			connected = nil
+		default:
+		}
 		h.events.PublishBoardChanged(context.Background(), domain.ID(retroID))
 		select {
 		case result := <-eventRead:
@@ -260,6 +525,9 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 			}
 			if result.status != http.StatusOK || !strings.Contains(result.contentType, "text/event-stream") {
 				t.Fatalf("SSE response = %d, content type %q", result.status, result.contentType)
+			}
+			if result.data != "data: refresh" || strings.Contains(result.data, "Скрытый текст SSE") || strings.Contains(result.data, string(recipient.ID)) {
+				t.Fatalf("SSE exposed kudos data: %q", result.data)
 			}
 			return
 		case <-time.After(20 * time.Millisecond):

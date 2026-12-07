@@ -42,9 +42,30 @@ type Card struct {
 	Position      *int
 }
 
+type Kudos struct {
+	ID                ID
+	RetroID           ID
+	ColumnID          ID
+	RecipientMemberID ID
+	RecipientName     string
+	RecipientColor    string
+	Message           string
+	EditTokenHash     string
+	Position          int
+}
+
+type KudosSummary struct {
+	RecipientMemberID ID
+	RecipientName     string
+	Count             int
+}
+
 type RetroBoard struct {
-	Retro      Retrospective
-	Columns    []RetroColumn
-	Cards      []Card
-	CardCounts map[ID]int
+	Retro        Retrospective
+	Columns      []RetroColumn
+	Cards        []Card
+	CardCounts   map[ID]int
+	Kudos        []Kudos
+	KudosCount   int
+	KudosSummary []KudosSummary
 }

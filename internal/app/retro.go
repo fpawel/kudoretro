@@ -27,6 +27,10 @@ type RetroRepository interface {
 	UpdateCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error
 	DeleteCard(context.Context, domain.ID, domain.ID, domain.ID, string) error
 	RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error
+	CreateKudos(context.Context, domain.ID, domain.Kudos) error
+	ListOwnedKudos(context.Context, domain.ID, domain.ID, []string) ([]domain.Kudos, error)
+	UpdateKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, string) error
+	DeleteKudos(context.Context, domain.ID, domain.ID, domain.ID, string) error
 }
 
 type BoardEventPublisher interface {
@@ -135,6 +139,53 @@ func (s *RetroService) DeleteCard(ctx context.Context, memberID, retroID, cardID
 	}
 	s.events.PublishBoardChanged(ctx, retroID)
 	return nil
+}
+
+func (s *RetroService) AddKudos(ctx context.Context, memberID, retroID, columnID, recipientID domain.ID, message string) (domain.Kudos, string, error) {
+	message = strings.TrimSpace(message)
+	if message == "" || utf8.RuneCountInString(message) > 500 || memberID == recipientID {
+		return domain.Kudos{}, "", ErrInvalidRetro
+	}
+	token := randomToken()
+	kudos := domain.Kudos{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, RecipientMemberID: recipientID, Message: message, EditTokenHash: hashEditToken(token)}
+	if err := s.repository.CreateKudos(ctx, memberID, kudos); err != nil {
+		return domain.Kudos{}, "", fmt.Errorf("create kudos: %w", err)
+	}
+	s.events.PublishBoardChanged(ctx, retroID)
+	kudos.EditTokenHash = ""
+	return kudos, token, nil
+}
+
+func (s *RetroService) OwnKudos(ctx context.Context, teamID, retroID domain.ID, tokens []string) ([]domain.Kudos, error) {
+	hashes := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		hashes = append(hashes, hashEditToken(token))
+	}
+	return s.repository.ListOwnedKudos(ctx, teamID, retroID, hashes)
+}
+
+func (s *RetroService) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, tokens []string, recipientID domain.ID, message string) (string, error) {
+	message = strings.TrimSpace(message)
+	if message == "" || utf8.RuneCountInString(message) > 500 || memberID == recipientID {
+		return "", ErrNotFound
+	}
+	for _, token := range tokens {
+		if err := s.repository.UpdateKudos(ctx, memberID, retroID, kudosID, hashEditToken(token), string(recipientID), message); err == nil {
+			s.events.PublishBoardChanged(ctx, retroID)
+			return token, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
+func (s *RetroService) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, tokens []string) (string, error) {
+	for _, token := range tokens {
+		if err := s.repository.DeleteKudos(ctx, memberID, retroID, kudosID, hashEditToken(token)); err == nil {
+			s.events.PublishBoardChanged(ctx, retroID)
+			return token, nil
+		}
+	}
+	return "", ErrNotFound
 }
 
 func (s *RetroService) Reveal(ctx context.Context, teamID, retroID domain.ID) error {

@@ -2,6 +2,7 @@ package web
 
 import (
 	"testing"
+	"time"
 
 	"github.com/fpawel/kudoretro/internal/domain"
 )
@@ -28,6 +29,29 @@ func TestCardCountLabelPluralForms(t *testing.T) {
 				t.Errorf("cardCountLabel(%d, ru) = %q, want %q", test.count, got, test.want)
 			}
 		})
+	}
+}
+
+func TestKudosCountLabelKeepsKudosSpelling(t *testing.T) {
+	for _, test := range []struct {
+		count int
+		want  string
+	}{{1, "1 kudos"}, {2, "2 kudos"}, {5, "5 kudos"}, {21, "21 kudos"}, {22, "22 kudos"}, {25, "25 kudos"}} {
+		if got := kudosCountLabel(test.count, "ru"); got != test.want {
+			t.Errorf("kudosCountLabel(%d, ru) = %q, want %q", test.count, got, test.want)
+		}
+	}
+}
+
+func TestFormatDateUsesConfiguredTimezone(t *testing.T) {
+	t.Setenv("TZ", "Europe/Moscow")
+	date := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	if got, want := formatDate(date, "ru"), "07.12.2026 15:00"; got != want {
+		t.Fatalf("formatDate()=%q, want %q", got, want)
+	}
+	t.Setenv("TZ", "")
+	if got, want := formatDate(date, "ru"), "07.12.2026 12:00"; got != want {
+		t.Fatalf("formatDate() with default TZ=%q, want %q", got, want)
 	}
 }
 

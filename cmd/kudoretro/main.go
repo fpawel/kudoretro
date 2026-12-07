@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata"
 
 	smtpadapter "github.com/fpawel/kudoretro/internal/adapters/smtp"
 	"github.com/fpawel/kudoretro/internal/adapters/sqlite"
@@ -111,7 +112,7 @@ func run() error {
 	teamService := app.NewTeamService(repository)
 	var mailer app.LoginMailer = app.DisabledMailer{}
 	if cfg.SMTPHost != "" {
-		mailer, err = smtpadapter.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom)
+		mailer, err = smtpadapter.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom, cfg.BaseURL)
 		if err != nil {
 			return fmt.Errorf("configure SMTP sender: %w", err)
 		}

@@ -52,6 +52,7 @@ For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro te
 | Variable | Default | Description |
 | --- | --- | --- |
 | `HTTP_ADDR` | `:8080` | HTTP listen address |
+| `TZ` | `UTC` | Time zone used to display retrospective creation dates; for example `Europe/Moscow` |
 | `DATABASE_PATH` | `/data/kudoretro.db` | SQLite database file |
 | `COOKIE_SECRET` | Required | Secret of at least 32 bytes for signing cookies |
 | `BASE_URL` | Empty | Public absolute URL used when generating links; set this to the HTTPS address in production |
