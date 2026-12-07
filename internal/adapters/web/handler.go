@@ -281,8 +281,10 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, "Failed to handle request", err)
 		return
 	}
-	for _, retro := range retros {
-		h.clearCardTokens(w, retro.ID)
+	if sess.Role == "participant" {
+		for _, retro := range retros {
+			h.clearCardTokens(w, r, retro.ID, sess.MemberID)
+		}
 	}
 	h.clearSessionCookie(w)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
