@@ -23,6 +23,7 @@ var (
 type Config struct {
 	HTTPAddr     string
 	DatabasePath string
+	BackupDir    string
 	CookieSecret string
 	BaseURL      string
 	SMTPHost     string
@@ -37,6 +38,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		HTTPAddr:     valueOrDefault("HTTP_ADDR", ":8080"),
 		DatabasePath: DatabasePath(),
+		BackupDir:    valueOrDefault("BACKUP_DIR", "/data/backups"),
 		CookieSecret: os.Getenv("COOKIE_SECRET"),
 		BaseURL:      strings.TrimRight(os.Getenv("BASE_URL"), "/"),
 		SMTPHost:     strings.TrimSpace(os.Getenv("SMTP_HOST")),

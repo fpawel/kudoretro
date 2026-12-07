@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 
@@ -18,7 +20,8 @@ import (
 
 var (
 	//go:embed migrations/*.sql schema/schema.sql
-	embeddedFiles embed.FS
+	embeddedFiles           embed.FS
+	ErrIntegrityCheckFailed = errors.New("SQLite integrity check failed")
 )
 
 // Open открывает SQLite с WAL, внешними ключами и ограничением на соединения.
@@ -51,6 +54,45 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("ping SQLite database: %w", err)
 	}
 	return db, nil
+}
+
+// IntegrityCheck returns the first integrity_check findings. It runs before migrations at startup.
+func IntegrityCheck(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `PRAGMA integrity_check`)
+	if err != nil {
+		return nil, fmt.Errorf("run SQLite integrity_check: %w", err)
+	}
+	defer func() {
+		_ = rows.Close()
+	}()
+
+	var findings []string
+	for rows.Next() {
+		var finding string
+		if err := rows.Scan(&finding); err != nil {
+			return nil, fmt.Errorf("read SQLite integrity_check result: %w", err)
+		}
+		findings = append(findings, finding)
+		if len(findings) == 10 {
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate SQLite integrity_check results: %w", err)
+	}
+	return findings, nil
+}
+
+// VerifyIntegrity returns an error containing the first findings when the database is damaged.
+func VerifyIntegrity(ctx context.Context, db *sql.DB) error {
+	findings, err := IntegrityCheck(ctx, db)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrIntegrityCheckFailed, err)
+	}
+	if len(findings) == 1 && findings[0] == "ok" {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrIntegrityCheckFailed, strings.Join(findings, "; "))
 }
 
 // Migrate инициализирует пустую базу из актуальной схемы или докатывает миграции.

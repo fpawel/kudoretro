@@ -23,6 +23,14 @@ The project is in active development. The first release is not available yet.
 
 The SQLite database is stored in the `kudoretro-data` volume. The container runs as a non-root user.
 
+## Data and backups
+
+Run only one KudoRetro service instance for each database file. Keep the SQLite database on a local disk; NFS, SMB, and other network volumes are not supported. Do not copy `kudoretro.db` manually while the service is running. Use its backups instead.
+
+The service creates a backup at startup when no backup exists or the newest backup is more than 24 hours old, then checks daily. It keeps the 14 newest backups in `BACKUP_DIR`, which defaults to `/data/backups` on the same volume as the database. Backups on the same disk do not protect against disk loss, so regularly copy them off the machine, for example with `rsync` from cron.
+
+To restore a backup, stop the service, replace `kudoretro.db` with the selected backup, remove the database's `-wal` and `-shm` files, then start the service.
+
 ## First setup
 
 Create a team from the CLI. This prints the administrator password once; save it before closing the terminal:
@@ -54,6 +62,7 @@ For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro te
 | `HTTP_ADDR` | `:8080` | HTTP listen address |
 | `TZ` | `UTC` | Time zone used to display retrospective creation dates; for example `Europe/Moscow` |
 | `DATABASE_PATH` | `/data/kudoretro.db` | SQLite database file |
+| `BACKUP_DIR` | `/data/backups` | Directory for daily SQLite backups |
 | `COOKIE_SECRET` | Required | Secret of at least 32 bytes for signing cookies |
 | `BASE_URL` | Empty | Public absolute URL used when generating links; set this to the HTTPS address in production |
 | `SMTP_HOST` | Empty | SMTP server host; leave all SMTP values empty to disable email sign-in |

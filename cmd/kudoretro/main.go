@@ -99,6 +99,15 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	lock, err := sqlite.AcquireDatabaseLock(cfg.DatabasePath)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := lock.Close(); err != nil {
+			slog.ErrorContext(ctx, "Failed to release database lock", "reason", err)
+		}
+	}()
 
 	db, err := sqlite.Open(ctx, cfg.DatabasePath)
 	if err != nil {
@@ -109,10 +118,24 @@ func run() error {
 			slog.ErrorContext(ctx, "Failed to close database", "reason", err)
 		}
 	}()
+	if err := sqlite.VerifyIntegrity(ctx, db); err != nil {
+		return fmt.Errorf("check database integrity: %w", err)
+	}
 
 	if err := sqlite.Migrate(ctx, db); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
 	}
+	backupWorker, err := sqlite.StartBackupWorker(ctx, db, cfg.BackupDir)
+	if err != nil {
+		return fmt.Errorf("start database backups: %w", err)
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := backupWorker.Shutdown(shutdownCtx); err != nil {
+			slog.ErrorContext(shutdownCtx, "Failed to stop SQLite backup worker", "reason", err)
+		}
+	}()
 
 	repository := sqlite.NewTeamRepository(db)
 	teamService := app.NewTeamService(repository)

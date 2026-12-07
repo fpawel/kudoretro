@@ -9,6 +9,7 @@ services:
       HTTP_ADDR: ":8080"
       TZ: ${TZ:-Europe/Moscow}
       DATABASE_PATH: /data/kudoretro.db
+      BACKUP_DIR: ${BACKUP_DIR:-/data/backups}
       COOKIE_SECRET: ${COOKIE_SECRET:?Set COOKIE_SECRET in .env}
       BASE_URL: ${BASE_URL:-http://localhost:8080}
       SMTP_HOST: ${SMTP_HOST:-}

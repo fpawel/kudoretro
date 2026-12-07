@@ -2,6 +2,8 @@
 
 This is a working plan and may change as the product develops.
 
+SQLite remains the current database. A move to PostgreSQL is possible before the first release if it becomes necessary.
+
 ## Completed
 
 Stages 1–4: application foundation; teams, roster, and sign-in; blind collection and SSE; base UI; anonymous kudos.
