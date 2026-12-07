@@ -392,7 +392,7 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	}
 }
 
-func TestLogoutClearsSessionAndRetrospectiveEditCookies(t *testing.T) {
+func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Logout"}, "facilitator_member_id": {string(h.member.ID)}}
@@ -412,18 +412,16 @@ func TestLogoutClearsSessionAndRetrospectiveEditCookies(t *testing.T) {
 	if added.Code != http.StatusSeeOther {
 		t.Fatalf("add card before logout: %d %s", added.Code, added.Body.String())
 	}
-	editCookie := findCookie(t, added, editCookieName(retroID, h.member.ID))
+	assertNoEditTokenCookie(t, added)
 	form := url.Values{"csrf": {csrf}}
-	response := serve(t, h.handler, http.MethodPost, "/logout", form.Encode(), []*http.Cookie{participant, editCookie})
+	response := serve(t, h.handler, http.MethodPost, "/logout", form.Encode(), []*http.Cookie{participant})
 	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/" {
 		t.Fatalf("logout response = %d, location %q", response.Code, response.Header().Get("Location"))
 	}
 	if cookie := findCookie(t, response, "kudoretro_session"); cookie.MaxAge != -1 {
 		t.Errorf("session cookie MaxAge = %d, want -1", cookie.MaxAge)
 	}
-	if cookie := findCookie(t, response, editCookieName(retroID, h.member.ID)); cookie.MaxAge != -1 || cookie.Path != "/retrospectives/"+retroID {
-		t.Errorf("retro edit cookie = %#v, want the current participant's cookie cleared", cookie)
-	}
+	assertNoEditTokenCookie(t, response)
 }
 
 type harness struct {
