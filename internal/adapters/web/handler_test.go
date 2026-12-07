@@ -104,6 +104,37 @@ func TestHandlerServesLandingAndLoginPages(t *testing.T) {
 	}
 }
 
+func TestHeaderUsesPicoDropdownForBothRoles(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	participant, _ := participantSession(t, h, h.team.ID, h.member.ID)
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+
+	for _, test := range []struct {
+		name   string
+		path   string
+		cookie *http.Cookie
+	}{
+		{name: "participant", path: "/team", cookie: participant},
+		{name: "admin", path: "/admin/members", cookie: admin},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response := serve(t, h.handler, http.MethodGet, test.path, "", []*http.Cookie{test.cookie})
+			body := response.Body.String()
+			for _, expected := range []string{
+				`<details class="dropdown user-menu">`,
+				`<ul dir="rtl">`,
+				`<form method="post" action="/logout">`,
+				`class="nav-logout-link" type="submit">Выйти</button>`,
+				`name="csrf"`,
+			} {
+				if !strings.Contains(body, expected) {
+					t.Errorf("header is missing %q", expected)
+				}
+			}
+		})
+	}
+}
+
 func TestEmailLoginRateLimitIsGeneric(t *testing.T) {
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 32)}
 	h := newHarness(t, mailer)

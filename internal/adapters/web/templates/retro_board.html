@@ -1,9 +1,7 @@
 {{define "retro_board.html"}}
   {{template "layout-start" .}}
-  <nav class="breadcrumbs" aria-label="Навигация по разделам">
-    <a href="/retrospectives">Ретро</a> / {{.Data.Board.Retro.Title}}
-  </nav>
   <div
+    id="retro-live"
     hx-ext="sse"
     sse-connect="/retrospectives/{{.Data.Board.Retro.ID}}/events"
     hx-get="/retrospectives/{{.Data.Board.Retro.ID}}/fragment"
@@ -18,11 +16,8 @@
       </div>
       {{template "retro-board-action" .Data}}
     </header>
-    <section class="board-columns" aria-label="Колонки ретроспективы">
-      {{range .Data.Board.Columns}}
-        {{template "board-column" (boardColumn $.Data .)}}
-      {{end}}
-    </section>
+    {{template "collection-summary" .Data}}
+    {{template "board-columns" .Data}}
   </div>
   {{template "layout-end" .}}
 {{end}}

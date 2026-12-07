@@ -139,7 +139,37 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	page, err := template.New("pages").Funcs(template.FuncMap{
 		"phase":     presentPhase,
 		"phaseStep": phaseStepClass,
-		"heading":   newPageHeading,
+		"phaseStepLabel": func(phase domain.RetroPhase, language string) string {
+			if language == "en" {
+				switch phase {
+				case domain.PhaseCollect:
+					return "Collecting"
+				case domain.PhaseGrouping:
+					return "Grouping"
+				case domain.RetroPhase("voting"):
+					return "Voting"
+				case domain.RetroPhase("discussion"):
+					return "Discussion"
+				case domain.RetroPhase("results"):
+					return "Results"
+				}
+			}
+			switch phase {
+			case domain.PhaseCollect:
+				return "Сбор"
+			case domain.PhaseGrouping:
+				return "Группировка"
+			case domain.RetroPhase("voting"):
+				return "Голосование"
+			case domain.RetroPhase("discussion"):
+				return "Обсуждение"
+			case domain.RetroPhase("results"):
+				return "Итоги"
+			default:
+				return "Неизвестный этап"
+			}
+		},
+		"heading": newPageHeading,
 		"headingCount": func(title, action, actionURL string, count int) pageHeadingData {
 			return pageHeadingData{Title: title, Action: action, ActionURL: actionURL, Count: count, ShowCount: true}
 		},
@@ -148,6 +178,14 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 		},
 		"boardColumn": func(data boardPageData, column domain.RetroColumn) boardColumnTemplateData {
 			return boardColumnTemplateData{Data: data, Column: column}
+		},
+		"boardCount": boardColumnCount,
+		"boardTotalCount": func(data boardPageData) int {
+			total := 0
+			for _, column := range data.Board.Columns {
+				total += boardColumnCount(data, column)
+			}
+			return total
 		},
 		"ownedCard": func(data boardPageData, card domain.Card) ownedCardTemplateData {
 			return ownedCardTemplateData{Data: data, Card: card}
@@ -221,7 +259,6 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("POST /retrospectives/{id}/kudos", handler.addRetroKudos)
 	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/edit", handler.editRetroKudos)
 	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/delete", handler.deleteRetroKudos)
-	mux.HandleFunc("POST /retrospectives/{id}/next", handler.createNextRetrospective)
 	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
 	return mux, nil
 }

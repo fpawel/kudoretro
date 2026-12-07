@@ -1,30 +1,13 @@
 {{define "board-column-live"}}
 {{$column := .Column}}
 {{$data := .Data}}
+{{$count := boardCount $data $column}}
 <div
   class="board-column-live"
   id="board-column-live-{{$column.ID}}"
   data-phase="{{$data.Board.Retro.Phase}}"
   {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  {{$count := 0}}
-  {{if eq $column.Kind "kudos"}}
-    {{$count = $data.Board.KudosCount}}
-  {{else if eq $data.Board.Retro.Phase "collect"}}
-    {{$count = index $data.Board.CardCounts $column.ID}}
-  {{else}}
-    {{$count = len (index $data.CardGroups $column.ID)}}
-  {{end}}
-
-  {{if gt $count 0}}
-    <p class="board-count">
-      {{if eq $column.Kind "kudos"}}
-        {{kudosCount $count $data.Language}}
-      {{else}}
-        {{count $count $data.Language}}
-      {{end}}
-    </p>
-  {{end}}
 
   {{if eq $data.Board.Retro.Phase "collect"}}
     {{if eq $count 0}}<p class="board-closed">Пока ничего нет</p>{{end}}
