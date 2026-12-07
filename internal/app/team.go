@@ -105,13 +105,13 @@ func (s *TeamService) ResetAdminPassword(ctx context.Context, teamName string) (
 
 func (s *TeamService) ValidateAdminSession(ctx context.Context, teamID domain.ID, fingerprint string) error {
 	team, err := s.repository.FindTeamByID(ctx, teamID)
-	if err != nil || passwordFingerprint(team.AdminPasswordHash) != fingerprint {
+	if err != nil || AdminPasswordFingerprint(team.AdminPasswordHash) != fingerprint {
 		return ErrNotFound
 	}
 	return nil
 }
 
-func passwordFingerprint(encoded string) string {
+func AdminPasswordFingerprint(encoded string) string {
 	digest := sha256.Sum256([]byte(encoded))
 	return base64.RawURLEncoding.EncodeToString(digest[:])
 }
@@ -268,7 +268,7 @@ func (s *LoginService) enqueue(request loginRequest) error {
 	select {
 	case s.queue <- request:
 	default:
-		// Очередь ограничена, чтобы поток входа не мог исчерпать память.
+		s.logger.Warn("Login email queue is full")
 	}
 	return nil
 }

@@ -8,6 +8,7 @@
   <body>
     <main>
       <h1>Участники команды {{.TeamName}}</h1>
+      <p><a href="/admin/retrospectives">Управление ретроспективами</a></p>
       {{range .Messages}}<p role="status">{{.}}</p>{{end}}
       {{if .IssuedURL}}
         <section aria-labelledby="new-login-link">

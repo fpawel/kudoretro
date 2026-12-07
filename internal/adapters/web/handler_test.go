@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/fpawel/kudoretro/internal/adapters/sqlite"
+	sseadapter "github.com/fpawel/kudoretro/internal/adapters/sse"
 	webadapter "github.com/fpawel/kudoretro/internal/adapters/web"
 	"github.com/fpawel/kudoretro/internal/app"
 )
@@ -414,6 +415,8 @@ type harness struct {
 	db       *sql.DB
 	teams    *app.TeamService
 	logins   *app.LoginService
+	retros   *app.RetroService
+	events   *sseadapter.Hub
 	team     app.Team
 	password string
 	member   app.Member
@@ -454,11 +457,20 @@ func newHarnessWithLogger(t *testing.T, mailer app.LoginMailer, logger *slog.Log
 			t.Errorf("shutdown login service: %v", err)
 		}
 	})
-	handler, err := webadapter.NewHandler(teams, logins, "01234567890123456789012345678901", "http://example.test")
+	events := sseadapter.NewHub()
+	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		if err := events.Shutdown(ctx); err != nil {
+			t.Errorf("shutdown SSE hub: %v", err)
+		}
+	})
+	handler, err := webadapter.NewHandler(teams, logins, retros, events, "01234567890123456789012345678901", "http://example.test")
 	if err != nil {
 		t.Fatalf("NewHandler() error = %v", err)
 	}
-	return harness{db: db, teams: teams, logins: logins, team: team, password: password, member: member, handler: handler}
+	return harness{db: db, teams: teams, logins: logins, retros: retros, events: events, team: team, password: password, member: member, handler: handler}
 }
 
 func requestEmailLogin(t *testing.T, handler http.Handler, team, email, language string) *httptest.ResponseRecorder {

@@ -15,6 +15,7 @@ import (
 
 	smtpadapter "github.com/fpawel/kudoretro/internal/adapters/smtp"
 	"github.com/fpawel/kudoretro/internal/adapters/sqlite"
+	sseadapter "github.com/fpawel/kudoretro/internal/adapters/sse"
 	webadapter "github.com/fpawel/kudoretro/internal/adapters/web"
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/config"
@@ -123,7 +124,16 @@ func run(logger *slog.Logger) error {
 			logger.Error("Failed to drain participant login email queue", "error", err)
 		}
 	}()
-	handler, err := webadapter.NewHandler(teamService, loginService, cfg.CookieSecret, cfg.BaseURL)
+	events := sseadapter.NewHub()
+	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events)
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := events.Shutdown(shutdownCtx); err != nil {
+			logger.Error("Failed to stop retrospective event streams", "error", err)
+		}
+	}()
+	handler, err := webadapter.NewHandler(teamService, loginService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
 	if err != nil {
 		return fmt.Errorf("create HTTP handler: %w", err)
 	}
@@ -148,6 +158,9 @@ func run(logger *slog.Logger) error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if err := events.Shutdown(shutdownCtx); err != nil {
+			logger.Error("Failed to stop retrospective event streams", "error", err)
+		}
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			return fmt.Errorf("shut down HTTP server: %w", err)
 		}

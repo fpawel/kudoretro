@@ -1,0 +1,298 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/fpawel/kudoretro/internal/app"
+	"github.com/fpawel/kudoretro/internal/domain"
+)
+
+type RetroRepository struct {
+	db *sql.DB
+}
+
+func NewRetroRepository(db *sql.DB) *RetroRepository {
+	return &RetroRepository{db: db}
+}
+
+var _ app.RetroRepository = (*RetroRepository)(nil)
+
+func (r *RetroRepository) CreateRetrospective(ctx context.Context, retro domain.Retrospective, columns []domain.RetroColumn) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin retrospective creation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+		SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM team_members WHERE team_id = ? AND id = ? AND archived_at IS NULL)`,
+		retro.ID, retro.TeamID, retro.Title, retro.Phase, retro.FacilitatorMemberID, formatTime(retro.CreatedAt), retro.TeamID, retro.FacilitatorMemberID)
+	if err := requireOneRow(result, err); err != nil {
+		return fmt.Errorf("insert retrospective: %w", err)
+	}
+	for _, column := range columns {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES (?, ?, ?, ?, ?)`,
+			column.ID, column.RetroID, column.Title, column.Kind, column.Position); err != nil {
+			return fmt.Errorf("insert retrospective column: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit retrospective creation: %w", err)
+	}
+	return nil
+}
+
+func (r *RetroRepository) ListRetrospectives(ctx context.Context, teamID domain.ID) (retros []domain.Retrospective, returnErr error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, team_id, title, phase, facilitator_member_id, created_at
+		FROM retrospectives WHERE team_id = ? ORDER BY created_at DESC, id`, teamID)
+	if err != nil {
+		return nil, fmt.Errorf("query team retrospectives: %w", err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close retrospective rows: %w", err))
+		}
+	}()
+	for rows.Next() {
+		retro, err := scanRetrospective(rows)
+		if err != nil {
+			return nil, err
+		}
+		retros = append(retros, retro)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate team retrospectives: %w", err)
+	}
+	return retros, nil
+}
+
+func (r *RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
+	retro, err := scanRetrospective(r.db.QueryRowContext(ctx, `SELECT id, team_id, title, phase, facilitator_member_id, created_at
+		FROM retrospectives WHERE team_id = ? AND id = ?`, teamID, retroID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.RetroBoard{}, app.ErrNotFound
+	}
+	if err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("query retrospective board: %w", err)
+	}
+	board := domain.RetroBoard{Retro: retro, CardCounts: make(map[domain.ID]int)}
+	rows, err := r.db.QueryContext(ctx, `SELECT id, retro_id, title, kind, position FROM retro_columns WHERE retro_id = ? ORDER BY position`, retroID)
+	if err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("query retrospective columns: %w", err)
+	}
+	for rows.Next() {
+		var column domain.RetroColumn
+		if err := rows.Scan(&column.ID, &column.RetroID, &column.Title, &column.Kind, &column.Position); err != nil {
+			_ = rows.Close()
+			return domain.RetroBoard{}, fmt.Errorf("scan retrospective column: %w", err)
+		}
+		board.Columns = append(board.Columns, column)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return domain.RetroBoard{}, fmt.Errorf("iterate retrospective columns: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("close retrospective columns: %w", err)
+	}
+	countRows, err := r.db.QueryContext(ctx, `SELECT column_id, count(*) FROM cards WHERE retro_id = ? GROUP BY column_id`, retroID)
+	if err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("count retrospective cards: %w", err)
+	}
+	for countRows.Next() {
+		var columnID domain.ID
+		var count int
+		if err := countRows.Scan(&columnID, &count); err != nil {
+			_ = countRows.Close()
+			return domain.RetroBoard{}, fmt.Errorf("scan retrospective card count: %w", err)
+		}
+		board.CardCounts[columnID] = count
+	}
+	if err := countRows.Err(); err != nil {
+		_ = countRows.Close()
+		return domain.RetroBoard{}, fmt.Errorf("iterate retrospective card counts: %w", err)
+	}
+	if err := countRows.Close(); err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("close retrospective card counts: %w", err)
+	}
+	if retro.Phase == domain.PhaseCollect {
+		return board, nil
+	}
+	cardRows, err := r.db.QueryContext(ctx, `SELECT id, retro_id, column_id, body, position FROM cards
+		WHERE retro_id = ? ORDER BY position, id`, retroID)
+	if err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("query revealed retrospective cards: %w", err)
+	}
+	defer func() { _ = cardRows.Close() }()
+	for cardRows.Next() {
+		var card domain.Card
+		var position sql.NullInt64
+		if err := cardRows.Scan(&card.ID, &card.RetroID, &card.ColumnID, &card.Body, &position); err != nil {
+			return domain.RetroBoard{}, fmt.Errorf("scan retrospective card: %w", err)
+		}
+		if position.Valid {
+			value := int(position.Int64)
+			card.Position = &value
+		}
+		board.Cards = append(board.Cards, card)
+	}
+	if err := cardRows.Err(); err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("iterate retrospective cards: %w", err)
+	}
+	return board, nil
+}
+
+func (r *RetroRepository) EnsureTeamRetrospective(ctx context.Context, teamID, retroID domain.ID) error {
+	var exists bool
+	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM retrospectives WHERE team_id = ? AND id = ?)`, teamID, retroID).Scan(&exists); err != nil {
+		return fmt.Errorf("check retrospective team: %w", err)
+	}
+	if !exists {
+		return app.ErrNotFound
+	}
+	return nil
+}
+
+func (r *RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, card domain.Card) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin card creation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var allowed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM retrospectives r JOIN retro_columns c ON c.retro_id = r.id
+		JOIN team_members m ON m.team_id = r.team_id
+		WHERE r.id = ? AND r.phase = 'collect' AND c.id = ? AND c.kind = 'regular'
+		AND m.id = ? AND m.archived_at IS NULL
+	)`, card.RetroID, card.ColumnID, memberID).Scan(&allowed); err != nil {
+		return fmt.Errorf("validate card collection phase and column: %w", err)
+	}
+	if !allowed {
+		return app.ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, edit_token_hash) VALUES (?, ?, ?, ?, ?)`,
+		card.ID, card.RetroID, card.ColumnID, card.Body, card.EditTokenHash); err != nil {
+		return fmt.Errorf("insert retrospective card: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit card creation: %w", err)
+	}
+	return nil
+}
+
+func (r *RetroRepository) UpdateCard(ctx context.Context, memberID, retroID, cardID domain.ID, tokenHash, body string) error {
+	result, err := r.db.ExecContext(ctx, `UPDATE cards SET body = ? WHERE retro_id = ? AND id = ? AND edit_token_hash = ?
+		AND EXISTS (SELECT 1 FROM retrospectives r JOIN team_members m ON m.team_id = r.team_id
+			WHERE r.id = cards.retro_id AND r.phase = 'collect' AND m.id = ? AND m.archived_at IS NULL)`, body, retroID, cardID, tokenHash, memberID)
+	return requireOneRow(result, err)
+}
+
+func (r *RetroRepository) DeleteCard(ctx context.Context, memberID, retroID, cardID domain.ID, tokenHash string) error {
+	result, err := r.db.ExecContext(ctx, `DELETE FROM cards WHERE retro_id = ? AND id = ? AND edit_token_hash = ?
+		AND EXISTS (SELECT 1 FROM retrospectives r JOIN team_members m ON m.team_id = r.team_id
+			WHERE r.id = cards.retro_id AND r.phase = 'collect' AND m.id = ? AND m.archived_at IS NULL)`, retroID, cardID, tokenHash, memberID)
+	return requireOneRow(result, err)
+}
+
+func (r *RetroRepository) ListCardIDsForReveal(ctx context.Context, teamID, retroID domain.ID) (ids []domain.ID, returnErr error) {
+	if err := r.EnsureTeamRetrospective(ctx, teamID, retroID); err != nil {
+		return nil, err
+	}
+	var phase domain.RetroPhase
+	if err := r.db.QueryRowContext(ctx, `SELECT phase FROM retrospectives WHERE id = ?`, retroID).Scan(&phase); err != nil {
+		return nil, fmt.Errorf("read retrospective phase: %w", err)
+	}
+	if phase != domain.PhaseCollect {
+		return nil, app.ErrNotFound
+	}
+	rows, err := r.db.QueryContext(ctx, `SELECT id FROM cards WHERE retro_id = ?`, retroID)
+	if err != nil {
+		return nil, fmt.Errorf("query card IDs for reveal: %w", err)
+	}
+	defer func() {
+		if err := rows.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close card ID rows: %w", err))
+		}
+	}()
+	for rows.Next() {
+		var id domain.ID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan card ID: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate card IDs: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *RetroRepository) RevealCards(ctx context.Context, teamID, retroID domain.ID, ids []domain.ID) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin card reveal: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `UPDATE retrospectives SET phase = 'grouping' WHERE team_id = ? AND id = ? AND phase = 'collect'`, teamID, retroID)
+	if err := requireOneRow(result, err); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM cards WHERE retro_id = ?`, retroID)
+	if err != nil {
+		return fmt.Errorf("query cards for reveal validation: %w", err)
+	}
+	known := make(map[domain.ID]struct{}, len(ids))
+	for rows.Next() {
+		var id domain.ID
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan reveal card ID: %w", err)
+		}
+		known[id] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return fmt.Errorf("iterate reveal cards: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close reveal cards: %w", err)
+	}
+	if len(ids) != len(known) {
+		return fmt.Errorf("%w: card list changed during reveal", app.ErrInvalidRetro)
+	}
+	for position, id := range ids {
+		if _, ok := known[id]; !ok {
+			return fmt.Errorf("%w: reveal contains an unknown card", app.ErrInvalidRetro)
+		}
+		delete(known, id)
+		if _, err := tx.ExecContext(ctx, `UPDATE cards SET position = ? WHERE retro_id = ? AND id = ?`, position, retroID, id); err != nil {
+			return fmt.Errorf("set revealed card position: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit card reveal: %w", err)
+	}
+	return nil
+}
+
+type rowScanner interface {
+	Scan(...any) error
+}
+
+func scanRetrospective(row rowScanner) (domain.Retrospective, error) {
+	var retro domain.Retrospective
+	var createdAt string
+	if err := row.Scan(&retro.ID, &retro.TeamID, &retro.Title, &retro.Phase, &retro.FacilitatorMemberID, &createdAt); err != nil {
+		return domain.Retrospective{}, err
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, createdAt)
+	if err != nil {
+		return domain.Retrospective{}, fmt.Errorf("parse retrospective creation time: %w", err)
+	}
+	retro.CreatedAt = parsed
+	return retro, nil
+}

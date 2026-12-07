@@ -4,10 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>KudoRetro</title>
+    <meta name="csrf-token" content="{{.CSRF}}">
   </head>
   <body>
     <main>
       <h1>Здравствуйте, {{.Name}}</h1>
+      <p><a href="/retrospectives">Открыть ретроспективы</a></p>
       <p>Вход выполнен. Доски ретро появятся здесь.</p>
     </main>
   </body>

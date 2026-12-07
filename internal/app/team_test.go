@@ -1,9 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,13 +18,16 @@ type loginTestRepository struct {
 	member         Member
 	lookupStarted  chan struct{}
 	continueLookup chan struct{}
+	lookupOnce     sync.Once
 }
 
 func (*loginTestRepository) CreateTeam(context.Context, Team) error { return nil }
 func (r *loginTestRepository) FindTeamByName(context.Context, string) (Team, error) {
 	if r.lookupStarted != nil {
-		r.lookupStarted <- struct{}{}
-		<-r.continueLookup
+		r.lookupOnce.Do(func() {
+			r.lookupStarted <- struct{}{}
+			<-r.continueLookup
+		})
 	}
 	return r.team, nil
 }
@@ -108,5 +114,39 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 	case <-mailer.calls:
 	case <-time.After(time.Second):
 		t.Fatal("queued request did not reach the sender")
+	}
+}
+
+func TestFullLoginQueueLogsWithoutIdentity(t *testing.T) {
+	var logs bytes.Buffer
+	repository := &loginTestRepository{team: Team{ID: "team-id"}, member: Member{ID: "member-id"}, lookupStarted: make(chan struct{}, 1), continueLookup: make(chan struct{})}
+	service := NewLoginService(repository, &loginTestMailer{calls: make(chan struct{}, 128)}, NewLoginRateLimiter(), slog.New(slog.NewTextHandler(&logs, nil)))
+	if err := service.enqueue(loginRequest{}); err != nil {
+		t.Fatalf("fill queue with first request: %v", err)
+	}
+	select {
+	case <-repository.lookupStarted:
+	case <-time.After(time.Second):
+		t.Fatal("email worker did not block on initial request")
+	}
+	service.queueMu.Lock()
+	for i := 0; i < cap(service.queue); i++ {
+		service.queue <- loginRequest{}
+	}
+	service.queueMu.Unlock()
+	if err := service.enqueue(loginRequest{email: "secret@example.com"}); err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	if !strings.Contains(logs.String(), "Login email queue is full") {
+		t.Errorf("queue warning is missing: %s", logs.String())
+	}
+	if strings.Contains(logs.String(), "secret@example.com") || strings.Contains(logs.String(), "private-member") {
+		t.Errorf("queue warning leaked identity: %s", logs.String())
+	}
+	close(repository.continueLookup)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := service.Shutdown(ctx); err != nil {
+		t.Errorf("shutdown login service: %v", err)
 	}
 }

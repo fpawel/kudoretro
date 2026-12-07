@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	sseadapter "github.com/fpawel/kudoretro/internal/adapters/sse"
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/domain"
 )
@@ -31,6 +32,8 @@ const loginFormLifetime = 10 * time.Minute
 type Handler struct {
 	teams        *app.TeamService
 	logins       *app.LoginService
+	retros       *app.RetroService
+	events       *sseadapter.Hub
 	page         *template.Template
 	cookieKey    []byte
 	baseURL      string
@@ -66,13 +69,13 @@ type loginPageData struct {
 	EmailEnabled bool
 }
 
-func NewHandler(teams *app.TeamService, logins *app.LoginService, cookieSecret, baseURL string) (http.Handler, error) {
+func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	page, err := template.ParseFS(templateFiles, "templates/*.html")
 	if err != nil {
 		return nil, err
 	}
 	handler := &Handler{
-		teams: teams, logins: logins, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
+		teams: teams, logins: logins, retros: retros, events: events, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
 		secureCookie: strings.HasPrefix(strings.ToLower(baseURL), "https://"),
 	}
 	mux := http.NewServeMux()
@@ -83,11 +86,21 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, cookieSecret, 
 	mux.HandleFunc("POST /admin/members", handler.addMembers)
 	mux.HandleFunc("POST /admin/members/{id}/login-link", handler.manualLoginLink)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
+	mux.HandleFunc("GET /admin/retrospectives", handler.adminRetrospectives)
+	mux.HandleFunc("POST /admin/retrospectives", handler.createRetrospective)
+	mux.HandleFunc("POST /admin/retrospectives/{id}/reveal", handler.revealRetrospective)
 	mux.HandleFunc("GET /login", handler.participantLoginPage)
 	mux.HandleFunc("POST /login", handler.requestEmailLogin)
 	mux.HandleFunc("GET /login/consume/{token}", handler.consumeLoginToken)
 	mux.HandleFunc("POST /login/consume/{token}", handler.confirmLoginToken)
 	mux.HandleFunc("GET /team", handler.participantHome)
+	mux.HandleFunc("GET /retrospectives", handler.participantRetrospectives)
+	mux.HandleFunc("GET /retrospectives/{id}", handler.retroBoard)
+	mux.HandleFunc("POST /retrospectives/{id}/cards", handler.addRetroCard)
+	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/edit", handler.editRetroCard)
+	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/delete", handler.deleteRetroCard)
+	mux.Handle("GET /retrospectives/{id}/events", events)
+	events.SetSessionAuthorizer(handler.authorizeSSE)
 	return mux, nil
 }
 
@@ -122,7 +135,7 @@ func (h *Handler) adminLogin(w http.ResponseWriter, r *http.Request) {
 		h.renderStatus(w, "admin_login.html", map[string]string{"Error": "Неверная команда или пароль", "CSRF": loginSession.CSRF}, http.StatusUnauthorized)
 		return
 	}
-	h.setSessionCookie(w, r, session{Role: "admin", TeamID: team.ID, TeamName: team.Name, CSRF: loginSession.CSRF, PasswordFingerprint: teamPasswordFingerprint(team.AdminPasswordHash), Expires: time.Now().Add(adminSessionLifetime).Unix()})
+	h.setSessionCookie(w, r, session{Role: "admin", TeamID: team.ID, TeamName: team.Name, CSRF: loginSession.CSRF, PasswordFingerprint: app.AdminPasswordFingerprint(team.AdminPasswordHash), Expires: time.Now().Add(adminSessionLifetime).Unix()})
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
 
@@ -233,7 +246,7 @@ func (h *Handler) confirmLoginToken(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.setSessionCookie(w, r, session{Role: "participant", TeamID: member.TeamID, MemberID: member.ID, Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	h.setSessionCookie(w, r, session{Role: "participant", TeamID: member.TeamID, MemberID: member.ID, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
 	http.Redirect(w, r, "/team", http.StatusSeeOther)
 }
 
@@ -248,7 +261,7 @@ func (h *Handler) participantHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	h.render(w, "member.html", map[string]string{"Name": member.DisplayName})
+	h.render(w, "member.html", map[string]string{"Name": member.DisplayName, "CSRF": sess.CSRF})
 }
 
 func (h *Handler) authorizeAdminPost(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -381,11 +394,6 @@ func (h *Handler) clearSessionCookie(w http.ResponseWriter) {
 
 func randomCSRF() string {
 	return rand.Text()
-}
-
-func teamPasswordFingerprint(passwordHash string) string {
-	digest := sha256.Sum256([]byte(passwordHash))
-	return base64.RawURLEncoding.EncodeToString(digest[:])
 }
 
 func parseRosterLine(line string) (string, string, error) {

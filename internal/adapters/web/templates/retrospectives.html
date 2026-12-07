@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ретроспективы · KudoRetro</title>
+  </head>
+  <body>
+    <main>
+      <h1>Ретроспективы {{if .TeamName}}команды {{.TeamName}}{{end}}</h1>
+      {{range .Messages}}<p role="alert">{{.}}</p>{{end}}
+      {{if .Members}}
+      <form method="post" action="/admin/retrospectives">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Название <input name="title" required maxlength="160"></label>
+        <label>Фасилитатор
+          <select name="facilitator_member_id" required>
+            {{range .Members}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}
+          </select>
+        </label>
+        <button type="submit">Создать ретро</button>
+      </form>
+      {{end}}
+      {{if .Retros}}
+      <ul>
+        {{range .Retros}}
+        <li><a href="/retrospectives/{{.ID}}">{{.Title}}</a> <span>({{.Phase}})</span></li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p>Ретроспектив пока нет.</p>
+      {{end}}
+      <p><a href="/team">На главную</a></p>
+    </main>
+  </body>
+</html>
