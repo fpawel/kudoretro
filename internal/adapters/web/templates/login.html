@@ -1,22 +1,11 @@
-<!doctype html>
-<html lang="{{.Language}}">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{.Title}} · KudoRetro</title>
-  </head>
-  <body>
-    <main>
-      <h1>{{.Title}}</h1>
-      {{if .Message}}<p role="status">{{.Message}}</p>{{end}}
-      {{if .EmailEnabled}}
-      <form method="post" action="/login">
-        <input type="hidden" name="language" value="{{.Language}}">
-        <label>{{.Team}} <input name="team" required autocomplete="organization"></label>
-        <label>{{.Email}} <input name="email" type="email" required autocomplete="email"></label>
-        <button type="submit">{{.Submit}}</button>
-      </form>
-      {{end}}
-    </main>
-  </body>
-</html>
+{{define "login.html"}}{{template "layout-start" .}}<article class="login-card">
+  <h1>{{.Data.Title}}</h1>
+  {{if .Data.EmailEnabled}}
+  <form method="post" action="/login">
+    <input type="hidden" name="language" value="{{.Data.Language}}">
+    <label for="team">{{.Data.Team}}</label><input id="team" name="team" required autocomplete="organization">
+    <label for="email">{{.Data.Email}}</label><input id="email" name="email" type="email" required autocomplete="email">
+    <button class="primary" type="submit">{{.Data.Submit}}</button>
+  </form>
+  {{end}}
+</article>{{template "layout-end" .}}{{end}}

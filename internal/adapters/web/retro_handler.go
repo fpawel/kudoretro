@@ -14,6 +14,7 @@ import (
 
 type retrospectivesPageData struct {
 	TeamName string
+	Role     string
 	Retros   []domain.Retrospective
 	Members  []app.Member
 	CSRF     string
@@ -22,11 +23,13 @@ type retrospectivesPageData struct {
 
 type boardPageData struct {
 	Board       domain.RetroBoard
+	TeamName    string
 	CardGroups  map[domain.ID][]domain.Card
 	OwnCards    []domain.Card
 	CSRF        string
 	CanManage   bool
 	CanAddCards bool
+	Role        string
 }
 
 const cardTokensCookiePrefix = "kudoretro_cards_"
@@ -53,7 +56,7 @@ func (h *Handler) adminRetrospectives(w http.ResponseWriter, r *http.Request) {
 			active = append(active, member)
 		}
 	}
-	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{TeamName: sess.TeamName, Retros: retros, Members: active, CSRF: sess.CSRF})
+	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{TeamName: sess.TeamName, Role: "admin", Retros: retros, Members: active, CSRF: sess.CSRF})
 }
 
 func (h *Handler) participantRetrospectives(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +74,7 @@ func (h *Handler) participantRetrospectives(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{Retros: retros})
+	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{TeamName: sess.TeamName, Role: "participant", Retros: retros, CSRF: sess.CSRF})
 }
 
 func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +101,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		h.renderStatus(r.Context(), w, "retrospectives.html", retrospectivesPageData{
-			TeamName: sess.TeamName, Retros: retros, Members: active, CSRF: sess.CSRF,
+			TeamName: sess.TeamName, Role: "admin", Retros: retros, Members: active, CSRF: sess.CSRF,
 			Messages: []string{"Не удалось создать ретроспективу. Проверьте название и фасилитатора."},
 		}, http.StatusBadRequest)
 		return
@@ -246,7 +249,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: board, CSRF: sess.CSRF, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}}
+	data := boardPageData{Board: board, TeamName: sess.TeamName, CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}}
 	for _, c := range board.Cards {
 		data.CardGroups[c.ColumnID] = append(data.CardGroups[c.ColumnID], c)
 	}

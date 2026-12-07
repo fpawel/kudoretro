@@ -71,6 +71,24 @@ type loginPageData struct {
 	EmailEnabled bool
 }
 
+type pageMessage struct {
+	Text string
+	Kind string
+	Role string
+}
+
+type pageView struct {
+	Language string
+	Title    string
+	TeamName string
+	Role     string
+	CSRF     string
+	CSRFMeta string
+	WithHTMX bool
+	Messages []pageMessage
+	Data     any
+}
+
 func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	page, err := template.ParseFS(templateFiles, "templates/*.html")
 	if err != nil {
@@ -89,6 +107,7 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("GET /{$}", handler.landing)
 	mux.HandleFunc("GET /admin/login", handler.adminLoginPage)
 	mux.HandleFunc("POST /admin/login", handler.adminLogin)
+	mux.HandleFunc("POST /logout", handler.logout)
 	mux.HandleFunc("GET /admin", handler.adminRoster)
 	mux.HandleFunc("POST /admin/members", handler.addMembers)
 	mux.HandleFunc("POST /admin/members/{id}/login-link", handler.manualLoginLink)
@@ -144,6 +163,33 @@ func (h *Handler) adminLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	h.setSessionCookie(w, r, session{Role: "admin", TeamID: team.ID, TeamName: team.Name, CSRF: loginSession.CSRF, PasswordFingerprint: app.AdminPasswordFingerprint(team.AdminPasswordHash), Expires: time.Now().Add(adminSessionLifetime).Unix()})
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+}
+
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	sess, err := h.verifySession(cookie.Value)
+	if err != nil || sess.Expires <= time.Now().Unix() || !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	retros, err := h.retros.List(r.Context(), sess.TeamID)
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	for _, retro := range retros {
+		h.clearCardTokens(w, retro.ID)
+	}
+	h.clearSessionCookie(w)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
@@ -253,7 +299,12 @@ func (h *Handler) confirmLoginToken(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.setSessionCookie(w, r, session{Role: "participant", TeamID: member.TeamID, MemberID: member.ID, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	team, err := h.teams.FindTeamByID(r.Context(), member.TeamID)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	h.setSessionCookie(w, r, session{Role: "participant", TeamID: member.TeamID, MemberID: member.ID, TeamName: team.Name, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
 	http.Redirect(w, r, "/team", http.StatusSeeOther)
 }
 
@@ -268,7 +319,7 @@ func (h *Handler) participantHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	h.render(r.Context(), w, "member.html", map[string]string{"Name": member.DisplayName, "CSRF": sess.CSRF})
+	h.render(r.Context(), w, "member.html", map[string]string{"Name": member.DisplayName, "TeamName": sess.TeamName, "CSRF": sess.CSRF})
 }
 
 func (h *Handler) authorizeAdminPost(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -353,10 +404,70 @@ func (h *Handler) render(ctx context.Context, w http.ResponseWriter, name string
 func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name string, data any, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if err := h.page.ExecuteTemplate(w, name, data); err != nil {
+	if name == "retro_board_fragment.html" {
+		if err := h.page.ExecuteTemplate(w, name, data); err != nil {
+			slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
+		}
+		return
+	}
+	view := makePageView(name, data, status)
+	if err := h.page.ExecuteTemplate(w, name, view); err != nil {
 		slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
 		return
 	}
+}
+
+func makePageView(name string, data any, status int) pageView {
+	view := pageView{Language: "ru", Title: "KudoRetro", Data: data}
+	addMessage := func(text string, isError bool) {
+		if text == "" {
+			return
+		}
+		message := pageMessage{Text: text, Kind: "success", Role: "status"}
+		if isError {
+			message.Kind, message.Role = "error", "alert"
+		}
+		view.Messages = append(view.Messages, message)
+	}
+	switch page := data.(type) {
+	case adminPageData:
+		view.Title, view.TeamName, view.Role = "Участники · KudoRetro", page.TeamName, "admin"
+		view.CSRF = page.CSRF
+		for _, message := range page.Messages {
+			addMessage(message, strings.HasPrefix(message, "Строка "))
+		}
+	case loginPageData:
+		view.Language, view.Title = page.Language, page.Title+" · KudoRetro"
+		addMessage(page.Message, false)
+	case retrospectivesPageData:
+		view.Title, view.TeamName, view.Role = "Ретроспективы · KudoRetro", page.TeamName, page.Role
+		view.CSRF = page.CSRF
+		for _, message := range page.Messages {
+			addMessage(message, true)
+		}
+	case boardPageData:
+		view.Title, view.Role, view.CSRFMeta, view.WithHTMX = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true
+		view.CSRF, view.TeamName = page.CSRF, page.TeamName
+	case map[string]string:
+		switch name {
+		case "admin_login.html":
+			view.Title = "Вход администратора · KudoRetro"
+			addMessage(page["Error"], true)
+		case "consume_login.html":
+			view.Title = "Подтверждение входа · KudoRetro"
+		case "member.html":
+			view.Title, view.Role, view.CSRF, view.CSRFMeta, view.TeamName = "KudoRetro", "participant", page["CSRF"], page["CSRF"], page["TeamName"]
+		}
+		if name == "admin_login.html" {
+			view.Data = page
+		}
+	}
+	if name == "admin.html" && status >= http.StatusBadRequest {
+		for i := range view.Messages {
+			view.Messages[i].Kind, view.Messages[i].Role = "error", "alert"
+		}
+	}
+	return view
 }
 
 func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess session) {

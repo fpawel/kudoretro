@@ -386,6 +386,28 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	}
 }
 
+func TestLogoutClearsSessionAndRetrospectiveEditCookies(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	create := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Logout"}, "facilitator_member_id": {string(h.member.ID)}}
+	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{admin})
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("create retrospective status = %d", created.Code)
+	}
+	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+	form := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}
+	response := serve(t, h.handler, http.MethodPost, "/logout", form.Encode(), []*http.Cookie{admin})
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/" {
+		t.Fatalf("logout response = %d, location %q", response.Code, response.Header().Get("Location"))
+	}
+	if cookie := findCookie(t, response, "kudoretro_session"); cookie.MaxAge != -1 {
+		t.Errorf("session cookie MaxAge = %d, want -1", cookie.MaxAge)
+	}
+	if cookie := findCookie(t, response, "kudoretro_cards_"+retroID); cookie.MaxAge != -1 || cookie.Path != "/retrospectives/"+retroID {
+		t.Errorf("retro edit cookie = %#v, want cleared cookie scoped to retro", cookie)
+	}
+}
+
 type harness struct {
 	db       *sql.DB
 	teams    *app.TeamService

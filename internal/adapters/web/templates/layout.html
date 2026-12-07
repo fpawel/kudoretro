@@ -1,0 +1,33 @@
+{{define "layout-start"}}<!doctype html>
+<html lang="{{.Language}}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {{if .CSRFMeta}}<meta name="csrf-token" content="{{.CSRFMeta}}">{{end}}
+    <title>{{.Title}}</title>
+    <link rel="stylesheet" href="/static/pico.min.css">
+    <link rel="stylesheet" href="/static/app.css">
+    {{if .WithHTMX}}<script src="/static/htmx.min.js"></script><script src="/static/htmx-ext-sse.js"></script>{{end}}
+  </head>
+  <body>
+    <header class="site-header">
+      <nav class="container" aria-label="Основная навигация">
+        <ul><li><a href="/" class="brand">KudoRetro</a></li>{{if .TeamName}}<li><span class="team-name">{{.TeamName}}</span></li>{{end}}</ul>
+        {{if .Role}}<ul class="site-nav">
+          {{if eq .Role "admin"}}
+          <li><a href="/admin">Участники</a></li>
+          <li><a href="/admin/retrospectives">Ретро</a></li>
+          {{else}}
+          <li><a href="/retrospectives">Ретро</a></li>
+          {{end}}
+          <li><form method="post" action="/logout" class="nav-logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary outline">Выйти</button></form></li>
+        </ul>{{end}}
+      </nav>
+    </header>
+    <main class="container page-content">
+      {{range .Messages}}<article class="feedback feedback--{{.Kind}}" role="{{.Role}}">{{.Text}}</article>{{end}}
+{{end}}
+
+{{define "layout-end"}}    </main>
+  </body>
+</html>{{end}}

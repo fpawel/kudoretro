@@ -1,55 +1,55 @@
-<!doctype html>
-<html lang="ru">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Ростер команды · KudoRetro</title>
-  </head>
-  <body>
-    <main>
-      <h1>Участники команды {{.TeamName}}</h1>
-      <p><a href="/admin/retrospectives">Управление ретроспективами</a></p>
-      {{range .Messages}}<p role="status">{{.}}</p>{{end}}
-      {{if .IssuedURL}}
-        <section aria-labelledby="new-login-link">
-          <h2 id="new-login-link">Одноразово показанная ссылка входа</h2>
-          <p>Скопируйте её и передайте участнику. После закрытия этой страницы ссылка больше не будет показана.</p>
-          <input readonly value="{{.IssuedURL}}" aria-label="Ссылка входа участника" onclick="this.select()">
-        </section>
-      {{end}}
-      <form method="post" action="/admin/members">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <label>Участники, по одному на строку: Имя &lt;email@example.com&gt;
-          <textarea name="members" required rows="6" cols="50" placeholder="Анна Иванова &lt;anna@example.com&gt;"></textarea>
-        </label>
-        <button type="submit">Добавить участников</button>
-      </form>
-      {{if .EmailEnabled}}<p>Вход по email включён. Участники запрашивают ссылку на странице <a href="/login">входа</a>. Администратор также может создать ссылку вручную.</p>{{else}}<p>Email-отправка не настроена. Администратор может выдать одноразовую ссылку вручную.</p>{{end}}
-      <h2>Ростер</h2>
-      {{if .Members}}
-      <ul>
-        {{range .Members}}
-        <li>
-          <strong>{{.DisplayName}}</strong>
-          <span>{{.Email}}</span>
-          {{if .ArchivedAt}}
-            <span>Архивирован</span>
-          {{else}}
-            <form method="post" action="/admin/members/{{.ID}}/login-link">
-              <input type="hidden" name="csrf" value="{{$.CSRF}}">
-              <button type="submit">Создать одноразовую ссылку входа</button>
-            </form>
-            <form method="post" action="/admin/members/{{.ID}}/archive">
-              <input type="hidden" name="csrf" value="{{$.CSRF}}">
-              <button type="submit">Архивировать</button>
-            </form>
-          {{end}}
-        </li>
+{{define "admin.html"}}{{template "layout-start" .}}{{template "admin-content" .Data}}{{template "layout-end" .}}{{end}}
+{{define "admin-content"}}
+<h1>Участники команды {{.TeamName}}</h1>
+{{if .IssuedURL}}
+  <article class="issued-link" aria-labelledby="new-login-link">
+    <h2 id="new-login-link">Одноразово показанная ссылка входа</h2>
+    <p>Скопируйте её и передайте участнику. После закрытия этой страницы ссылка больше не будет показана.</p>
+    <label for="issued-login-url">Ссылка входа</label>
+    <input id="issued-login-url" readonly value="{{.IssuedURL}}">
+    <button type="button" class="secondary outline" onclick="navigator.clipboard.writeText(document.getElementById('issued-login-url').value)">Копировать ссылку</button>
+  </article>
+{{end}}
+<article>
+  <h2>Добавить участников</h2>
+  <p>Добавьте одного или нескольких участников в ростер.</p>
+  <form method="post" action="/admin/members">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="members">Список участников</label>
+    <textarea id="members" name="members" required rows="6" placeholder="Анна Иванова &lt;anna@example.com&gt;"></textarea>
+    <small>Формат строки: Имя &lt;email@example.com&gt;</small>
+    <button class="primary" type="submit">Добавить участников</button>
+  </form>
+</article>
+{{if .EmailEnabled}}<p>Вход по email включён. Участники запрашивают ссылку на странице <a href="/login">входа</a>. Администратор также может создать ссылку вручную.</p>{{else}}<p>Email-отправка не настроена. Администратор может выдать одноразовую ссылку вручную.</p>{{end}}
+<h2>Ростер</h2>
+{{if .Members}}
+<div class="roster-table-wrap">
+  <table class="roster-table">
+    <thead><tr><th scope="col">Имя</th><th scope="col">Email</th><th scope="col">Статус</th><th scope="col">Действия</th></tr></thead>
+    <tbody>
+    {{range .Members}}
+      <tr>
+        <th scope="row">{{.DisplayName}}</th>
+        <td>{{.Email}}</td>
+        {{if .ArchivedAt}}
+          <td>Архив</td><td>Нет доступных действий</td>
+        {{else}}
+          <td>Активен</td>
+          <td><div class="roster-actions">
+            <form method="post" action="/admin/members/{{.ID}}/login-link"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary outline" type="submit">Создать одноразовую ссылку входа</button></form>
+            <details class="archive-confirm"><summary>Архивировать</summary><article>
+              <p>Участник потеряет доступ, его email будет удалён из ростера.</p>
+              <form method="post" action="/admin/members/{{.ID}}/archive"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary outline" type="submit">Подтвердить архивирование</button></form>
+            </article></details>
+          </div></td>
         {{end}}
-      </ul>
-      {{else}}
-        <p>В ростере пока нет участников.</p>
-      {{end}}
-    </main>
-  </body>
-</html>
+      </tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<article><h3>Ростер пока пуст</h3><p>Добавьте участников выше, чтобы создать ретроспективу и пригласить команду.</p></article>
+{{end}}
+{{end}}

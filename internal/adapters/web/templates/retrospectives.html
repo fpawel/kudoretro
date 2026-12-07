@@ -1,36 +1,21 @@
-<!doctype html>
-<html lang="ru">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Ретроспективы · KudoRetro</title>
-  </head>
-  <body>
-    <main>
-      <h1>Ретроспективы {{if .TeamName}}команды {{.TeamName}}{{end}}</h1>
-      {{range .Messages}}<p role="alert">{{.}}</p>{{end}}
-      {{if .Members}}
-      <form method="post" action="/admin/retrospectives">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <label>Название <input name="title" required maxlength="160"></label>
-        <label>Фасилитатор
-          <select name="facilitator_member_id" required>
-            {{range .Members}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}
-          </select>
-        </label>
-        <button type="submit">Создать ретро</button>
-      </form>
-      {{end}}
-      {{if .Retros}}
-      <ul>
-        {{range .Retros}}
-        <li><a href="/retrospectives/{{.ID}}">{{.Title}}</a> <span>({{.Phase}})</span></li>
-        {{end}}
-      </ul>
-      {{else}}
-      <p>Ретроспектив пока нет.</p>
-      {{end}}
-      <p><a href="/team">На главную</a></p>
-    </main>
-  </body>
-</html>
+{{define "retrospectives.html"}}{{template "layout-start" .}}<h1>Ретроспективы {{if .Data.TeamName}}команды {{.Data.TeamName}}{{end}}</h1>
+{{if eq .Role "admin"}}{{if .Data.Members}}
+<article>
+  <h2>Создать ретро</h2>
+  <form method="post" action="/admin/retrospectives">
+    <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+    <label for="title">Название</label><input id="title" name="title" required maxlength="160">
+    <label for="facilitator">Фасилитатор</label>
+    <select id="facilitator" name="facilitator_member_id" required>{{range .Data.Members}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select>
+    <button class="primary" type="submit">Создать ретро</button>
+  </form>
+</article>
+{{end}}{{end}}
+{{if .Data.Retros}}
+<div class="retro-list">
+  {{range .Data.Retros}}<article><h2><a href="/retrospectives/{{.ID}}">{{.Title}}</a></h2><p>Этап: {{.Phase}}</p></article>{{end}}
+</div>
+{{else}}
+<article><h2>Ретроспектив пока нет</h2>{{if eq .Role "admin"}}<p>Создайте ретро с помощью формы выше.</p>{{else}}<p>Когда команда создаст ретроспективу, она появится здесь.</p>{{end}}</article>
+{{end}}
+{{template "layout-end" .}}{{end}}

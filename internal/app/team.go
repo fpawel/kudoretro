@@ -127,6 +127,10 @@ func (s *TeamService) AuthenticateAdmin(ctx context.Context, teamName, password 
 	return team, nil
 }
 
+func (s *TeamService) FindTeamByID(ctx context.Context, teamID domain.ID) (Team, error) {
+	return s.repository.FindTeamByID(ctx, teamID)
+}
+
 func (s *TeamService) ListMembers(ctx context.Context, teamID domain.ID) ([]Member, error) {
 	return s.repository.ListMembers(ctx, teamID)
 }
