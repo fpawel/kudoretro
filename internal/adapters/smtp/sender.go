@@ -1,0 +1,177 @@
+package smtp
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"fmt"
+	"html"
+	"mime"
+	"mime/multipart"
+	"net"
+	"net/mail"
+	netsmtp "net/smtp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fpawel/kudoretro/internal/app"
+)
+
+type Sender struct {
+	host     string
+	port     int
+	address  string
+	user     string
+	password string
+	from     mail.Address
+	tlsRoots *x509.CertPool
+}
+
+var _ app.LoginMailer = (*Sender)(nil)
+
+func NewSender(host string, port int, user, password, from string) (*Sender, error) {
+	if port < 1 || port > 65535 || (port != 465 && port != 587 && !isLocalSMTPHost(host)) {
+		return nil, fmt.Errorf("unencrypted SMTP is allowed only for localhost, 127.0.0.1, or mailpit")
+	}
+	if strings.TrimSpace(host) == "" || strings.ContainsAny(host, "\r\n") {
+		return nil, fmt.Errorf("SMTP host is required")
+	}
+	parsedFrom, err := mail.ParseAddress(from)
+	if err != nil {
+		return nil, fmt.Errorf("parse SMTP_FROM address: %w", err)
+	}
+	return &Sender{host: host, port: port, address: net.JoinHostPort(host, strconv.Itoa(port)), user: user, password: password, from: *parsedFrom}, nil
+}
+
+func isLocalSMTPHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	return host == "localhost" || host == "127.0.0.1" || host == "mailpit"
+}
+
+func (*Sender) Enabled() bool { return true }
+
+func (s *Sender) SendLoginLink(ctx context.Context, recipient, link, language string) error {
+	dialer := net.Dialer{Timeout: 10 * time.Second}
+	connection, err := dialer.DialContext(ctx, "tcp", s.address)
+	if err != nil {
+		return fmt.Errorf("connect to SMTP server: %w", err)
+	}
+	defer func() { _ = connection.Close() }()
+	if err := connection.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		return fmt.Errorf("set SMTP deadline: %w", err)
+	}
+	if s.port == 465 {
+		tlsConnection := tls.Client(connection, s.tlsConfig())
+		if err := tlsConnection.HandshakeContext(ctx); err != nil {
+			return fmt.Errorf("start implicit SMTP TLS: %w", err)
+		}
+		connection = tlsConnection
+	}
+	client, err := netsmtp.NewClient(connection, s.host)
+	if err != nil {
+		return fmt.Errorf("create SMTP client: %w", err)
+	}
+	defer func() { _ = client.Close() }()
+
+	secured := s.port == 465
+	if s.port == 587 {
+		if ok, _ := client.Extension("STARTTLS"); !ok {
+			return fmt.Errorf("SMTP server does not advertise STARTTLS on port 587")
+		}
+		if err := client.StartTLS(s.tlsConfig()); err != nil {
+			return fmt.Errorf("start SMTP TLS: %w", err)
+		}
+		secured = true
+	}
+	if s.user != "" {
+		if !secured {
+			return fmt.Errorf("SMTP authentication requires TLS")
+		}
+		if err := client.Auth(netsmtp.PlainAuth("", s.user, s.password, s.host)); err != nil {
+			return fmt.Errorf("authenticate with SMTP server: %w", err)
+		}
+	}
+	message, err := loginMessage(s.from, recipient, link, language)
+	if err != nil {
+		return err
+	}
+	if err := client.Mail(s.from.Address); err != nil {
+		return fmt.Errorf("set SMTP sender: %w", err)
+	}
+	if err := client.Rcpt(recipient); err != nil {
+		return fmt.Errorf("set SMTP recipient: %w", err)
+	}
+	writer, err := client.Data()
+	if err != nil {
+		return fmt.Errorf("start SMTP message: %w", err)
+	}
+	if _, err := writer.Write(message); err != nil {
+		_ = writer.Close()
+		return fmt.Errorf("write SMTP message: %w", err)
+	}
+	if err := writer.Close(); err != nil {
+		return fmt.Errorf("finish SMTP message: %w", err)
+	}
+	if err := client.Quit(); err != nil {
+		return fmt.Errorf("close SMTP session: %w", err)
+	}
+	return nil
+}
+
+func (s *Sender) tlsConfig() *tls.Config {
+	config := &tls.Config{ServerName: s.host, MinVersion: tls.VersionTLS12}
+	if s.tlsRoots != nil {
+		config.RootCAs = s.tlsRoots
+	}
+	return config
+}
+
+func loginMessage(from mail.Address, recipient, link, language string) ([]byte, error) {
+	var subject, textBody, htmlBody string
+	if strings.EqualFold(language, "ru") {
+		subject = "Вход в KudoRetro"
+		textBody = "Чтобы войти в KudoRetro, откройте ссылку в течение 15 минут:\n\n" + link + "\n\nЕсли вы не запрашивали вход, проигнорируйте это письмо."
+		htmlBody = `<p>Чтобы войти в KudoRetro, откройте ссылку в течение 15 минут:</p><p><a href="` + html.EscapeString(link) + `">Войти в KudoRetro</a></p><p>Если вы не запрашивали вход, проигнорируйте это письмо.</p>`
+	} else {
+		subject = "Sign in to KudoRetro"
+		textBody = "To sign in to KudoRetro, open this link within 15 minutes:\n\n" + link + "\n\nIf you did not request this link, you can ignore this email."
+		htmlBody = `<p>To sign in to KudoRetro, open this link within 15 minutes:</p><p><a href="` + html.EscapeString(link) + `">Sign in to KudoRetro</a></p><p>If you did not request this link, you can ignore this email.</p>`
+	}
+	boundary := "kudoretro-alternative-message"
+	fromAt := strings.LastIndex(from.Address, "@")
+	if fromAt < 1 || fromAt == len(from.Address)-1 {
+		return nil, fmt.Errorf("SMTP_FROM address must include a domain")
+	}
+	messageID := "<" + rand.Text() + "@" + from.Address[fromAt+1:] + ">"
+	var message strings.Builder
+	if _, err := fmt.Fprintf(&message, "From: %s\r\nTo: %s\r\nDate: %s\r\nMessage-ID: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=%q\r\n\r\n",
+		from.String(), recipient, time.Now().UTC().Format(time.RFC1123Z), messageID, mime.QEncoding.Encode("UTF-8", subject), boundary); err != nil {
+		return nil, fmt.Errorf("write email headers: %w", err)
+	}
+	multipartWriter := multipart.NewWriter(&message)
+	if err := multipartWriter.SetBoundary(boundary); err != nil {
+		return nil, fmt.Errorf("set email MIME boundary: %w", err)
+	}
+	for _, part := range []struct{ contentType, content string }{
+		{"text/plain; charset=UTF-8", textBody},
+		{"text/html; charset=UTF-8", htmlBody},
+	} {
+		header := make(map[string][]string)
+		header["Content-Type"] = []string{part.contentType}
+		header["Content-Transfer-Encoding"] = []string{"base64"}
+		partWriter, err := multipartWriter.CreatePart(header)
+		if err != nil {
+			return nil, fmt.Errorf("create email MIME part: %w", err)
+		}
+		if _, err := partWriter.Write([]byte(base64.StdEncoding.EncodeToString([]byte(part.content)))); err != nil {
+			return nil, fmt.Errorf("write email MIME part: %w", err)
+		}
+	}
+	if err := multipartWriter.Close(); err != nil {
+		return nil, fmt.Errorf("finish email MIME message: %w", err)
+	}
+	return []byte(message.String()), nil
+}

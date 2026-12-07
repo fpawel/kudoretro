@@ -2,9 +2,12 @@ package sqlite
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/fpawel/kudoretro/internal/app"
 )
 
 func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
@@ -31,7 +34,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 		if _, err := db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES (?, ?, ?, ?)`, teamID, teamID, "hash", "2026-01-01T00:00:00Z"); err != nil {
 			t.Fatalf("insert team: %v", err)
 		}
-		if _, err := db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, position, login_token_hash) VALUES (?, ?, ?, ?, ?)`, memberID, teamID, memberID, 0, "login-"+teamID); err != nil {
+		if _, err := db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES (?, ?, ?, ?, ?)`, memberID, teamID, memberID, memberID+"@example.com", 0); err != nil {
 			t.Fatalf("insert member: %v", err)
 		}
 		if _, err := db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`, retroID, teamID, retroID, "collect", memberID, "2026-01-01T00:00:00Z"); err != nil {
@@ -55,7 +58,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 		t.Fatal("insert retrospective with an unsupported phase succeeded")
 	}
 
-	if _, err := db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, position, login_token_hash, archived_at) VALUES (?, ?, ?, ?, NULL, ?)`, "archived-member", "team-a", "Archived", 2, "2026-01-01T00:00:00Z"); err != nil {
+	if _, err := db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, position, email, archived_at) VALUES (?, ?, ?, ?, NULL, ?)`, "archived-member", "team-a", "Archived", 2, "2026-01-01T00:00:00Z"); err != nil {
 		t.Fatalf("insert archived member without a login token: %v", err)
 	}
 
@@ -83,6 +86,11 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 	}
 	if foreignKeys != 1 {
 		t.Fatalf("foreign_keys pragma = %d, want 1", foreignKeys)
+	}
+	if err := NewTeamRepository(db).CreateMember(ctx, app.Member{
+		ID: "duplicate-member", TeamID: "team-a", DisplayName: "Duplicate", Email: "member-team-a@example.com",
+	}); !errors.Is(err, app.ErrDuplicateEmail) {
+		t.Errorf("CreateMember duplicate email error = %v, want ErrDuplicateEmail", err)
 	}
 
 	var journalMode string
@@ -123,5 +131,12 @@ func TestMigrateDoesNotCreateSequentialIDColumns(t *testing.T) {
 		if !strings.Contains(upperSQL, "WITHOUT ROWID") {
 			t.Errorf("schema for %s does not declare WITHOUT ROWID", table)
 		}
+	}
+	var tokenHashType string
+	if err := db.QueryRow(`SELECT type FROM pragma_table_info('login_tokens') WHERE name = 'token_hash'`).Scan(&tokenHashType); err != nil {
+		t.Fatalf("read login token key type: %v", err)
+	}
+	if tokenHashType != "TEXT" {
+		t.Errorf("login_tokens.token_hash type = %q, want TEXT", tokenHashType)
 	}
 }

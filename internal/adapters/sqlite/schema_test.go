@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -201,14 +202,17 @@ type migrationVersion struct {
 	Applied bool
 }
 
-func readMigrationVersions(ctx context.Context, db *sql.DB) ([]migrationVersion, error) {
+func readMigrationVersions(ctx context.Context, db *sql.DB) (versions []migrationVersion, returnErr error) {
 	rows, err := db.QueryContext(ctx, `SELECT version_id, is_applied FROM goose_db_version ORDER BY version_id`)
 	if err != nil {
 		return nil, fmt.Errorf("query Goose version table: %w", err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close Goose version rows: %w", err))
+		}
+	}()
 
-	var versions []migrationVersion
 	for rows.Next() {
 		var version migrationVersion
 		if err := rows.Scan(&version.ID, &version.Applied); err != nil {
@@ -290,7 +294,7 @@ type tableListEntry struct {
 	Strict       bool
 }
 
-func readNormalizedSchema(ctx context.Context, db *sql.DB) (normalizedSchema, error) {
+func readNormalizedSchema(ctx context.Context, db *sql.DB) (schema normalizedSchema, returnErr error) {
 	rows, err := db.QueryContext(ctx, `SELECT type, name, tbl_name, COALESCE(sql, '')
 		FROM sqlite_master
 		WHERE type IN ('table', 'index') AND tbl_name NOT LIKE 'sqlite_%'
@@ -298,7 +302,11 @@ func readNormalizedSchema(ctx context.Context, db *sql.DB) (normalizedSchema, er
 	if err != nil {
 		return normalizedSchema{}, fmt.Errorf("read sqlite_master: %w", err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close sqlite_master rows: %w", err))
+		}
+	}()
 
 	var objects []schemaMasterObject
 	for rows.Next() {
@@ -331,7 +339,7 @@ func readNormalizedSchema(ctx context.Context, db *sql.DB) (normalizedSchema, er
 		return normalizedSchema{}, err
 	}
 
-	schema := normalizedSchema{Tables: make([]normalizedTable, 0, len(tableNames))}
+	schema = normalizedSchema{Tables: make([]normalizedTable, 0, len(tableNames))}
 	for _, tableName := range tableNames {
 		listEntry, ok := tableList[tableName]
 		if !ok {
@@ -359,14 +367,18 @@ func readNormalizedSchema(ctx context.Context, db *sql.DB) (normalizedSchema, er
 	return schema, nil
 }
 
-func readTableList(ctx context.Context, db *sql.DB) (map[string]tableListEntry, error) {
+func readTableList(ctx context.Context, db *sql.DB) (entries map[string]tableListEntry, returnErr error) {
 	rows, err := db.QueryContext(ctx, "PRAGMA table_list")
 	if err != nil {
 		return nil, fmt.Errorf("read table_list: %w", err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close table_list rows: %w", err))
+		}
+	}()
 
-	entries := make(map[string]tableListEntry)
+	entries = make(map[string]tableListEntry)
 	for rows.Next() {
 		var schemaName, tableName, kind string
 		var columnCount int
@@ -385,37 +397,45 @@ func readTableList(ctx context.Context, db *sql.DB) (map[string]tableListEntry, 
 	return entries, nil
 }
 
-func readTableXInfo(ctx context.Context, db *sql.DB, quotedTable string) ([]normalizedColumn, error) {
+func readTableXInfo(ctx context.Context, db *sql.DB, quotedTable string) (columns []normalizedColumn, returnErr error) {
 	rows, err := db.QueryContext(ctx, "PRAGMA table_xinfo("+quotedTable+")")
 	if err != nil {
 		return nil, fmt.Errorf("read table_xinfo for %s: %w", quotedTable, err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close table_xinfo rows for %s: %w", quotedTable, err))
+		}
+	}()
 
-	var columns []normalizedColumn
+	var columnRows []normalizedColumn
 	for rows.Next() {
 		var sequence int
 		var column normalizedColumn
 		if err := rows.Scan(&sequence, &column.Name, &column.Type, &column.NotNull, &column.Default, &column.Primary, &column.Hidden); err != nil {
 			return nil, fmt.Errorf("scan table_xinfo for %s: %w", quotedTable, err)
 		}
-		columns = append(columns, column)
+		columnRows = append(columnRows, column)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate table_xinfo for %s: %w", quotedTable, err)
 	}
-	sort.Slice(columns, func(i, j int) bool { return columns[i].Name < columns[j].Name })
-	return columns, nil
+	sort.Slice(columnRows, func(i, j int) bool { return columnRows[i].Name < columnRows[j].Name })
+	return columnRows, nil
 }
 
-func readIndexInfo(ctx context.Context, db *sql.DB, quotedTable string, masterSQL map[string]string) ([]normalizedIndex, error) {
+func readIndexInfo(ctx context.Context, db *sql.DB, quotedTable string, masterSQL map[string]string) (indexes []normalizedIndex, returnErr error) {
 	rows, err := db.QueryContext(ctx, "PRAGMA index_list("+quotedTable+")")
 	if err != nil {
 		return nil, fmt.Errorf("read index_list for %s: %w", quotedTable, err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close index_list rows for %s: %w", quotedTable, err))
+		}
+	}()
 
-	var indexes []normalizedIndex
+	var indexRows []normalizedIndex
 	for rows.Next() {
 		var index normalizedIndex
 		var sequence int
@@ -429,7 +449,7 @@ func readIndexInfo(ctx context.Context, db *sql.DB, quotedTable string, masterSQ
 		if index.Partial {
 			index.SQL = normalizeSQL(masterSQL["index:"+indexName])
 		}
-		indexes = append(indexes, index)
+		indexRows = append(indexRows, index)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate index_list for %s: %w", quotedTable, err)
@@ -437,23 +457,29 @@ func readIndexInfo(ctx context.Context, db *sql.DB, quotedTable string, masterSQ
 	if err := rows.Close(); err != nil {
 		return nil, fmt.Errorf("close index_list for %s: %w", quotedTable, err)
 	}
-	for i := range indexes {
-		if indexes[i].Columns, err = readIndexXInfo(ctx, db, indexes[i].Name); err != nil {
+	for i := range indexRows {
+		if indexRows[i].Columns, err = readIndexXInfo(ctx, db, indexRows[i].Name); err != nil {
 			return nil, err
 		}
 	}
-	sort.Slice(indexes, func(i, j int) bool { return normalizedIndexSortKey(indexes[i]) < normalizedIndexSortKey(indexes[j]) })
-	return indexes, nil
+	sort.Slice(indexRows, func(i, j int) bool {
+		return normalizedIndexSortKey(indexRows[i]) < normalizedIndexSortKey(indexRows[j])
+	})
+	return indexRows, nil
 }
 
-func readIndexXInfo(ctx context.Context, db *sql.DB, indexName string) ([]normalizedIndexColumn, error) {
+func readIndexXInfo(ctx context.Context, db *sql.DB, indexName string) (columns []normalizedIndexColumn, returnErr error) {
 	rows, err := db.QueryContext(ctx, "PRAGMA index_xinfo("+quoteIdentifier(indexName)+")")
 	if err != nil {
 		return nil, fmt.Errorf("read index_xinfo for %s: %w", indexName, err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close index_xinfo rows for %s: %w", indexName, err))
+		}
+	}()
 
-	var columns []normalizedIndexColumn
+	var columnRows []normalizedIndexColumn
 	for rows.Next() {
 		var sequence, ignoredColumnID int
 		var column normalizedIndexColumn
@@ -461,12 +487,12 @@ func readIndexXInfo(ctx context.Context, db *sql.DB, indexName string) ([]normal
 			return nil, fmt.Errorf("scan index_xinfo for %s: %w", indexName, err)
 		}
 		column.Sequence = sequence
-		columns = append(columns, column)
+		columnRows = append(columnRows, column)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate index_xinfo for %s: %w", indexName, err)
 	}
-	return columns, nil
+	return columnRows, nil
 }
 
 func normalizedIndexSortKey(index normalizedIndex) string {
@@ -478,12 +504,16 @@ func normalizedIndexSortKey(index normalizedIndex) string {
 	return key.String()
 }
 
-func readForeignKeyInfo(ctx context.Context, db *sql.DB, quotedTable string) ([]normalizedForeignKey, error) {
+func readForeignKeyInfo(ctx context.Context, db *sql.DB, quotedTable string) (foreignKeys []normalizedForeignKey, returnErr error) {
 	rows, err := db.QueryContext(ctx, "PRAGMA foreign_key_list("+quotedTable+")")
 	if err != nil {
 		return nil, fmt.Errorf("read foreign_key_list for %s: %w", quotedTable, err)
 	}
-	defer rows.Close()
+	defer func() {
+		if err := rows.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close foreign_key_list rows for %s: %w", quotedTable, err))
+		}
+	}()
 
 	byID := make(map[int]*normalizedForeignKey)
 	for rows.Next() {
@@ -504,7 +534,7 @@ func readForeignKeyInfo(ctx context.Context, db *sql.DB, quotedTable string) ([]
 		return nil, fmt.Errorf("iterate foreign_key_list for %s: %w", quotedTable, err)
 	}
 
-	foreignKeys := make([]normalizedForeignKey, 0, len(byID))
+	foreignKeys = make([]normalizedForeignKey, 0, len(byID))
 	for _, foreignKey := range byID {
 		sort.Slice(foreignKey.Columns, func(i, j int) bool { return foreignKey.Columns[i].Sequence < foreignKey.Columns[j].Sequence })
 		foreignKeys = append(foreignKeys, *foreignKey)

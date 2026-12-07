@@ -7,6 +7,11 @@ func TestLoadReadsEnvironmentAndDefaults(t *testing.T) {
 	t.Setenv("DATABASE_PATH", "./data/test.db")
 	t.Setenv("COOKIE_SECRET", "01234567890123456789012345678901")
 	t.Setenv("BASE_URL", "https://retro.example.test/")
+	t.Setenv("SMTP_HOST", "")
+	t.Setenv("SMTP_PORT", "")
+	t.Setenv("SMTP_USER", "")
+	t.Setenv("SMTP_PASSWORD", "")
+	t.Setenv("SMTP_FROM", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -26,9 +31,86 @@ func TestLoadReadsEnvironmentAndDefaults(t *testing.T) {
 	}
 }
 
+func TestLoadReadsSMTPConfiguration(t *testing.T) {
+	t.Setenv("COOKIE_SECRET", "01234567890123456789012345678901")
+	t.Setenv("SMTP_HOST", "mail.example.com")
+	t.Setenv("SMTP_PORT", "587")
+	t.Setenv("SMTP_USER", "mailer")
+	t.Setenv("SMTP_PASSWORD", "secret")
+	t.Setenv("SMTP_FROM", "no-reply@example.com")
+	t.Setenv("BASE_URL", "https://retro.example.com")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.SMTPHost != "mail.example.com" || cfg.SMTPPort != 587 || cfg.SMTPUser != "mailer" || cfg.SMTPPassword != "secret" || cfg.SMTPFrom != "no-reply@example.com" {
+		t.Errorf("SMTP settings were not loaded: %#v", cfg)
+	}
+}
+
+func TestLoadRejectsPartialSMTPConfiguration(t *testing.T) {
+	t.Setenv("COOKIE_SECRET", "01234567890123456789012345678901")
+	t.Setenv("SMTP_HOST", "mail.example.com")
+	t.Setenv("SMTP_PORT", "")
+	t.Setenv("SMTP_USER", "")
+	t.Setenv("SMTP_PASSWORD", "")
+	t.Setenv("SMTP_FROM", "")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() succeeded with incomplete SMTP configuration")
+	}
+}
+
+func TestLoadRejectsUnencryptedSMTPForRemoteHost(t *testing.T) {
+	t.Setenv("COOKIE_SECRET", "01234567890123456789012345678901")
+	t.Setenv("SMTP_HOST", "mail.example.com")
+	t.Setenv("SMTP_PORT", "2525")
+	t.Setenv("SMTP_USER", "")
+	t.Setenv("SMTP_PASSWORD", "")
+	t.Setenv("SMTP_FROM", "no-reply@example.com")
+	t.Setenv("BASE_URL", "https://retro.example.com")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() succeeded with unencrypted SMTP for a remote host")
+	}
+}
+
+func TestLoadRequiresBaseURLWhenSMTPIsConfigured(t *testing.T) {
+	t.Setenv("COOKIE_SECRET", "01234567890123456789012345678901")
+	t.Setenv("BASE_URL", "")
+	t.Setenv("SMTP_HOST", "mailpit")
+	t.Setenv("SMTP_PORT", "1025")
+	t.Setenv("SMTP_USER", "")
+	t.Setenv("SMTP_PASSWORD", "")
+	t.Setenv("SMTP_FROM", "no-reply@example.com")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() succeeded with SMTP enabled and BASE_URL empty")
+	}
+}
+
+func TestLoadAllowsUnencryptedSMTPForMailpit(t *testing.T) {
+	t.Setenv("COOKIE_SECRET", "01234567890123456789012345678901")
+	t.Setenv("BASE_URL", "http://localhost:8080")
+	t.Setenv("SMTP_HOST", "mailpit")
+	t.Setenv("SMTP_PORT", "1025")
+	t.Setenv("SMTP_USER", "")
+	t.Setenv("SMTP_PASSWORD", "")
+	t.Setenv("SMTP_FROM", "no-reply@example.com")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.SMTPPort != 1025 || cfg.SMTPHost != "mailpit" {
+		t.Errorf("local SMTP settings = %q:%d", cfg.SMTPHost, cfg.SMTPPort)
+	}
+}
+
 func TestLoadRejectsShortCookieSecret(t *testing.T) {
 	t.Setenv("COOKIE_SECRET", "short")
 	t.Setenv("BASE_URL", "")
+	t.Setenv("SMTP_HOST", "")
+	t.Setenv("SMTP_PORT", "")
+	t.Setenv("SMTP_USER", "")
+	t.Setenv("SMTP_PASSWORD", "")
+	t.Setenv("SMTP_FROM", "")
 
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() succeeded with a short COOKIE_SECRET")

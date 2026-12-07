@@ -1,27 +1,454 @@
 package web
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"html/template"
+	"log/slog"
+	"net"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fpawel/kudoretro/internal/app"
+	"github.com/fpawel/kudoretro/internal/domain"
 )
 
 //go:embed templates/*.html
 var templateFiles embed.FS
 
-// NewHandler создаёт HTTP-обработчик приложения.
-func NewHandler() (http.Handler, error) {
+const sessionCookieName = "kudoretro_session"
+const adminSessionLifetime = 30 * 24 * time.Hour
+const participantSessionLifetime = 90 * 24 * time.Hour
+const loginFormLifetime = 10 * time.Minute
+
+type Handler struct {
+	teams        *app.TeamService
+	logins       *app.LoginService
+	page         *template.Template
+	cookieKey    []byte
+	baseURL      string
+	secureCookie bool
+}
+
+type session struct {
+	Role                string    `json:"r"`
+	TeamID              domain.ID `json:"t"`
+	MemberID            domain.ID `json:"m,omitempty"`
+	TeamName            string    `json:"n,omitempty"`
+	CSRF                string    `json:"c,omitempty"`
+	PasswordFingerprint string    `json:"p,omitempty"`
+	Expires             int64     `json:"e"`
+}
+
+type adminPageData struct {
+	TeamName     string
+	Members      []app.Member
+	CSRF         string
+	IssuedURL    string
+	EmailEnabled bool
+	Messages     []string
+}
+
+type loginPageData struct {
+	Language     string
+	Title        string
+	Team         string
+	Email        string
+	Submit       string
+	Message      string
+	EmailEnabled bool
+}
+
+func NewHandler(teams *app.TeamService, logins *app.LoginService, cookieSecret, baseURL string) (http.Handler, error) {
 	page, err := template.ParseFS(templateFiles, "templates/*.html")
 	if err != nil {
 		return nil, err
 	}
-
+	handler := &Handler{
+		teams: teams, logins: logins, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
+		secureCookie: strings.HasPrefix(strings.ToLower(baseURL), "https://"),
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := page.ExecuteTemplate(w, "index.html", nil); err != nil {
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
-		}
-	})
+	mux.HandleFunc("GET /{$}", handler.landing)
+	mux.HandleFunc("GET /admin/login", handler.adminLoginPage)
+	mux.HandleFunc("POST /admin/login", handler.adminLogin)
+	mux.HandleFunc("GET /admin", handler.adminRoster)
+	mux.HandleFunc("POST /admin/members", handler.addMembers)
+	mux.HandleFunc("POST /admin/members/{id}/login-link", handler.manualLoginLink)
+	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
+	mux.HandleFunc("GET /login", handler.participantLoginPage)
+	mux.HandleFunc("POST /login", handler.requestEmailLogin)
+	mux.HandleFunc("GET /login/consume/{token}", handler.consumeLoginToken)
+	mux.HandleFunc("POST /login/consume/{token}", handler.confirmLoginToken)
+	mux.HandleFunc("GET /team", handler.participantHome)
 	return mux, nil
+}
+
+func (h *Handler) landing(w http.ResponseWriter, _ *http.Request) {
+	h.render(w, "index.html", nil)
+}
+
+func (h *Handler) adminLoginPage(w http.ResponseWriter, r *http.Request) {
+	csrf := randomCSRF()
+	sess := session{Role: "login", CSRF: csrf, Expires: time.Now().Add(loginFormLifetime).Unix()}
+	h.setSessionCookie(w, r, sess)
+	h.render(w, "admin_login.html", map[string]string{"CSRF": csrf})
+}
+
+func (h *Handler) adminLogin(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	loginSession, err := h.verifySession(cookie.Value)
+	if err != nil || loginSession.Role != "login" || loginSession.Expires <= time.Now().Unix() || !hmac.Equal([]byte(loginSession.CSRF), []byte(r.FormValue("csrf"))) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	team, err := h.teams.AuthenticateAdmin(r.Context(), r.FormValue("team"), r.FormValue("password"))
+	if err != nil {
+		h.renderStatus(w, "admin_login.html", map[string]string{"Error": "Неверная команда или пароль", "CSRF": loginSession.CSRF}, http.StatusUnauthorized)
+		return
+	}
+	h.setSessionCookie(w, r, session{Role: "admin", TeamID: team.ID, TeamName: team.Name, CSRF: loginSession.CSRF, PasswordFingerprint: teamPasswordFingerprint(team.AdminPasswordHash), Expires: time.Now().Add(adminSessionLifetime).Unix()})
+	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+}
+
+func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	h.renderAdmin(w, r, sess, adminPageData{})
+}
+
+func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeAdminPost(w, r)
+	if !ok {
+		return
+	}
+	var messages []string
+	added := 0
+	for lineNumber, line := range strings.Split(r.FormValue("members"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		name, email, err := parseRosterLine(line)
+		if err != nil {
+			messages = append(messages, rosterLineError(lineNumber+1, "укажите строку в формате Имя <email@example.com>"))
+			continue
+		}
+		if _, err := h.teams.AddMember(r.Context(), sess.TeamID, name, email); err != nil {
+			if errors.Is(err, app.ErrDuplicateEmail) {
+				messages = append(messages, rosterLineError(lineNumber+1, "email уже есть в ростере"))
+			} else {
+				messages = append(messages, rosterLineError(lineNumber+1, "проверьте имя и email"))
+			}
+			continue
+		}
+		added++
+	}
+	if added > 0 {
+		messages = append([]string{formatAddedMessage(added)}, messages...)
+	}
+	h.renderAdmin(w, r, sess, adminPageData{Messages: messages})
+}
+
+func (h *Handler) manualLoginLink(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeAdminPost(w, r)
+	if !ok {
+		return
+	}
+	link, err := h.logins.CreateManualLoginLink(r.Context(), sess.TeamID, domain.ID(r.PathValue("id")), h.baseURL)
+	if err != nil {
+		h.renderAdminStatus(w, r, sess, "Не удалось создать ссылку. Проверьте настройки входа и участника.", http.StatusBadRequest)
+		return
+	}
+	h.renderAdmin(w, r, sess, adminPageData{IssuedURL: link})
+}
+
+func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeAdminPost(w, r)
+	if !ok {
+		return
+	}
+	if err := h.teams.ArchiveMember(r.Context(), sess.TeamID, domain.ID(r.PathValue("id"))); err != nil {
+		h.renderAdminStatus(w, r, sess, "Не удалось архивировать участника", http.StatusNotFound)
+		return
+	}
+	h.renderAdminStatus(w, r, sess, "Участник архивирован", http.StatusOK)
+}
+
+func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
+	language := languageFromAcceptLanguage(r.Header.Get("Accept-Language"))
+	message := ""
+	if !h.logins.EmailEnabled() {
+		if language == "ru" {
+			message = "Вход по email отключён. Попросите администратора создать одноразовую ссылку."
+		} else {
+			message = "Email sign-in is disabled. Ask an administrator to create a one-time link."
+		}
+	}
+	h.renderLogin(w, language, message)
+}
+
+func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	language := supportedLanguage(r.FormValue("language"))
+	_ = h.logins.RequestEmailLogin(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL, language)
+	h.renderLogin(w, language, genericLoginMessage(language))
+}
+
+func (h *Handler) consumeLoginToken(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	h.render(w, "consume_login.html", map[string]string{"Token": r.PathValue("token")})
+}
+
+func (h *Handler) confirmLoginToken(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if err := r.ParseForm(); err != nil || r.FormValue("token") != r.PathValue("token") {
+		http.NotFound(w, r)
+		return
+	}
+	member, err := h.logins.ConsumeLoginToken(r.Context(), r.FormValue("token"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	h.setSessionCookie(w, r, session{Role: "participant", TeamID: member.TeamID, MemberID: member.ID, Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	http.Redirect(w, r, "/team", http.StatusSeeOther)
+}
+
+func (h *Handler) participantHome(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorize(w, r, "participant")
+	if !ok {
+		return
+	}
+	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
+	if err != nil {
+		h.clearSessionCookie(w)
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	h.render(w, "member.html", map[string]string{"Name": member.DisplayName})
+}
+
+func (h *Handler) authorizeAdminPost(w http.ResponseWriter, r *http.Request) (session, bool) {
+	sess, ok := h.authorize(w, r, "admin")
+	if !ok {
+		return session{}, false
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return session{}, false
+	}
+	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return session{}, false
+	}
+	return sess, true
+}
+
+func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, role string) (session, bool) {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		http.Redirect(w, r, loginPathForRole(role), http.StatusSeeOther)
+		return session{}, false
+	}
+	sess, err := h.verifySession(cookie.Value)
+	if err != nil || sess.Role != role || sess.Expires <= time.Now().Unix() {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, loginPathForRole(role), http.StatusSeeOther)
+		return session{}, false
+	}
+	if role == "admin" {
+		if err := h.teams.ValidateAdminSession(r.Context(), sess.TeamID, sess.PasswordFingerprint); err != nil {
+			h.clearSessionCookie(w)
+			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+			return session{}, false
+		}
+	}
+	return sess, true
+}
+
+func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess session, pageData adminPageData) {
+	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	pageData.TeamName = sess.TeamName
+	pageData.Members = members
+	pageData.CSRF = sess.CSRF
+	pageData.EmailEnabled = h.logins.EmailEnabled()
+	h.render(w, "admin.html", pageData)
+}
+
+func (h *Handler) renderAdminStatus(w http.ResponseWriter, r *http.Request, sess session, message string, status int) {
+	h.renderAdminStatusMessages(w, r, sess, []string{message}, status)
+}
+
+func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Request, sess session, messages []string, status int) {
+	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	h.renderStatus(w, "admin.html", adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, EmailEnabled: h.logins.EmailEnabled(), Messages: messages}, status)
+}
+
+func (h *Handler) renderLogin(w http.ResponseWriter, language, message string) {
+	data := loginPageData{Language: language, Message: message, EmailEnabled: h.logins.EmailEnabled()}
+	if language == "ru" {
+		data.Title, data.Team, data.Email, data.Submit = "Вход в команду", "Команда", "Email", "Отправить ссылку"
+	} else {
+		data.Title, data.Team, data.Email, data.Submit = "Sign in to your team", "Team", "Email", "Send sign-in link"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	h.render(w, "login.html", data)
+}
+
+func (h *Handler) render(w http.ResponseWriter, name string, data any) {
+	h.renderStatus(w, name, data, http.StatusOK)
+}
+
+func (h *Handler) renderStatus(w http.ResponseWriter, name string, data any, status int) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := h.page.ExecuteTemplate(w, name, data); err != nil {
+		slog.Error("Failed to render HTML template", "template", name, "error", err)
+		return
+	}
+}
+
+func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess session) {
+	data, _ := json.Marshal(sess)
+	encoded := base64.RawURLEncoding.EncodeToString(data)
+	mac := hmac.New(sha256.New, h.cookieKey)
+	_, _ = mac.Write([]byte(encoded))
+	value := encoded + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	expires := time.Unix(sess.Expires, 0)
+	maxAge := int(time.Until(expires).Seconds())
+	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: value, Path: "/", HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: maxAge})
+}
+
+func (h *Handler) verifySession(value string) (session, error) {
+	parts := strings.Split(value, ".")
+	if len(parts) != 2 {
+		return session{}, errors.New("invalid session")
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return session{}, errors.New("invalid session signature")
+	}
+	mac := hmac.New(sha256.New, h.cookieKey)
+	_, _ = mac.Write([]byte(parts[0]))
+	if !hmac.Equal(signature, mac.Sum(nil)) {
+		return session{}, errors.New("invalid session signature")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return session{}, errors.New("invalid session payload")
+	}
+	var sess session
+	if err := json.Unmarshal(payload, &sess); err != nil {
+		return session{}, errors.New("invalid session payload")
+	}
+	return sess, nil
+}
+
+func (h *Handler) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode, MaxAge: -1})
+}
+
+func randomCSRF() string {
+	return rand.Text()
+}
+
+func teamPasswordFingerprint(passwordHash string) string {
+	digest := sha256.Sum256([]byte(passwordHash))
+	return base64.RawURLEncoding.EncodeToString(digest[:])
+}
+
+func parseRosterLine(line string) (string, string, error) {
+	line = strings.TrimSpace(line)
+	start := strings.LastIndex(line, "<")
+	end := strings.LastIndex(line, ">")
+	if start <= 0 || end != len(line)-1 || end < start {
+		return "", "", errors.New("invalid roster row")
+	}
+	name := strings.TrimSpace(line[:start])
+	email := app.NormalizeEmail(line[start+1 : end])
+	if name == "" || !app.ValidEmail(email) {
+		return "", "", errors.New("invalid roster row")
+	}
+	return name, email, nil
+}
+
+func rosterLineError(line int, message string) string {
+	return "Строка " + strconv.Itoa(line) + ": " + message
+}
+
+func formatAddedMessage(count int) string {
+	return "Добавлено участников: " + strconv.Itoa(count)
+}
+
+func languageFromAcceptLanguage(header string) string {
+	for _, value := range strings.Split(header, ",") {
+		language := strings.ToLower(strings.TrimSpace(strings.SplitN(value, ";", 2)[0]))
+		if strings.HasPrefix(language, "ru") {
+			return "ru"
+		}
+		if strings.HasPrefix(language, "en") {
+			return "en"
+		}
+	}
+	return "en"
+}
+
+func supportedLanguage(language string) string {
+	if strings.EqualFold(language, "ru") {
+		return "ru"
+	}
+	return "en"
+}
+
+func genericLoginMessage(language string) string {
+	if language == "ru" {
+		return "Если адрес есть в команде, письмо отправлено."
+	}
+	return "If the address belongs to a team, an email has been sent."
+}
+
+func clientIP(r *http.Request) string {
+	address, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return address
+}
+
+func loginPathForRole(role string) string {
+	if role == "participant" {
+		return "/login"
+	}
+	return "/admin/login"
 }

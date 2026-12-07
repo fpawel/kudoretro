@@ -23,6 +23,28 @@ The project is in active development. The first release is not available yet.
 
 The SQLite database is stored in the `kudoretro-data` volume. The container runs as a non-root user.
 
+## First setup
+
+Create a team from the CLI. This prints the administrator password once; save it before closing the terminal:
+
+```sh
+docker compose run --rm kudoretro team create --name "Example Team"
+```
+
+Then open <http://localhost:8080/admin/login> and sign in with the team name and generated password. Add people from the roster page with rows like `Anna Example <anna@example.com>`. The email login page is available at <http://localhost:8080/login>. An admin can create a one-time sign-in link from the roster with or without SMTP. Team registration and password reset are available only through the CLI; use `kudoretro team reset-password --name "Example Team"` to issue a new administrator password. This invalidates existing administrator sessions.
+
+Configure all SMTP values in `.env` to send email login links. Links expire after 15 minutes and can be used once. Participant sessions last 90 days.
+
+For local development without an external mail provider, set `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `SMTP_FROM=no-reply@example.com`, and leave `SMTP_USER` and `SMTP_PASSWORD` empty. Start both services with:
+
+```sh
+docker compose --profile dev up --build
+```
+
+Open Mailpit at <http://localhost:8025> to inspect test messages. Unencrypted SMTP is accepted only for `localhost`, `127.0.0.1`, or `mailpit`; port `465` uses implicit TLS and port `587` requires STARTTLS.
+
+For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro team create --name "Example Team"`; the same environment is used by the server.
+
 ## Configuration
 
 | Variable | Default | Description |
@@ -30,7 +52,12 @@ The SQLite database is stored in the `kudoretro-data` volume. The container runs
 | `HTTP_ADDR` | `:8080` | HTTP listen address |
 | `DATABASE_PATH` | `/data/kudoretro.db` | SQLite database file |
 | `COOKIE_SECRET` | Required | Secret of at least 32 bytes for signing cookies |
-| `BASE_URL` | Empty | Public absolute URL used when generating links |
+| `BASE_URL` | Empty | Public absolute URL used when generating links; set this to the HTTPS address in production |
+| `SMTP_HOST` | Empty | SMTP server host; leave all SMTP values empty to disable email sign-in |
+| `SMTP_PORT` | Empty | SMTP server port; `465` for implicit TLS, `587` for STARTTLS, or a local test port |
+| `SMTP_USER` | Empty | SMTP username; configure with `SMTP_PASSWORD` |
+| `SMTP_PASSWORD` | Empty | SMTP password |
+| `SMTP_FROM` | Empty | Sender email address, for example `KudoRetro <no-reply@example.com>` |
 
 ## Design
 

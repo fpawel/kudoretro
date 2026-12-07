@@ -3,25 +3,84 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	smtpadapter "github.com/fpawel/kudoretro/internal/adapters/smtp"
 	"github.com/fpawel/kudoretro/internal/adapters/sqlite"
 	webadapter "github.com/fpawel/kudoretro/internal/adapters/web"
+	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/config"
 )
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	if err := run(logger); err != nil {
+	var err error
+	if len(os.Args) > 1 {
+		err = runCommand(context.Background(), os.Args[1:])
+	} else {
+		err = run(logger)
+	}
+	if err != nil {
 		logger.Error("Application stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func runCommand(ctx context.Context, args []string) (returnErr error) {
+	if len(args) < 2 || args[0] != "team" || (args[1] != "create" && args[1] != "reset-password") {
+		return errors.New("usage: kudoretro team create --name <name> | kudoretro team reset-password --name <name>")
+	}
+	command := args[1]
+	flags := flag.NewFlagSet("team "+command, flag.ContinueOnError)
+	name := flags.String("name", "", "team name")
+	if err := flags.Parse(args[2:]); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments; usage: kudoretro team %s --name <name>", command)
+	}
+	if strings.TrimSpace(*name) == "" {
+		return errors.New("team name is required")
+	}
+	db, err := sqlite.Open(ctx, config.DatabasePath())
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close database: %w", err))
+		}
+	}()
+	if err := sqlite.Migrate(ctx, db); err != nil {
+		return fmt.Errorf("migrate database: %w", err)
+	}
+	service := app.NewTeamService(sqlite.NewTeamRepository(db))
+	if command == "create" {
+		team, password, err := service.CreateTeam(ctx, *name)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", team.Name, password); err != nil {
+			return fmt.Errorf("print administrator password: %w", err)
+		}
+		return nil
+	}
+	password, err := service.ResetAdminPassword(ctx, *name)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(os.Stdout, "Administrator password (shown once): %s\n", password); err != nil {
+		return fmt.Errorf("print administrator password: %w", err)
+	}
+	return nil
 }
 
 func run(logger *slog.Logger) error {
@@ -47,7 +106,24 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("migrate database: %w", err)
 	}
 
-	handler, err := webadapter.NewHandler()
+	repository := sqlite.NewTeamRepository(db)
+	teamService := app.NewTeamService(repository)
+	var mailer app.LoginMailer = app.DisabledMailer{}
+	if cfg.SMTPHost != "" {
+		mailer, err = smtpadapter.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom)
+		if err != nil {
+			return fmt.Errorf("configure SMTP sender: %w", err)
+		}
+	}
+	loginService := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter(), logger)
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := loginService.Shutdown(shutdownCtx); err != nil {
+			logger.Error("Failed to drain participant login email queue", "error", err)
+		}
+	}()
+	handler, err := webadapter.NewHandler(teamService, loginService, cfg.CookieSecret, cfg.BaseURL)
 	if err != nil {
 		return fmt.Errorf("create HTTP handler: %w", err)
 	}
