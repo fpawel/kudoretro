@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ростер команды · KudoRetro</title>
+  </head>
+  <body>
+    <main>
+      <h1>Участники команды {{.TeamName}}</h1>
+      {{range .Messages}}<p role="status">{{.}}</p>{{end}}
+      {{if .IssuedURL}}
+        <section aria-labelledby="new-login-link">
+          <h2 id="new-login-link">Одноразово показанная ссылка входа</h2>
+          <p>Скопируйте её и передайте участнику. После закрытия этой страницы ссылка больше не будет показана.</p>
+          <input readonly value="{{.IssuedURL}}" aria-label="Ссылка входа участника" onclick="this.select()">
+        </section>
+      {{end}}
+      <form method="post" action="/admin/members">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Участники, по одному на строку: Имя &lt;email@example.com&gt;
+          <textarea name="members" required rows="6" cols="50" placeholder="Анна Иванова &lt;anna@example.com&gt;"></textarea>
+        </label>
+        <button type="submit">Добавить участников</button>
+      </form>
+      {{if .EmailEnabled}}<p>Вход по email включён. Участники запрашивают ссылку на странице <a href="/login">входа</a>. Администратор также может создать ссылку вручную.</p>{{else}}<p>Email-отправка не настроена. Администратор может выдать одноразовую ссылку вручную.</p>{{end}}
+      <h2>Ростер</h2>
+      {{if .Members}}
+      <ul>
+        {{range .Members}}
+        <li>
+          <strong>{{.DisplayName}}</strong>
+          <span>{{.Email}}</span>
+          {{if .ArchivedAt}}
+            <span>Архивирован</span>
+          {{else}}
+            <form method="post" action="/admin/members/{{.ID}}/login-link">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <button type="submit">Создать одноразовую ссылку входа</button>
+            </form>
+            <form method="post" action="/admin/members/{{.ID}}/archive">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <button type="submit">Архивировать</button>
+            </form>
+          {{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+        <p>В ростере пока нет участников.</p>
+      {{end}}
+    </main>
+  </body>
+</html>

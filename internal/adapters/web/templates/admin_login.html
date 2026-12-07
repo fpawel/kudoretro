@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Вход администратора · KudoRetro</title>
+  </head>
+  <body>
+    <main>
+      <h1>Вход администратора</h1>
+      {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+      <form method="post" action="/admin/login">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label>Команда <input name="team" required autocomplete="organization"></label>
+        <label>Пароль администратора <input name="password" type="password" required autocomplete="current-password"></label>
+        <button type="submit">Войти</button>
+      </form>
+    </main>
+  </body>
+</html>

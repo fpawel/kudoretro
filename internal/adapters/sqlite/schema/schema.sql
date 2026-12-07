@@ -5,17 +5,31 @@ CREATE TABLE teams (
     created_at TEXT NOT NULL
 ) WITHOUT ROWID;
 
+CREATE UNIQUE INDEX teams_name_unique ON teams (name);
+
 CREATE TABLE team_members (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,
     display_name TEXT NOT NULL,
     avatar_color TEXT,
     position INTEGER NOT NULL,
-    login_token_hash TEXT UNIQUE,
+    email TEXT,
     archived_at TEXT,
     UNIQUE (team_id, id),
+    UNIQUE (team_id, email),
+    CHECK ((archived_at IS NULL AND email IS NOT NULL) OR (archived_at IS NOT NULL AND email IS NULL)),
     FOREIGN KEY (team_id) REFERENCES teams (id)
 ) WITHOUT ROWID;
+
+CREATE TABLE login_tokens (
+    token_hash TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    FOREIGN KEY (member_id) REFERENCES team_members (id)
+) WITHOUT ROWID;
+
+CREATE INDEX login_tokens_by_member ON login_tokens (member_id, used_at, expires_at);
 
 CREATE TABLE retrospectives (
     id TEXT PRIMARY KEY,
