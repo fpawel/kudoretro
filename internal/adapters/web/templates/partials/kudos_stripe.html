@@ -8,11 +8,8 @@
 >
   {{if $data.OwnKudos}}
     <p class="private-note">Ваши kudos · видно только вам</p>
-    {{range kudosByRecipient $data.OwnKudos}}
-      <h3 class="owned-recipient-title">{{.Name}}</h3>
-      {{range .Items}}
-        {{template "owned-kudos-item" (ownedKudos $data .)}}
-      {{end}}
+    {{range $data.OwnKudos}}
+      {{template "owned-kudos-item" (ownedKudos $data .)}}
     {{end}}
   {{else}}
     <p class="private-note">Ваши kudos · видно только вам: пока пусто</p>

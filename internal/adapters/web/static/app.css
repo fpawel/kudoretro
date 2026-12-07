@@ -140,11 +140,6 @@ input[readonly] {
   margin-bottom: 0;
 }
 
-.board-count {
-  color: var(--pico-muted-color);
-  white-space: nowrap;
-}
-
 .board-card {
   overflow-wrap: anywhere;
 }
@@ -200,10 +195,6 @@ input[readonly] {
   margin: 0;
   padding-block: 0.35rem;
   white-space: pre-wrap;
-}
-
-.next-retro-hint {
-  margin-top: 2rem;
 }
 
 .site-nav [aria-disabled="true"] {
@@ -549,28 +540,6 @@ input[readonly] {
   }
 }
 
-.nav-logout {
-  margin: 0;
-}
-
-.nav-logout button.secondary.outline {
-  width: auto;
-  margin: 0;
-  padding: var(--pico-nav-link-spacing-vertical) var(--pico-nav-link-spacing-horizontal);
-  border: 0;
-  background: transparent;
-  color: var(--pico-color);
-  font-size: inherit;
-  font-weight: 400;
-  text-decoration: none;
-}
-
-.nav-logout button:hover {
-  background: transparent;
-  color: var(--pico-primary);
-  text-decoration: underline;
-}
-
 /* Компоновка страниц и навигация */
 .site-nav-bar {
   display: flex;
@@ -611,76 +580,28 @@ input[readonly] {
   white-space: nowrap;
 }
 
-.kudos-nav-disabled {
-  display: inline-flex;
-  flex-direction: column;
+.kudos-nav-action--disabled {
+  border-color: var(--pico-muted-border-color);
   color: var(--pico-muted-color);
-  line-height: 1.15;
-}
-
-.kudos-nav-disabled small {
-  font-size: 0.7rem;
-}
-
-.user-menu {
-  position: relative;
-  margin: 0;
-}
-
-.user-menu > summary {
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: var(--pico-border-radius);
-  cursor: pointer;
-  list-style: none;
-  white-space: nowrap;
-}
-
-.user-menu > summary::-webkit-details-marker {
-  display: none;
-}
-
-.user-menu > summary::after {
-  display: inline-block;
-  width: 0.5rem;
-  height: 0.5rem;
-  margin-left: 0.6rem;
-  border-right: 1px solid currentColor;
-  border-bottom: 1px solid currentColor;
-  content: "";
-  transform: rotate(45deg) translateY(-0.15rem);
-}
-
-.user-menu[open] > ul {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 0.25rem);
-  right: 0;
-  min-width: 9rem;
-  margin: 0;
-  padding: 0.5rem;
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: var(--pico-border-radius);
-  background: var(--pico-card-background-color);
-  box-shadow: var(--pico-box-shadow);
-  list-style: none;
+  cursor: not-allowed;
+  opacity: 0.7;
 }
 
 .user-menu form {
   margin: 0;
 }
 
-.nav-logout-link {
+button.nav-logout-link {
   width: 100%;
   margin: 0;
   padding: 0.45rem 0.6rem;
   border: 0;
   background: transparent;
-  color: var(--pico-color);
-  text-align: left;
+  color: var(--pico-muted-color);
+  text-align: start;
 }
 
-.nav-logout-link:hover {
+button.nav-logout-link:hover {
   color: var(--pico-primary);
   background: var(--pico-card-sectioning-background-color);
 }
@@ -717,16 +638,6 @@ input[readonly] {
   width: auto;
   margin: 0;
   white-space: nowrap;
-}
-
-.breadcrumbs {
-  margin-block: 0.5rem 1rem;
-  color: var(--pico-muted-color);
-  font-size: 0.9rem;
-}
-
-.breadcrumbs a {
-  color: var(--pico-muted-color);
 }
 
 .form-card {
@@ -861,6 +772,41 @@ input[readonly] {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
 }
 
+.collection-summary {
+  margin-bottom: 1.5rem;
+}
+
+#retro-live:has(#retro-phase-live:not([data-phase="collect"])) #collection-summary {
+  display: none;
+}
+
+.collection-summary > p {
+  margin-bottom: 0.35rem;
+}
+
+.collection-summary-table {
+  width: auto;
+  margin: 0;
+}
+
+.collection-summary-table :is(th, td) {
+  padding: 0.35rem 0.75rem;
+}
+
+.collection-summary-table th[scope="row"] {
+  font-weight: 400;
+}
+
+.collection-summary details {
+  margin: 0;
+}
+
+.collection-summary details > summary {
+  width: fit-content;
+  color: var(--pico-primary);
+  cursor: pointer;
+}
+
 .board-column {
   display: flex;
   flex-direction: column;
@@ -868,7 +814,22 @@ input[readonly] {
 }
 
 .board-column-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
   min-height: 3rem;
+}
+
+.board-column-heading h2 {
+  margin: 0;
+}
+
+.board-column-count {
+  flex: 0 0 auto;
+  color: var(--pico-muted-color);
+  font-size: 0.85rem;
+  font-weight: 400;
 }
 
 .board-column-live {
@@ -880,12 +841,6 @@ input[readonly] {
   display: flex;
   flex-direction: column;
   margin-top: auto;
-}
-
-.board-column-live > .board-count {
-  margin: 0 0 0.65rem;
-  font-size: 0.9rem;
-  font-weight: 650;
 }
 
 .board-closed {
@@ -921,7 +876,13 @@ input[readonly] {
 }
 
 .column-entry textarea {
-  min-height: 4rem;
+  height: auto;
+  min-height: 6rem;
+  margin: 0;
+}
+
+.column-entry select {
+  height: auto;
   margin: 0;
 }
 
@@ -964,6 +925,7 @@ input[readonly] {
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
   gap: 1rem;
 }
 
@@ -982,6 +944,35 @@ input[readonly] {
   border: 0;
 }
 
+.owned-kudos-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+}
+
+.owned-kudos-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.owned-kudos-recipient {
+  min-width: 0;
+  color: var(--pico-muted-color);
+  overflow-wrap: anywhere;
+}
+
+.owned-kudos-item .owned-item-actions {
+  width: auto;
+  align-items: center;
+}
+
+.owned-kudos-item .owned-item-text {
+  grid-column: 1;
+}
+
 .kudos-recipient-grid {
   display: grid;
   width: min(100%, 850px);
@@ -991,6 +982,10 @@ input[readonly] {
 }
 
 .kudos-recipient {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  column-gap: 0.65rem;
+  row-gap: 0.5rem;
   align-self: start;
   margin: 0;
   padding: 0.75rem;
@@ -998,9 +993,11 @@ input[readonly] {
 }
 
 .kudos-recipient > header {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
   gap: 0.65rem;
+  margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -1026,11 +1023,20 @@ input[readonly] {
 }
 
 .kudos-recipient .kudos-messages {
-  margin: 0.3rem 0 0 2.9rem;
+  grid-column: 2;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.kudos-recipient .kudos-messages p {
+  margin: 0;
+  padding: 0;
+  text-align: left;
 }
 
 .kudos-recipient .kudos-messages p + p {
-  margin-top: 0.2rem;
+  margin-top: 0.5rem;
 }
 
 .board-heading-action,
@@ -1159,6 +1165,11 @@ input[readonly] {
     margin-top: 0.5rem;
     padding-top: 0.75rem;
     border-top: 1px solid var(--pico-muted-border-color);
+    order: 1;
+  }
+
+  .board-column--kudos:has([data-phase="collect"]) > .board-column-inputs > .column-owned {
+    order: 2;
   }
 
   .kudos-recipient-grid {

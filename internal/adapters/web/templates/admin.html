@@ -1,9 +1,6 @@
 {{define "admin.html"}}
   {{template "layout-start" .}}
   {{if .Data.NewMember}}
-    <nav class="breadcrumbs" aria-label="Навигация по разделам">
-      <a href="/admin/members">Участники</a> / Добавить
-    </nav>
     {{template "page-heading" (headingSubmit "Добавить участников" "Добавить" "add-members-form")}}
     {{template "member-add-form" .Data}}
   {{else}}

@@ -1,0 +1,17 @@
+{{define "board-column-heading"}}
+{{$column := .Column}}
+{{$data := .Data}}
+{{$count := boardCount $data $column}}
+<header
+  class="board-column-heading"
+  id="board-column-heading-{{$column.ID}}"
+  {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
+>
+  <h2>{{$column.Title}}</h2>
+  <span
+    class="board-column-count"
+    id="board-column-count-{{$column.ID}}"
+    {{if eq $count 0}}hidden{{end}}
+  >{{if gt $count 0}}{{$count}}{{end}}</span>
+</header>
+{{end}}

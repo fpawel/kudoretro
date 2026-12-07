@@ -1,9 +1,6 @@
 {{define "retrospectives.html"}}
   {{template "layout-start" .}}
   {{if .Data.New}}
-    <nav class="breadcrumbs" aria-label="Навигация по разделам">
-      <a href="/retrospectives">Ретро</a> / Новое
-    </nav>
     {{template "page-heading" (headingSubmit "Новое ретро" "Создать" "new-retro-form")}}
     {{template "new-retro-form" .Data}}
   {{else}}

@@ -1,0 +1,25 @@
+{{define "collection-summary"}}
+{{$data := .}}
+{{if and .CanManage (eq .Board.Retro.Phase "collect")}}
+  <section
+    class="collection-summary"
+    id="collection-summary"
+  >
+    {{if eq .Role "admin"}}
+      <p>Идёт сбор. Карточки и kudos откроются после раскрытия.</p>
+      {{template "collection-summary-table" .}}
+    {{else}}
+      <details>
+        <summary>Ход сбора</summary>
+        {{template "collection-summary-table" .}}
+      </details>
+    {{end}}
+  </section>
+{{end}}
+{{end}}
+
+{{define "collection-summary-update"}}
+{{if and .CanManage (eq .Board.Retro.Phase "collect")}}
+  {{template "collection-summary-table" .}}
+{{end}}
+{{end}}

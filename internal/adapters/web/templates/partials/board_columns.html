@@ -1,0 +1,16 @@
+{{define "board-columns"}}
+{{$adminCollect := and (eq .Role "admin") (eq .Board.Retro.Phase "collect")}}
+<section
+  class="board-columns"
+  id="board-columns"
+  aria-label="Колонки ретроспективы"
+  {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
+  {{if $adminCollect}}hidden{{end}}
+>
+  {{if not $adminCollect}}
+    {{range .Board.Columns}}
+      {{template "board-column" (boardColumn $ .)}}
+    {{end}}
+  {{end}}
+</section>
+{{end}}

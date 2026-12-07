@@ -9,13 +9,14 @@
   >
     <input type="hidden" name="csrf" value="{{$data.CSRF}}">
     <input type="hidden" name="column_id" value="{{$column.ID}}">
-    <label for="kudos-recipient">Получатель</label>
+    <label for="kudos-recipient">Кого отметить</label>
     <select
       id="kudos-recipient"
       name="recipient_member_id"
       required
       {{if not $data.KudosAvailable}}disabled{{end}}
     >
+      <option value="" disabled {{if not $data.KudosRecipient}}selected{{end}}>Выберите, кого отметить</option>
       {{range $data.Members}}
         <option
           value="{{.ID}}"
@@ -26,23 +27,22 @@
         </option>
       {{end}}
     </select>
-    <label class="visually-hidden" for="kudos-message">За что</label>
+    <label for="kudos-message">За что</label>
     <textarea
       id="kudos-message"
       name="message"
-      rows="2"
+      rows="3"
       required
       minlength="1"
       maxlength="500"
       placeholder="За что отметить человека"
       {{if not $data.KudosAvailable}}disabled{{end}}
     >{{$data.KudosDraft}}</textarea>
-    <small>Можно ещё {{$data.KudosRemaining}}</small>
     <button
-      class="secondary outline"
       type="submit"
       {{if not $data.KudosAvailable}}disabled{{end}}
     >Отправить kudos</button>
+    <small>Можно ещё {{$data.KudosRemaining}}</small>
   </form>
 {{else}}
   <p class="limit-note">Лимит kudos исчерпан</p>

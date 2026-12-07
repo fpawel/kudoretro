@@ -2,69 +2,72 @@
 {{$data := .Data}}
 {{$kudos := .Kudos}}
 {{$draft := index $data.KudosEditDrafts $kudos.ID}}
-<article class="owned-item">
-  <p class="owned-item-text">{{$kudos.Message}}</p>
-  <div class="owned-item-actions">
-    <details class="owned-edit" {{if $draft.Present}}open{{end}}>
-      <summary aria-label="Изменить kudos" title="Изменить kudos">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z" />
-          <path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z" />
-        </svg>
-      </summary>
+<article class="owned-item owned-kudos-item">
+  <div class="owned-kudos-heading">
+    <small class="owned-kudos-recipient">→ {{$kudos.RecipientName}}</small>
+    <div class="owned-item-actions">
+      <details class="owned-edit" {{if $draft.Present}}open{{end}}>
+        <summary aria-label="Изменить kudos" title="Изменить kudos">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z" />
+            <path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z" />
+          </svg>
+        </summary>
+        <form
+          method="post"
+          action="/retrospectives/{{$data.Board.Retro.ID}}/kudos/{{$kudos.ID}}/edit"
+        >
+          <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+          <label for="kudos-recipient-{{$kudos.ID}}">Кому</label>
+          <select id="kudos-recipient-{{$kudos.ID}}" name="recipient_member_id" required>
+            {{range $data.Members}}
+              <option
+                value="{{.ID}}"
+                {{if $draft.Present}}
+                  {{if eq .ID $draft.RecipientID}}selected{{end}}
+                {{else if eq .ID $kudos.RecipientMemberID}}
+                  selected
+                {{end}}
+                {{if and (index $data.KudosRecipientsNoted .ID) (ne .ID $kudos.RecipientMemberID)}}
+                  disabled
+                {{end}}
+              >
+                {{.DisplayName}}{{if index $data.KudosRecipientsNoted .ID}} (уже отмечен){{end}}
+              </option>
+            {{end}}
+          </select>
+          <textarea
+            name="message"
+            aria-label="Текст kudos"
+            rows="2"
+            required
+            maxlength="500"
+          >{{if $draft.Present}}{{$draft.Message}}{{else}}{{$kudos.Message}}{{end}}</textarea>
+          <div class="owned-form-actions">
+            <button class="secondary outline" type="submit">Сохранить</button>
+            <a class="secondary outline" href="/retrospectives/{{$data.Board.Retro.ID}}">Отмена</a>
+          </div>
+        </form>
+      </details>
       <form
         method="post"
-        action="/retrospectives/{{$data.Board.Retro.ID}}/kudos/{{$kudos.ID}}/edit"
+        action="/retrospectives/{{$data.Board.Retro.ID}}/kudos/{{$kudos.ID}}/delete"
       >
         <input type="hidden" name="csrf" value="{{$data.CSRF}}">
-        <label for="kudos-recipient-{{$kudos.ID}}">Кому</label>
-        <select id="kudos-recipient-{{$kudos.ID}}" name="recipient_member_id" required>
-          {{range $data.Members}}
-            <option
-              value="{{.ID}}"
-              {{if $draft.Present}}
-                {{if eq .ID $draft.RecipientID}}selected{{end}}
-              {{else if eq .ID $kudos.RecipientMemberID}}
-                selected
-              {{end}}
-              {{if and (index $data.KudosRecipientsNoted .ID) (ne .ID $kudos.RecipientMemberID)}}
-                disabled
-              {{end}}
-            >
-              {{.DisplayName}}{{if index $data.KudosRecipientsNoted .ID}} (уже отмечен){{end}}
-            </option>
-          {{end}}
-        </select>
-        <textarea
-          name="message"
-          aria-label="Текст kudos"
-          rows="2"
-          required
-          maxlength="500"
-        >{{if $draft.Present}}{{$draft.Message}}{{else}}{{$kudos.Message}}{{end}}</textarea>
-        <div class="owned-form-actions">
-          <button class="secondary outline" type="submit">Сохранить</button>
-          <a class="secondary outline" href="/retrospectives/{{$data.Board.Retro.ID}}">Отмена</a>
-        </div>
+        <button
+          class="owned-icon-button owned-delete"
+          type="submit"
+          aria-label="Удалить kudos"
+          title="Удалить kudos"
+          hx-confirm="Удалить kudos?"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z" />
+          </svg>
+        </button>
       </form>
-    </details>
-    <form
-      method="post"
-      action="/retrospectives/{{$data.Board.Retro.ID}}/kudos/{{$kudos.ID}}/delete"
-    >
-      <input type="hidden" name="csrf" value="{{$data.CSRF}}">
-      <button
-        class="owned-icon-button owned-delete"
-        type="submit"
-        aria-label="Удалить kudos"
-        title="Удалить kudos"
-        hx-confirm="Удалить kudos?"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z"/>
-        </svg>
-      </button>
-    </form>
+    </div>
   </div>
+  <p class="owned-item-text">{{$kudos.Message}}</p>
 </article>
 {{end}}

@@ -15,6 +15,11 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
+type CollectionProgress struct {
+	Contributors int
+	Participants int
+}
+
 type RetroRepository interface {
 	CreateRetrospective(context.Context, domain.Retrospective, []domain.RetroColumn) error
 	ListRetrospectives(context.Context, domain.ID) ([]domain.Retrospective, error)
@@ -32,6 +37,7 @@ type RetroRepository interface {
 	UpdateOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, func(domain.ID) string, string, string) error
 	DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, func(domain.ID) string) error
 	QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error)
+	CollectionProgress(context.Context, domain.ID) (CollectionProgress, error)
 }
 
 type BoardEventPublisher interface {
@@ -208,6 +214,10 @@ func (s *RetroService) Reveal(ctx context.Context, teamID, retroID domain.ID) er
 
 func (s *RetroService) QuotaUsage(ctx context.Context, retroID, memberID domain.ID) (map[domain.ID]int, error) {
 	return s.repository.QuotaUsage(ctx, retroID, s.quotaOwnerKey(retroID, memberID))
+}
+
+func (s *RetroService) CollectionProgress(ctx context.Context, retroID domain.ID) (CollectionProgress, error) {
+	return s.repository.CollectionProgress(ctx, retroID)
 }
 
 func (s *RetroService) quotaOwnerKey(retroID, memberID domain.ID) string {

@@ -34,6 +34,7 @@ type retrospectivesPageData struct {
 
 type boardPageData struct {
 	Board                domain.RetroBoard
+	CollectionProgress   app.CollectionProgress
 	TeamName             string
 	Language             string
 	Messages             []string
@@ -53,7 +54,6 @@ type boardPageData struct {
 	OwnKudos             []domain.Kudos
 	Members              []app.Member
 	KudosGroups          map[domain.ID][]kudosRecipientGroup
-	CanCreateNext        bool
 	KudosURL             string
 	FacilitatorName      string
 	CSRF                 string
@@ -487,28 +487,6 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
 }
 
-func (h *Handler) createNextRetrospective(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeBoardPost(w, r)
-	if !ok {
-		return
-	}
-	board, err := h.retros.Board(r.Context(), sess.TeamID, domain.ID(r.PathValue("id")))
-	if err != nil || board.Retro.Phase == domain.PhaseCollect || (sess.Role != "admin" && board.Retro.FacilitatorMemberID != sess.MemberID) {
-		http.NotFound(w, r)
-		return
-	}
-	facilitatorID := domain.ID(r.FormValue("facilitator_member_id"))
-	if facilitatorID == "" {
-		facilitatorID = board.Retro.FacilitatorMemberID
-	}
-	created, err := h.retros.Create(r.Context(), sess.TeamID, r.FormValue("title"), facilitatorID)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	http.Redirect(w, r, "/retrospectives/"+string(created.ID), http.StatusSeeOther)
-}
-
 func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeParticipantPost(w, r)
 	if !ok {
@@ -574,7 +552,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanCreateNext: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft)}
+	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft)}
 	if sess.Role == "participant" {
 		member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
 		if err != nil {
@@ -606,6 +584,12 @@ func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoa
 	}
 	for _, column := range board.Columns {
 		data.ColumnTitles[column.ID] = column.Title
+	}
+	if data.CanManage && board.Retro.Phase == domain.PhaseCollect {
+		data.CollectionProgress, err = h.retros.CollectionProgress(r.Context(), board.Retro.ID)
+		if err != nil {
+			return boardPageData{}, err
+		}
 	}
 	for _, c := range board.Cards {
 		data.CardGroups[c.ColumnID] = append(data.CardGroups[c.ColumnID], c)
@@ -668,6 +652,16 @@ func groupKudosByRecipient(items []domain.Kudos, groups map[domain.ID][]kudosRec
 		group.Count++
 		group.Items = append(group.Items, item)
 	}
+}
+
+func boardColumnCount(data boardPageData, column domain.RetroColumn) int {
+	if column.Kind == domain.ColumnKudos {
+		return data.Board.KudosCount
+	}
+	if data.Board.Retro.Phase == domain.PhaseCollect {
+		return data.Board.CardCounts[column.ID]
+	}
+	return len(data.CardGroups[column.ID])
 }
 
 func (h *Handler) authorizeBoardPost(w http.ResponseWriter, r *http.Request) (session, bool) {

@@ -51,23 +51,23 @@
                       class="secondary outline kudos-nav-action"
                     >Отправить kudos</a>
                   {{else}}
-                    <span
-                      class="kudos-nav-disabled"
+                    <a
+                      class="secondary outline kudos-nav-action kudos-nav-action--disabled"
                       title="Ретро ещё не создано"
                       aria-disabled="true"
+                      tabindex="0"
                     >
                       Отправить kudos
-                      <small>Ретро ещё не создано</small>
-                    </span>
+                    </a>
                   {{end}}
                 </li>
               {{end}}
               <li>
-                <details class="user-menu">
+                <details class="dropdown user-menu">
                   <summary>
                     {{if .UserName}}{{.UserName}}{{else}}Профиль{{end}}
                   </summary>
-                  <ul>
+                  <ul dir="rtl">
                     <li>
                       <form method="post" action="/logout">
                         <input type="hidden" name="csrf" value="{{.CSRF}}">
