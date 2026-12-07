@@ -494,7 +494,7 @@ func (r *RetroRepository) QuotaUsage(ctx context.Context, retroID domain.ID, own
 func (r *RetroRepository) CollectionProgress(ctx context.Context, retroID domain.ID) (app.CollectionProgress, error) {
 	var progress app.CollectionProgress
 	err := r.db.QueryRowContext(ctx, `SELECT
-		(SELECT count(DISTINCT owner_key) FROM entry_quota WHERE retro_id = ?),
+		(SELECT count(DISTINCT owner_key) FROM entry_quota WHERE retro_id = ? AND used > 0),
 		(SELECT count(*) FROM team_members m JOIN retrospectives r ON r.team_id = m.team_id
 			WHERE r.id = ? AND m.archived_at IS NULL)`, retroID, retroID).Scan(&progress.Contributors, &progress.Participants)
 	if err != nil {

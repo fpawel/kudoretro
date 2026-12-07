@@ -410,6 +410,46 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	}
 }
 
+func TestCollectionProgressExcludesParticipantsAfterDeletingLastEntry(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
+		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Collection progress"}, "facilitator_member_id": {string(h.member.ID)},
+	}.Encode(), []*http.Cookie{admin})
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("create retro: %d %s", created.Code, created.Body.String())
+	}
+	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+	path := "/retrospectives/" + retroID
+	var columnID string
+	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='regular' LIMIT 1`, retroID).Scan(&columnID); err != nil {
+		t.Fatal(err)
+	}
+	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	added := serve(t, h.handler, http.MethodPost, path+"/cards", url.Values{
+		"csrf": {csrf}, "column_id": {columnID}, "body": {"Only card"},
+	}.Encode(), []*http.Cookie{participant})
+	if added.Code != http.StatusSeeOther {
+		t.Fatalf("create card: %d %s", added.Code, added.Body.String())
+	}
+	adminBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
+	if !strings.Contains(adminBoard.Body.String(), "Написали участников: 1 из 1") {
+		t.Fatalf("progress after card creation should count participant: %s", adminBoard.Body.String())
+	}
+	var cardID string
+	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id=? AND body='Only card'`, retroID).Scan(&cardID); err != nil {
+		t.Fatal(err)
+	}
+	deleted := serve(t, h.handler, http.MethodPost, path+"/cards/"+cardID+"/delete", url.Values{"csrf": {csrf}}.Encode(), []*http.Cookie{participant})
+	if deleted.Code != http.StatusSeeOther {
+		t.Fatalf("delete card: %d %s", deleted.Code, deleted.Body.String())
+	}
+	adminBoard = serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
+	if !strings.Contains(adminBoard.Body.String(), "Написали участников: 0 из 1") {
+		t.Fatalf("progress after deleting participant's only entry should return to zero: %s", adminBoard.Body.String())
+	}
+}
+
 func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
