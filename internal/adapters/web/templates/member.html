@@ -1,3 +1,15 @@
-{{define "member.html"}}{{template "layout-start" .}}<h1>Здравствуйте, {{.Data.Name}}</h1>
-<article><p><a href="/retrospectives" role="button" class="primary">Открыть ретроспективы</a></p><p>Вход выполнен. Доски ретро появятся здесь.</p></article>
-{{template "layout-end" .}}{{end}}
+{{define "member.html"}}
+  {{template "layout-start" .}}
+  <header class="page-heading">
+    <h1>Здравствуйте, {{.Data.Name}}</h1>
+  </header>
+  <article>
+    <p>
+      <a href="/retrospectives" role="button" class="primary">
+        Открыть ретроспективы
+      </a>
+    </p>
+    <p>Вход выполнен. Доски ретро появятся здесь.</p>
+  </article>
+  {{template "layout-end" .}}
+{{end}}

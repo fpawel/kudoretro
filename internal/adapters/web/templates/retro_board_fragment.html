@@ -1,25 +1,10 @@
 {{define "retro_board_fragment.html"}}
-<div id="retro-board" data-phase="{{.Board.Retro.Phase}}" hx-get="/retrospectives/{{.Board.Retro.ID}}/fragment" hx-trigger="sse:board-change" hx-swap="outerHTML">
-  {{$lang := .Language}}
-  <div class="board-phase">{{with phase .Board.Retro.Phase $lang}}<span class="phase-badge {{.Class}}">{{.Label}}</span>{{end}}</div>
-  <section class="board-columns" aria-label="Колонки ретроспективы">
-    {{range .Board.Columns}}
-      {{if eq .Kind "regular"}}
-      <article class="board-column">
-        <header><h2>{{.Title}}</h2><span class="board-count">{{if eq $.Board.Retro.Phase "collect"}}{{count (index $.Board.CardCounts .ID) $lang}}{{else}}{{count (len (index $.CardGroups .ID)) $lang}}{{end}}</span></header>
-        {{if eq $.Board.Retro.Phase "collect"}}<p>Откроется после завершения сбора.</p>
-        {{else}}{{range index $.CardGroups .ID}}<article class="board-card"><p>{{.Body}}</p></article>{{else}}<p>Карточек пока нет.</p>{{end}}{{end}}
-      </article>
-      {{else if eq .Kind "kudos"}}
-      <article class="board-column board-column--kudos">
-        <header><h2>{{.Title}}</h2><span class="board-count">{{kudosCount $.Board.KudosCount $lang}}</span></header>
-        {{if eq $.Board.Retro.Phase "collect"}}<p>Имена и тексты откроются после завершения сбора.</p>
-        {{else}}
-          {{range index $.KudosGroups .ID}}<article class="kudos-recipient"><header><span class="member-avatar" style="background-color: {{avatarColor .MemberID .Color}}">{{initials .Name}}</span><div><h3>{{.Name}}</h3><span class="recipient-kudos-count">{{kudosCount .Count $lang}}</span></div></header><ul class="kudos-messages">{{range .Items}}<li>{{.Message}}</li>{{end}}</ul></article>{{else}}<p>Kudos пока нет.</p>{{end}}
-        {{end}}
-      </article>
-      {{end}}
-    {{end}}
-  </section>
-</div>
+  {{$data := .}}
+  {{range .Board.Columns}}
+    {{$column := boardColumn $data .}}
+    {{template "board-column-live" $column}}
+    {{template "column-inputs" $column}}
+  {{end}}
+  {{template "retro-phase-steps" .}}
+  {{template "retro-board-action" .}}
 {{end}}

@@ -1,0 +1,31 @@
+{{define "card-entry-form"}}
+{{$data := .Data}}
+{{$column := .Column}}
+{{$remaining := index $data.CardRemaining $column.ID}}
+{{if or (gt $remaining 0) (and (eq $data.CardDraftColumn $column.ID) $data.CardDraft)}}
+  <form
+    class="column-entry"
+    method="post"
+    action="/retrospectives/{{$data.Board.Retro.ID}}/cards"
+  >
+    <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+    <input type="hidden" name="column_id" value="{{$column.ID}}">
+    <label class="visually-hidden" for="card-body-{{$column.ID}}">Добавить карточку</label>
+    <textarea
+      id="card-body-{{$column.ID}}"
+      name="body"
+      rows="2"
+      required
+      maxlength="2000"
+      placeholder="+ Добавить карточку"
+      {{if eq $remaining 0}}disabled{{end}}
+    >{{$data.CardDraft}}</textarea>
+    <small>Можно ещё {{$remaining}}</small>
+    <button class="secondary outline" type="submit" {{if eq $remaining 0}}disabled{{end}}>
+      Добавить
+    </button>
+  </form>
+{{else}}
+  <p class="limit-note">Лимит колонки исчерпан</p>
+{{end}}
+{{end}}

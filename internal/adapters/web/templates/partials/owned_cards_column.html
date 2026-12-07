@@ -1,0 +1,14 @@
+{{define "owned-cards-column"}}
+{{$data := .Data}}
+{{$column := .Column}}
+<section class="column-owned" aria-label="Ваши карточки">
+  {{if cardsInColumn $data.OwnCards $column.ID}}
+    <p class="private-note">Видно только вам</p>
+    {{range cardsInColumn $data.OwnCards $column.ID}}
+      {{template "owned-card" (ownedCard $data .)}}
+    {{end}}
+  {{else}}
+    <p class="private-note">Видно только вам: пока пусто</p>
+  {{end}}
+</section>
+{{end}}

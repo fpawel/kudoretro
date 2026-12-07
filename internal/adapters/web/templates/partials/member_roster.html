@@ -1,0 +1,38 @@
+{{define "member-roster"}}
+<section aria-labelledby="active-roster-title">
+  <h2 id="active-roster-title" class="section-title">Активные участники</h2>
+  {{if .ActiveMembers}}
+    {{template "active-roster-table" .}}
+  {{else}}
+    <article class="empty-state">
+      <p>Участников ещё нет.</p>
+      <a href="/admin/members/new">Добавить первых участников</a>
+    </article>
+  {{end}}
+</section>
+{{if .ArchivedMembers}}
+  <details class="archive-list">
+    <summary>Архив ({{len .ArchivedMembers}})</summary>
+    <div class="roster-table-wrap">
+      <table class="roster-table">
+        <thead>
+          <tr>
+            <th scope="col">Имя</th>
+            <th scope="col">Email</th>
+            <th scope="col">Статус</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .ArchivedMembers}}
+            <tr>
+              <th scope="row">{{.DisplayName}}</th>
+              <td>{{.Email}}</td>
+              <td>Архив</td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </details>
+{{end}}
+{{end}}

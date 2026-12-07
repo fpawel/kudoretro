@@ -1,0 +1,26 @@
+{{define "retro-board-action"}}
+<div
+  class="board-heading-action"
+  id="retro-board-action"
+  {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
+>
+  {{if .CanManage}}
+    {{if eq .Board.Retro.Phase "collect"}}
+      <form
+        method="post"
+        action="/admin/retrospectives/{{.Board.Retro.ID}}/reveal"
+        hx-confirm="Завершить сбор и раскрыть карточки?"
+      >
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="primary" type="submit">Раскрыть карточки</button>
+      </form>
+    {{else}}
+      <a
+        class="primary"
+        role="button"
+        href="/retrospectives/new?after={{.Board.Retro.ID}}"
+      >Создать следующее ретро</a>
+    {{end}}
+  {{end}}
+</div>
+{{end}}

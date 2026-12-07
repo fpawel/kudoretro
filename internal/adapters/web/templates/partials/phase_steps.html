@@ -1,0 +1,20 @@
+{{define "retro-phase-steps"}}
+{{$phase := .Board.Retro.Phase}}
+<div
+  class="retro-phase-live"
+  id="retro-phase-live"
+  data-phase="{{$phase}}"
+  {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
+>
+  {{with phase $phase .Language}}
+    <span class="phase-badge {{.Class}}">{{.Label}}</span>
+  {{end}}
+  <ol class="phase-steps" aria-label="Этапы ретро">
+    <li class="{{phaseStep $phase "collect"}}">Сбор</li>
+    <li class="{{phaseStep $phase "grouping"}}">Группировка</li>
+    <li class="{{phaseStep $phase "voting"}}">Голосование</li>
+    <li class="{{phaseStep $phase "discussion"}}">Обсуждение</li>
+    <li class="{{phaseStep $phase "results"}}">Итоги</li>
+  </ol>
+</div>
+{{end}}

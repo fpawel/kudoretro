@@ -1,0 +1,50 @@
+{{define "kudos-entry-form"}}
+{{$data := .Data}}
+{{$column := .Column}}
+{{if or $data.KudosAvailable $data.KudosDraft}}
+  <form
+    class="column-entry"
+    method="post"
+    action="/retrospectives/{{$data.Board.Retro.ID}}/kudos"
+  >
+    <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+    <input type="hidden" name="column_id" value="{{$column.ID}}">
+    <label for="kudos-recipient">Получатель</label>
+    <select
+      id="kudos-recipient"
+      name="recipient_member_id"
+      required
+      {{if not $data.KudosAvailable}}disabled{{end}}
+    >
+      {{range $data.Members}}
+        <option
+          value="{{.ID}}"
+          {{if eq .ID $data.KudosRecipient}}selected{{end}}
+          {{if index $data.KudosRecipientsNoted .ID}}disabled{{end}}
+        >
+          {{.DisplayName}}{{if index $data.KudosRecipientsNoted .ID}} (уже отмечен){{end}}
+        </option>
+      {{end}}
+    </select>
+    <label class="visually-hidden" for="kudos-message">За что</label>
+    <textarea
+      id="kudos-message"
+      name="message"
+      rows="2"
+      required
+      minlength="1"
+      maxlength="500"
+      placeholder="За что отметить человека"
+      {{if not $data.KudosAvailable}}disabled{{end}}
+    >{{$data.KudosDraft}}</textarea>
+    <small>Можно ещё {{$data.KudosRemaining}}</small>
+    <button
+      class="secondary outline"
+      type="submit"
+      {{if not $data.KudosAvailable}}disabled{{end}}
+    >Отправить kudos</button>
+  </form>
+{{else}}
+  <p class="limit-note">Лимит kudos исчерпан</p>
+{{end}}
+{{end}}

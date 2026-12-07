@@ -1,9 +1,23 @@
-{{define "admin_login.html"}}{{template "layout-start" .}}<article class="login-card">
-  <h1>Вход администратора</h1>
-  <form method="post" action="/admin/login">
-    <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-    <label for="team">Команда</label><input id="team" name="team" required autocomplete="organization">
-    <label for="password">Пароль администратора</label><input id="password" name="password" type="password" required autocomplete="current-password">
-    <button class="primary" type="submit">Войти</button>
-  </form>
-</article>{{template "layout-end" .}}{{end}}
+{{define "admin_login.html"}}
+  {{template "layout-start" .}}
+  <article class="login-card">
+    <a class="brand auth-brand" href="/">KudoRetro</a>
+    <h1>Вход администратора</h1>
+    <form method="post" action="/admin/login">
+      <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+      <label for="team">Команда</label>
+      <input id="team" name="team" required autocomplete="organization">
+      <label for="password">Пароль администратора</label>
+      <input
+        id="password"
+        name="password"
+        type="password"
+        required
+        autocomplete="current-password"
+      >
+      <button class="primary" type="submit">Войти</button>
+    </form>
+    <a class="auth-switch" href="/login">Вход участника</a>
+  </article>
+  {{template "layout-end" .}}
+{{end}}

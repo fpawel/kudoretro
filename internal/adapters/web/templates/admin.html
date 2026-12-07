@@ -1,52 +1,19 @@
-{{define "admin.html"}}{{template "layout-start" .}}{{template "admin-content" .Data}}{{template "layout-end" .}}{{end}}
-{{define "admin-content"}}
-<h1>Участники команды {{.TeamName}}</h1>
-{{if .IssuedURL}}
-  <article class="issued-link" aria-labelledby="new-login-link">
-    <h2 id="new-login-link">Одноразово показанная ссылка входа</h2>
-    <p>Скопируйте её и передайте участнику. После закрытия этой страницы ссылка больше не будет показана.</p>
-    <label for="issued-login-url">Ссылка входа</label>
-    <input id="issued-login-url" readonly value="{{.IssuedURL}}">
-    <button type="button" class="secondary outline" onclick="navigator.clipboard.writeText(document.getElementById('issued-login-url').value)">Копировать ссылку</button>
-  </article>
-{{end}}
-<article>
-  <h2>Добавить участников</h2>
-  <p>Добавьте одного или нескольких участников в ростер.</p>
-  <form method="post" action="/admin/members">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label for="members">Список участников</label>
-    <textarea id="members" name="members" required rows="6" placeholder="Анна Иванова &lt;anna@example.com&gt;"></textarea>
-    <small>Формат строки: Имя &lt;email@example.com&gt;</small>
-    <button class="primary" type="submit">Добавить участников</button>
-  </form>
-  {{if .EmailEnabled}}<p><small>Вход по email включён. Участники могут получить ссылку на странице <a href="/login">входа</a>.</small></p>{{else}}<p><small>Вход по email отключён. Выдавайте одноразовые ссылки из ростера.</small></p>{{end}}
-</article>
-<h2>Ростер</h2>
-{{if .Members}}
-<div class="roster-table-wrap">
-  <table class="roster-table">
-    <thead><tr><th scope="col">Имя</th><th scope="col">Email</th><th scope="col">Статус</th><th scope="col">Действия</th></tr></thead>
-    <tbody>
-    {{range .Members}}
-      <tr>
-        <th scope="row">{{.DisplayName}}</th>
-        <td>{{.Email}}</td>
-        {{if .ArchivedAt}}
-          <td>Архив</td><td>Нет доступных действий</td>
-        {{else}}
-          <td>Активен</td>
-          <td><div class="roster-actions">
-            <form method="post" action="/admin/members/{{.ID}}/login-link"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary outline roster-action" type="submit">Ссылка входа</button></form>
-            <a class="secondary outline roster-action" role="button" href="/admin/members/{{.ID}}/archive/confirm">Архивировать</a>
-          </div></td>
-        {{end}}
-      </tr>
-    {{end}}
-    </tbody>
-  </table>
-</div>
-{{else}}
-<article><h3>Ростер пока пуст</h3><p>Добавьте участников выше, чтобы создать ретроспективу и пригласить команду.</p></article>
-{{end}}
+{{define "admin.html"}}
+  {{template "layout-start" .}}
+  {{if .Data.NewMember}}
+    <nav class="breadcrumbs" aria-label="Навигация по разделам">
+      <a href="/admin/members">Участники</a> / Добавить
+    </nav>
+    {{template "page-heading" (headingSubmit "Добавить участников" "Добавить" "add-members-form")}}
+    {{template "member-add-form" .Data}}
+  {{else}}
+    {{template "page-heading" (headingCount
+      "Участники"
+      "Добавить участников"
+      "/admin/members/new"
+      (len .Data.ActiveMembers)
+    )}}
+    {{template "member-roster" .Data}}
+  {{end}}
+  {{template "layout-end" .}}
 {{end}}

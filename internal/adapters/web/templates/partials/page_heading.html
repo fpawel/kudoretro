@@ -1,0 +1,15 @@
+{{define "page-heading"}}
+<header class="page-heading">
+  <h1>
+    {{.Title}}
+    {{if .ShowCount}}<small>({{.Count}})</small>{{end}}
+  </h1>
+  {{if .Action}}
+    {{if .FormID}}
+      <button class="primary" type="submit" form="{{.FormID}}">{{.Action}}</button>
+    {{else}}
+      <a class="primary" role="button" href="{{.ActionURL}}">{{.Action}}</a>
+    {{end}}
+  {{end}}
+</header>
+{{end}}

@@ -1,0 +1,11 @@
+{{define "board-column"}}
+{{$column := .Column}}
+{{$data := .Data}}
+<article class="board-column {{if eq $column.Kind "kudos"}}board-column--kudos{{end}}">
+  <header class="board-column-heading">
+    <h2>{{$column.Title}}</h2>
+  </header>
+  {{template "board-column-live" .}}
+  {{template "column-inputs" .}}
+</article>
+{{end}}

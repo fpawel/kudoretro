@@ -1,6 +1,25 @@
-{{define "archive_confirm.html"}}{{template "layout-start" .}}<article class="login-card">
-  <h1>Архивировать участника?</h1>
-  <p>{{.Data.Member.DisplayName}} потеряет доступ к KudoRetro. Его email будет удалён из ростера.</p>
-  <form method="post" action="/admin/members/{{.Data.Member.ID}}/archive"><input type="hidden" name="csrf" value="{{.Data.CSRF}}"><button class="secondary outline" type="submit">Подтвердить архивирование</button></form>
-  <a href="/admin">Вернуться к ростеру</a>
-</article>{{template "layout-end" .}}{{end}}
+{{define "archive_confirm.html"}}
+  {{template "layout-start" .}}
+  <nav class="breadcrumbs" aria-label="Навигация по разделам">
+    <a href="/admin/members">Участники</a> / Архивировать
+  </nav>
+  <header class="page-heading">
+    <h1>Архивировать участника?</h1>
+  </header>
+  <article class="form-card">
+    <p>
+      {{.Data.Member.DisplayName}} потеряет доступ к KudoRetro.
+      Его email будет удалён из ростера.
+    </p>
+    <div class="inline-actions">
+      <form method="post" action="/admin/members/{{.Data.Member.ID}}/archive">
+        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+        <button class="secondary outline" type="submit">
+          Подтвердить архивирование
+        </button>
+      </form>
+      <a class="secondary outline" role="button" href="/admin/members">Отмена</a>
+    </div>
+  </article>
+  {{template "layout-end" .}}
+{{end}}

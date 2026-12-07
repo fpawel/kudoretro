@@ -1,45 +1,28 @@
-{{define "retro_board.html"}}{{template "layout-start" .}}
-<div class="phase-banner">
-  <h1>{{.Data.Board.Retro.Title}}</h1>
-  {{if and .Data.CanManage (eq .Data.Board.Retro.Phase "collect")}}<form id="reveal-form" method="post" action="/admin/retrospectives/{{.Data.Board.Retro.ID}}/reveal"><input type="hidden" name="csrf" value="{{.Data.CSRF}}"><button class="primary reveal-button" type="submit">Завершить сбор и раскрыть карточки</button></form>{{end}}
-</div>
-<div hx-ext="sse" sse-connect="/retrospectives/{{.Data.Board.Retro.ID}}/events">{{template "retro_board_fragment.html" .Data}}</div>
-{{if .Data.CanAddCards}}<section id="retro-entry-forms" aria-label="Добавить карточку">
-  <h2>Добавить карточку</h2>
-  <form method="post" action="/retrospectives/{{.Data.Board.Retro.ID}}/cards">
-    <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-    <label for="column-id">Колонка</label><select id="column-id" name="column_id">{{range .Data.Board.Columns}}{{if eq .Kind "regular"}}{{$remaining := index $.Data.CardRemaining .ID}}<option value="{{.ID}}" {{if eq .ID $.Data.CardDraftColumn}}selected{{end}} {{if eq $remaining 0}}disabled{{end}}>{{.Title}} (осталось {{$remaining}} из 3)</option>{{end}}{{end}}</select>
-    <label for="card-body">Новая карточка</label><textarea id="card-body" name="body" required maxlength="2000">{{.Data.CardDraft}}</textarea>
-    <button class="primary" type="submit" {{if not .Data.CardAvailable}}disabled{{end}}>Добавить анонимно</button>
-    {{if not .Data.CardAvailable}}<small>Лимит карточек в обычных колонках исчерпан. Удалите свою карточку, чтобы добавить новую.</small>{{end}}
-  </form>
-</section>{{end}}
-{{if .Data.CanAddCards}}<section id="kudos-entry" aria-label="Отправить kudos">
-  <h2>Отправить kudos <small>осталось {{.Data.KudosRemaining}} из 3</small></h2>
-  {{range .Data.Board.Columns}}{{if eq .Kind "kudos"}}<form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/kudos">
-    <input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><input type="hidden" name="column_id" value="{{.ID}}">
-    <label for="kudos-recipient">Кому</label><select id="kudos-recipient" name="recipient_member_id" required {{if not $.Data.KudosAvailable}}disabled{{end}}>{{range $.Data.Members}}<option value="{{.ID}}" {{if eq .ID $.Data.KudosRecipient}}selected{{end}} {{if index $.Data.KudosRecipientsNoted .ID}}disabled{{end}}>{{.DisplayName}}{{if index $.Data.KudosRecipientsNoted .ID}} (уже отмечен){{end}}</option>{{end}}</select>
-    <label for="kudos-message">За что</label><textarea id="kudos-message" name="message" required minlength="1" maxlength="500" {{if not $.Data.KudosAvailable}}disabled{{end}}>{{$.Data.KudosDraft}}</textarea>
-    <button class="primary" type="submit" {{if not $.Data.KudosAvailable}}disabled{{end}}>Отправить kudos анонимно</button>
-    {{if not $.Data.KudosAvailable}}<small>Лимит kudos исчерпан. Удалите свой kudos, чтобы отправить новый.</small>{{end}}
-  </form>{{end}}{{end}}
-</section>{{end}}
-{{if or .Data.OwnCards .Data.OwnKudos}}<section id="owned-entries" class="owned-entries" aria-label="Мои карточки">
-  <header class="owned-header"><h2>Мои карточки</h2><small>видите только вы</small></header>
-  {{range $.Data.Board.Columns}}{{if eq .Kind "regular"}}{{$column := .}}{{$cards := cardsInColumn $.Data.OwnCards .ID}}<section class="owned-column"><header><h3>{{$column.Title}}</h3><span>{{len $cards}} из 3</span></header>
-    {{if $cards}}{{range $cards}}<article class="owned-item"><p class="owned-item-text">{{.Body}}</p><div class="owned-item-actions">
-      <details class="owned-edit"><summary aria-label="Изменить карточку" title="Изменить карточку"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5ZM20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z"/></svg></summary>
-        <form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/cards/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><textarea name="body" aria-label="Текст карточки" required maxlength="2000">{{.Body}}</textarea><div class="owned-form-actions"><button class="primary" type="submit">Сохранить</button><a class="secondary outline" href="/retrospectives/{{$.Data.Board.Retro.ID}}">Отмена</a></div></form>
-      </details><form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/cards/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><button class="owned-icon-button owned-delete" type="submit" aria-label="Удалить карточку" title="Удалить карточку" hx-confirm="Удалить карточку?"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z"/></svg></button></form></div>
-    </article>{{end}}{{else}}<p class="owned-empty">Пока пусто</p>{{end}}
-  </section>{{end}}{{end}}
-  {{if .Data.OwnKudos}}<section class="owned-column owned-kudos-column"><header><h3>Kudos</h3></header>{{range kudosByRecipient .Data.OwnKudos}}<section class="owned-recipient"><h4>{{.Name}}</h4>{{range .Items}}{{$ownedKudos := .}}{{$draft := index $.Data.KudosEditDrafts .ID}}<article class="owned-item"><p class="owned-item-text">{{.Message}}</p><div class="owned-item-actions">
-    <details class="owned-edit" {{if $draft.Present}}open{{end}}><summary aria-label="Изменить kudos" title="Изменить kudos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5ZM20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z"/></svg></summary>
-      <form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/kudos/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><label for="kudos-recipient-{{.ID}}">Кому</label><select id="kudos-recipient-{{.ID}}" name="recipient_member_id" required>{{range $.Data.Members}}<option value="{{.ID}}" {{if $draft.Present}}{{if eq .ID $draft.RecipientID}}selected{{end}}{{else if eq .ID $ownedKudos.RecipientMemberID}}selected{{end}} {{if and (index $.Data.KudosRecipientsNoted .ID) (ne .ID $ownedKudos.RecipientMemberID)}}disabled{{end}}>{{.DisplayName}}{{if index $.Data.KudosRecipientsNoted .ID}} (уже отмечен){{end}}</option>{{end}}</select><textarea name="message" aria-label="Текст kudos" required maxlength="500">{{if $draft.Present}}{{$draft.Message}}{{else}}{{$ownedKudos.Message}}{{end}}</textarea><div class="owned-form-actions"><button class="primary" type="submit">Сохранить</button><a class="secondary outline" href="/retrospectives/{{$.Data.Board.Retro.ID}}">Отмена</a></div></form>
-    </details><form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/kudos/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><button class="owned-icon-button owned-delete" type="submit" aria-label="Удалить kudos" title="Удалить kudos" hx-confirm="Удалить kudos?"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z"/></svg></button></form></div>
-  </article>{{end}}</section>{{end}}</section>{{end}}
-</section>{{end}}
-{{if .Data.CanCreateNext}}<article class="next-retro-hint" {{if eq .Data.Board.Retro.Phase "collect"}}hidden{{end}}><h2>Создать следующее ретро</h2><p>Начните новый сбор для следующего спринта. Фасилитатор: {{.Data.FacilitatorName}}.</p><form method="post" action="/retrospectives/{{.Data.Board.Retro.ID}}/next"><input type="hidden" name="csrf" value="{{.Data.CSRF}}"><input type="hidden" name="facilitator_member_id" value="{{.Data.Board.Retro.FacilitatorMemberID}}"><label for="next-retro-title">Название</label><input id="next-retro-title" name="title" required maxlength="160"><button class="primary">Создать следующее ретро</button></form></article>{{end}}
-<p><a href="/retrospectives">К списку ретроспектив</a></p>
-<script>document.body.addEventListener('htmx:afterSwap', function () { const phase = document.getElementById('retro-board')?.dataset.phase; const reveal = document.getElementById('reveal-form'); if (reveal) reveal.hidden = phase !== 'collect'; const next = document.querySelector('.next-retro-hint'); if (next) next.hidden = phase === 'collect'; if (phase !== 'collect') ['retro-entry-forms', 'kudos-entry', 'owned-entries', 'owned-kudos'].forEach(id => { const section = document.getElementById(id); if (section) section.hidden = true; }); });</script>
-{{template "layout-end" .}}{{end}}
+{{define "retro_board.html"}}
+  {{template "layout-start" .}}
+  <nav class="breadcrumbs" aria-label="Навигация по разделам">
+    <a href="/retrospectives">Ретро</a> / {{.Data.Board.Retro.Title}}
+  </nav>
+  <div
+    hx-ext="sse"
+    sse-connect="/retrospectives/{{.Data.Board.Retro.ID}}/events"
+    hx-get="/retrospectives/{{.Data.Board.Retro.ID}}/fragment"
+    hx-trigger="sse:board-change"
+    hx-swap="none"
+  >
+    <header class="board-heading">
+      <div>
+        <h1>{{.Data.Board.Retro.Title}}</h1>
+        <p class="facilitator-label">Ведущий: {{.Data.FacilitatorName}}</p>
+        {{template "retro-phase-steps" .Data}}
+      </div>
+      {{template "retro-board-action" .Data}}
+    </header>
+    <section class="board-columns" aria-label="Колонки ретроспективы">
+      {{range .Data.Board.Columns}}
+        {{template "board-column" (boardColumn $.Data .)}}
+      {{end}}
+    </section>
+  </div>
+  {{template "layout-end" .}}
+{{end}}
