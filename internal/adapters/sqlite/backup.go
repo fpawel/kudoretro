@@ -14,10 +14,11 @@ import (
 )
 
 const (
-	backupInterval = 24 * time.Hour
-	backupCopies   = 14
-	backupPrefix   = "kudoretro-"
-	backupSuffix   = ".db"
+	backupCheckInterval = time.Hour
+	backupMaxAge        = 24 * time.Hour
+	backupCopies        = 14
+	backupPrefix        = "kudoretro-"
+	backupSuffix        = ".db"
 )
 
 var (
@@ -29,10 +30,15 @@ type BackupWorker struct {
 	dir    string
 	cancel context.CancelFunc
 	done   chan struct{}
+	now    func() time.Time
 }
 
-// StartBackupWorker creates the backup directory, makes an overdue backup, then schedules daily checks.
+// StartBackupWorker создаёт каталог, при необходимости делает бэкап и запускает ежечасную проверку.
 func StartBackupWorker(ctx context.Context, db *sql.DB, dir string) (*BackupWorker, error) {
+	return startBackupWorker(ctx, db, dir, time.Now)
+}
+
+func startBackupWorker(ctx context.Context, db *sql.DB, dir string, now func() time.Time) (*BackupWorker, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, fmt.Errorf("create SQLite backup directory: %w", err)
 	}
@@ -40,7 +46,7 @@ func StartBackupWorker(ctx context.Context, db *sql.DB, dir string) (*BackupWork
 		slog.WarnContext(ctx, "Failed to remove stale SQLite backup files", "reason", err)
 	}
 	workerCtx, cancel := context.WithCancel(ctx)
-	worker := &BackupWorker{db: db, dir: dir, cancel: cancel, done: make(chan struct{})}
+	worker := &BackupWorker{db: db, dir: dir, cancel: cancel, done: make(chan struct{}), now: now}
 	worker.runBackupIfDue(ctx)
 	go worker.run(workerCtx)
 	return worker, nil
@@ -48,7 +54,7 @@ func StartBackupWorker(ctx context.Context, db *sql.DB, dir string) (*BackupWork
 
 func (worker *BackupWorker) run(ctx context.Context) {
 	defer close(worker.done)
-	ticker := time.NewTicker(backupInterval)
+	ticker := time.NewTicker(backupCheckInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -60,7 +66,7 @@ func (worker *BackupWorker) run(ctx context.Context) {
 	}
 }
 
-// Shutdown stops scheduling backups and waits for an active backup to finish or be canceled.
+// Shutdown останавливает проверки и ждёт завершения или отмены текущего бэкапа.
 func (worker *BackupWorker) Shutdown(ctx context.Context) error {
 	if worker == nil {
 		return errBackupWorkerStopped
@@ -80,7 +86,7 @@ func (worker *BackupWorker) runBackupIfDue(ctx context.Context) {
 		slog.ErrorContext(ctx, "Failed to inspect SQLite backups", "reason", err)
 		return
 	}
-	if len(backups) > 0 && time.Since(backups[len(backups)-1].timestamp) < backupInterval {
+	if len(backups) > 0 && worker.now().UTC().Sub(backups[len(backups)-1].timestamp) < backupMaxAge {
 		return
 	}
 	if err := worker.createBackup(ctx); err != nil {
@@ -89,7 +95,7 @@ func (worker *BackupWorker) runBackupIfDue(ctx context.Context) {
 }
 
 func (worker *BackupWorker) createBackup(ctx context.Context) error {
-	stamp := time.Now().UTC()
+	stamp := worker.now().UTC()
 	filename := backupPrefix + stamp.Format("20060102-150405") + backupSuffix
 	finalPath := filepath.Join(worker.dir, filename)
 	tempFile, err := os.CreateTemp(worker.dir, ".kudoretro-*.tmp")

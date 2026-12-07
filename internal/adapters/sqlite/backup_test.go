@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -79,7 +78,7 @@ func TestBackupRotationKeepsFourteenFiles(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now().UTC()
 	for index := 0; index < backupCopies; index++ {
-		name := backupPrefix + now.Add(-time.Duration(backupCopies-index)*backupInterval).Format("20060102-150405") + backupSuffix
+		name := backupPrefix + now.Add(-time.Duration(backupCopies-index)*backupMaxAge).Format("20060102-150405") + backupSuffix
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("old backup"), 0o600); err != nil {
 			t.Fatalf("write old backup: %v", err)
 		}
@@ -106,6 +105,58 @@ func TestBackupRotationKeepsFourteenFiles(t *testing.T) {
 	}
 	if len(backups) != backupCopies {
 		t.Fatalf("backup count = %d, want %d", len(backups), backupCopies)
+	}
+}
+
+func TestBackupCheckRunsHourlyAndCreatesAfterTwentyFourHours(t *testing.T) {
+	if backupCheckInterval != time.Hour {
+		t.Fatalf("backupCheckInterval = %s, want %s", backupCheckInterval, time.Hour)
+	}
+	ctx := context.Background()
+	startedAt := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
+	currentTime := startedAt
+	backupDir := t.TempDir()
+	lastBackup := backupPrefix + startedAt.Add(-23*time.Hour).Format("20060102-150405") + backupSuffix
+	if err := os.WriteFile(filepath.Join(backupDir, lastBackup), []byte("previous backup"), 0o600); err != nil {
+		t.Fatalf("write previous backup: %v", err)
+	}
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "source.db"))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	}()
+	worker, err := startBackupWorker(ctx, db, backupDir, func() time.Time { return currentTime })
+	if err != nil {
+		t.Fatalf("startBackupWorker() error = %v", err)
+	}
+	defer func() {
+		if err := worker.Shutdown(ctx); err != nil {
+			t.Errorf("Shutdown() error = %v", err)
+		}
+	}()
+	backups, err := listBackups(backupDir)
+	if err != nil {
+		t.Fatalf("listBackups() after startup = %v", err)
+	}
+	if len(backups) != 1 {
+		t.Fatalf("startup backup count = %d, want 1 while latest is 23 hours old", len(backups))
+	}
+
+	currentTime = startedAt.Add(backupCheckInterval)
+	worker.runBackupIfDue(ctx)
+	backups, err = listBackups(backupDir)
+	if err != nil {
+		t.Fatalf("listBackups() after hourly check = %v", err)
+	}
+	if len(backups) != 2 {
+		t.Fatalf("backup count after one hour = %d, want 2", len(backups))
+	}
+	if backups[1].timestamp != currentTime {
+		t.Errorf("new backup timestamp = %s, want %s", backups[1].timestamp, currentTime)
 	}
 }
 
@@ -179,8 +230,5 @@ func TestDatabaseLockRejectsSecondProcess(t *testing.T) {
 	var exitError *exec.ExitError
 	if !errors.As(err, &exitError) || exitError.ExitCode() != 23 {
 		t.Fatalf("second process exit = %v, output = %s; want exit 23 for ErrDatabaseInUse", err, output)
-	}
-	if strings.Contains(string(output), fmt.Sprint(ErrDatabaseInUse)) {
-		t.Logf("second process confirmed lock conflict: %s", output)
 	}
 }

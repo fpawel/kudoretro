@@ -56,8 +56,8 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// IntegrityCheck returns the first integrity_check findings. It runs before migrations at startup.
-func IntegrityCheck(ctx context.Context, db *sql.DB) ([]string, error) {
+// integrityCheck возвращает первые результаты integrity_check. Проверка выполняется до миграций.
+func integrityCheck(ctx context.Context, db *sql.DB) ([]string, error) {
 	rows, err := db.QueryContext(ctx, `PRAGMA integrity_check`)
 	if err != nil {
 		return nil, fmt.Errorf("run SQLite integrity_check: %w", err)
@@ -83,9 +83,9 @@ func IntegrityCheck(ctx context.Context, db *sql.DB) ([]string, error) {
 	return findings, nil
 }
 
-// VerifyIntegrity returns an error containing the first findings when the database is damaged.
+// VerifyIntegrity возвращает ошибку с первыми результатами проверки, если база повреждена.
 func VerifyIntegrity(ctx context.Context, db *sql.DB) error {
-	findings, err := IntegrityCheck(ctx, db)
+	findings, err := integrityCheck(ctx, db)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrIntegrityCheckFailed, err)
 	}
