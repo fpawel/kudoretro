@@ -1,16 +1,3 @@
-<!doctype html>
-<html lang="ru">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>KudoRetro</title>
-    <meta name="csrf-token" content="{{.CSRF}}">
-  </head>
-  <body>
-    <main>
-      <h1>Здравствуйте, {{.Name}}</h1>
-      <p><a href="/retrospectives">Открыть ретроспективы</a></p>
-      <p>Вход выполнен. Доски ретро появятся здесь.</p>
-    </main>
-  </body>
-</html>
+{{define "member.html"}}{{template "layout-start" .}}<h1>Здравствуйте, {{.Data.Name}}</h1>
+<article><p><a href="/retrospectives" role="button" class="primary">Открыть ретроспективы</a></p><p>Вход выполнен. Доски ретро появятся здесь.</p></article>
+{{template "layout-end" .}}{{end}}

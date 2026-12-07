@@ -1,18 +1,8 @@
-<!doctype html>
-<html lang="ru">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Подтверждение входа · KudoRetro</title>
-  </head>
-  <body>
-    <main>
-      <h1>Войти в KudoRetro</h1>
-      <p>Нажмите кнопку, чтобы завершить вход. Ссылка действует 15 минут.</p>
-      <form method="post" action="/login/consume/{{.Token}}">
-        <input type="hidden" name="token" value="{{.Token}}">
-        <button type="submit">Войти</button>
-      </form>
-    </main>
-  </body>
-</html>
+{{define "consume_login.html"}}{{template "layout-start" .}}<article class="login-card">
+  <h1>Войти в KudoRetro</h1>
+  <p>Нажмите кнопку, чтобы завершить вход. Ссылка действует 15 минут.</p>
+  <form method="post" action="/login/consume/{{.Data.Token}}">
+    <input type="hidden" name="token" value="{{.Data.Token}}">
+    <button class="primary" type="submit">Войти</button>
+  </form>
+</article>{{template "layout-end" .}}{{end}}

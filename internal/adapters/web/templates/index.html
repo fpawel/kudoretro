@@ -1,23 +1,6 @@
-<!doctype html>
-<html lang="ru">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>KudoRetro</title>
-    <style>
-      :root { color-scheme: light; font-family: system-ui, sans-serif; background: #f5f6f8; color: #20242b; }
-      body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
-      main { box-sizing: border-box; width: min(42rem, calc(100% - 2rem)); padding: 2rem; background: white; border: 1px solid #e3e6eb; border-radius: 1rem; }
-      h1 { margin-top: 0; }
-      p { line-height: 1.6; color: #505967; }
-    </style>
-  </head>
-  <body>
-    <main>
-      <h1>KudoRetro</h1>
-      <p>Пространство команды для ретроспектив, анонимной обратной связи и благодарностей коллегам.</p>
-      <p><a href="/login">Вход участника</a></p>
-      <p><a href="/admin/login">Вход администратора</a></p>
-    </main>
-  </body>
-</html>
+{{define "index.html"}}{{template "layout-start" .}}<article class="login-card">
+  <h1>KudoRetro</h1>
+  <p>Пространство команды для ретроспектив, анонимной обратной связи и благодарностей коллегам.</p>
+  <p><a href="/login" role="button" class="primary">Вход участника</a></p>
+  <p><a href="/admin/login" role="button" class="secondary">Вход администратора</a></p>
+</article>{{template "layout-end" .}}{{end}}

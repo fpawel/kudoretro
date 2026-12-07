@@ -369,7 +369,7 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	if !strings.Contains(response.Body.String(), "alice@example.com") {
 		t.Error("admin roster does not show member email")
 	}
-	if !strings.Contains(response.Body.String(), "Создать одноразовую ссылку входа") {
+	if !strings.Contains(response.Body.String(), "Ссылка входа") || !strings.Contains(response.Body.String(), "Архивировать") {
 		t.Error("manual login link action is missing when email is enabled")
 	}
 
@@ -377,12 +377,38 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	if err := h.db.QueryRow(`SELECT id FROM team_members WHERE team_id = ? AND email = 'carol@example.com'`, h.team.ID).Scan(&memberID); err != nil {
 		t.Fatalf("find member id: %v", err)
 	}
+	confirmation := serve(t, h.handler, http.MethodGet, "/admin/members/"+memberID+"/archive/confirm", "", []*http.Cookie{adminCookie})
+	if confirmation.Code != http.StatusOK || !strings.Contains(confirmation.Body.String(), "Carol") || !strings.Contains(confirmation.Body.String(), "Подтвердить архивирование") {
+		t.Fatalf("archive confirmation page = %d: %s", confirmation.Code, confirmation.Body.String())
+	}
 	manualForm := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}}
 	manual := serve(t, h.handler, http.MethodPost, "/admin/members/"+memberID+"/login-link", manualForm.Encode(), []*http.Cookie{adminCookie})
 	link := adminLinkFromBody(t, manual.Body.String())
 	token := tokenFromLink(t, link)
 	if joined := postLoginConsume(t, h.handler, token); joined.Code != http.StatusSeeOther {
 		t.Errorf("manual login link status = %d, want redirect", joined.Code)
+	}
+}
+
+func TestLogoutClearsSessionAndRetrospectiveEditCookies(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	create := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Logout"}, "facilitator_member_id": {string(h.member.ID)}}
+	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{admin})
+	if created.Code != http.StatusSeeOther {
+		t.Fatalf("create retrospective status = %d", created.Code)
+	}
+	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+	form := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}
+	response := serve(t, h.handler, http.MethodPost, "/logout", form.Encode(), []*http.Cookie{admin})
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/" {
+		t.Fatalf("logout response = %d, location %q", response.Code, response.Header().Get("Location"))
+	}
+	if cookie := findCookie(t, response, "kudoretro_session"); cookie.MaxAge != -1 {
+		t.Errorf("session cookie MaxAge = %d, want -1", cookie.MaxAge)
+	}
+	if cookie := findCookie(t, response, "kudoretro_cards_"+retroID); cookie.MaxAge != -1 || cookie.Path != "/retrospectives/"+retroID {
+		t.Errorf("retro edit cookie = %#v, want cleared cookie scoped to retro", cookie)
 	}
 }
 
