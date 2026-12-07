@@ -32,7 +32,7 @@ type boardPageData struct {
 	OwnCards        []domain.Card
 	OwnKudos        []domain.Kudos
 	Members         []app.Member
-	KudosGroups     map[domain.ID][]domain.Kudos
+	KudosGroups     map[domain.ID][]kudosRecipientGroup
 	CanCreateNext   bool
 	KudosURL        string
 	FacilitatorName string
@@ -40,6 +40,14 @@ type boardPageData struct {
 	CanManage       bool
 	CanAddCards     bool
 	Role            string
+}
+
+type kudosRecipientGroup struct {
+	MemberID domain.ID
+	Name     string
+	Color    string
+	Count    int
+	Items    []domain.Kudos
 }
 
 func pageLanguage(r *http.Request) string {
@@ -353,7 +361,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanCreateNext: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]domain.Kudos{}, ColumnTitles: make(map[domain.ID]string)}
+	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanCreateNext: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string)}
 	if sess.Role == "participant" {
 		retros, err := h.retros.List(r.Context(), sess.TeamID)
 		if err != nil {
@@ -384,9 +392,7 @@ func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoa
 	for _, c := range board.Cards {
 		data.CardGroups[c.ColumnID] = append(data.CardGroups[c.ColumnID], c)
 	}
-	for _, item := range board.Kudos {
-		data.KudosGroups[item.ColumnID] = append(data.KudosGroups[item.ColumnID], item)
-	}
+	groupKudosByRecipient(board.Kudos, data.KudosGroups)
 	if board.Retro.Phase == domain.PhaseCollect && sess.Role == "participant" {
 		var err error
 		data.OwnCards, err = h.retros.OwnCards(r.Context(), sess.TeamID, board.Retro.ID, h.cardTokens(r, board.Retro.ID))
@@ -408,6 +414,28 @@ func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoa
 		}
 	}
 	return data, nil
+}
+
+// groupKudosByRecipient сохраняет порядок получателей по первому случайному kudos.position,
+// а порядок текстов внутри карточки оставляет таким же, как при раскрытии.
+func groupKudosByRecipient(items []domain.Kudos, groups map[domain.ID][]kudosRecipientGroup) {
+	indexes := make(map[domain.ID]map[domain.ID]int)
+	for _, item := range items {
+		byRecipient := indexes[item.ColumnID]
+		if byRecipient == nil {
+			byRecipient = make(map[domain.ID]int)
+			indexes[item.ColumnID] = byRecipient
+		}
+		index, exists := byRecipient[item.RecipientMemberID]
+		if !exists {
+			index = len(groups[item.ColumnID])
+			byRecipient[item.RecipientMemberID] = index
+			groups[item.ColumnID] = append(groups[item.ColumnID], kudosRecipientGroup{MemberID: item.RecipientMemberID, Name: item.RecipientName, Color: item.RecipientColor})
+		}
+		group := &groups[item.ColumnID][index]
+		group.Count++
+		group.Items = append(group.Items, item)
+	}
 }
 
 func (h *Handler) authorizeBoardPost(w http.ResponseWriter, r *http.Request) (session, bool) {

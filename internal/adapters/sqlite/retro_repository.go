@@ -170,34 +170,7 @@ func (r *RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID dom
 	if err := kudosRows.Close(); err != nil {
 		return domain.RetroBoard{}, fmt.Errorf("close retrospective kudos: %w", err)
 	}
-	board.KudosSummary, err = r.kudosSummary(ctx, teamID, retroID)
-	if err != nil {
-		return domain.RetroBoard{}, err
-	}
 	return board, nil
-}
-
-func (r *RetroRepository) kudosSummary(ctx context.Context, teamID, retroID domain.ID) (result []domain.KudosSummary, returnErr error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT k.recipient_member_id, m.display_name, count(*) AS kudos_count
-		FROM kudos k JOIN team_members m ON m.team_id = ? AND m.id = k.recipient_member_id
-		WHERE k.retro_id = ? GROUP BY k.recipient_member_id, m.display_name
-		ORDER BY kudos_count DESC, m.display_name COLLATE NOCASE ASC`, teamID, retroID)
-	if err != nil {
-		return nil, fmt.Errorf("query kudos summary: %w", err)
-	}
-	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close kudos summary rows: %w", err))
-		}
-	}()
-	for rows.Next() {
-		var item domain.KudosSummary
-		if err := rows.Scan(&item.RecipientMemberID, &item.RecipientName, &item.Count); err != nil {
-			return nil, fmt.Errorf("scan kudos summary: %w", err)
-		}
-		result = append(result, item)
-	}
-	return result, rows.Err()
 }
 
 func (r *RetroRepository) EnsureTeamRetrospective(ctx context.Context, teamID, retroID domain.ID) error {

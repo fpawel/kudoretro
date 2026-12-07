@@ -41,7 +41,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if initialBoard.Code != http.StatusOK || !strings.Contains(initialBoard.Body.String(), `class="phase-badge phase-badge--collect">Сбор</span>`) || !strings.Contains(initialBoard.Body.String(), "0 карточек") || strings.Contains(initialBoard.Body.String(), "Карточек собрано:") || !strings.Contains(initialBoard.Body.String(), "Откроется после завершения сбора") {
 		t.Fatalf("initial board = %d: %s", initialBoard.Code, initialBoard.Body.String())
 	}
-	if !strings.Contains(initialBoard.Body.String(), `class="board-column board-column--kudos"`) || !strings.Contains(initialBoard.Body.String(), "0 kudos") {
+	if !strings.Contains(initialBoard.Body.String(), `class="board-column board-column--kudos"`) || !strings.Contains(initialBoard.Body.String(), "0 похвал") {
 		t.Fatal("board does not show the kudos count")
 	}
 	englishRequest := httptest.NewRequest(http.MethodGet, boardPath, nil)
@@ -70,6 +70,14 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	ownerBoard := serve(t, h.handler, http.MethodGet, boardPath, "", ownCookies)
 	if strings.Contains(ownerBoard.Body.String(), cardCookie.Value) || !strings.Contains(ownerBoard.Body.String(), body) || strings.Contains(strings.ToLower(ownerBoard.Body.String()), "сохраните его") {
 		t.Fatalf("owner did not receive own-card controls or leaked token UI: %s", ownerBoard.Body.String())
+	}
+	for _, expected := range []string{`class="owned-header"`, "видите только вы", `aria-label="Изменить карточку"`, `aria-label="Удалить карточку"`, `aria-label="Текст карточки"`, `hx-confirm="Удалить карточку?"`} {
+		if !strings.Contains(ownerBoard.Body.String(), expected) {
+			t.Errorf("owned cards markup does not contain %q", expected)
+		}
+	}
+	if strings.Contains(ownerBoard.Body.String(), "Текст карточки</label>") || strings.Contains(ownerBoard.Body.String(), "Колонка: Что прошло хорошо?") {
+		t.Error("owned card editor should use an accessible textarea label and show its column only as a group heading")
 	}
 	secondBody := "Ещё один скрытый текст"
 	secondCardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {secondBody}}
@@ -198,6 +206,9 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := h.teams.AddMember(context.Background(), h.team.ID, "Dave Example", "dave@example.com"); err != nil {
+		t.Fatal(err)
+	}
 	otherTeam, _, err := h.teams.CreateTeam(context.Background(), "Other Team")
 	if err != nil {
 		t.Fatal(err)
@@ -294,14 +305,18 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 			t.Fatal("kudos message leaked during collection")
 		}
 	}
-	if !strings.Contains(blind.Body.String(), "3 kudos") || !strings.Contains(fragment.Body.String(), "3 kudos") {
+	if !strings.Contains(blind.Body.String(), "3 похвалы") || !strings.Contains(fragment.Body.String(), "3 похвалы") {
 		t.Fatal("collection views must show only the kudos count")
 	}
 	if !strings.Contains(blind.Body.String(), "Отправить kudos") || !strings.Contains(blind.Body.String(), "#kudos-entry") {
 		t.Fatal("participant header lacks the active retro kudos link")
 	}
-	if !strings.Contains(serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie, aliceEditCookie}).Body.String(), "Спасибо за помощь с релизом") {
+	ownKudosBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie, aliceEditCookie})
+	if !strings.Contains(ownKudosBoard.Body.String(), "Спасибо за помощь с релизом") {
 		t.Fatal("author cannot see own kudos during collection")
+	}
+	if !strings.Contains(ownKudosBoard.Body.String(), `class="owned-recipient"`) || !strings.Contains(ownKudosBoard.Body.String(), `aria-label="Изменить kudos"`) || !strings.Contains(ownKudosBoard.Body.String(), `aria-label="Удалить kudos"`) {
+		t.Error("owned kudos should use the compact recipient-grouped controls")
 	}
 	editForm := url.Values{"csrf": {aliceCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Спасибо за архитектуру"}}
 	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", editForm.Encode(), []*http.Cookie{aliceCookie, aliceEditCookie}); response.Code != http.StatusSeeOther {
@@ -359,11 +374,53 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	visible := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
-	if !strings.Contains(visible.Body.String(), "Кого отметили") || !strings.Contains(visible.Body.String(), "Bob Example: 2 kudos") || !strings.Contains(visible.Body.String(), "Спасибо за архитектуру") {
-		t.Fatalf("revealed kudos board or summary wrong: %s", visible.Body.String())
+	if !strings.Contains(visible.Body.String(), "4 похвалы") {
+		t.Fatal("revealed kudos column count should include all messages")
 	}
-	if strings.Index(visible.Body.String(), "Alice: 1 kudos") > strings.Index(visible.Body.String(), "Carol Example: 1 kudos") {
-		t.Fatal("equal-count kudos summary is not sorted by recipient name")
+	groupMatches := regexp.MustCompile(`(?s)<article class="kudos-recipient">.*?<h3>(.*?)</h3>.*?<span class="recipient-kudos-count">(.*?)</span>.*?<ul class="kudos-messages">(.*?)</ul>.*?</article>`).FindAllStringSubmatch(visible.Body.String(), -1)
+	if len(groupMatches) != 3 || strings.Contains(visible.Body.String(), "Dave Example") {
+		t.Fatalf("revealed board should have one grouped card per recipient with kudos: %s", visible.Body.String())
+	}
+	wantCounts := map[string]string{"Alice": "1 похвала", "Bob Example": "2 похвалы", "Carol Example": "1 похвала"}
+	gotNames := make([]string, 0, len(groupMatches))
+	groupMessages := make(map[string]string, len(groupMatches))
+	for _, group := range groupMatches {
+		name, count, messages := group[1], group[2], group[3]
+		gotNames = append(gotNames, name)
+		groupMessages[name] = messages
+		if wantCounts[name] != count {
+			t.Errorf("recipient %q count label = %q, want %q", name, count, wantCounts[name])
+		}
+	}
+	if !strings.Contains(groupMessages["Bob Example"], "Спасибо за ревью") || !strings.Contains(groupMessages["Bob Example"], "Ещё спасибо Бобу") || !strings.Contains(groupMessages["Carol Example"], "Спасибо за архитектуру") || !strings.Contains(groupMessages["Alice"], "Спасибо за поддержку") {
+		t.Fatalf("kudos texts were not grouped under the correct recipients: %#v", groupMatches)
+	}
+	rows, err = h.db.Query(`SELECT m.display_name FROM kudos k JOIN team_members m ON m.id=k.recipient_member_id WHERE k.retro_id=? GROUP BY k.recipient_member_id,m.display_name ORDER BY min(k.position),m.display_name`, retroID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var persistedRecipientOrder []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		persistedRecipientOrder = append(persistedRecipientOrder, name)
+	}
+	if err := rows.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(gotNames, ",") != strings.Join(persistedRecipientOrder, ",") {
+		t.Fatalf("recipient card order %v differs from order persisted by first kudos position %v", gotNames, persistedRecipientOrder)
+	}
+	repeated := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
+	repeatedGroups := regexp.MustCompile(`(?s)<article class="kudos-recipient">.*?<h3>(.*?)</h3>`).FindAllStringSubmatch(repeated.Body.String(), -1)
+	repeatedNames := make([]string, 0, len(repeatedGroups))
+	for _, group := range repeatedGroups {
+		repeatedNames = append(repeatedNames, group[1])
+	}
+	if strings.Join(repeatedNames, ",") != strings.Join(gotNames, ",") {
+		t.Fatalf("recipient card order changed between requests: first %v, repeated %v", gotNames, repeatedNames)
 	}
 	if !strings.Contains(visible.Body.String(), "Carol Example") {
 		t.Fatal("archived kudos recipient disappeared from revealed history")

@@ -54,18 +54,11 @@ type Kudos struct {
 	Position          int
 }
 
-type KudosSummary struct {
-	RecipientMemberID ID
-	RecipientName     string
-	Count             int
-}
-
 type RetroBoard struct {
-	Retro        Retrospective
-	Columns      []RetroColumn
-	Cards        []Card
-	CardCounts   map[ID]int
-	Kudos        []Kudos
-	KudosCount   int
-	KudosSummary []KudosSummary
+	Retro      Retrospective
+	Columns    []RetroColumn
+	Cards      []Card
+	CardCounts map[ID]int
+	Kudos      []Kudos
+	KudosCount int
 }

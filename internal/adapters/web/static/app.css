@@ -157,28 +157,25 @@ input[readonly] {
   border-top: 0.25rem solid var(--retro-accent);
 }
 
-.kudos-summary {
-  padding: 0.75rem;
-  border-radius: var(--pico-border-radius);
-  background: color-mix(in srgb, var(--retro-accent) 9%, var(--pico-card-background-color));
-}
-
-.kudos-summary h3 {
-  font-size: 1rem;
-}
-
-.kudos-summary ul {
-  margin-bottom: 0;
-}
-
-.kudos-card {
+.kudos-recipient {
   overflow-wrap: anywhere;
+  border-inline-start: 0.2rem solid var(--retro-accent);
 }
 
-.kudos-card > header {
+.kudos-recipient > header {
   display: flex;
   align-items: center;
   gap: 0.7rem;
+}
+
+.kudos-recipient h3 {
+  margin-bottom: 0.15rem;
+  font-size: 1.15rem;
+}
+
+.recipient-kudos-count {
+  color: var(--pico-muted-color);
+  font-size: 0.9rem;
 }
 
 .member-avatar {
@@ -192,8 +189,16 @@ input[readonly] {
   font-weight: 700;
 }
 
-.kudos-card > p {
+.kudos-messages {
   margin-top: 0.75rem;
+  margin-bottom: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.kudos-messages li {
+  padding-block: 0.6rem;
+  border-top: 1px solid var(--pico-muted-border-color);
   white-space: pre-wrap;
 }
 
@@ -327,9 +332,155 @@ input[readonly] {
 
 .owned-entries {
   border-inline-start: 0.35rem solid var(--pico-primary);
+  padding-inline-start: 1rem;
 }
 
-.owned-entries > p {
+.owned-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.owned-header h2 {
+  margin: 0;
+}
+
+.owned-header small,
+.owned-column > header > span {
+  color: var(--pico-muted-color);
+}
+
+.owned-column {
+  margin-block: 1rem;
+}
+
+.owned-column > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+.owned-column h3 {
+  margin-bottom: 0.5rem;
+  font-size: 1rem;
+}
+
+.owned-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+}
+
+.owned-item-text,
+.owned-item-recipient {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.owned-recipient h4 {
+  margin: 0.75rem 0 0.4rem;
+  font-size: 0.95rem;
+}
+
+.owned-item-actions,
+.owned-form-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.owned-item-actions form,
+.owned-edit form {
+  margin: 0;
+}
+
+.owned-edit {
+  position: relative;
+}
+
+.owned-edit > summary,
+.owned-icon-button {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0.35rem;
+  place-items: center;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: transparent;
+  color: var(--pico-color);
+  cursor: pointer;
+  list-style: none;
+}
+
+.owned-edit > summary::-webkit-details-marker {
+  display: none;
+}
+
+.owned-edit > summary::marker {
+  content: "";
+}
+
+.owned-edit > summary::after {
+  display: none;
+}
+
+.owned-edit svg,
+.owned-icon-button svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+}
+
+.owned-edit[open] > form {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.owned-item:has(.owned-edit[open]) {
+  flex-direction: column;
+}
+
+.owned-item:has(.owned-edit[open]) .owned-item-actions {
+  width: 100%;
+}
+
+.owned-item:has(.owned-edit[open]) .owned-edit {
+  flex: 1;
+}
+
+.owned-edit textarea {
+  min-height: 7rem;
+  white-space: pre-wrap;
+}
+
+.owned-form-actions button,
+.owned-form-actions a {
+  width: auto;
+  margin: 0;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  text-decoration: none;
+}
+
+.owned-empty {
+  margin: 0.75rem 0;
   color: var(--pico-muted-color);
 }
 

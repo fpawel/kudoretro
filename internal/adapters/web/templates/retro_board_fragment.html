@@ -12,11 +12,10 @@
       </article>
       {{else if eq .Kind "kudos"}}
       <article class="board-column board-column--kudos">
-        <header><h2>{{.Title}}</h2><span class="board-count">{{if eq $.Board.Retro.Phase "collect"}}{{kudosCount $.Board.KudosCount $lang}}{{else}}{{kudosCount (len (index $.KudosGroups .ID)) $lang}}{{end}}</span></header>
+        <header><h2>{{.Title}}</h2><span class="board-count">{{kudosCount $.Board.KudosCount $lang}}</span></header>
         {{if eq $.Board.Retro.Phase "collect"}}<p>Имена и тексты откроются после завершения сбора.</p>
         {{else}}
-          {{if $.Board.KudosSummary}}<section class="kudos-summary"><h3>Кого отметили</h3><ul>{{range $.Board.KudosSummary}}<li>{{.RecipientName}}: {{kudosCount .Count $lang}}</li>{{end}}</ul></section>{{end}}
-          {{range index $.KudosGroups .ID}}<article class="kudos-card"><header><span class="member-avatar" style="background-color: {{avatarColor .RecipientMemberID .RecipientColor}}">{{initials .RecipientName}}</span><strong>{{.RecipientName}}</strong></header><p>{{.Message}}</p></article>{{else}}<p>Kudos пока нет.</p>{{end}}
+          {{range index $.KudosGroups .ID}}<article class="kudos-recipient"><header><span class="member-avatar" style="background-color: {{avatarColor .MemberID .Color}}">{{initials .Name}}</span><div><h3>{{.Name}}</h3><span class="recipient-kudos-count">{{kudosCount .Count $lang}}</span></div></header><ul class="kudos-messages">{{range .Items}}<li>{{.Message}}</li>{{end}}</ul></article>{{else}}<p>Kudos пока нет.</p>{{end}}
         {{end}}
       </article>
       {{end}}

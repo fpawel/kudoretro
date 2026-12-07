@@ -110,6 +110,23 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 		"kudosCount":  kudosCountLabel,
 		"initials":    memberInitials,
 		"avatarColor": avatarColor,
+		"cardsInColumn": func(cards []domain.Card, columnID domain.ID) []domain.Card {
+			var result []domain.Card
+			for _, card := range cards {
+				if card.ColumnID == columnID {
+					result = append(result, card)
+				}
+			}
+			return result
+		},
+		"kudosByRecipient": func(items []domain.Kudos) []kudosRecipientGroup {
+			if len(items) == 0 {
+				return nil
+			}
+			groups := make(map[domain.ID][]kudosRecipientGroup)
+			groupKudosByRecipient(items, groups)
+			return groups[items[0].ColumnID]
+		},
 	}).ParseFS(templateFiles, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -590,8 +607,21 @@ func formatDate(date time.Time, language string) string {
 	return date.Format("02.01.2006 15:04")
 }
 
-func kudosCountLabel(count int, _ string) string {
-	return strconv.Itoa(count) + " kudos"
+func kudosCountLabel(count int, language string) string {
+	if language == "en" {
+		return strconv.Itoa(count) + " kudos"
+	}
+	word := "похвал"
+	lastTwo, last := count%100, count%10
+	switch {
+	case lastTwo >= 11 && lastTwo <= 14:
+		word = "похвал"
+	case last == 1:
+		word = "похвала"
+	case last >= 2 && last <= 4:
+		word = "похвалы"
+	}
+	return strconv.Itoa(count) + " " + word
 }
 
 func displayLocation() *time.Location {

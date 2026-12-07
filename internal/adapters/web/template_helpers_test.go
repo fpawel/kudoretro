@@ -32,14 +32,23 @@ func TestCardCountLabelPluralForms(t *testing.T) {
 	}
 }
 
-func TestKudosCountLabelKeepsKudosSpelling(t *testing.T) {
+func TestKudosCountLabelUsesRussianPluralForms(t *testing.T) {
 	for _, test := range []struct {
 		count int
 		want  string
-	}{{1, "1 kudos"}, {2, "2 kudos"}, {5, "5 kudos"}, {21, "21 kudos"}, {22, "22 kudos"}, {25, "25 kudos"}} {
+	}{{0, "0 похвал"}, {1, "1 похвала"}, {2, "2 похвалы"}, {4, "4 похвалы"}, {5, "5 похвал"}, {11, "11 похвал"}, {14, "14 похвал"}, {21, "21 похвала"}, {22, "22 похвалы"}, {25, "25 похвал"}} {
 		if got := kudosCountLabel(test.count, "ru"); got != test.want {
 			t.Errorf("kudosCountLabel(%d, ru) = %q, want %q", test.count, got, test.want)
 		}
+	}
+}
+
+func TestKudosCountLabelEnglish(t *testing.T) {
+	if got := kudosCountLabel(1, "en"); got != "1 kudos" {
+		t.Errorf("kudosCountLabel(1, en) = %q", got)
+	}
+	if got := kudosCountLabel(3, "en"); got != "3 kudos" {
+		t.Errorf("kudosCountLabel(3, en) = %q", got)
 	}
 }
 
