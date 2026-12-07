@@ -1,7 +1,9 @@
 {{define "retro_board_fragment.html"}}
   {{$data := .}}
   {{range .Board.Columns}}
-    {{template "board-column-live" (boardColumn $data .)}}
+    {{$column := boardColumn $data .}}
+    {{template "board-column-live" $column}}
+    {{template "column-inputs" $column}}
   {{end}}
   {{template "retro-phase-steps" .}}
   {{template "retro-board-action" .}}

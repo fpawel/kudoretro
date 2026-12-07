@@ -876,6 +876,12 @@ input[readonly] {
   overflow: hidden;
 }
 
+.board-column-inputs {
+  display: flex;
+  flex-direction: column;
+  margin-top: auto;
+}
+
 .board-column-live > .board-count {
   margin: 0 0 0.65rem;
   font-size: 0.9rem;
@@ -909,7 +915,7 @@ input[readonly] {
 .column-entry {
   display: grid;
   gap: 0.35rem;
-  margin: auto 0 0;
+  margin: 0;
   padding-top: 0.75rem;
   border-top: 1px solid var(--pico-muted-border-color);
 }
@@ -954,17 +960,23 @@ input[readonly] {
   column-gap: 1rem;
 }
 
-.board-column--kudos:has([data-phase="collect"]) > .column-owned {
+.board-column--kudos:has([data-phase="collect"]) > .board-column-inputs {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.board-column--kudos:has([data-phase="collect"]) > .board-column-inputs > .column-owned {
   grid-column: 1;
 }
 
-.board-column--kudos:has([data-phase="collect"]) > .column-entry,
-.board-column--kudos:has([data-phase="collect"]) > .limit-note {
+.board-column--kudos:has([data-phase="collect"]) > .board-column-inputs > .column-entry,
+.board-column--kudos:has([data-phase="collect"]) > .board-column-inputs > .limit-note {
   grid-column: 2;
 }
 
-.board-column--kudos:has([data-phase="collect"]) > .column-entry {
-  grid-row: 3;
+.board-column--kudos:has([data-phase="collect"]) > .board-column-inputs > .column-entry {
   margin: 0;
   padding: 0;
   border: 0;
@@ -1133,14 +1145,17 @@ input[readonly] {
     grid-template-columns: 1fr;
   }
 
-  .board-column--kudos:has([data-phase="collect"]) > .column-owned,
-  .board-column--kudos:has([data-phase="collect"]) > .column-entry,
-  .board-column--kudos:has([data-phase="collect"]) > .limit-note {
-    grid-column: 1;
-    grid-row: auto;
+  .board-column--kudos:has([data-phase="collect"]) > .board-column-inputs {
+    grid-template-columns: 1fr;
   }
 
-  .board-column--kudos:has([data-phase="collect"]) > .column-entry {
+  .board-column--kudos:has([data-phase="collect"]) > .board-column-inputs > .column-owned,
+  .board-column--kudos:has([data-phase="collect"]) > .board-column-inputs > .column-entry,
+  .board-column--kudos:has([data-phase="collect"]) > .board-column-inputs > .limit-note {
+    grid-column: 1;
+  }
+
+  .board-column--kudos:has([data-phase="collect"]) > .board-column-inputs > .column-entry {
     margin-top: 0.5rem;
     padding-top: 0.75rem;
     border-top: 1px solid var(--pico-muted-border-color);

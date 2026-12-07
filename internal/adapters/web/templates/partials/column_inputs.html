@@ -1,0 +1,24 @@
+{{define "column-inputs"}}
+{{$data := .Data}}
+{{$column := .Column}}
+{{$phaseCollect := eq $data.Board.Retro.Phase "collect"}}
+{{if and $phaseCollect $data.CanAddCards}}
+  {{if not $data.OOB}}
+    <div class="board-column-inputs" id="board-column-inputs-{{$column.ID}}">
+      {{if eq $column.Kind "regular"}}
+        {{template "owned-cards-column" .}}
+        {{template "card-entry-form" .}}
+      {{else}}
+        {{template "kudos-stripe" .}}
+      {{end}}
+    </div>
+  {{end}}
+{{else}}
+  <div
+    class="board-column-inputs"
+    id="board-column-inputs-{{$column.ID}}"
+    {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
+    hidden
+  ></div>
+{{end}}
+{{end}}

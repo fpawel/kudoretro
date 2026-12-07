@@ -6,13 +6,6 @@
     <h2>{{$column.Title}}</h2>
   </header>
   {{template "board-column-live" .}}
-  {{if and $data.CanAddCards (eq $data.Board.Retro.Phase "collect")}}
-    {{if eq $column.Kind "regular"}}
-      {{template "owned-cards-column" .}}
-      {{template "card-entry-form" .}}
-    {{else}}
-      {{template "kudos-stripe" .}}
-    {{end}}
-  {{end}}
+  {{template "column-inputs" .}}
 </article>
 {{end}}

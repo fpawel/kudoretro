@@ -176,6 +176,13 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if !strings.Contains(visibleBoard.Body.String(), secondBody) {
 		t.Error("revealed board is missing the second card")
 	}
+	revealedFragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
+	if strings.Contains(revealedFragment.Body.String(), "<textarea") || strings.Contains(revealedFragment.Body.String(), `class="column-owned"`) {
+		t.Fatalf("revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
+	}
+	if got := strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`); got != 8 {
+		t.Errorf("revealed board update should replace all columns, phase, action, and input containers, got %d OOB elements", got)
+	}
 	if response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), ownCookies); response.Code != http.StatusNotFound {
 		t.Errorf("card submission after reveal status = %d, want 404", response.Code)
 	}
