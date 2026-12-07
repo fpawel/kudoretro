@@ -211,6 +211,11 @@ func (s *RetroService) quotaOwnerKey(retroID, memberID domain.ID) string {
 	return s.hmacKey("quota|" + string(retroID) + "|" + string(memberID))
 }
 
+// EditTokenCookieSuffix связывает cookie с участником и ретро.
+func (s *RetroService) EditTokenCookieSuffix(retroID, memberID domain.ID) string {
+	return s.hmacKey("edit-cookie|" + string(retroID) + "|" + string(memberID))[:16]
+}
+
 func (s *RetroService) kudosPairKey(retroID, senderID, recipientID domain.ID) string {
 	return s.hmacKey("kudos-pair|" + string(retroID) + "|" + string(senderID) + "|" + string(recipientID))
 }

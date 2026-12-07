@@ -79,6 +79,8 @@ func (m *fakeMailer) snapshotCalls() []mailCall {
 	return append([]mailCall(nil), m.calls...)
 }
 
+const testCookieSecret = "01234567890123456789012345678901"
+
 func TestHandlerServesLandingAndLoginPages(t *testing.T) {
 	h := newHarness(t, &fakeMailer{enabled: true})
 	response := serve(t, h.handler, http.MethodGet, "/", "", nil)
@@ -399,16 +401,28 @@ func TestLogoutClearsSessionAndRetrospectiveEditCookies(t *testing.T) {
 		t.Fatalf("create retrospective status = %d", created.Code)
 	}
 	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
-	form := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}
-	response := serve(t, h.handler, http.MethodPost, "/logout", form.Encode(), []*http.Cookie{admin})
+	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	var columnID string
+	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='regular' LIMIT 1`, retroID).Scan(&columnID); err != nil {
+		t.Fatal(err)
+	}
+	added := serve(t, h.handler, http.MethodPost, "/retrospectives/"+retroID+"/cards", url.Values{
+		"csrf": {csrf}, "column_id": {columnID}, "body": {"Logout card"},
+	}.Encode(), []*http.Cookie{participant})
+	if added.Code != http.StatusSeeOther {
+		t.Fatalf("add card before logout: %d %s", added.Code, added.Body.String())
+	}
+	editCookie := findCookie(t, added, editCookieName(retroID, h.member.ID))
+	form := url.Values{"csrf": {csrf}}
+	response := serve(t, h.handler, http.MethodPost, "/logout", form.Encode(), []*http.Cookie{participant, editCookie})
 	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/" {
 		t.Fatalf("logout response = %d, location %q", response.Code, response.Header().Get("Location"))
 	}
 	if cookie := findCookie(t, response, "kudoretro_session"); cookie.MaxAge != -1 {
 		t.Errorf("session cookie MaxAge = %d, want -1", cookie.MaxAge)
 	}
-	if cookie := findCookie(t, response, "kudoretro_cards_"+retroID); cookie.MaxAge != -1 || cookie.Path != "/retrospectives/"+retroID {
-		t.Errorf("retro edit cookie = %#v, want cleared cookie scoped to retro", cookie)
+	if cookie := findCookie(t, response, editCookieName(retroID, h.member.ID)); cookie.MaxAge != -1 || cookie.Path != "/retrospectives/"+retroID {
+		t.Errorf("retro edit cookie = %#v, want the current participant's cookie cleared", cookie)
 	}
 }
 
@@ -468,7 +482,7 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 		defer clockMu.Unlock()
 		clockNow = clockNow.Add(d)
 	}
-	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events, "01234567890123456789012345678901", now)
+	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events, testCookieSecret, now)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
@@ -476,7 +490,7 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 			t.Errorf("shutdown SSE hub: %v", err)
 		}
 	})
-	handler, err := webadapter.NewHandler(teams, logins, retros, events, "01234567890123456789012345678901", "http://example.test")
+	handler, err := webadapter.NewHandler(teams, logins, retros, events, testCookieSecret, "http://example.test")
 	if err != nil {
 		t.Fatalf("NewHandler() error = %v", err)
 	}
