@@ -1,0 +1,21 @@
+{{define "current-retro"}}
+{{if .CurrentRetro}}
+  <article class="current-retro">
+    <div>
+      <small>Текущее ретро</small>
+      <h2>{{.CurrentRetro.Title}}</h2>
+      <p>
+        {{with phase .CurrentRetro.Phase $.Language}}
+          <span class="phase-badge {{.Class}}">{{.Label}}</span>
+        {{end}}
+        <span>Собрано {{count .CurrentCardCount $.Language}}</span>
+      </p>
+    </div>
+    <a
+      class="secondary outline"
+      role="button"
+      href="/retrospectives/{{.CurrentRetro.ID}}"
+    >Открыть доску</a>
+  </article>
+{{end}}
+{{end}}

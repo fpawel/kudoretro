@@ -1,0 +1,19 @@
+{{define "kudos-recipient-card"}}
+<article class="kudos-recipient">
+  <header>
+    <span
+      class="member-avatar"
+      style="background-color: {{avatarColor .MemberID .Color}}"
+    >{{initials .Name}}</span>
+    <div>
+      <h3>{{.Name}}</h3>
+      <span class="recipient-kudos-count">{{kudosCount .Count "ru"}}</span>
+    </div>
+  </header>
+  <div class="kudos-messages">
+    {{range .Items}}
+      <p>{{.Message}}</p>
+    {{end}}
+  </div>
+</article>
+{{end}}

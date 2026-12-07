@@ -29,7 +29,7 @@ var (
 	errInvalidSessionSignature = errors.New("invalid session signature")
 	errInvalidSessionPayload   = errors.New("invalid session payload")
 	errInvalidRosterRow        = errors.New("invalid roster row")
-	//go:embed templates/*.html static/*
+	//go:embed templates/*.html templates/partials/*.html static/*
 	templateFiles embed.FS
 )
 
@@ -60,12 +60,16 @@ type session struct {
 }
 
 type adminPageData struct {
-	TeamName     string
-	Members      []app.Member
-	CSRF         string
-	IssuedURL    string
-	EmailEnabled bool
-	Messages     []string
+	TeamName        string
+	Members         []app.Member
+	ActiveMembers   []app.Member
+	ArchivedMembers []app.Member
+	CSRF            string
+	IssuedURL       string
+	EmailEnabled    bool
+	Messages        []string
+	NewMember       bool
+	RosterDraft     string
 }
 
 type archiveConfirmPageData struct {
@@ -91,16 +95,39 @@ type pageMessage struct {
 }
 
 type pageView struct {
-	Language string
-	Title    string
-	TeamName string
-	Role     string
-	CSRF     string
-	CSRFMeta string
-	WithHTMX bool
-	Messages []pageMessage
-	KudosURL string
-	Data     any
+	Language  string
+	Title     string
+	TeamName  string
+	Role      string
+	CSRF      string
+	CSRFMeta  string
+	WithHTMX  bool
+	Messages  []pageMessage
+	KudosURL  string
+	UserName  string
+	ActiveNav string
+	Auth      bool
+	IssuedURL string
+	Data      any
+}
+
+type pageHeadingData struct {
+	Title     string
+	Action    string
+	ActionURL string
+	FormID    string
+	Count     int
+	ShowCount bool
+}
+
+type ownedCardTemplateData struct {
+	Data boardPageData
+	Card domain.Card
+}
+
+type ownedKudosTemplateData struct {
+	Data  boardPageData
+	Kudos domain.Kudos
 }
 
 type phasePresentation struct {
@@ -110,7 +137,24 @@ type phasePresentation struct {
 
 func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	page, err := template.New("pages").Funcs(template.FuncMap{
-		"phase":       presentPhase,
+		"phase":     presentPhase,
+		"phaseStep": phaseStepClass,
+		"heading":   newPageHeading,
+		"headingCount": func(title, action, actionURL string, count int) pageHeadingData {
+			return pageHeadingData{Title: title, Action: action, ActionURL: actionURL, Count: count, ShowCount: true}
+		},
+		"headingSubmit": func(title, action, formID string) pageHeadingData {
+			return pageHeadingData{Title: title, Action: action, FormID: formID}
+		},
+		"boardColumn": func(data boardPageData, column domain.RetroColumn) boardColumnTemplateData {
+			return boardColumnTemplateData{Data: data, Column: column}
+		},
+		"ownedCard": func(data boardPageData, card domain.Card) ownedCardTemplateData {
+			return ownedCardTemplateData{Data: data, Card: card}
+		},
+		"ownedKudos": func(data boardPageData, kudos domain.Kudos) ownedKudosTemplateData {
+			return ownedKudosTemplateData{Data: data, Kudos: kudos}
+		},
 		"count":       cardCountLabel,
 		"date":        formatDate,
 		"kudosCount":  kudosCountLabel,
@@ -133,7 +177,7 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 			groupKudosByRecipient(items, groups)
 			return groups[items[0].ColumnID]
 		},
-	}).ParseFS(templateFiles, "templates/*.html")
+	}).ParseFS(templateFiles, "templates/*.html", "templates/partials/*.html")
 	if err != nil {
 		return nil, err
 	}
@@ -152,11 +196,15 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("POST /admin/login", handler.adminLogin)
 	mux.HandleFunc("POST /logout", handler.logout)
 	mux.HandleFunc("GET /admin", handler.adminRoster)
+	mux.HandleFunc("GET /admin/members", handler.adminRoster)
+	mux.HandleFunc("GET /admin/members/new", handler.newMemberPage)
 	mux.HandleFunc("POST /admin/members", handler.addMembers)
 	mux.HandleFunc("POST /admin/members/{id}/login-link", handler.manualLoginLink)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
 	mux.HandleFunc("GET /admin/members/{id}/archive/confirm", handler.confirmArchiveMemberPage)
 	mux.HandleFunc("GET /admin/retrospectives", handler.adminRetrospectives)
+	mux.HandleFunc("GET /retrospectives/new", handler.newRetrospectivePage)
+	mux.HandleFunc("POST /retrospectives", handler.createRetrospective)
 	mux.HandleFunc("POST /admin/retrospectives", handler.createRetrospective)
 	mux.HandleFunc("POST /admin/retrospectives/{id}/reveal", handler.revealRetrospective)
 	mux.HandleFunc("GET /login", handler.participantLoginPage)
@@ -164,7 +212,7 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("GET /login/consume/{token}", handler.consumeLoginToken)
 	mux.HandleFunc("POST /login/consume/{token}", handler.confirmLoginToken)
 	mux.HandleFunc("GET /team", handler.participantHome)
-	mux.HandleFunc("GET /retrospectives", handler.participantRetrospectives)
+	mux.HandleFunc("GET /retrospectives", handler.retrospectivesPage)
 	mux.HandleFunc("GET /retrospectives/{id}", handler.retroBoard)
 	mux.HandleFunc("GET /retrospectives/{id}/fragment", handler.boardFragment)
 	mux.HandleFunc("POST /retrospectives/{id}/cards", handler.addRetroCard)
@@ -248,6 +296,14 @@ func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
 	h.renderAdmin(w, r, sess, adminPageData{})
 }
 
+func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	h.renderAdmin(w, r, sess, adminPageData{NewMember: true})
+}
+
 func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeAdminPost(w, r)
 	if !ok {
@@ -277,6 +333,10 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	if added > 0 {
 		messages = append([]string{formatAddedMessage(added)}, messages...)
+	}
+	if len(messages) > 0 && added == 0 {
+		h.renderAdmin(w, r, sess, adminPageData{NewMember: true, Messages: messages, RosterDraft: r.FormValue("members")})
+		return
 	}
 	h.renderAdmin(w, r, sess, adminPageData{Messages: messages})
 }
@@ -377,29 +437,7 @@ func (h *Handler) confirmLoginToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) participantHome(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorize(w, r, "participant")
-	if !ok {
-		return
-	}
-	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
-	if err != nil {
-		h.clearSessionCookie(w)
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	kudosURL := ""
-	retros, err := h.retros.List(r.Context(), sess.TeamID)
-	if err != nil {
-		h.internalError(w, r, "Failed to load retrospectives for participant home", err)
-		return
-	}
-	for i := len(retros) - 1; i >= 0; i-- {
-		if retros[i].Phase == domain.PhaseCollect {
-			kudosURL = "/retrospectives/" + string(retros[i].ID) + "#kudos-entry"
-			break
-		}
-	}
-	h.render(r.Context(), w, "member.html", map[string]string{"Name": member.DisplayName, "TeamName": sess.TeamName, "CSRF": sess.CSRF, "KudosURL": kudosURL})
+	h.retrospectivesPage(w, r)
 }
 
 func (h *Handler) authorizeAdminPost(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -448,8 +486,20 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess sessi
 	}
 	pageData.TeamName = sess.TeamName
 	pageData.Members = members
+	pageData.ActiveMembers = make([]app.Member, 0, len(members))
+	pageData.ArchivedMembers = make([]app.Member, 0, len(members))
+	for _, member := range members {
+		if member.ArchivedAt == nil {
+			pageData.ActiveMembers = append(pageData.ActiveMembers, member)
+		} else {
+			pageData.ArchivedMembers = append(pageData.ArchivedMembers, member)
+		}
+	}
 	pageData.CSRF = sess.CSRF
 	pageData.EmailEnabled = h.logins.EmailEnabled()
+	if !pageData.EmailEnabled {
+		pageData.Messages = append([]string{"Вход по email отключён. Выдавайте одноразовые ссылки из ростера."}, pageData.Messages...)
+	}
 	h.render(r.Context(), w, "admin.html", pageData)
 }
 
@@ -463,7 +513,20 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 		h.internalError(w, r, "Failed to handle request", err)
 		return
 	}
-	h.renderStatus(r.Context(), w, "admin.html", adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, EmailEnabled: h.logins.EmailEnabled(), Messages: messages}, status)
+	pageData := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, EmailEnabled: h.logins.EmailEnabled(), Messages: messages}
+	pageData.ActiveMembers = make([]app.Member, 0, len(members))
+	pageData.ArchivedMembers = make([]app.Member, 0, len(members))
+	for _, member := range members {
+		if member.ArchivedAt == nil {
+			pageData.ActiveMembers = append(pageData.ActiveMembers, member)
+		} else {
+			pageData.ArchivedMembers = append(pageData.ArchivedMembers, member)
+		}
+	}
+	if !pageData.EmailEnabled {
+		pageData.Messages = append([]string{"Вход по email отключён. Выдавайте одноразовые ссылки из ростера."}, pageData.Messages...)
+	}
+	h.renderStatus(r.Context(), w, "admin.html", pageData, status)
 }
 
 func (h *Handler) renderLogin(ctx context.Context, w http.ResponseWriter, language, message string) {
@@ -489,7 +552,7 @@ func (h *Handler) internalError(w http.ResponseWriter, r *http.Request, message 
 func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name string, data any, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	if name == "retro_board_fragment.html" {
+	if name == "retro_board_fragment.html" || name == "retro_column_fragment.html" || name == "retro_phase_fragment.html" || name == "retro_action_fragment.html" {
 		if err := h.page.ExecuteTemplate(w, name, data); err != nil {
 			slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
 		}
@@ -509,6 +572,9 @@ func makePageView(name string, data any, status int) pageView {
 			return
 		}
 		message := pageMessage{Text: text, Kind: "success", Role: "status"}
+		if strings.HasPrefix(text, "Вход по email отключён") {
+			message.Kind = "info"
+		}
 		if isError {
 			message.Kind, message.Role = "error", "alert"
 		}
@@ -518,16 +584,32 @@ func makePageView(name string, data any, status int) pageView {
 	case adminPageData:
 		view.Title, view.TeamName, view.Role = "Участники · KudoRetro", page.TeamName, "admin"
 		view.CSRF = page.CSRF
+		view.UserName, view.ActiveNav = "Администратор", "members"
+		view.IssuedURL = page.IssuedURL
+		if page.NewMember {
+			view.Title = "Добавить участников · KudoRetro"
+		}
 		for _, message := range page.Messages {
 			addMessage(message, strings.HasPrefix(message, "Строка "))
 		}
 	case loginPageData:
 		view.Language, view.Title = page.Language, page.Title+" · KudoRetro"
+		view.Auth = true
 		addMessage(page.Message, false)
 	case retrospectivesPageData:
 		view.Title, view.TeamName, view.Role, view.Language = "Ретроспективы · KudoRetro", page.TeamName, page.Role, page.Language
 		view.CSRF = page.CSRF
+		view.CSRFMeta = page.CSRF
 		view.KudosURL = page.KudosURL
+		view.ActiveNav = "retrospectives"
+		if page.New {
+			view.Title = "Новое ретро · KudoRetro"
+		}
+		if page.Role == "admin" {
+			view.UserName = "Администратор"
+		} else {
+			view.UserName = page.UserName
+		}
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
@@ -535,25 +617,36 @@ func makePageView(name string, data any, status int) pageView {
 		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
 		view.KudosURL = page.KudosURL
+		view.ActiveNav, view.UserName = "retrospectives", page.UserName
+		if page.Role == "admin" {
+			view.UserName = "Администратор"
+		}
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
 	case archiveConfirmPageData:
 		view.Title, view.TeamName, view.Role, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, "admin", page.CSRF
+		view.UserName, view.ActiveNav = "Администратор", "members"
 	case map[string]string:
 		switch name {
 		case "admin_login.html":
 			view.Title = "Вход администратора · KudoRetro"
+			view.Auth = true
 			addMessage(page["Error"], true)
 		case "consume_login.html":
 			view.Title = "Подтверждение входа · KudoRetro"
+			view.Auth = true
 		case "member.html":
 			view.Title, view.Role, view.CSRF, view.CSRFMeta, view.TeamName = "KudoRetro", "participant", page["CSRF"], page["CSRF"], page["TeamName"]
 			view.KudosURL = page["KudosURL"]
+			view.UserName, view.ActiveNav = page["Name"], "retrospectives"
 		}
 		if name == "admin_login.html" {
 			view.Data = page
 		}
+	}
+	if name == "index.html" {
+		view.Auth = true
 	}
 	if name == "archive_confirm.html" {
 		view.Language = "ru"
@@ -587,6 +680,27 @@ func presentPhase(phase domain.RetroPhase, language string) phasePresentation {
 	}
 }
 
+func newPageHeading(title, action, actionURL string) pageHeadingData {
+	return pageHeadingData{Title: title, Action: action, ActionURL: actionURL}
+}
+
+func phaseStepClass(current, step domain.RetroPhase) string {
+	rank := map[domain.RetroPhase]int{
+		"collect":    0,
+		"grouping":   1,
+		"voting":     2,
+		"discussion": 3,
+		"results":    4,
+	}
+	if rank[current] == rank[step] {
+		return "is-current"
+	}
+	if rank[current] > rank[step] {
+		return "is-done"
+	}
+	return "is-future"
+}
+
 func cardCountLabel(count int, language string) string {
 	word := "карточек"
 	if language == "en" {
@@ -616,21 +730,8 @@ func formatDate(date time.Time, language string) string {
 	return date.Format("02.01.2006 15:04")
 }
 
-func kudosCountLabel(count int, language string) string {
-	if language == "en" {
-		return strconv.Itoa(count) + " kudos"
-	}
-	word := "похвал"
-	lastTwo, last := count%100, count%10
-	switch {
-	case lastTwo >= 11 && lastTwo <= 14:
-		word = "похвал"
-	case last == 1:
-		word = "похвала"
-	case last >= 2 && last <= 4:
-		word = "похвалы"
-	}
-	return strconv.Itoa(count) + " " + word
+func kudosCountLabel(count int, _ string) string {
+	return strconv.Itoa(count) + " kudos"
 }
 
 func displayLocation() *time.Location {

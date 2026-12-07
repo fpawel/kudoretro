@@ -1,0 +1,51 @@
+{{define "board-column-live"}}
+{{$column := .Column}}
+{{$data := .Data}}
+<div
+  class="board-column-live"
+  id="board-column-live-{{$column.ID}}"
+  data-phase="{{$data.Board.Retro.Phase}}"
+  hx-get="/retrospectives/{{$data.Board.Retro.ID}}/fragment?column_id={{$column.ID}}"
+  hx-trigger="sse:board-change"
+  hx-swap="outerHTML"
+>
+  {{$count := 0}}
+  {{if eq $column.Kind "kudos"}}
+    {{$count = $data.Board.KudosCount}}
+  {{else if eq $data.Board.Retro.Phase "collect"}}
+    {{$count = index $data.Board.CardCounts $column.ID}}
+  {{else}}
+    {{$count = len (index $data.CardGroups $column.ID)}}
+  {{end}}
+
+  {{if gt $count 0}}
+    <p class="board-count">
+      {{if eq $column.Kind "kudos"}}
+        {{kudosCount $count $data.Language}}
+      {{else}}
+        {{count $count $data.Language}}
+      {{end}}
+    </p>
+  {{end}}
+
+  {{if eq $data.Board.Retro.Phase "collect"}}
+    {{if eq $count 0}}<p class="board-closed">Пока ничего нет</p>{{end}}
+  {{else if eq $column.Kind "regular"}}
+    {{range index $data.CardGroups $column.ID}}
+      {{template "board-card" .}}
+    {{else}}
+      <p>В эту колонку ничего не написали</p>
+    {{end}}
+  {{else}}
+    {{if index $data.KudosGroups $column.ID}}
+      <div class="kudos-recipient-grid">
+        {{range index $data.KudosGroups $column.ID}}
+          {{template "kudos-recipient-card" .}}
+        {{end}}
+      </div>
+    {{else}}
+      <p>В эту колонку ничего не написали</p>
+    {{end}}
+  {{end}}
+</div>
+{{end}}

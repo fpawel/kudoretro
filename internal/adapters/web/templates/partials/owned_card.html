@@ -1,0 +1,43 @@
+{{define "owned-card"}}
+<article class="owned-item">
+  <p class="owned-item-text">{{.Card.Body}}</p>
+  <div class="owned-item-actions">
+    <details class="owned-edit">
+      <summary aria-label="Изменить карточку" title="Изменить карточку">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z" />
+          <path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z" />
+        </svg>
+      </summary>
+      <form
+        method="post"
+        action="/retrospectives/{{.Data.Board.Retro.ID}}/cards/{{.Card.ID}}/edit"
+      >
+        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+        <textarea name="body" aria-label="Текст карточки" required maxlength="2000">{{.Card.Body}}</textarea>
+        <div class="owned-form-actions">
+          <button class="secondary outline" type="submit">Сохранить</button>
+          <a class="secondary outline" href="/retrospectives/{{.Data.Board.Retro.ID}}">Отмена</a>
+        </div>
+      </form>
+    </details>
+    <form
+      method="post"
+      action="/retrospectives/{{.Data.Board.Retro.ID}}/cards/{{.Card.ID}}/delete"
+    >
+      <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+      <button
+        class="owned-icon-button owned-delete"
+        type="submit"
+        aria-label="Удалить карточку"
+        title="Удалить карточку"
+        hx-confirm="Удалить карточку?"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z"/>
+        </svg>
+      </button>
+    </form>
+  </div>
+</article>
+{{end}}

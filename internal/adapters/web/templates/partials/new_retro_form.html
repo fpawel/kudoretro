@@ -1,0 +1,31 @@
+{{define "new-retro-form"}}
+<article class="form-card">
+  <form id="new-retro-form" method="post" action="/retrospectives">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{if .AfterID}}<input type="hidden" name="after" value="{{.AfterID}}">{{end}}
+    <label for="title">Название</label>
+    <input
+      id="title"
+      name="title"
+      required
+      maxlength="160"
+      value="{{.TitleDraft}}"
+    >
+    {{if eq .Role "participant"}}
+      <label>Ведущий</label>
+      <input value="{{.FacilitatorName}}" disabled>
+      <input type="hidden" name="facilitator_member_id" value="{{.FacilitatorID}}">
+    {{else}}
+      <label for="facilitator">Ведущий</label>
+      <select id="facilitator" name="facilitator_member_id" required>
+        {{range .Members}}
+          <option value="{{.ID}}" {{if eq .ID $.FacilitatorID}}selected{{end}}>
+            {{.DisplayName}}
+          </option>
+        {{end}}
+      </select>
+    {{end}}
+  </form>
+  <a class="secondary outline" role="button" href="/retrospectives">Отмена</a>
+</article>
+{{end}}

@@ -1,0 +1,42 @@
+{{define "retro-list"}}
+<section aria-labelledby="all-retros-title">
+  <h2 id="all-retros-title" class="section-title">Все ретро</h2>
+  {{if .Retros}}
+    <div class="retro-table-wrap">
+      <table class="retro-table">
+        <thead>
+          <tr>
+            <th scope="col">Название</th>
+            <th scope="col">Создано</th>
+            <th scope="col">Фаза</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Retros}}
+            <tr>
+              <th scope="row">
+                <a href="/retrospectives/{{.ID}}">{{.Title}}</a>
+              </th>
+              <td>{{date .CreatedAt $.Language}}</td>
+              <td>
+                {{with phase .Phase $.Language}}
+                  <span class="phase-badge {{.Class}}">{{.Label}}</span>
+                {{end}}
+              </td>
+            </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  {{else}}
+    <article class="empty-state">
+      <p>Ретро ещё нет.</p>
+      {{if eq .Role "admin"}}
+        <a href="/retrospectives/new">Создать первое</a>
+      {{else}}
+        <span>Попросите администратора создать первое.</span>
+      {{end}}
+    </article>
+  {{end}}
+</section>
+{{end}}

@@ -1,0 +1,36 @@
+{{define "active-roster-table"}}
+<div class="roster-table-wrap">
+  <table class="roster-table">
+    <thead>
+      <tr>
+        <th scope="col">Имя</th>
+        <th scope="col">Email</th>
+        <th scope="col">Действия</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .ActiveMembers}}
+        <tr>
+          <th scope="row">{{.DisplayName}}</th>
+          <td>{{.Email}}</td>
+          <td>
+            <div class="roster-actions">
+              <form method="post" action="/admin/members/{{.ID}}/login-link">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button class="secondary outline roster-action" type="submit">
+                  Ссылка входа
+                </button>
+              </form>
+              <a
+                class="secondary outline roster-action"
+                role="button"
+                href="/admin/members/{{.ID}}/archive/confirm"
+              >Архивировать</a>
+            </div>
+          </td>
+        </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}

@@ -1,6 +1,18 @@
-{{define "index.html"}}{{template "layout-start" .}}<article class="login-card">
-  <h1>KudoRetro</h1>
-  <p>Пространство команды для ретроспектив, анонимной обратной связи и благодарностей коллегам.</p>
-  <p><a href="/login" role="button" class="primary">Вход участника</a></p>
-  <p><a href="/admin/login" role="button" class="secondary">Вход администратора</a></p>
-</article>{{template "layout-end" .}}{{end}}
+{{define "index.html"}}
+  {{template "layout-start" .}}
+  <article class="login-card">
+    <a class="brand auth-brand" href="/">KudoRetro</a>
+    <h1>KudoRetro</h1>
+    <p>
+      Пространство команды для ретроспектив, анонимной обратной связи
+      и благодарностей коллегам.
+    </p>
+    <p>
+      <a href="/login" role="button" class="primary">Вход участника</a>
+    </p>
+    <p>
+      <a href="/admin/login" role="button" class="secondary">Вход администратора</a>
+    </p>
+  </article>
+  {{template "layout-end" .}}
+{{end}}

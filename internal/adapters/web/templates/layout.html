@@ -1,34 +1,114 @@
-{{define "layout-start"}}<!doctype html>
+{{define "layout-start"}}
+<!doctype html>
 <html lang="{{.Language}}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    {{if .CSRFMeta}}<meta name="csrf-token" content="{{.CSRFMeta}}">{{end}}
+    {{if .CSRFMeta}}
+      <meta name="csrf-token" content="{{.CSRFMeta}}">
+    {{end}}
     <title>{{.Title}}</title>
     <link rel="stylesheet" href="/static/pico.min.css">
     <link rel="stylesheet" href="/static/app.css">
-    {{if .WithHTMX}}<script src="/static/htmx.min.js"></script><script src="/static/htmx-ext-sse.js"></script>{{end}}
+    {{if .WithHTMX}}
+      <script src="/static/htmx.min.js"></script>
+      <script src="/static/htmx-ext-sse.js"></script>
+      <script src="/static/board.js" defer></script>
+    {{end}}
   </head>
-  <body>
-    <header class="site-header">
-      <nav class="container" aria-label="Основная навигация">
-        <ul><li><a href="/" class="brand">KudoRetro</a></li>{{if .TeamName}}<li><span class="team-name">{{.TeamName}}</span></li>{{end}}</ul>
-        {{if .Role}}<ul class="site-nav">
-          {{if eq .Role "admin"}}
-          <li><a href="/admin">Участники</a></li>
-          <li><a href="/admin/retrospectives">Ретро</a></li>
-          {{else}}
-          <li><a href="/retrospectives">Ретро</a></li>
-          <li>{{if .KudosURL}}<a href="{{.KudosURL}}">Отправить kudos</a>{{else}}<span title="Ретро ещё не создано" aria-disabled="true">Отправить kudos <small>(Ретро ещё не создано)</small></span>{{end}}</li>
+  <body{{if .Auth}} class="auth-page"{{end}}>
+    {{if not .Auth}}
+      <header class="site-header">
+        <nav class="container site-nav-bar" aria-label="Основная навигация">
+          <ul class="site-brand">
+            <li><a href="/retrospectives" class="brand">KudoRetro</a></li>
+            {{if .TeamName}}
+              <li><span class="team-name">{{.TeamName}}</span></li>
+            {{end}}
+          </ul>
+          {{if .Role}}
+            <ul class="site-nav">
+              <li>
+                <a
+                  href="/retrospectives"
+                  {{if eq .ActiveNav "retrospectives"}}aria-current="page"{{end}}
+                >Ретро</a>
+              </li>
+              {{if eq .Role "admin"}}
+                <li>
+                  <a
+                    href="/admin/members"
+                    {{if eq .ActiveNav "members"}}aria-current="page"{{end}}
+                  >Участники</a>
+                </li>
+              {{end}}
+            </ul>
+            <ul class="site-user-nav">
+              {{if eq .Role "participant"}}
+                <li>
+                  {{if .KudosURL}}
+                    <a
+                      href="{{.KudosURL}}"
+                      class="secondary outline kudos-nav-action"
+                    >Отправить kudos</a>
+                  {{else}}
+                    <span
+                      class="kudos-nav-disabled"
+                      title="Ретро ещё не создано"
+                      aria-disabled="true"
+                    >
+                      Отправить kudos
+                      <small>Ретро ещё не создано</small>
+                    </span>
+                  {{end}}
+                </li>
+              {{end}}
+              <li>
+                <details class="user-menu">
+                  <summary>
+                    {{if .UserName}}{{.UserName}}{{else}}Профиль{{end}}
+                  </summary>
+                  <ul>
+                    <li>
+                      <form method="post" action="/logout">
+                        <input type="hidden" name="csrf" value="{{.CSRF}}">
+                        <button class="nav-logout-link" type="submit">Выйти</button>
+                      </form>
+                    </li>
+                  </ul>
+                </details>
+              </li>
+            </ul>
           {{end}}
-          <li><form method="post" action="/logout" class="nav-logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="secondary outline">Выйти</button></form></li>
-        </ul>{{end}}
-      </nav>
-    </header>
+        </nav>
+      </header>
+    {{end}}
+    {{if or .Messages .IssuedURL}}
+      <section class="container page-messages" aria-label="Уведомления">
+        {{range .Messages}}
+          <article class="feedback feedback--{{.Kind}}" role="{{.Role}}">
+            {{.Text}}
+          </article>
+        {{end}}
+        {{if .IssuedURL}}
+          <article class="feedback feedback--success issued-link">
+            <p>Одноразовая ссылка входа. Скопируйте её и передайте участнику.</p>
+            <label for="issued-login-url">Ссылка входа</label>
+            <input id="issued-login-url" readonly value="{{.IssuedURL}}">
+            <button
+              type="button"
+              class="secondary outline"
+              onclick="navigator.clipboard.writeText(document.getElementById('issued-login-url').value)"
+            >Скопировать</button>
+          </article>
+        {{end}}
+      </section>
+    {{end}}
     <main class="container page-content">
-      {{range .Messages}}<article class="feedback feedback--{{.Kind}}" role="{{.Role}}">{{.Text}}</article>{{end}}
 {{end}}
 
-{{define "layout-end"}}    </main>
+{{define "layout-end"}}
+    </main>
   </body>
-</html>{{end}}
+</html>
+{{end}}

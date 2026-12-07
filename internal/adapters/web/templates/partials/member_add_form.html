@@ -1,0 +1,17 @@
+{{define "member-add-form"}}
+<article class="form-card">
+  <p>Добавьте одного или нескольких участников в ростер.</p>
+  <form id="add-members-form" method="post" action="/admin/members">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label for="members">Список участников</label>
+    <textarea
+      id="members"
+      name="members"
+      required
+      rows="7"
+      placeholder="Анна Иванова &lt;anna@example.com&gt;"
+    >{{.RosterDraft}}</textarea>
+    <small>Формат строки: Имя &lt;email@example.com&gt;</small>
+  </form>
+</article>
+{{end}}
