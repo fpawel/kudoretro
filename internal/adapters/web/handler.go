@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -110,15 +111,15 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	return mux, nil
 }
 
-func (h *Handler) landing(w http.ResponseWriter, _ *http.Request) {
-	h.render(w, "index.html", nil)
+func (h *Handler) landing(w http.ResponseWriter, r *http.Request) {
+	h.render(r.Context(), w, "index.html", nil)
 }
 
 func (h *Handler) adminLoginPage(w http.ResponseWriter, r *http.Request) {
 	csrf := randomCSRF()
 	sess := session{Role: "login", CSRF: csrf, Expires: time.Now().Add(loginFormLifetime).Unix()}
 	h.setSessionCookie(w, r, sess)
-	h.render(w, "admin_login.html", map[string]string{"CSRF": csrf})
+	h.render(r.Context(), w, "admin_login.html", map[string]string{"CSRF": csrf})
 }
 
 func (h *Handler) adminLogin(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +139,7 @@ func (h *Handler) adminLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	team, err := h.teams.AuthenticateAdmin(r.Context(), r.FormValue("team"), r.FormValue("password"))
 	if err != nil {
-		h.renderStatus(w, "admin_login.html", map[string]string{"Error": "Неверная команда или пароль", "CSRF": loginSession.CSRF}, http.StatusUnauthorized)
+		h.renderStatus(r.Context(), w, "admin_login.html", map[string]string{"Error": "Неверная команда или пароль", "CSRF": loginSession.CSRF}, http.StatusUnauthorized)
 		return
 	}
 	h.setSessionCookie(w, r, session{Role: "admin", TeamID: team.ID, TeamName: team.Name, CSRF: loginSession.CSRF, PasswordFingerprint: app.AdminPasswordFingerprint(team.AdminPasswordHash), Expires: time.Now().Add(adminSessionLifetime).Unix()})
@@ -221,7 +222,7 @@ func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
 			message = "Email sign-in is disabled. Ask an administrator to create a one-time link."
 		}
 	}
-	h.renderLogin(w, language, message)
+	h.renderLogin(r.Context(), w, language, message)
 }
 
 func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
@@ -231,13 +232,13 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	language := supportedLanguage(r.FormValue("language"))
 	_ = h.logins.RequestEmailLogin(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL, language)
-	h.renderLogin(w, language, genericLoginMessage(language))
+	h.renderLogin(r.Context(), w, language, genericLoginMessage(language))
 }
 
 func (h *Handler) consumeLoginToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	h.render(w, "consume_login.html", map[string]string{"Token": r.PathValue("token")})
+	h.render(r.Context(), w, "consume_login.html", map[string]string{"Token": r.PathValue("token")})
 }
 
 func (h *Handler) confirmLoginToken(w http.ResponseWriter, r *http.Request) {
@@ -267,7 +268,7 @@ func (h *Handler) participantHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	h.render(w, "member.html", map[string]string{"Name": member.DisplayName, "CSRF": sess.CSRF})
+	h.render(r.Context(), w, "member.html", map[string]string{"Name": member.DisplayName, "CSRF": sess.CSRF})
 }
 
 func (h *Handler) authorizeAdminPost(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -318,7 +319,7 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess sessi
 	pageData.Members = members
 	pageData.CSRF = sess.CSRF
 	pageData.EmailEnabled = h.logins.EmailEnabled()
-	h.render(w, "admin.html", pageData)
+	h.render(r.Context(), w, "admin.html", pageData)
 }
 
 func (h *Handler) renderAdminStatus(w http.ResponseWriter, r *http.Request, sess session, message string, status int) {
@@ -331,10 +332,10 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	h.renderStatus(w, "admin.html", adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, EmailEnabled: h.logins.EmailEnabled(), Messages: messages}, status)
+	h.renderStatus(r.Context(), w, "admin.html", adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, EmailEnabled: h.logins.EmailEnabled(), Messages: messages}, status)
 }
 
-func (h *Handler) renderLogin(w http.ResponseWriter, language, message string) {
+func (h *Handler) renderLogin(ctx context.Context, w http.ResponseWriter, language, message string) {
 	data := loginPageData{Language: language, Message: message, EmailEnabled: h.logins.EmailEnabled()}
 	if language == "ru" {
 		data.Title, data.Team, data.Email, data.Submit = "Вход в команду", "Команда", "Email", "Отправить ссылку"
@@ -342,18 +343,18 @@ func (h *Handler) renderLogin(w http.ResponseWriter, language, message string) {
 		data.Title, data.Team, data.Email, data.Submit = "Sign in to your team", "Team", "Email", "Send sign-in link"
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	h.render(w, "login.html", data)
+	h.render(ctx, w, "login.html", data)
 }
 
-func (h *Handler) render(w http.ResponseWriter, name string, data any) {
-	h.renderStatus(w, name, data, http.StatusOK)
+func (h *Handler) render(ctx context.Context, w http.ResponseWriter, name string, data any) {
+	h.renderStatus(ctx, w, name, data, http.StatusOK)
 }
 
-func (h *Handler) renderStatus(w http.ResponseWriter, name string, data any, status int) {
+func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name string, data any, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := h.page.ExecuteTemplate(w, name, data); err != nil {
-		slog.Error("Failed to render HTML template", "template", name, "error", err)
+		slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
 		return
 	}
 }

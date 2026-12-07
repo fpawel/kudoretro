@@ -22,15 +22,15 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	var err error
 	if len(os.Args) > 1 {
 		err = runCommand(context.Background(), os.Args[1:])
 	} else {
-		err = run(logger)
+		err = run()
 	}
 	if err != nil {
-		logger.Error("Application stopped", "error", err)
+		slog.ErrorContext(context.Background(), "Application stopped", "reason", err)
 		os.Exit(1)
 	}
 }
@@ -84,7 +84,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	return nil
 }
 
-func run(logger *slog.Logger) error {
+func run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
@@ -99,7 +99,7 @@ func run(logger *slog.Logger) error {
 	}
 	defer func() {
 		if err := db.Close(); err != nil {
-			logger.Error("Failed to close database", "error", err)
+			slog.ErrorContext(ctx, "Failed to close database", "reason", err)
 		}
 	}()
 
@@ -116,21 +116,21 @@ func run(logger *slog.Logger) error {
 			return fmt.Errorf("configure SMTP sender: %w", err)
 		}
 	}
-	loginService := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter(), logger)
+	loginService := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := loginService.Shutdown(shutdownCtx); err != nil {
-			logger.Error("Failed to drain participant login email queue", "error", err)
+			slog.ErrorContext(shutdownCtx, "Failed to drain participant login email queue", "reason", err)
 		}
 	}()
-	events := sseadapter.NewHub(logger)
+	events := sseadapter.NewHub()
 	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events)
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := events.Shutdown(shutdownCtx); err != nil {
-			logger.Error("Failed to stop retrospective event streams", "error", err)
+			slog.ErrorContext(shutdownCtx, "Failed to stop retrospective event streams", "reason", err)
 		}
 	}()
 	handler, err := webadapter.NewHandler(teamService, loginService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
@@ -147,7 +147,7 @@ func run(logger *slog.Logger) error {
 	go func() {
 		serverErrors <- server.ListenAndServe()
 	}()
-	logger.Info("HTTP server started", "addr", cfg.HTTPAddr)
+	slog.InfoContext(ctx, "HTTP server started", "addr", cfg.HTTPAddr)
 
 	select {
 	case err := <-serverErrors:
@@ -159,7 +159,7 @@ func run(logger *slog.Logger) error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := events.Shutdown(shutdownCtx); err != nil {
-			logger.Error("Failed to stop retrospective event streams", "error", err)
+			slog.ErrorContext(shutdownCtx, "Failed to stop retrospective event streams", "reason", err)
 		}
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			return fmt.Errorf("shut down HTTP server: %w", err)
@@ -167,7 +167,7 @@ func run(logger *slog.Logger) error {
 		if err := <-serverErrors; err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("serve HTTP: %w", err)
 		}
-		logger.Info("HTTP server stopped")
+		slog.InfoContext(shutdownCtx, "HTTP server stopped")
 		return nil
 	}
 }

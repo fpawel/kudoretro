@@ -3,8 +3,6 @@ package sse
 import (
 	"bufio"
 	"context"
-	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,8 +13,7 @@ import (
 )
 
 func TestHubSendsHeartbeatComments(t *testing.T) {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	hub := newHub(logger, 10*time.Millisecond)
+	hub := newHub(10 * time.Millisecond)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()

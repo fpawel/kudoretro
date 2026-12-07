@@ -15,31 +15,30 @@ const HeartbeatInterval = 25 * time.Second
 
 type Hub struct {
 	server      *gosse.Server
-	logger      *slog.Logger
 	shutdownMu  sync.Mutex
 	shutdownErr error
 	shutdown    bool
 }
 
-func NewHub(logger *slog.Logger) *Hub {
-	return newHub(logger, HeartbeatInterval)
+func NewHub() *Hub {
+	return newHub(HeartbeatInterval)
 }
 
-func newHub(logger *slog.Logger, interval time.Duration) *Hub {
+func newHub(interval time.Duration) *Hub {
 	provider := &gosse.Joe{}
-	return &Hub{server: &gosse.Server{Provider: heartbeatProvider{provider: provider, interval: interval}}, logger: logger}
+	return &Hub{server: &gosse.Server{Provider: heartbeatProvider{provider: provider, interval: interval}}}
 }
 
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request, topic string) {
 	// Экземпляр Server создаётся на запрос, чтобы передать его OnSession конкретную тему ретро, не меняя общий обработчик параллельных SSE-соединений.
-	(&gosse.Server{Provider: h.server.Provider, Logger: func(*http.Request) *slog.Logger { return h.logger }, OnSession: func(http.ResponseWriter, *http.Request) ([]string, bool) { return []string{topic}, true }}).ServeHTTP(w, r)
+	(&gosse.Server{Provider: h.server.Provider, OnSession: func(http.ResponseWriter, *http.Request) ([]string, bool) { return []string{topic}, true }}).ServeHTTP(w, r)
 }
 
-func (h *Hub) PublishBoardChanged(retroID domain.ID) {
+func (h *Hub) PublishBoardChanged(ctx context.Context, retroID domain.ID) {
 	message := &gosse.Message{Type: gosse.Type("board-change")}
 	message.AppendData("refresh")
 	if err := h.server.Publish(message, Topic(retroID)); err != nil {
-		h.logger.Warn("Failed to publish retrospective board event", "reason", err)
+		slog.WarnContext(ctx, "Failed to publish retrospective board event", "reason", err)
 	}
 }
 

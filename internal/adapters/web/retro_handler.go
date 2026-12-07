@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/hmac"
 	"net/http"
 	"strings"
@@ -52,7 +53,7 @@ func (h *Handler) adminRetrospectives(w http.ResponseWriter, r *http.Request) {
 			active = append(active, member)
 		}
 	}
-	h.render(w, "retrospectives.html", retrospectivesPageData{TeamName: sess.TeamName, Retros: retros, Members: active, CSRF: sess.CSRF})
+	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{TeamName: sess.TeamName, Retros: retros, Members: active, CSRF: sess.CSRF})
 }
 
 func (h *Handler) participantRetrospectives(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +71,7 @@ func (h *Handler) participantRetrospectives(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	h.render(w, "retrospectives.html", retrospectivesPageData{Retros: retros})
+	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{Retros: retros})
 }
 
 func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +97,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 				active = append(active, member)
 			}
 		}
-		h.renderStatus(w, "retrospectives.html", retrospectivesPageData{
+		h.renderStatus(r.Context(), w, "retrospectives.html", retrospectivesPageData{
 			TeamName: sess.TeamName, Retros: retros, Members: active, CSRF: sess.CSRF,
 			Messages: []string{"Не удалось создать ретроспективу. Проверьте название и фасилитатора."},
 		}, http.StatusBadRequest)
@@ -142,7 +143,7 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	h.renderBoard(w, data)
+	h.renderBoard(r.Context(), w, data)
 }
 
 func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -212,13 +213,13 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
 }
 
-func (h *Handler) renderBoard(w http.ResponseWriter, data boardPageData) {
+func (h *Handler) renderBoard(ctx context.Context, w http.ResponseWriter, data boardPageData) {
 	data.CardGroups = make(map[domain.ID][]domain.Card)
 	for _, card := range data.Board.Cards {
 		data.CardGroups[card.ColumnID] = append(data.CardGroups[card.ColumnID], card)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	h.render(w, "retro_board.html", data)
+	h.render(ctx, w, "retro_board.html", data)
 }
 
 func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +242,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	h.render(w, "retro_board_fragment.html", data)
+	h.render(r.Context(), w, "retro_board_fragment.html", data)
 }
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {

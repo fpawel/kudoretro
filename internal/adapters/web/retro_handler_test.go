@@ -241,7 +241,7 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 	timer := time.NewTimer(2 * time.Second)
 	defer timer.Stop()
 	for {
-		h.events.PublishBoardChanged(domain.ID(retroID))
+		h.events.PublishBoardChanged(context.Background(), domain.ID(retroID))
 		select {
 		case result := <-eventRead:
 			if result.err != nil {

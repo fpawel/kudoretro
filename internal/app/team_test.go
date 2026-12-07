@@ -1,11 +1,7 @@
 package app
 
 import (
-	"bytes"
 	"context"
-	"io"
-	"log/slog"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -75,7 +71,7 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 		lookupStarted: make(chan struct{}, 1), continueLookup: make(chan struct{}),
 	}
 	mailer := &loginTestMailer{calls: make(chan struct{}, 1)}
-	service := NewLoginService(repository, mailer, NewLoginRateLimiter(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	service := NewLoginService(repository, mailer, NewLoginRateLimiter())
 	released := false
 	releaseLookup := func() {
 		if !released {
@@ -117,11 +113,10 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 	}
 }
 
-func TestFullLoginQueueLogsWithoutIdentity(t *testing.T) {
-	var logs bytes.Buffer
+func TestFullLoginQueueDoesNotBlock(t *testing.T) {
 	repository := &loginTestRepository{team: Team{ID: "team-id"}, member: Member{ID: "member-id"}, lookupStarted: make(chan struct{}, 1), continueLookup: make(chan struct{})}
-	service := NewLoginService(repository, &loginTestMailer{calls: make(chan struct{}, 128)}, NewLoginRateLimiter(), slog.New(slog.NewTextHandler(&logs, nil)))
-	if err := service.enqueue(loginRequest{}); err != nil {
+	service := NewLoginService(repository, &loginTestMailer{calls: make(chan struct{}, 128)}, NewLoginRateLimiter())
+	if err := service.enqueue(context.Background(), loginRequest{}); err != nil {
 		t.Fatalf("fill queue with first request: %v", err)
 	}
 	select {
@@ -134,14 +129,12 @@ func TestFullLoginQueueLogsWithoutIdentity(t *testing.T) {
 		service.queue <- loginRequest{}
 	}
 	service.queueMu.Unlock()
-	if err := service.enqueue(loginRequest{email: "secret@example.com"}); err != nil {
-		t.Fatalf("enqueue: %v", err)
+	started := time.Now()
+	if err := service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://example.test", "en"); err != nil {
+		t.Fatalf("request email login with full queue: %v", err)
 	}
-	if !strings.Contains(logs.String(), "Login email queue is full") {
-		t.Errorf("queue warning is missing: %s", logs.String())
-	}
-	if strings.Contains(logs.String(), "secret@example.com") || strings.Contains(logs.String(), "private-member") {
-		t.Errorf("queue warning leaked identity: %s", logs.String())
+	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
+		t.Fatalf("request with full queue blocked for %s", elapsed)
 	}
 	close(repository.continueLookup)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

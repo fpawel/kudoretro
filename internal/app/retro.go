@@ -30,7 +30,7 @@ type RetroRepository interface {
 }
 
 type BoardEventPublisher interface {
-	PublishBoardChanged(domain.ID)
+	PublishBoardChanged(context.Context, domain.ID)
 }
 
 type RetroService struct {
@@ -86,7 +86,7 @@ func (s *RetroService) AddCard(ctx context.Context, memberID, retroID, columnID 
 	if err := s.repository.CreateCard(ctx, memberID, card); err != nil {
 		return domain.Card{}, "", fmt.Errorf("create card: %w", err)
 	}
-	s.events.PublishBoardChanged(retroID)
+	s.events.PublishBoardChanged(ctx, retroID)
 	card.EditTokenHash = ""
 	return card, token, nil
 }
@@ -125,7 +125,7 @@ func (s *RetroService) UpdateCard(ctx context.Context, memberID, retroID, cardID
 	if err := s.repository.UpdateCard(ctx, memberID, retroID, cardID, hashEditToken(token), body); err != nil {
 		return fmt.Errorf("update card: %w", err)
 	}
-	s.events.PublishBoardChanged(retroID)
+	s.events.PublishBoardChanged(ctx, retroID)
 	return nil
 }
 
@@ -133,7 +133,7 @@ func (s *RetroService) DeleteCard(ctx context.Context, memberID, retroID, cardID
 	if err := s.repository.DeleteCard(ctx, memberID, retroID, cardID, hashEditToken(token)); err != nil {
 		return fmt.Errorf("delete card: %w", err)
 	}
-	s.events.PublishBoardChanged(retroID)
+	s.events.PublishBoardChanged(ctx, retroID)
 	return nil
 }
 
@@ -141,7 +141,7 @@ func (s *RetroService) Reveal(ctx context.Context, teamID, retroID domain.ID) er
 	if err := s.repository.RevealCards(ctx, teamID, retroID, shuffleIDs); err != nil {
 		return fmt.Errorf("reveal retrospective cards: %w", err)
 	}
-	s.events.PublishBoardChanged(retroID)
+	s.events.PublishBoardChanged(ctx, retroID)
 	return nil
 }
 
