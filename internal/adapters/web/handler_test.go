@@ -454,6 +454,13 @@ func TestAdminCanEditMembersAndEmailChangeInvalidatesLoginLinks(t *testing.T) {
 	if name != "Alice Updated" || email != "alice.new@example.com" {
 		t.Fatalf("updated member = %q <%q>", name, email)
 	}
+	var tokenCount int
+	if err := h.db.QueryRow(`SELECT count(*) FROM login_tokens WHERE member_id=? AND used_at IS NULL`, h.member.ID).Scan(&tokenCount); err != nil {
+		t.Fatal(err)
+	}
+	if tokenCount != 0 {
+		t.Fatalf("unused login token count after email change = %d, want 0", tokenCount)
+	}
 	if response := postLoginConsume(t, h.handler, token); response.Code != http.StatusNotFound {
 		t.Fatalf("old email login token status = %d, want 404", response.Code)
 	}
@@ -469,6 +476,14 @@ func TestAdminCanEditMembersAndEmailChangeInvalidatesLoginLinks(t *testing.T) {
 	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", conflict.Encode(), []*http.Cookie{admin}); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "Этот email уже используется") {
 		t.Fatalf("duplicate email update = %d: %s", response.Code, response.Body.String())
 	}
+	invalidName := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {" "}, "email": {"valid@example.com"}}
+	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", invalidName.Encode(), []*http.Cookie{admin}); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Имя должно содержать") {
+		t.Fatalf("invalid member name = %d: %s", response.Code, response.Body.String())
+	}
+	invalidEmail := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice"}, "email": {"not-an-email"}}
+	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", invalidEmail.Encode(), []*http.Cookie{admin}); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Укажите корректный email") {
+		t.Fatalf("invalid member email = %d: %s", response.Code, response.Body.String())
+	}
 }
 
 func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
@@ -480,6 +495,9 @@ func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	if err := h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := h.db.Exec(`INSERT INTO login_tokens (token_hash, member_id, expires_at) VALUES (?, ?, ?)`, "unused-before-restore", h.member.ID, time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatalf("insert pending token for restoration check: %v", err)
 	}
 	page := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/restore", "", []*http.Cookie{admin})
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Восстановить участника") {
@@ -509,6 +527,13 @@ func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
 	}
 	if name != "Alice Restored" || email != "alice.restored@example.com" || archived.Valid {
 		t.Fatalf("restored member = %q <%q>, archived_at=%v", name, email, archived)
+	}
+	var tokenCount int
+	if err := h.db.QueryRow(`SELECT count(*) FROM login_tokens WHERE member_id=? AND used_at IS NULL`, h.member.ID).Scan(&tokenCount); err != nil {
+		t.Fatal(err)
+	}
+	if tokenCount != 0 {
+		t.Fatalf("unused login token count after restore = %d, want 0", tokenCount)
 	}
 }
 

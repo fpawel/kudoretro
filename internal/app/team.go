@@ -183,11 +183,11 @@ func (s *TeamService) RestoreMember(ctx context.Context, teamID, memberID domain
 func validateMemberDetails(displayName, email string) (string, string, error) {
 	displayName = strings.TrimSpace(displayName)
 	if displayName == "" || utf8.RuneCountInString(displayName) > 100 {
-		return "", "", ErrInvalidMemberDetails
+		return "", "", ErrInvalidDisplayName
 	}
 	email = NormalizeEmail(email)
 	if !ValidEmail(email) {
-		return "", "", ErrInvalidMemberDetails
+		return "", "", ErrInvalidEmail
 	}
 	return displayName, email, nil
 }

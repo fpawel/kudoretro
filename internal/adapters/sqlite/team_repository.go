@@ -156,7 +156,7 @@ func (r *TeamRepository) UpdateMember(ctx context.Context, teamID, memberID doma
 		return err
 	}
 	if currentEmail != email {
-		if _, err := tx.ExecContext(ctx, `UPDATE login_tokens SET used_at = ? WHERE member_id = ? AND used_at IS NULL`, formatTime(time.Now().UTC()), memberID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM login_tokens WHERE member_id = ? AND used_at IS NULL`, memberID); err != nil {
 			return fmt.Errorf("invalidate member login tokens after email change: %w", err)
 		}
 	}
@@ -180,7 +180,7 @@ func (r *TeamRepository) RestoreMember(ctx context.Context, teamID, memberID dom
 	if err := requireOneRow(result, err); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE login_tokens SET used_at = ? WHERE member_id = ? AND used_at IS NULL`, formatTime(time.Now().UTC()), memberID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM login_tokens WHERE member_id = ? AND used_at IS NULL`, memberID); err != nil {
 		return fmt.Errorf("invalidate restored member login tokens: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

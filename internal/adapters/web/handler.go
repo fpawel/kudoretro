@@ -421,8 +421,11 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 		case errors.Is(err, app.ErrDuplicateEmail):
 			data.Messages = []string{"Этот email уже используется в команде"}
 			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
-		case errors.Is(err, app.ErrInvalidMemberDetails):
-			data.Messages = []string{"Проверьте имя и email"}
+		case errors.Is(err, app.ErrInvalidDisplayName):
+			data.Messages = []string{"Имя должно содержать от 1 до 100 символов"}
+			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
+		case errors.Is(err, app.ErrInvalidEmail):
+			data.Messages = []string{"Укажите корректный email"}
 			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
 		case errors.Is(err, app.ErrNotFound):
 			http.NotFound(w, r)
