@@ -1,21 +1,34 @@
 {{define "retrospectives.html"}}{{template "layout-start" .}}<h1>Ретроспективы {{if .Data.TeamName}}команды {{.Data.TeamName}}{{end}}</h1>
 {{if eq .Role "admin"}}{{if .Data.Members}}
-<article>
-  <h2>Создать ретро</h2>
-  <form method="post" action="/admin/retrospectives">
-    <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-    <label for="title">Название</label><input id="title" name="title" required maxlength="160">
-    <label for="facilitator">Фасилитатор</label>
-    <select id="facilitator" name="facilitator_member_id" required>{{range .Data.Members}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select>
-    <button class="primary" type="submit">Создать ретро</button>
-  </form>
-</article>
+<details class="new-retro">
+  <summary role="button" class="primary">Новое ретро</summary>
+  <article>
+    <form method="post" action="/admin/retrospectives">
+      <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+      <label for="title">Название</label><input id="title" name="title" required maxlength="160">
+      <label for="facilitator">Фасилитатор</label>
+      <select id="facilitator" name="facilitator_member_id" required>{{range .Data.Members}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}</select>
+      <button class="primary" type="submit">Создать ретро</button>
+    </form>
+  </article>
+</details>
 {{end}}{{end}}
 {{if .Data.Retros}}
-<div class="retro-list">
-  {{range .Data.Retros}}<article><h2><a href="/retrospectives/{{.ID}}">{{.Title}}</a></h2><p>Этап: {{.Phase}}</p></article>{{end}}
+<div class="retro-table-wrap">
+  <table class="retro-table">
+    <thead><tr><th scope="col">Название</th><th scope="col">Создано</th><th scope="col">Фаза</th></tr></thead>
+    <tbody>
+      {{range .Data.Retros}}
+      <tr>
+        <th scope="row"><a href="/retrospectives/{{.ID}}">{{.Title}}</a></th>
+        <td>{{date .CreatedAt $.Language}}</td>
+        <td>{{with phase .Phase $.Language}}<span class="phase-badge {{.Class}}">{{.Label}}</span>{{end}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
 </div>
 {{else}}
-<article><h2>Ретроспектив пока нет</h2>{{if eq .Role "admin"}}<p>Создайте ретро с помощью формы выше.</p>{{else}}<p>Когда команда создаст ретроспективу, она появится здесь.</p>{{end}}</article>
+<article><h2>Ретроспектив пока нет</h2>{{if eq .Role "admin"}}<p>Создайте ретро с помощью кнопки «Новое ретро».</p>{{else}}<p>Когда команда создаст ретроспективу, она появится здесь.</p>{{end}}</article>
 {{end}}
 {{template "layout-end" .}}{{end}}

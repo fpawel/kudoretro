@@ -369,13 +369,17 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	if !strings.Contains(response.Body.String(), "alice@example.com") {
 		t.Error("admin roster does not show member email")
 	}
-	if !strings.Contains(response.Body.String(), "Создать одноразовую ссылку входа") {
+	if !strings.Contains(response.Body.String(), "Ссылка входа") || !strings.Contains(response.Body.String(), "Архивировать") {
 		t.Error("manual login link action is missing when email is enabled")
 	}
 
 	var memberID string
 	if err := h.db.QueryRow(`SELECT id FROM team_members WHERE team_id = ? AND email = 'carol@example.com'`, h.team.ID).Scan(&memberID); err != nil {
 		t.Fatalf("find member id: %v", err)
+	}
+	confirmation := serve(t, h.handler, http.MethodGet, "/admin/members/"+memberID+"/archive/confirm", "", []*http.Cookie{adminCookie})
+	if confirmation.Code != http.StatusOK || !strings.Contains(confirmation.Body.String(), "Carol") || !strings.Contains(confirmation.Body.String(), "Подтвердить архивирование") {
+		t.Fatalf("archive confirmation page = %d: %s", confirmation.Code, confirmation.Body.String())
 	}
 	manualForm := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}}
 	manual := serve(t, h.handler, http.MethodPost, "/admin/members/"+memberID+"/login-link", manualForm.Encode(), []*http.Cookie{adminCookie})

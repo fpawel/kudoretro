@@ -15,6 +15,7 @@ import (
 type retrospectivesPageData struct {
 	TeamName string
 	Role     string
+	Language string
 	Retros   []domain.Retrospective
 	Members  []app.Member
 	CSRF     string
@@ -22,14 +23,23 @@ type retrospectivesPageData struct {
 }
 
 type boardPageData struct {
-	Board       domain.RetroBoard
-	TeamName    string
-	CardGroups  map[domain.ID][]domain.Card
-	OwnCards    []domain.Card
-	CSRF        string
-	CanManage   bool
-	CanAddCards bool
-	Role        string
+	Board        domain.RetroBoard
+	TeamName     string
+	Language     string
+	CardGroups   map[domain.ID][]domain.Card
+	ColumnTitles map[domain.ID]string
+	OwnCards     []domain.Card
+	CSRF         string
+	CanManage    bool
+	CanAddCards  bool
+	Role         string
+}
+
+func pageLanguage(r *http.Request) string {
+	if strings.TrimSpace(r.Header.Get("Accept-Language")) == "" {
+		return "ru"
+	}
+	return languageFromAcceptLanguage(r.Header.Get("Accept-Language"))
 }
 
 const cardTokensCookiePrefix = "kudoretro_cards_"
@@ -56,7 +66,7 @@ func (h *Handler) adminRetrospectives(w http.ResponseWriter, r *http.Request) {
 			active = append(active, member)
 		}
 	}
-	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{TeamName: sess.TeamName, Role: "admin", Retros: retros, Members: active, CSRF: sess.CSRF})
+	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{TeamName: sess.TeamName, Role: "admin", Language: pageLanguage(r), Retros: retros, Members: active, CSRF: sess.CSRF})
 }
 
 func (h *Handler) participantRetrospectives(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +84,7 @@ func (h *Handler) participantRetrospectives(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
-	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{TeamName: sess.TeamName, Role: "participant", Retros: retros, CSRF: sess.CSRF})
+	h.render(r.Context(), w, "retrospectives.html", retrospectivesPageData{TeamName: sess.TeamName, Role: "participant", Language: pageLanguage(r), Retros: retros, CSRF: sess.CSRF})
 }
 
 func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +111,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		h.renderStatus(r.Context(), w, "retrospectives.html", retrospectivesPageData{
-			TeamName: sess.TeamName, Role: "admin", Retros: retros, Members: active, CSRF: sess.CSRF,
+			TeamName: sess.TeamName, Role: "admin", Language: pageLanguage(r), Retros: retros, Members: active, CSRF: sess.CSRF,
 			Messages: []string{"Не удалось создать ретроспективу. Проверьте название и фасилитатора."},
 		}, http.StatusBadRequest)
 		return
@@ -249,7 +259,10 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: board, TeamName: sess.TeamName, CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}}
+	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}, ColumnTitles: make(map[domain.ID]string)}
+	for _, column := range board.Columns {
+		data.ColumnTitles[column.ID] = column.Title
+	}
 	for _, c := range board.Cards {
 		data.CardGroups[c.ColumnID] = append(data.CardGroups[c.ColumnID], c)
 	}

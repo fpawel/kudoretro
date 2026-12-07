@@ -93,13 +93,22 @@ input[readonly] {
   margin: 0;
 }
 
-.archive-confirm summary {
-  color: var(--pico-del-color);
-  cursor: pointer;
+.roster-action {
+  box-sizing: border-box;
+  display: inline-flex;
+  width: 8.5rem;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  text-align: center;
 }
 
-.archive-confirm article {
-  margin-block: 0.5rem 0;
+.roster-action[role="button"] {
+  text-decoration: none;
 }
 
 .issued-link {
@@ -141,6 +150,97 @@ input[readonly] {
 
 .board-card p:last-child {
   margin-bottom: 0;
+}
+
+.board-phase {
+  margin-bottom: 0.75rem;
+}
+
+.phase-badge {
+  display: inline-block;
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.phase-badge--collect {
+  color: #075985;
+  background: #e0f2fe;
+}
+
+.phase-badge--grouping {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.phase-badge--unknown {
+  color: var(--pico-muted-color);
+  background: var(--pico-muted-border-color);
+}
+
+.retro-table-wrap {
+  overflow-x: auto;
+}
+
+.retro-table {
+  min-width: 34rem;
+}
+
+.retro-table td:nth-child(2) {
+  white-space: nowrap;
+}
+
+.new-retro {
+  margin-bottom: 1rem;
+}
+
+.new-retro > summary {
+  display: inline-block;
+  width: auto;
+  list-style: none;
+  padding: 0.65rem 1rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.new-retro > summary[role="button"] {
+  width: auto;
+}
+
+.new-retro > summary::-webkit-details-marker {
+  display: none;
+}
+
+.new-retro > summary::marker {
+  content: "";
+}
+
+.new-retro > summary::after {
+  display: none;
+}
+
+.new-retro > article {
+  margin-top: 0.75rem;
+}
+
+.owned-card-column {
+  margin-bottom: 0.5rem;
+  color: var(--pico-muted-color);
+  font-size: 0.9rem;
+}
+
+.board-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.board-actions button {
+  width: auto;
+  margin: 0;
 }
 
 .board-column--kudos {
@@ -217,13 +317,36 @@ input[readonly] {
   :root {
     --retro-accent: #d0a6ff;
   }
+
+  .phase-badge--collect {
+    color: #bae6fd;
+    background: #082f49;
+  }
+
+  .phase-badge--grouping {
+    color: #bbf7d0;
+    background: #14532d;
+  }
 }
 
 .nav-logout {
   margin: 0;
 }
 
-.nav-logout button {
+.nav-logout button.secondary.outline {
   width: auto;
   margin: 0;
+  padding: var(--pico-nav-link-spacing-vertical) var(--pico-nav-link-spacing-horizontal);
+  border: 0;
+  background: transparent;
+  color: var(--pico-color);
+  font-size: inherit;
+  font-weight: 400;
+  text-decoration: none;
+}
+
+.nav-logout button:hover {
+  background: transparent;
+  color: var(--pico-primary);
+  text-decoration: underline;
 }

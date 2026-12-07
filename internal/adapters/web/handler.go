@@ -61,6 +61,12 @@ type adminPageData struct {
 	Messages     []string
 }
 
+type archiveConfirmPageData struct {
+	TeamName string
+	Member   app.Member
+	CSRF     string
+}
+
 type loginPageData struct {
 	Language     string
 	Title        string
@@ -89,8 +95,17 @@ type pageView struct {
 	Data     any
 }
 
+type phasePresentation struct {
+	Label string
+	Class string
+}
+
 func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
-	page, err := template.ParseFS(templateFiles, "templates/*.html")
+	page, err := template.New("pages").Funcs(template.FuncMap{
+		"phase": presentPhase,
+		"count": cardCountLabel,
+		"date":  formatDate,
+	}).ParseFS(templateFiles, "templates/*.html")
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +127,7 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("POST /admin/members", handler.addMembers)
 	mux.HandleFunc("POST /admin/members/{id}/login-link", handler.manualLoginLink)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
+	mux.HandleFunc("GET /admin/members/{id}/archive/confirm", handler.confirmArchiveMemberPage)
 	mux.HandleFunc("GET /admin/retrospectives", handler.adminRetrospectives)
 	mux.HandleFunc("POST /admin/retrospectives", handler.createRetrospective)
 	mux.HandleFunc("POST /admin/retrospectives/{id}/reveal", handler.revealRetrospective)
@@ -256,6 +272,26 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.renderAdminStatus(w, r, sess, "Участник архивирован", http.StatusOK)
+}
+
+func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorize(w, r, "admin")
+	if !ok {
+		return
+	}
+	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+	memberID := domain.ID(r.PathValue("id"))
+	for _, member := range members {
+		if member.ID == memberID && member.ArchivedAt == nil {
+			h.render(r.Context(), w, "archive_confirm.html", archiveConfirmPageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF})
+			return
+		}
+	}
+	http.NotFound(w, r)
 }
 
 func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
@@ -440,14 +476,16 @@ func makePageView(name string, data any, status int) pageView {
 		view.Language, view.Title = page.Language, page.Title+" · KudoRetro"
 		addMessage(page.Message, false)
 	case retrospectivesPageData:
-		view.Title, view.TeamName, view.Role = "Ретроспективы · KudoRetro", page.TeamName, page.Role
+		view.Title, view.TeamName, view.Role, view.Language = "Ретроспективы · KudoRetro", page.TeamName, page.Role, page.Language
 		view.CSRF = page.CSRF
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
 	case boardPageData:
-		view.Title, view.Role, view.CSRFMeta, view.WithHTMX = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true
+		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
+	case archiveConfirmPageData:
+		view.Title, view.TeamName, view.Role, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, "admin", page.CSRF
 	case map[string]string:
 		switch name {
 		case "admin_login.html":
@@ -462,12 +500,64 @@ func makePageView(name string, data any, status int) pageView {
 			view.Data = page
 		}
 	}
+	if name == "archive_confirm.html" {
+		view.Language = "ru"
+	}
 	if name == "admin.html" && status >= http.StatusBadRequest {
 		for i := range view.Messages {
 			view.Messages[i].Kind, view.Messages[i].Role = "error", "alert"
 		}
 	}
 	return view
+}
+
+func presentPhase(phase domain.RetroPhase, language string) phasePresentation {
+	if language == "en" {
+		switch phase {
+		case domain.PhaseCollect:
+			return phasePresentation{Label: "Collecting", Class: "phase-badge--collect"}
+		case domain.PhaseGrouping:
+			return phasePresentation{Label: "Grouping", Class: "phase-badge--grouping"}
+		default:
+			return phasePresentation{Label: "Unknown phase", Class: "phase-badge--unknown"}
+		}
+	}
+	switch phase {
+	case domain.PhaseCollect:
+		return phasePresentation{Label: "Сбор", Class: "phase-badge--collect"}
+	case domain.PhaseGrouping:
+		return phasePresentation{Label: "Группировка", Class: "phase-badge--grouping"}
+	default:
+		return phasePresentation{Label: "Неизвестный этап", Class: "phase-badge--unknown"}
+	}
+}
+
+func cardCountLabel(count int, language string) string {
+	word := "карточек"
+	if language == "en" {
+		word = "cards"
+		if count == 1 {
+			word = "card"
+		}
+	} else {
+		lastTwo, last := count%100, count%10
+		switch {
+		case lastTwo >= 11 && lastTwo <= 14:
+			word = "карточек"
+		case last == 1:
+			word = "карточка"
+		case last >= 2 && last <= 4:
+			word = "карточки"
+		}
+	}
+	return strconv.Itoa(count) + " " + word
+}
+
+func formatDate(date time.Time, language string) string {
+	if language == "en" {
+		return date.Format("Jan 2, 2006 15:04")
+	}
+	return date.Format("02.01.2006 15:04")
 }
 
 func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess session) {

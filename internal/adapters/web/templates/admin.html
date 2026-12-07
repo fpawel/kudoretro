@@ -20,8 +20,8 @@
     <small>Формат строки: Имя &lt;email@example.com&gt;</small>
     <button class="primary" type="submit">Добавить участников</button>
   </form>
+  {{if .EmailEnabled}}<p><small>Вход по email включён. Участники могут получить ссылку на странице <a href="/login">входа</a>.</small></p>{{else}}<p><small>Вход по email отключён. Выдавайте одноразовые ссылки из ростера.</small></p>{{end}}
 </article>
-{{if .EmailEnabled}}<p>Вход по email включён. Участники запрашивают ссылку на странице <a href="/login">входа</a>. Администратор также может создать ссылку вручную.</p>{{else}}<p>Email-отправка не настроена. Администратор может выдать одноразовую ссылку вручную.</p>{{end}}
 <h2>Ростер</h2>
 {{if .Members}}
 <div class="roster-table-wrap">
@@ -37,11 +37,8 @@
         {{else}}
           <td>Активен</td>
           <td><div class="roster-actions">
-            <form method="post" action="/admin/members/{{.ID}}/login-link"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary outline" type="submit">Создать одноразовую ссылку входа</button></form>
-            <details class="archive-confirm"><summary>Архивировать</summary><article>
-              <p>Участник потеряет доступ, его email будет удалён из ростера.</p>
-              <form method="post" action="/admin/members/{{.ID}}/archive"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary outline" type="submit">Подтвердить архивирование</button></form>
-            </article></details>
+            <form method="post" action="/admin/members/{{.ID}}/login-link"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="secondary outline roster-action" type="submit">Ссылка входа</button></form>
+            <a class="secondary outline roster-action" role="button" href="/admin/members/{{.ID}}/archive/confirm">Архивировать</a>
           </div></td>
         {{end}}
       </tr>

@@ -38,8 +38,19 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	otherCookie, _ := participantSession(t, h, h.team.ID, secondMember.ID)
 	boardPath := "/retrospectives/" + retroID
 	initialBoard := serve(t, h.handler, http.MethodGet, boardPath, "", []*http.Cookie{participantCookie})
-	if initialBoard.Code != http.StatusOK || !strings.Contains(initialBoard.Body.String(), "Карточек собрано: 0") {
+	if initialBoard.Code != http.StatusOK || !strings.Contains(initialBoard.Body.String(), `class="phase-badge phase-badge--collect">Сбор</span>`) || !strings.Contains(initialBoard.Body.String(), "0 карточек") || strings.Contains(initialBoard.Body.String(), "Карточек собрано:") || !strings.Contains(initialBoard.Body.String(), "Откроется после завершения сбора") {
 		t.Fatalf("initial board = %d: %s", initialBoard.Code, initialBoard.Body.String())
+	}
+	if !strings.Contains(initialBoard.Body.String(), `class="board-column board-column--kudos"`) || !strings.Contains(initialBoard.Body.String(), "Отправка kudos появится позже") {
+		t.Fatal("board does not show the future kudos column")
+	}
+	englishRequest := httptest.NewRequest(http.MethodGet, boardPath, nil)
+	englishRequest.Header.Set("Accept-Language", "en")
+	englishRequest.AddCookie(participantCookie)
+	englishResponse := httptest.NewRecorder()
+	h.handler.ServeHTTP(englishResponse, englishRequest)
+	if !strings.Contains(englishResponse.Body.String(), `lang="en"`) || !strings.Contains(englishResponse.Body.String(), "Collecting") || strings.Contains(englishResponse.Body.String(), ">collect<") {
+		t.Fatalf("English phase label was not rendered: %s", englishResponse.Body.String())
 	}
 	fragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
 	if fragment.Code != http.StatusOK || strings.Contains(strings.ToLower(fragment.Body.String()), "<form") {
@@ -95,7 +106,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 		t.Fatal("card edit token was stored without hashing")
 	}
 	otherBoard := serve(t, h.handler, http.MethodGet, boardPath, "", []*http.Cookie{otherCookie})
-	if otherBoard.Code != http.StatusOK || strings.Contains(otherBoard.Body.String(), body) || strings.Contains(otherBoard.Body.String(), secondBody) || !strings.Contains(otherBoard.Body.String(), "Карточек собрано: 2") {
+	if otherBoard.Code != http.StatusOK || strings.Contains(otherBoard.Body.String(), body) || strings.Contains(otherBoard.Body.String(), secondBody) || !strings.Contains(otherBoard.Body.String(), "2 карточки") {
 		t.Fatalf("blind collection leaked card text or missed its count: %d %s", otherBoard.Code, otherBoard.Body.String())
 	}
 	var cardID string
@@ -112,7 +123,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 		t.Fatalf("reveal response = %d: %s", revealed.Code, revealed.Body.String())
 	}
 	visibleBoard := serve(t, h.handler, http.MethodGet, boardPath, "", []*http.Cookie{otherCookie})
-	if visibleBoard.Code != http.StatusOK || !strings.Contains(visibleBoard.Body.String(), "Обновлённый текст") {
+	if visibleBoard.Code != http.StatusOK || !strings.Contains(visibleBoard.Body.String(), "Обновлённый текст") || !strings.Contains(visibleBoard.Body.String(), "Группировка") || strings.Contains(visibleBoard.Body.String(), ">grouping<") {
 		t.Fatalf("revealed board did not show updated card: %d %s", visibleBoard.Code, visibleBoard.Body.String())
 	}
 	var phase string

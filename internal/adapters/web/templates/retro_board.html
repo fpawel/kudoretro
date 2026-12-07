@@ -1,6 +1,6 @@
 {{define "retro_board.html"}}{{template "layout-start" .}}
 <div class="phase-banner">
-  <div><h1>{{.Data.Board.Retro.Title}}</h1><p id="phase-label">Статус: {{.Data.Board.Retro.Phase}}</p></div>
+  <h1>{{.Data.Board.Retro.Title}}</h1>
   {{if and .Data.CanManage (eq .Data.Board.Retro.Phase "collect")}}<form id="reveal-form" method="post" action="/admin/retrospectives/{{.Data.Board.Retro.ID}}/reveal"><input type="hidden" name="csrf" value="{{.Data.CSRF}}"><button class="primary reveal-button" type="submit">Завершить сбор и раскрыть карточки</button></form>{{end}}
 </div>
 <div hx-ext="sse" sse-connect="/retrospectives/{{.Data.Board.Retro.ID}}/events">{{template "retro_board_fragment.html" .Data}}</div>
@@ -13,10 +13,12 @@
     <button class="primary" type="submit">Добавить анонимно</button>
   </form>
 </section>{{end}}
-{{if .Data.OwnCards}}<section id="owned-entries" class="owned-entries" aria-label="Мои карточки"><h2>Мои карточки</h2><p>Этот блок видите только вы.</p>{{range .Data.OwnCards}}<article>
-  <form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/cards/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><label for="card-{{.ID}}">Текст карточки</label><textarea id="card-{{.ID}}" name="body" required maxlength="2000">{{.Body}}</textarea><button class="primary">Изменить карточку</button></form>
-  <form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/cards/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><button class="secondary outline">Удалить карточку</button></form>
+{{if .Data.OwnCards}}<section id="owned-entries" class="owned-entries" aria-label="Мои карточки"><h2>Мои карточки</h2><p>Этот блок видите только вы.</p>{{range .Data.OwnCards}}<article class="owned-card">
+  <p class="owned-card-column">Колонка: {{index $.Data.ColumnTitles .ColumnID}}</p>
+  <form id="edit-card-{{.ID}}" method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/cards/{{.ID}}/edit"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><label for="card-{{.ID}}">Текст карточки</label><textarea id="card-{{.ID}}" name="body" required maxlength="2000">{{.Body}}</textarea></form>
+  <div class="board-actions"><button class="primary" form="edit-card-{{.ID}}">Изменить</button>
+  <form method="post" action="/retrospectives/{{$.Data.Board.Retro.ID}}/cards/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.Data.CSRF}}"><button class="secondary outline">Удалить</button></form></div>
 </article>{{end}}</section>{{end}}
 <p><a href="/retrospectives">К списку ретроспектив</a></p>
-<script>document.body.addEventListener('htmx:afterSwap', function () { const phase = document.getElementById('retro-board')?.dataset.phase; const label = document.getElementById('phase-label'); if (label && phase) label.textContent = 'Статус: ' + phase; const reveal = document.getElementById('reveal-form'); if (reveal) reveal.hidden = phase !== 'collect'; if (phase !== 'collect') document.querySelectorAll('#retro-entry-forms button, #owned-entries button').forEach(button => button.disabled = true); });</script>
+<script>document.body.addEventListener('htmx:afterSwap', function () { const phase = document.getElementById('retro-board')?.dataset.phase; const reveal = document.getElementById('reveal-form'); if (reveal) reveal.hidden = phase !== 'collect'; if (phase !== 'collect') document.querySelectorAll('#retro-entry-forms button, #owned-entries button').forEach(button => button.disabled = true); });</script>
 {{template "layout-end" .}}{{end}}
