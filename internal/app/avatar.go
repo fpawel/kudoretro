@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
+	"image/color"
 	"image/draw"
 	_ "image/gif"
 	"image/jpeg"
@@ -72,7 +73,7 @@ func (s AvatarService) Delete(ctx context.Context, teamID, memberID domain.ID) e
 	return nil
 }
 
-// ProcessAvatar применяет EXIF-ориентацию до обрезки, удаляет метаданные и сохраняет нормализованный JPEG.
+// ProcessAvatar обрезает исходное изображение, ориентирует результат и сохраняет JPEG без метаданных.
 func ProcessAvatar(source io.Reader, crop AvatarCrop) ([]byte, error) {
 	data, err := io.ReadAll(source)
 	if err != nil {
@@ -97,16 +98,17 @@ func ProcessAvatar(source io.Reader, crop AvatarCrop) ([]byte, error) {
 	if decodedFormat != format {
 		return nil, ErrAvatarUnreadable
 	}
-	oriented := orientImage(decoded, jpegOrientation(data))
-	var imageData *image.RGBA
+	orientation := jpegOrientation(data)
+	var imageData image.Image
 	if crop.Set {
-		imageData, err = cropAndResizeRegion(oriented, crop, 256)
+		imageData, err = cropAndResizeRegion(decoded, crop, orientation, 256)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		imageData = cropAndResize(oriented, 256)
+		imageData = cropAndResize(decoded, 256)
 	}
+	imageData = orientImage(imageData, orientation)
 	var output bytes.Buffer
 	if err := jpeg.Encode(&output, imageData, &jpeg.Options{Quality: 85}); err != nil {
 		return nil, fmt.Errorf("encode avatar JPEG: %w", err)
@@ -114,41 +116,91 @@ func ProcessAvatar(source io.Reader, crop AvatarCrop) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-func cropAndResizeRegion(src image.Image, crop AvatarCrop, size int) (*image.RGBA, error) {
+func cropAndResizeRegion(src image.Image, crop AvatarCrop, orientation, size int) (*image.RGBA, error) {
 	bounds := src.Bounds()
 	width, height := bounds.Dx(), bounds.Dy()
+	if orientation < 1 || orientation > 8 {
+		orientation = 1
+	}
+	orientedWidth, orientedHeight := width, height
+	if orientation >= 5 {
+		orientedWidth, orientedHeight = height, width
+	}
+	region, err := cropBounds(orientedWidth, orientedHeight, crop)
+	if err != nil {
+		return nil, err
+	}
+	region = orientedRegionToSource(region, width, height, orientation).Add(bounds.Min)
+	resized := image.NewRGBA(image.Rect(0, 0, size, size))
+	xdraw.CatmullRom.Scale(resized, resized.Bounds(), rgbaImageView{Image: src}, region, xdraw.Over, nil)
+	return resized, nil
+}
+
+// rgbaImageView даёт масштабированию те же 8-битные цвета, что и промежуточный RGBA при полной ориентации.
+type rgbaImageView struct {
+	image.Image
+}
+
+func (rgbaImageView) ColorModel() color.Model {
+	return color.RGBAModel
+}
+
+func (src rgbaImageView) At(x, y int) color.Color {
+	return color.RGBAModel.Convert(src.Image.At(x, y))
+}
+
+func cropBounds(width, height int, crop AvatarCrop) (image.Rectangle, error) {
 	shortSide := min(width, height)
 	values := []float64{crop.X, crop.Y, crop.Size}
 	for _, value := range values {
 		if math.IsNaN(value) || math.IsInf(value, 0) {
-			return nil, ErrAvatarCropInvalid
+			return image.Rectangle{}, ErrAvatarCropInvalid
 		}
 	}
 	if crop.X < 0 || crop.X > 1 || crop.Y < 0 || crop.Y > 1 || crop.Size <= 0 || crop.Size > 1.005 {
-		return nil, ErrAvatarCropInvalid
+		return image.Rectangle{}, ErrAvatarCropInvalid
 	}
 	x := crop.X * float64(width)
 	y := crop.Y * float64(height)
 	square := crop.Size * float64(shortSide)
 	tolerance := 0.005
 	if x+square > float64(width)*(1+tolerance) || y+square > float64(height)*(1+tolerance) {
-		return nil, ErrAvatarCropInvalid
+		return image.Rectangle{}, ErrAvatarCropInvalid
 	}
 	if square > float64(shortSide) {
 		square = float64(shortSide)
 	}
 	pixels := int(math.Round(square))
 	if pixels < 1 {
-		return nil, ErrAvatarCropInvalid
+		return image.Rectangle{}, ErrAvatarCropInvalid
 	}
 	xPixel := int(math.Round(x))
 	yPixel := int(math.Round(y))
 	xPixel = min(max(xPixel, 0), width-pixels)
 	yPixel = min(max(yPixel, 0), height-pixels)
-	region := image.Rect(bounds.Min.X+xPixel, bounds.Min.Y+yPixel, bounds.Min.X+xPixel+pixels, bounds.Min.Y+yPixel+pixels)
-	resized := image.NewRGBA(image.Rect(0, 0, size, size))
-	xdraw.CatmullRom.Scale(resized, resized.Bounds(), src, region, xdraw.Over, nil)
-	return resized, nil
+	return image.Rect(xPixel, yPixel, xPixel+pixels, yPixel+pixels), nil
+}
+
+func orientedRegionToSource(region image.Rectangle, sourceWidth, sourceHeight, orientation int) image.Rectangle {
+	x0, y0, x1, y1 := region.Min.X, region.Min.Y, region.Max.X, region.Max.Y
+	switch orientation {
+	case 2:
+		return image.Rect(sourceWidth-x1, y0, sourceWidth-x0, y1)
+	case 3:
+		return image.Rect(sourceWidth-x1, sourceHeight-y1, sourceWidth-x0, sourceHeight-y0)
+	case 4:
+		return image.Rect(x0, sourceHeight-y1, x1, sourceHeight-y0)
+	case 5:
+		return image.Rect(y0, x0, y1, x1)
+	case 6:
+		return image.Rect(y0, sourceHeight-x1, y1, sourceHeight-x0)
+	case 7:
+		return image.Rect(sourceWidth-y1, sourceHeight-x1, sourceWidth-y0, sourceHeight-x0)
+	case 8:
+		return image.Rect(sourceWidth-y1, x0, sourceWidth-y0, x1)
+	default:
+		return region
+	}
 }
 
 func cropAndResize(src image.Image, size int) *image.RGBA {

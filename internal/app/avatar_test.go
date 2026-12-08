@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
 	"math"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -175,6 +177,54 @@ func TestProcessAvatarCropUsesExifOrientedCoordinates(t *testing.T) {
 	pixel, ok := color.RGBAModel.Convert(decoded.At(128, 128)).(color.RGBA)
 	require.True(t, ok)
 	assert.Greater(t, pixel.B, pixel.R, "top-left of the oriented image should map to original bottom-left quadrant")
+}
+
+func TestProcessAvatarCropMatchesFullImageOrientationForEveryExifValue(t *testing.T) {
+	source := image.NewRGBA(image.Rect(0, 0, 320, 240))
+	for y := 0; y < source.Bounds().Dy(); y++ {
+		for x := 0; x < source.Bounds().Dx(); x++ {
+			source.Set(x, y, color.RGBA{R: uint8(x % 251), G: uint8(y % 251), B: uint8((x*3 + y*5) % 251), A: 255})
+		}
+	}
+	var jpegBytes bytes.Buffer
+	require.NoError(t, jpeg.Encode(&jpegBytes, source, &jpeg.Options{Quality: 95}))
+	encodedSource := jpegBytes.Bytes()
+	decodedSource, err := jpeg.Decode(bytes.NewReader(encodedSource))
+	require.NoError(t, err)
+
+	crop := AvatarCrop{X: 0.31, Y: 0.22, Size: 0.4, Set: true}
+	for orientation := uint16(1); orientation <= 8; orientation++ {
+		t.Run(strconv.Itoa(int(orientation)), func(t *testing.T) {
+			input := addExifOrientation(encodedSource, orientation)
+			actual, err := ProcessAvatar(bytes.NewReader(input), crop)
+			require.NoError(t, err)
+
+			oriented := orientImage(decodedSource, int(orientation))
+			wantImage, err := cropAndResizeRegion(oriented, crop, 1, 256)
+			require.NoError(t, err)
+			var want bytes.Buffer
+			require.NoError(t, jpeg.Encode(&want, wantImage, &jpeg.Options{Quality: 85}))
+			wantDecoded, err := jpeg.Decode(bytes.NewReader(want.Bytes()))
+			require.NoError(t, err)
+			actualDecoded, err := jpeg.Decode(bytes.NewReader(actual))
+			require.NoError(t, err)
+			mismatchCount := 0
+			firstMismatch := ""
+			for y := 0; y < 256; y++ {
+				for x := 0; x < 256; x++ {
+					wantR, wantG, wantB, _ := wantDecoded.At(x, y).RGBA()
+					actualR, actualG, actualB, _ := actualDecoded.At(x, y).RGBA()
+					if wantR != actualR || wantG != actualG || wantB != actualB {
+						mismatchCount++
+						if firstMismatch == "" {
+							firstMismatch = fmt.Sprintf("at (%d,%d), want %04x/%04x/%04x, got %04x/%04x/%04x", x, y, wantR, wantG, wantB, actualR, actualG, actualB)
+						}
+					}
+				}
+			}
+			assert.Zero(t, mismatchCount, "crop must match orienting the full image before cropping: %s", firstMismatch)
+		})
+	}
 }
 
 func TestProcessAvatarWithoutCropKeepsCenteredBehavior(t *testing.T) {
