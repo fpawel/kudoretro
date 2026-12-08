@@ -3,18 +3,16 @@
 {{$column := .Column}}
 {{if or $data.KudosAvailable $data.KudosDraft}}
   <form
-    id="kudos-entry"
     class="column-entry"
-    tabindex="-1"
     aria-label="Отправить kudos"
     method="post"
     action="/retrospectives/{{$data.Board.Retro.ID}}/kudos"
   >
     <input type="hidden" name="csrf" value="{{$data.CSRF}}">
     <input type="hidden" name="column_id" value="{{$column.ID}}">
-    <label for="kudos-recipient">Кого отметить</label>
+    <label for="kudos-entry">Кого отметить</label>
     <select
-      id="kudos-recipient"
+      id="kudos-entry"
       name="recipient_member_id"
       required
       {{if not $data.KudosAvailable}}disabled{{end}}

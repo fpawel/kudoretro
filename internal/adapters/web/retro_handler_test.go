@@ -654,7 +654,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	emptyBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
 	for _, expected := range []string{
 		`<option value="" disabled selected>Выберите, кого отметить</option>`,
-		`<label for="kudos-recipient">Кого отметить</label>`,
+		`<label for="kudos-entry">Кого отметить</label>`,
 		`<label for="kudos-message">За что</label>`,
 		`rows="3"`,
 		`type="submit"`,
@@ -794,7 +794,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if !strings.Contains(adminBoard.Body.String(), "Написали участников: 3 из 4") {
 		t.Fatal("admin collection table should count distinct quota owner keys and active team members")
 	}
-	recipientSelect := regexp.MustCompile(`(?s)<select\s+id="kudos-recipient"[^>]*>(.*?)</select>`).FindStringSubmatch(blind.Body.String())
+	recipientSelect := regexp.MustCompile(`(?s)<select\s+id="kudos-entry"[^>]*>(.*?)</select>`).FindStringSubmatch(blind.Body.String())
 	if len(recipientSelect) != 2 || strings.Contains(recipientSelect[1], string(bob.ID)) || strings.Contains(recipientSelect[1], "bob@example.com") {
 		t.Fatalf("kudos recipient select includes the sender or exposes email: %q", recipientSelect)
 	}
@@ -999,8 +999,8 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 		t.Fatal("current retro card should contain the kudos action and the header should not")
 	}
 	board := serve(t, h.handler, http.MethodGet, "/retrospectives/"+older, "", []*http.Cookie{participant})
-	if !regexp.MustCompile(`(?s)<form\s+id="kudos-entry".*?tabindex="-1"`).MatchString(board.Body.String()) {
-		t.Fatalf("current retro kudos link should target a focusable kudos form: status %d, body %s", board.Code, board.Body.String())
+	if !regexp.MustCompile(`(?s)<select\s+id="kudos-entry"`).MatchString(board.Body.String()) {
+		t.Fatalf("current retro kudos link should target the recipient field: status %d, body %s", board.Code, board.Body.String())
 	}
 	adminPage := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{admin})
 	if strings.Contains(adminPage.Body.String(), "Отправить kudos") {
