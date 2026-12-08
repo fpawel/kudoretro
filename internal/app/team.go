@@ -49,6 +49,8 @@ type TeamRepository interface {
 	ListMembers(context.Context, domain.ID) ([]Member, error)
 	MemberEmailExists(context.Context, domain.ID, string) (bool, error)
 	CreateMember(context.Context, Member) error
+	UpdateMember(context.Context, domain.ID, domain.ID, string, string) error
+	RestoreMember(context.Context, domain.ID, domain.ID, string, string) error
 	ArchiveMember(context.Context, domain.ID, domain.ID, time.Time) error
 	FindActiveMember(context.Context, domain.ID, domain.ID) (Member, error)
 	FindActiveMemberByEmail(context.Context, domain.ID, string) (Member, error)
@@ -130,13 +132,10 @@ func (s *TeamService) ListMembers(ctx context.Context, teamID domain.ID) ([]Memb
 }
 
 func (s *TeamService) AddMember(ctx context.Context, teamID domain.ID, displayName, email string) (Member, error) {
-	displayName = strings.TrimSpace(displayName)
-	if displayName == "" || utf8.RuneCountInString(displayName) > 100 {
-		return Member{}, errInvalidDisplayName
-	}
-	email = NormalizeEmail(email)
-	if !ValidEmail(email) {
-		return Member{}, errInvalidEmail
+	var err error
+	displayName, email, err = validateMemberDetails(displayName, email)
+	if err != nil {
+		return Member{}, err
 	}
 	exists, err := s.repository.MemberEmailExists(ctx, teamID, email)
 	if err != nil {
@@ -157,6 +156,40 @@ func (s *TeamService) ArchiveMember(ctx context.Context, teamID, memberID domain
 		return fmt.Errorf("archive team member: %w", err)
 	}
 	return nil
+}
+
+func (s *TeamService) UpdateMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
+	displayName, email, err := validateMemberDetails(displayName, email)
+	if err != nil {
+		return err
+	}
+	if err := s.repository.UpdateMember(ctx, teamID, memberID, displayName, email); err != nil {
+		return fmt.Errorf("update team member: %w", err)
+	}
+	return nil
+}
+
+func (s *TeamService) RestoreMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
+	displayName, email, err := validateMemberDetails(displayName, email)
+	if err != nil {
+		return err
+	}
+	if err := s.repository.RestoreMember(ctx, teamID, memberID, displayName, email); err != nil {
+		return fmt.Errorf("restore team member: %w", err)
+	}
+	return nil
+}
+
+func validateMemberDetails(displayName, email string) (string, string, error) {
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" || utf8.RuneCountInString(displayName) > 100 {
+		return "", "", ErrInvalidDisplayName
+	}
+	email = NormalizeEmail(email)
+	if !ValidEmail(email) {
+		return "", "", ErrInvalidEmail
+	}
+	return displayName, email, nil
 }
 
 func (s *TeamService) ValidateMemberSession(ctx context.Context, teamID, memberID domain.ID) (Member, error) {

@@ -38,6 +38,12 @@ func (*loginTestRepository) MemberEmailExists(context.Context, domain.ID, string
 	return false, nil
 }
 func (*loginTestRepository) CreateMember(context.Context, Member) error { return nil }
+func (*loginTestRepository) UpdateMember(context.Context, domain.ID, domain.ID, string, string) error {
+	return nil
+}
+func (*loginTestRepository) RestoreMember(context.Context, domain.ID, domain.ID, string, string) error {
+	return nil
+}
 func (*loginTestRepository) ArchiveMember(context.Context, domain.ID, domain.ID, time.Time) error {
 	return nil
 }

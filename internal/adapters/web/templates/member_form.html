@@ -1,0 +1,50 @@
+{{define "member_form.html"}}
+  {{template "layout-start" .}}
+  <header class="page-heading">
+    {{if .Data.Restore}}
+      <h1>Восстановить участника</h1>
+    {{else}}
+      <h1>Изменить участника</h1>
+    {{end}}
+  </header>
+  <article class="form-card">
+    <form
+      method="post"
+      action="/admin/members/{{.Data.Member.ID}}/{{if .Data.Restore}}restore{{else}}edit{{end}}"
+    >
+      <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+      <label for="display-name">Имя</label>
+      <input
+        id="display-name"
+        name="display_name"
+        value="{{.Data.DisplayName}}"
+        maxlength="100"
+        required
+        autocomplete="name"
+      >
+      <label for="member-email">Email</label>
+      <input
+        id="member-email"
+        name="email"
+        type="email"
+        value="{{.Data.Email}}"
+        required
+        autocomplete="email"
+      >
+      {{if .Data.Restore}}
+        <small>Участник вернётся в активный ростер с указанным email.</small>
+      {{else}}
+        <small>При смене email неиспользованные ссылки входа перестанут работать.</small>
+      {{end}}
+      <div class="inline-actions">
+        {{if .Data.Restore}}
+          <button class="primary" type="submit">Восстановить</button>
+        {{else}}
+          <button class="primary" type="submit">Сохранить</button>
+        {{end}}
+        <a class="secondary outline" role="button" href="/admin/members">Отмена</a>
+      </div>
+    </form>
+  </article>
+  {{template "layout-end" .}}
+{{end}}
