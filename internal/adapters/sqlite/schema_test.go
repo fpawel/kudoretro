@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestConsolidatedSchemaMatchesMigrationChain(t *testing.T) {
@@ -18,39 +20,39 @@ func TestConsolidatedSchemaMatchesMigrationChain(t *testing.T) {
 	migrationDB := openTestDatabase(t, "migration-chain.db")
 	provider, err := newMigrationProvider(migrationDB)
 	if err != nil {
-		t.Fatalf("newMigrationProvider() error = %v", err)
+		require.FailNowf(t, "newMigrationProvider() error = %v", "", err)
 	}
 	if _, err := provider.Up(ctx); err != nil {
-		t.Fatalf("apply migration chain: %v", err)
+		require.FailNowf(t, "apply migration chain: %v", "", err)
 	}
 
 	schemaDB := openTestDatabase(t, "consolidated-schema.db")
 	if err := Migrate(ctx, schemaDB); err != nil {
-		t.Fatalf("initialize from schema.sql: %v", err)
+		require.FailNowf(t, "initialize from schema.sql: %v", "", err)
 	}
 
 	fromMigrations, err := readNormalizedSchema(ctx, migrationDB)
 	if err != nil {
-		t.Fatalf("read migration schema: %v", err)
+		require.FailNowf(t, "read migration schema: %v", "", err)
 	}
 	fromSchema, err := readNormalizedSchema(ctx, schemaDB)
 	if err != nil {
-		t.Fatalf("read consolidated schema: %v", err)
+		require.FailNowf(t, "read consolidated schema: %v", "", err)
 	}
 	if diff := cmp.Diff(fromMigrations, fromSchema); diff != "" {
-		t.Fatalf("schema mismatch (-migration chain +schema.sql):\n%s", diff)
+		require.FailNowf(t, "schema mismatch (-migration chain +schema.sql):\n%s", "", diff)
 	}
 
 	migrationVersions, err := readMigrationVersions(ctx, migrationDB)
 	if err != nil {
-		t.Fatalf("read migration-chain Goose versions: %v", err)
+		require.FailNowf(t, "read migration-chain Goose versions: %v", "", err)
 	}
 	schemaVersions, err := readMigrationVersions(ctx, schemaDB)
 	if err != nil {
-		t.Fatalf("read bootstrap Goose versions: %v", err)
+		require.FailNowf(t, "read bootstrap Goose versions: %v", "", err)
 	}
 	if diff := cmp.Diff(migrationVersions, schemaVersions); diff != "" {
-		t.Fatalf("Goose versions differ (-migration chain +schema.sql), ignoring timestamps:\n%s", diff)
+		require.FailNowf(t, "Goose versions differ (-migration chain +schema.sql), ignoring timestamps:\n%s", "", diff)
 	}
 }
 
@@ -59,34 +61,34 @@ func TestSchemaBootstrapMarksMigrationsAndIsIdempotent(t *testing.T) {
 	db := openTestDatabase(t, "schema-bootstrap.db")
 	provider, err := newMigrationProvider(db)
 	if err != nil {
-		t.Fatalf("newMigrationProvider() error = %v", err)
+		require.FailNowf(t, "newMigrationProvider() error = %v", "", err)
 	}
 	if err := Migrate(ctx, db); err != nil {
-		t.Fatalf("initialize from schema.sql: %v", err)
+		require.FailNowf(t, "initialize from schema.sql: %v", "", err)
 	}
 
 	before, err := readMigrationVersions(ctx, db)
 	if err != nil {
-		t.Fatalf("read migration versions: %v", err)
+		require.FailNowf(t, "read migration versions: %v", "", err)
 	}
 	if want := len(provider.ListSources()) + 1; len(before) != want {
-		t.Fatalf("recorded %d Goose versions, want %d including baseline version", len(before), want)
+		require.FailNowf(t, "recorded %d Goose versions, want %d including baseline version", "", len(before), want)
 	}
 	for _, version := range before {
 		if !version.Applied {
-			t.Errorf("Goose version %d was not marked applied", version.ID)
+			assert.Failf(t, "Goose version %d was not marked applied", "", version.ID)
 		}
 	}
 
 	if err := Migrate(ctx, db); err != nil {
-		t.Fatalf("restart migration: %v", err)
+		require.FailNowf(t, "restart migration: %v", "", err)
 	}
 	after, err := readMigrationVersions(ctx, db)
 	if err != nil {
-		t.Fatalf("read migration versions after restart: %v", err)
+		require.FailNowf(t, "read migration versions after restart: %v", "", err)
 	}
 	if diff := cmp.Diff(before, after); diff != "" {
-		t.Fatalf("restart changed Goose migration state (-before +after):\n%s", diff)
+		require.FailNowf(t, "restart changed Goose migration state (-before +after):\n%s", "", diff)
 	}
 }
 
@@ -94,39 +96,39 @@ func TestSchemaComparatorIgnoresColumnDDLOrder(t *testing.T) {
 	ctx := context.Background()
 	altered := openTestDatabase(t, "altered-column.db")
 	if _, err := altered.ExecContext(ctx, `CREATE TABLE sample (id TEXT PRIMARY KEY, tail TEXT)`); err != nil {
-		t.Fatalf("create initial table: %v", err)
+		require.FailNowf(t, "create initial table: %v", "", err)
 	}
 	if _, err := altered.ExecContext(ctx, `ALTER TABLE sample ADD COLUMN middle TEXT CHECK (middle <> 'bad')`); err != nil {
-		t.Fatalf("add column: %v", err)
+		require.FailNowf(t, "add column: %v", "", err)
 	}
 	if _, err := altered.ExecContext(ctx, `CREATE INDEX sample_middle_idx ON sample (middle)`); err != nil {
-		t.Fatalf("create regular index on added column: %v", err)
+		require.FailNowf(t, "create regular index on added column: %v", "", err)
 	}
 	if _, err := altered.ExecContext(ctx, `CREATE UNIQUE INDEX sample_middle_unique_idx ON sample (middle)`); err != nil {
-		t.Fatalf("create unique index on added column: %v", err)
+		require.FailNowf(t, "create unique index on added column: %v", "", err)
 	}
 
 	declared := openTestDatabase(t, "declared-column.db")
 	if _, err := declared.ExecContext(ctx, `CREATE TABLE sample (id TEXT PRIMARY KEY, middle TEXT CHECK (middle <> 'bad'), tail TEXT)`); err != nil {
-		t.Fatalf("create table with inline column: %v", err)
+		require.FailNowf(t, "create table with inline column: %v", "", err)
 	}
 	if _, err := declared.ExecContext(ctx, `CREATE INDEX sample_middle_idx ON sample (middle)`); err != nil {
-		t.Fatalf("create regular index on inline column: %v", err)
+		require.FailNowf(t, "create regular index on inline column: %v", "", err)
 	}
 	if _, err := declared.ExecContext(ctx, `CREATE UNIQUE INDEX sample_middle_unique_idx ON sample (middle)`); err != nil {
-		t.Fatalf("create unique index on inline column: %v", err)
+		require.FailNowf(t, "create unique index on inline column: %v", "", err)
 	}
 
 	alteredSchema, err := readNormalizedSchema(ctx, altered)
 	if err != nil {
-		t.Fatalf("read altered schema: %v", err)
+		require.FailNowf(t, "read altered schema: %v", "", err)
 	}
 	declaredSchema, err := readNormalizedSchema(ctx, declared)
 	if err != nil {
-		t.Fatalf("read declared schema: %v", err)
+		require.FailNowf(t, "read declared schema: %v", "", err)
 	}
 	if diff := cmp.Diff(alteredSchema, declaredSchema); diff != "" {
-		t.Fatalf("equivalent schemas differ (-ALTER TABLE +inline column):\n%s", diff)
+		require.FailNowf(t, "equivalent schemas differ (-ALTER TABLE +inline column):\n%s", "", diff)
 	}
 }
 
@@ -134,23 +136,23 @@ func TestSchemaComparatorIgnoresAutoIndexNames(t *testing.T) {
 	ctx := context.Background()
 	first := openTestDatabase(t, "first-auto-index.db")
 	if _, err := first.ExecContext(ctx, `CREATE TABLE sample (a TEXT, b TEXT, UNIQUE (a), UNIQUE (b))`); err != nil {
-		t.Fatalf("create first table: %v", err)
+		require.FailNowf(t, "create first table: %v", "", err)
 	}
 	second := openTestDatabase(t, "second-auto-index.db")
 	if _, err := second.ExecContext(ctx, `CREATE TABLE sample (a TEXT, b TEXT, UNIQUE (b), UNIQUE (a))`); err != nil {
-		t.Fatalf("create second table: %v", err)
+		require.FailNowf(t, "create second table: %v", "", err)
 	}
 
 	firstSchema, err := readNormalizedSchema(ctx, first)
 	if err != nil {
-		t.Fatalf("read first schema: %v", err)
+		require.FailNowf(t, "read first schema: %v", "", err)
 	}
 	secondSchema, err := readNormalizedSchema(ctx, second)
 	if err != nil {
-		t.Fatalf("read second schema: %v", err)
+		require.FailNowf(t, "read second schema: %v", "", err)
 	}
 	if diff := cmp.Diff(firstSchema, secondSchema); diff != "" {
-		t.Fatalf("equivalent auto-index schemas differ (-first +second):\n%s", diff)
+		require.FailNowf(t, "equivalent auto-index schemas differ (-first +second):\n%s", "", diff)
 	}
 }
 
@@ -158,28 +160,28 @@ func TestSchemaComparatorDetectsDifferentChecks(t *testing.T) {
 	ctx := context.Background()
 	first := openTestDatabase(t, "first-check.db")
 	if _, err := first.ExecContext(ctx, `CREATE TABLE sample (value TEXT CHECK (value <> 'bad'))`); err != nil {
-		t.Fatalf("create first table: %v", err)
+		require.FailNowf(t, "create first table: %v", "", err)
 	}
 
 	second := openTestDatabase(t, "second-check.db")
 	if _, err := second.ExecContext(ctx, `CREATE TABLE sample (value TEXT CHECK (value <> 'worse'))`); err != nil {
-		t.Fatalf("create second table: %v", err)
+		require.FailNowf(t, "create second table: %v", "", err)
 	}
 
 	firstSchema, err := readNormalizedSchema(ctx, first)
 	if err != nil {
-		t.Fatalf("read first schema: %v", err)
+		require.FailNowf(t, "read first schema: %v", "", err)
 	}
 	secondSchema, err := readNormalizedSchema(ctx, second)
 	if err != nil {
-		t.Fatalf("read second schema: %v", err)
+		require.FailNowf(t, "read second schema: %v", "", err)
 	}
 	diff := cmp.Diff(firstSchema, secondSchema)
 	if diff == "" {
-		t.Fatal("schemas with different CHECK expressions compared equal")
+		require.FailNow(t, "schemas with different CHECK expressions compared equal")
 	}
 	if !strings.Contains(diff, "bad") || !strings.Contains(diff, "worse") {
-		t.Fatalf("CHECK mismatch diff is not clear:\n%s", diff)
+		require.FailNowf(t, "CHECK mismatch diff is not clear:\n%s", "", diff)
 	}
 }
 
@@ -187,11 +189,11 @@ func openTestDatabase(t *testing.T, name string) *sql.DB {
 	t.Helper()
 	db, err := Open(context.Background(), filepath.Join(t.TempDir(), name))
 	if err != nil {
-		t.Fatalf("Open() error = %v", err)
+		require.FailNowf(t, "Open() error = %v", "", err)
 	}
 	t.Cleanup(func() {
 		if err := db.Close(); err != nil {
-			t.Errorf("Close() error = %v", err)
+			assert.Failf(t, "Close() error = %v", "", err)
 		}
 	})
 	return db

@@ -224,13 +224,10 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.
 			return boardColumnTemplateData{Data: data, Column: column}
 		},
 		"tabKey": func(column domain.RetroColumn) string {
-			if column.Kind == domain.ColumnKudos {
-				return "kudos"
-			}
-			return string(column.ID)
+			return boardTabKey(column)
 		},
-		"isFirstBoardColumn": func(columns []domain.RetroColumn, id domain.ID) bool {
-			return len(columns) > 0 && columns[0].ID == id
+		"isSelectedBoardColumn": func(data boardPageData, column domain.RetroColumn) bool {
+			return data.SelectedTab == boardTabKey(column)
 		},
 		"boardCount": boardColumnCount,
 		"boardTotalCount": func(data boardPageData) int {

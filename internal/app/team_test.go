@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/fpawel/kudoretro/internal/domain"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type memberNameTestRepository struct {
@@ -75,28 +77,28 @@ func TestMemberDisplayNamesAreUniqueAcrossActiveRoster(t *testing.T) {
 	service := NewTeamService(repository)
 	first, err := service.AddMember(context.Background(), "team", " Иван Петров ", "ivan@example.com")
 	if err != nil {
-		t.Fatalf("add first member: %v", err)
+		require.FailNowf(t, "add first member: %v", "", err)
 	}
 	if _, err := service.AddMember(context.Background(), "team", "ИВАН Петров", "other@example.com"); !errors.Is(err, ErrDisplayNameTaken) {
-		t.Fatalf("add duplicate name error = %v, want ErrDisplayNameTaken", err)
+		require.FailNowf(t, "add duplicate name error = %v, want ErrDisplayNameTaken", "", err)
 	}
 	second, err := service.AddMember(context.Background(), "team", "Анна Смирнова", "anna@example.com")
 	if err != nil {
-		t.Fatalf("add second member: %v", err)
+		require.FailNowf(t, "add second member: %v", "", err)
 	}
 	if err := service.UpdateMemberName(context.Background(), "team", second.ID, " иВАн пЕтРоВ "); !errors.Is(err, ErrDisplayNameTaken) {
-		t.Fatalf("update duplicate name error = %v, want ErrDisplayNameTaken", err)
+		require.FailNowf(t, "update duplicate name error = %v, want ErrDisplayNameTaken", "", err)
 	}
 	archivedAt := time.Now().UTC()
 	repository.members = append(repository.members, Member{ID: "archived", TeamID: "team", DisplayName: "Иван Петров", Email: "", ArchivedAt: &archivedAt})
 	if err := service.RestoreMember(context.Background(), "team", "archived", "иван петров", "archived@example.com"); !errors.Is(err, ErrDisplayNameTaken) {
-		t.Fatalf("restore duplicate name error = %v, want ErrDisplayNameTaken", err)
+		require.FailNowf(t, "restore duplicate name error = %v, want ErrDisplayNameTaken", "", err)
 	}
 	if err := service.UpdateMemberName(context.Background(), "team", first.ID, " "); !errors.Is(err, ErrInvalidDisplayName) {
-		t.Fatalf("empty name update error = %v, want ErrInvalidDisplayName", err)
+		require.FailNowf(t, "empty name update error = %v, want ErrInvalidDisplayName", "", err)
 	}
 	if err := service.UpdateMemberName(context.Background(), "team", first.ID, strings.Repeat("a", 101)); !errors.Is(err, ErrInvalidDisplayName) {
-		t.Fatalf("long name update error = %v, want ErrInvalidDisplayName", err)
+		require.FailNowf(t, "long name update error = %v, want ErrInvalidDisplayName", "", err)
 	}
 }
 
@@ -192,32 +194,32 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if err := service.Shutdown(ctx); err != nil {
-			t.Errorf("shutdown login service: %v", err)
+			assert.Failf(t, "shutdown login service: %v", "", err)
 		}
 	})
 
 	started := time.Now()
 	if err := service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://retro.example.com", "en"); err != nil {
-		t.Fatalf("RequestEmailLogin: %v", err)
+		require.FailNowf(t, "RequestEmailLogin: %v", "", err)
 	}
 	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
-		t.Fatalf("RequestEmailLogin took %s, expected asynchronous enqueue", elapsed)
+		require.FailNowf(t, "RequestEmailLogin took %s, expected asynchronous enqueue", "", elapsed)
 	}
 	select {
 	case <-repository.lookupStarted:
 	case <-time.After(time.Second):
-		t.Fatal("email worker did not start processing the request")
+		require.FailNow(t, "email worker did not start processing the request")
 	}
 	select {
 	case <-mailer.calls:
-		t.Fatal("sender was called before the queued lookup completed")
+		require.FailNow(t, "sender was called before the queued lookup completed")
 	default:
 	}
 	releaseLookup()
 	select {
 	case <-mailer.calls:
 	case <-time.After(time.Second):
-		t.Fatal("queued request did not reach the sender")
+		require.FailNow(t, "queued request did not reach the sender")
 	}
 }
 
@@ -225,12 +227,12 @@ func TestFullLoginQueueDoesNotBlock(t *testing.T) {
 	repository := &loginTestRepository{team: Team{ID: "team-id"}, member: Member{ID: "member-id"}, lookupStarted: make(chan struct{}, 1), continueLookup: make(chan struct{})}
 	service := NewLoginService(repository, &loginTestMailer{calls: make(chan struct{}, 128)}, NewLoginRateLimiter())
 	if err := service.enqueue(context.Background(), loginRequest{}); err != nil {
-		t.Fatalf("fill queue with first request: %v", err)
+		require.FailNowf(t, "fill queue with first request: %v", "", err)
 	}
 	select {
 	case <-repository.lookupStarted:
 	case <-time.After(time.Second):
-		t.Fatal("email worker did not block on initial request")
+		require.FailNow(t, "email worker did not block on initial request")
 	}
 	service.queueMu.Lock()
 	for i := 0; i < cap(service.queue); i++ {
@@ -239,15 +241,15 @@ func TestFullLoginQueueDoesNotBlock(t *testing.T) {
 	service.queueMu.Unlock()
 	started := time.Now()
 	if err := service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://example.test", "en"); err != nil {
-		t.Fatalf("request email login with full queue: %v", err)
+		require.FailNowf(t, "request email login with full queue: %v", "", err)
 	}
 	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
-		t.Fatalf("request with full queue blocked for %s", elapsed)
+		require.FailNowf(t, "request with full queue blocked for %s", "", elapsed)
 	}
 	close(repository.continueLookup)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := service.Shutdown(ctx); err != nil {
-		t.Errorf("shutdown login service: %v", err)
+		assert.Failf(t, "shutdown login service: %v", "", err)
 	}
 }

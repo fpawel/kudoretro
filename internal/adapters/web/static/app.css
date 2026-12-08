@@ -472,7 +472,8 @@ input[readonly] {
 }
 
 .owned-item-actions,
-.owned-form-actions {
+.owned-form-actions,
+.compact-actions {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -485,16 +486,43 @@ input[readonly] {
 }
 
 .owned-item-actions form,
-.owned-edit form {
+.owned-entry-edit > .compact-actions form {
   margin: 0;
 }
 
-.owned-edit {
-  position: relative;
+.owned-item-row {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.owned-item--editing {
+  display: block;
+}
+
+.owned-entry-edit {
+  width: 100%;
   margin: 0;
 }
 
-.owned-edit > summary,
+.owned-entry-edit textarea,
+.owned-entry-edit select {
+  width: 100%;
+}
+
+.owned-entry-edit textarea {
+  min-height: 7rem;
+  white-space: pre-wrap;
+}
+
+.owned-entry-error {
+  display: block;
+  margin: -0.75rem 0 0.75rem;
+  color: var(--pico-del-color);
+}
+
 .owned-icon-button {
   display: grid;
   width: 2rem;
@@ -507,10 +535,9 @@ input[readonly] {
   background: transparent;
   color: var(--pico-muted-color);
   cursor: pointer;
-  list-style: none;
+  text-decoration: none;
 }
 
-.owned-edit > summary:hover,
 .owned-icon-button:hover {
   border-color: var(--pico-muted-border-color);
   background-color: var(--pico-muted-border-color);
@@ -520,45 +547,22 @@ input[readonly] {
   color: var(--pico-del-color);
 }
 
-.owned-edit > summary::-webkit-details-marker {
-  display: none;
-}
-
-.owned-edit > summary::marker {
-  content: "";
-}
-
-.owned-edit > summary::after {
-  display: none;
-}
-
-.owned-edit svg,
 .owned-icon-button svg {
   width: 1rem;
   height: 1rem;
   fill: currentColor;
 }
 
-.owned-edit[open] > form {
-  width: 100%;
-  margin-top: 0.5rem;
-}
-
-.owned-item:has(.owned-edit[open]) {
-  flex-direction: column;
-}
-
-.owned-item:has(.owned-edit[open]) .owned-item-actions {
-  width: 100%;
-}
-
-.owned-item:has(.owned-edit[open]) .owned-edit {
-  flex: 1;
-}
-
-.owned-edit textarea {
-  min-height: 7rem;
-  white-space: pre-wrap;
+.owned-form-actions button,
+.owned-form-actions a,
+.compact-actions button,
+.compact-actions a[role="button"] {
+  width: auto;
+  margin: 0;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  text-decoration: none;
 }
 
 .owned-empty {
@@ -1146,8 +1150,11 @@ button.nav-logout-link:hover {
 
 .owned-kudos-recipient {
   min-width: 0;
+  flex: 1;
   color: var(--pico-muted-color);
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
 }
 
 .owned-kudos-item .owned-item-actions {
