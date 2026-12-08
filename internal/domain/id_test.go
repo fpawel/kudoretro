@@ -13,9 +13,7 @@ func TestNewIDReturnsUniqueNonEmptyIDs(t *testing.T) {
 		if id == "" {
 			require.FailNow(t, "NewID() returned an empty ID")
 		}
-		if _, ok := seen[id]; ok {
-			require.FailNowf(t, "NewID() returned duplicate %q", "", id)
-		}
+		require.NotContains(t, seen, id)
 		seen[id] = struct{}{}
 	}
 }

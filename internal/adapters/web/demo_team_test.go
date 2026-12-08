@@ -3,7 +3,7 @@ package web_test
 import (
 	"context"
 	"database/sql"
-	"slices"
+	"fmt"
 	"testing"
 
 	"github.com/fpawel/kudoretro/internal/adapters/sqlite"
@@ -22,20 +22,15 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 		testCookieSecret,
 		app.NewUnlimitedCreationLimiter(),
 	)
-	result, err := app.NewDemoTeamService(h.teams, h.logins, retros).Create(
+	result, err := app.NewDemoTeamService(h.teams, h.logins, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
 		context.Background(), "Seeded Demo", 10, "http://example.test",
 	)
-	if err != nil {
-		require.FailNowf(t, "create seeded demo team: %v", "", err)
-	}
-	if len(result.Members) != 10 {
-		require.FailNowf(t, "demo member count = %d, want 10", "", len(result.Members))
-	}
+	require.NoError(t, err, "create seeded demo team")
+	require.Len(t, result.Members, 10)
 
-	rows, err := h.db.Query(`SELECT id, title, phase FROM retrospectives WHERE team_id=? ORDER BY title`, result.Team.ID)
-	if err != nil {
-		require.NoError(t, err)
-	}
+	rows, err := h.db.QueryContext(context.Background(), `SELECT id, title, phase FROM retrospectives WHERE team_id=? ORDER BY title`, result.Team.ID)
+	require.NoError(t, err)
+	defer rows.Close() //nolint:sqlclosecheck // Тест дочитывает строки, а defer закрывает их при любом завершении.
 	type retroState struct {
 		id    string
 		title string
@@ -44,67 +39,65 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 	var seeded []retroState
 	for rows.Next() {
 		var retro retroState
-		if err := rows.Scan(&retro.id, &retro.title, &retro.phase); err != nil {
-			require.NoError(t, err)
+		if operationErr := rows.Scan(&retro.id, &retro.title, &retro.phase); operationErr != nil {
+			require.NoError(t, operationErr)
 		}
 		seeded = append(seeded, retro)
 	}
-	if err := rows.Close(); err != nil {
-		require.NoError(t, err)
+	if operationErr := rows.Err(); operationErr != nil {
+		require.NoError(t, operationErr)
 	}
-	if len(seeded) != 3 || seeded[0].title != "Спринт 1" || seeded[1].title != "Спринт 2" || seeded[2].title != "Спринт 3" {
-		require.FailNowf(t, "seeded retrospectives = %+v", "", seeded)
-	}
-	if seeded[0].phase != string(domain.PhaseGrouping) || seeded[1].phase != string(domain.PhaseGrouping) || seeded[2].phase != string(domain.PhaseCollect) {
-		require.FailNowf(t, "seeded phases = %s, %s, %s", "", seeded[0].phase, seeded[1].phase, seeded[2].phase)
-	}
+	require.Len(t, seeded, 3)
+	assert.Equal(t, []string{"Спринт 1", "Спринт 2", "Спринт 3"}, []string{seeded[0].title, seeded[1].title, seeded[2].title})
+	assert.Equal(t, []string{string(domain.PhaseGrouping), string(domain.PhaseGrouping), string(domain.PhaseCollect)}, []string{seeded[0].phase, seeded[1].phase, seeded[2].phase})
 
 	for _, past := range seeded[:2] {
 		var regularColumns, totalKudos, recipientCount, maxRecipientKudos int
-		if err := h.db.QueryRow(`SELECT count(*) FROM retro_columns WHERE retro_id=? AND kind='regular'`, past.id).Scan(&regularColumns); err != nil {
-			require.NoError(t, err)
+		if shadowErr70 := h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM retro_columns WHERE retro_id=? AND kind='regular'`, past.id).Scan(&regularColumns); shadowErr70 != nil {
+			require.NoError(t, shadowErr70)
 		}
-		if regularColumns != 2 {
-			require.FailNowf(t, "%s regular column count = %d", "", past.title, regularColumns)
+		assert.Equal(t, 2, regularColumns, "%s regular column count", past.title)
+		if shadowErr76 := h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM kudos WHERE retro_id=?`, past.id).Scan(&totalKudos); shadowErr76 != nil {
+			require.NoError(t, shadowErr76)
 		}
-		if err := h.db.QueryRow(`SELECT count(*) FROM kudos WHERE retro_id=?`, past.id).Scan(&totalKudos); err != nil {
-			require.NoError(t, err)
+		if shadowErr79 := h.db.QueryRowContext(context.Background(), `SELECT count(DISTINCT recipient_member_id), max(recipient_count) FROM (SELECT recipient_member_id,count(*) AS recipient_count FROM kudos WHERE retro_id=? GROUP BY recipient_member_id)`, past.id).Scan(&recipientCount, &maxRecipientKudos); shadowErr79 != nil {
+			require.NoError(t, shadowErr79)
 		}
-		if err := h.db.QueryRow(`SELECT count(DISTINCT recipient_member_id), max(recipient_count) FROM (SELECT recipient_member_id,count(*) AS recipient_count FROM kudos WHERE retro_id=? GROUP BY recipient_member_id)`, past.id).Scan(&recipientCount, &maxRecipientKudos); err != nil {
-			require.NoError(t, err)
-		}
-		if totalKudos < 6 || totalKudos > 10 || recipientCount < 4 || recipientCount > 6 || maxRecipientKudos != 3 {
-			require.FailNowf(t, "%s kudos total=%d recipients=%d max-recipient=%d", "", past.title, totalKudos, recipientCount, maxRecipientKudos)
-		}
+		assert.GreaterOrEqual(t, totalKudos, 6, "%s total kudos", past.title)
+		assert.LessOrEqual(t, totalKudos, 10, "%s total kudos", past.title)
+		assert.GreaterOrEqual(t, recipientCount, 4, "%s recipients", past.title)
+		assert.LessOrEqual(t, recipientCount, 6, "%s recipients", past.title)
+		assert.Equal(t, 3, maxRecipientKudos, "%s maximum kudos for one recipient", past.title)
 		var taggedEntries, quotas, pairs int
-		if err := h.db.QueryRow(`SELECT (SELECT count(*) FROM cards WHERE retro_id=? AND owner_tag IS NOT NULL)+(SELECT count(*) FROM kudos WHERE retro_id=? AND owner_tag IS NOT NULL)`, past.id, past.id).Scan(&taggedEntries); err != nil {
-			require.NoError(t, err)
+		if shadowErr82 := h.db.QueryRowContext(context.Background(), `SELECT (SELECT count(*) FROM cards WHERE retro_id=? AND owner_tag IS NOT NULL)+(SELECT count(*) FROM kudos WHERE retro_id=? AND owner_tag IS NOT NULL)`, past.id, past.id).Scan(&taggedEntries); shadowErr82 != nil {
+			require.NoError(t, shadowErr82)
 		}
-		if err := h.db.QueryRow(`SELECT count(*) FROM entry_quota WHERE retro_id=?`, past.id).Scan(&quotas); err != nil {
-			require.NoError(t, err)
+		if shadowErr85 := h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM entry_quota WHERE retro_id=?`, past.id).Scan(&quotas); shadowErr85 != nil {
+			require.NoError(t, shadowErr85)
 		}
-		if err := h.db.QueryRow(`SELECT count(*) FROM kudos_pair WHERE retro_id=?`, past.id).Scan(&pairs); err != nil {
-			require.NoError(t, err)
+		if shadowErr88 := h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM kudos_pair WHERE retro_id=?`, past.id).Scan(&pairs); shadowErr88 != nil {
+			require.NoError(t, shadowErr88)
 		}
-		if taggedEntries != 0 || quotas != 0 || pairs != 0 {
-			require.FailNowf(t, "%s reveal cleanup: owner tags=%d quotas=%d pairs=%d", "", past.title, taggedEntries, quotas, pairs)
-		}
-		columnRows, queryErr := h.db.Query(`SELECT rc.id, count(c.id) FROM retro_columns rc LEFT JOIN cards c ON c.retro_id=rc.retro_id AND c.column_id=rc.id WHERE rc.retro_id=? AND rc.kind='regular' GROUP BY rc.id`, past.id)
-		if queryErr != nil {
-			require.NoError(t, queryErr)
-		}
+		assert.Zero(t, taggedEntries, "%s reveal cleanup owner tags", past.title)
+		assert.Zero(t, quotas, "%s reveal cleanup quotas", past.title)
+		assert.Zero(t, pairs, "%s reveal cleanup pairs", past.title)
+		columnRows, queryErr := h.db.QueryContext(context.Background(), `SELECT rc.id, count(c.id) FROM retro_columns rc LEFT JOIN cards c ON c.retro_id=rc.retro_id AND c.column_id=rc.id WHERE rc.retro_id=? AND rc.kind='regular' GROUP BY rc.id`, past.id)
+		require.NoError(t, queryErr)
 		for columnRows.Next() {
 			var columnID string
 			var cardCount int
-			if err := columnRows.Scan(&columnID, &cardCount); err != nil {
-				require.NoError(t, err)
+			if shadowErr101 := columnRows.Scan(&columnID, &cardCount); shadowErr101 != nil {
+				require.NoError(t, shadowErr101)
 			}
-			if cardCount < 5 || cardCount > 12 {
-				assert.Failf(t, "%s column %s card count = %d", "", past.title, columnID, cardCount)
-			}
+			assert.GreaterOrEqual(t, cardCount, 5, "%s column %s card count", past.title, columnID)
+			assert.LessOrEqual(t, cardCount, 12, "%s column %s card count", past.title, columnID)
 		}
-		if err := columnRows.Close(); err != nil {
-			require.NoError(t, err)
+		if shadowErr108 := columnRows.Err(); shadowErr108 != nil {
+			require.NoError(t, shadowErr108)
+		}
+		//nolint:sqlclosecheck // Результат закрывается сразу после чтения, до следующей итерации.
+		if closeErr := columnRows.Close(); closeErr != nil {
+			require.NoError(t, closeErr)
 		}
 	}
 
@@ -112,9 +105,8 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 	if err != nil {
 		require.NoError(t, err)
 	}
-	if progress.Contributors != 6 || progress.Participants != 10 {
-		require.FailNowf(t, "current collection progress = %+v, want 6 of 10", "", progress)
-	}
+	assert.Equal(t, 6, progress.Contributors)
+	assert.Equal(t, 10, progress.Participants)
 	board, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[2].id))
 	if err != nil {
 		require.NoError(t, err)
@@ -143,38 +135,41 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 			fullCardQuota = fullCardQuota || usage[columnID] == app.MaxCardsPerMemberPerColumn
 		}
 	}
-	if !fullKudosQuota || !fullCardQuota {
-		require.FailNowf(t, "current quota examples: full kudos=%t full cards=%t", "", fullKudosQuota, fullCardQuota)
-	}
+	assert.True(t, fullKudosQuota, "seeded retro should show an exhausted kudos quota")
+	assert.True(t, fullCardQuota, "seeded retro should show an exhausted card quota")
 	var activeEntryKeys int
-	if err := h.db.QueryRow(`SELECT count(DISTINCT owner_key) FROM entry_quota WHERE retro_id=? AND used > 0`, seeded[2].id).Scan(&activeEntryKeys); err != nil {
-		require.NoError(t, err)
-	}
-	if activeEntryKeys != 6 {
-		require.FailNowf(t, "current nonempty quota owner keys = %d, want 6", "", activeEntryKeys)
-	}
+	queryErr := h.db.QueryRowContext(context.Background(), `SELECT count(DISTINCT owner_key) FROM entry_quota WHERE retro_id=? AND used > 0`, seeded[2].id).Scan(&activeEntryKeys)
+	require.NoError(t, queryErr)
+	assert.Equal(t, 6, activeEntryKeys)
 
-	secondResult, err := app.NewDemoTeamService(h.teams, h.logins, retros).Create(
+	secondResult, err := app.NewDemoTeamService(h.teams, h.logins, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
 		context.Background(), "Seeded Demo 2", 10, "http://example.test",
 	)
-	if err != nil {
-		require.FailNowf(t, "create second seeded demo team: %v", "", err)
-	}
+	require.NoError(t, err, "create second seeded demo team")
 	for _, title := range []string{"Спринт 1", "Спринт 2"} {
 		firstID, secondID := retroIDByTitle(t, h.db, result.Team.ID, title), retroIDByTitle(t, h.db, secondResult.Team.ID, title)
-		if firstCards, secondCards := cardBodiesByPosition(t, h.db, firstID), cardBodiesByPosition(t, h.db, secondID); !slices.Equal(firstCards, secondCards) {
-			assert.Failf(t, "%s card order differs between seeded teams: %v vs %v", "", title, firstCards, secondCards)
+		assert.Equal(t, cardBodiesByPosition(t, h.db, firstID), cardBodiesByPosition(t, h.db, secondID), "%s card order", title)
+		assert.Equal(t, kudosByPosition(t, h.db, firstID), kudosByPosition(t, h.db, secondID), "%s kudos order", title)
+	}
+	for index := 1; index <= 10; index++ {
+		email := fmt.Sprintf("member%02d@kudoretro.test", index)
+		var first, second []byte
+		err := h.db.QueryRowContext(context.Background(), `SELECT a.image FROM member_avatars a JOIN team_members m ON m.team_id=a.team_id AND m.id=a.member_id WHERE a.team_id=? AND m.email=?`, result.Team.ID, email).Scan(&first)
+		if index%5 == 0 {
+			require.ErrorIs(t, err, sql.ErrNoRows, "demo member %d should use initials", index)
+			continue
 		}
-		if firstKudos, secondKudos := kudosByPosition(t, h.db, firstID), kudosByPosition(t, h.db, secondID); !slices.Equal(firstKudos, secondKudos) {
-			assert.Failf(t, "%s kudos order differs between seeded teams: %v vs %v", "", title, firstKudos, secondKudos)
-		}
+		require.NoError(t, err, "load first seeded avatar")
+		secondErr := h.db.QueryRowContext(context.Background(), `SELECT a.image FROM member_avatars a JOIN team_members m ON m.team_id=a.team_id AND m.id=a.member_id WHERE a.team_id=? AND m.email=?`, secondResult.Team.ID, email).Scan(&second)
+		require.NoError(t, secondErr, "load second seeded avatar")
+		assert.Equal(t, first, second, "seeded avatar for %s should be deterministic", email)
 	}
 }
 
 func retroIDByTitle(t *testing.T, db *sql.DB, teamID domain.ID, title string) domain.ID {
 	t.Helper()
 	var id domain.ID
-	if err := db.QueryRow(`SELECT id FROM retrospectives WHERE team_id=? AND title=?`, teamID, title).Scan(&id); err != nil {
+	if err := db.QueryRowContext(context.Background(), `SELECT id FROM retrospectives WHERE team_id=? AND title=?`, teamID, title).Scan(&id); err != nil {
 		require.NoError(t, err)
 	}
 	return id
@@ -182,10 +177,11 @@ func retroIDByTitle(t *testing.T, db *sql.DB, teamID domain.ID, title string) do
 
 func cardBodiesByPosition(t *testing.T, db *sql.DB, retroID domain.ID) []string {
 	t.Helper()
-	rows, err := db.Query(`SELECT body FROM cards WHERE retro_id=? ORDER BY position`, retroID)
+	rows, err := db.QueryContext(context.Background(), `SELECT body FROM cards WHERE retro_id=? ORDER BY position`, retroID)
 	if err != nil {
 		require.NoError(t, err)
 	}
+	defer func() { _ = rows.Close() }()
 	var values []string
 	for rows.Next() {
 		var value string
@@ -195,9 +191,6 @@ func cardBodiesByPosition(t *testing.T, db *sql.DB, retroID domain.ID) []string 
 		values = append(values, value)
 	}
 	if err := rows.Err(); err != nil {
-		require.NoError(t, err)
-	}
-	if err := rows.Close(); err != nil {
 		require.NoError(t, err)
 	}
 	return values
@@ -205,10 +198,11 @@ func cardBodiesByPosition(t *testing.T, db *sql.DB, retroID domain.ID) []string 
 
 func kudosByPosition(t *testing.T, db *sql.DB, retroID domain.ID) []string {
 	t.Helper()
-	rows, err := db.Query(`SELECT m.display_name||'|'||k.message FROM kudos k JOIN team_members m ON m.id=k.recipient_member_id WHERE k.retro_id=? ORDER BY k.position`, retroID)
+	rows, err := db.QueryContext(context.Background(), `SELECT m.display_name||'|'||k.message FROM kudos k JOIN team_members m ON m.id=k.recipient_member_id WHERE k.retro_id=? ORDER BY k.position`, retroID)
 	if err != nil {
 		require.NoError(t, err)
 	}
+	defer func() { _ = rows.Close() }()
 	var values []string
 	for rows.Next() {
 		var value string
@@ -218,9 +212,6 @@ func kudosByPosition(t *testing.T, db *sql.DB, retroID domain.ID) []string {
 		values = append(values, value)
 	}
 	if err := rows.Err(); err != nil {
-		require.NoError(t, err)
-	}
-	if err := rows.Close(); err != nil {
 		require.NoError(t, err)
 	}
 	return values

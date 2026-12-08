@@ -18,7 +18,7 @@ type profileTestRepository struct {
 	mu       sync.Mutex
 	team     Team
 	members  map[domain.ID]Member
-	requests map[domain.ID]EmailChangeRequest
+	requests map[domain.ID]*EmailChangeRequest
 	tokens   map[string]profileTestLoginToken
 }
 
@@ -63,13 +63,13 @@ func (m *profileTestMailer) SendEmailChangedNotification(_ context.Context, reci
 	return nil
 }
 
-func newProfileTestServices(t *testing.T) (*profileTestRepository, *LoginService, *ProfileService, *profileTestMailer, Member) {
+func newProfileTestServices(t *testing.T) (*profileTestRepository, *LoginService, ProfileService, *profileTestMailer, Member) {
 	t.Helper()
 	member := Member{ID: "member-id", TeamID: "team-id", DisplayName: "Анна Смирнова", Email: "anna@example.com"}
 	repository := &profileTestRepository{
 		team:     Team{ID: member.TeamID, Name: "Example Team"},
 		members:  map[domain.ID]Member{member.ID: member},
-		requests: make(map[domain.ID]EmailChangeRequest),
+		requests: make(map[domain.ID]*EmailChangeRequest),
 		tokens:   make(map[string]profileTestLoginToken),
 	}
 	mailer := &profileTestMailer{calls: make(chan profileTestMail, 32)}
@@ -79,9 +79,7 @@ func newProfileTestServices(t *testing.T) (*profileTestRepository, *LoginService
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if err := logins.Shutdown(ctx); err != nil {
-			assert.Failf(t, "shutdown profile test email worker: %v", "", err)
-		}
+		assert.NoError(t, logins.Shutdown(ctx), "shutdown profile test email worker")
 	})
 	return repository, logins, profiles, mailer, member
 }
@@ -109,6 +107,7 @@ func (r *profileTestRepository) MemberEmailExists(_ context.Context, teamID doma
 	return false, nil
 }
 
+//nolint:gocritic // Сохраняет сигнатуру тестовой реализации ProfileRepository.
 func (r *profileTestRepository) CreateMember(_ context.Context, member Member) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -194,6 +193,7 @@ func (r *profileTestRepository) FindTeamByName(_ context.Context, name string) (
 	return r.team, nil
 }
 
+//nolint:gocritic // Сохраняет сигнатуру тестовой реализации ProfileRepository.
 func (r *profileTestRepository) CreateEmailChangeRequest(_ context.Context, request EmailChangeRequest) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -206,7 +206,7 @@ func (r *profileTestRepository) CreateEmailChangeRequest(_ context.Context, requ
 	if !ok || member.TeamID != request.TeamID || member.ArchivedAt != nil {
 		return ErrNotFound
 	}
-	r.requests[request.MemberID] = request
+	r.requests[request.MemberID] = &request
 	return nil
 }
 
@@ -218,7 +218,7 @@ func (r *profileTestRepository) PendingEmailChange(_ context.Context, teamID, me
 	if !ok || request.TeamID != teamID || !request.ExpiresAt.After(now) || member.ArchivedAt != nil {
 		return EmailChangeRequest{}, ErrNotFound
 	}
-	return request, nil
+	return *request, nil
 }
 
 func (r *profileTestRepository) EmailChangeByToken(_ context.Context, hash string, now time.Time) (EmailChangeRequest, error) {
@@ -226,7 +226,7 @@ func (r *profileTestRepository) EmailChangeByToken(_ context.Context, hash strin
 	defer r.mu.Unlock()
 	for _, request := range r.requests {
 		if request.TokenHash == hash && request.ExpiresAt.After(now) && r.members[request.MemberID].ArchivedAt == nil {
-			return request, nil
+			return *request, nil
 		}
 	}
 	return EmailChangeRequest{}, ErrNotFound
@@ -235,14 +235,14 @@ func (r *profileTestRepository) EmailChangeByToken(_ context.Context, hash strin
 func (r *profileTestRepository) ConfirmEmailChange(_ context.Context, hash string, now time.Time) (EmailChangeResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var request EmailChangeRequest
+	var request *EmailChangeRequest
 	for _, candidate := range r.requests {
 		if candidate.TokenHash == hash && candidate.ExpiresAt.After(now) {
 			request = candidate
 			break
 		}
 	}
-	if request.ID == "" {
+	if request == nil {
 		return EmailChangeResult{}, ErrNotFound
 	}
 	member, ok := r.members[request.MemberID]
@@ -278,68 +278,48 @@ func (r *profileTestRepository) CancelEmailChange(_ context.Context, teamID, mem
 func TestProfileEmailChangeRequestValidationAndReplacement(t *testing.T) {
 	repository, _, profiles, mailer, member := newProfileTestServices(t)
 	ctx := context.Background()
-	if err := profiles.RequestEmailChange(ctx, member.TeamID, member.ID, " NEW@EXAMPLE.COM ", "https://retro.example.com"); err != nil {
-		require.FailNowf(t, "request email change: %v", "", err)
-	}
+	require.NoError(t, profiles.RequestEmailChange(ctx, member.TeamID, member.ID, " NEW@EXAMPLE.COM ", "https://retro.example.com"), "request email change")
 	firstMail := <-mailer.calls
-	if firstMail.kind != "confirmation" || firstMail.recipient != "new@example.com" || !strings.HasPrefix(firstMail.link, "https://retro.example.com/profile/email/confirm/") {
-		require.FailNowf(t, "confirmation email = %+v", "", firstMail)
-	}
+	assert.Equal(t, "confirmation", firstMail.kind)
+	assert.Equal(t, "new@example.com", firstMail.recipient)
+	assert.True(t, strings.HasPrefix(firstMail.link, "https://retro.example.com/profile/email/confirm/"))
 	firstToken := strings.TrimPrefix(firstMail.link, "https://retro.example.com/profile/email/confirm/")
 	firstRequest, err := profiles.EmailChangeByToken(ctx, firstToken)
-	if err != nil || firstRequest.NewEmail != "new@example.com" || firstRequest.TokenHash == firstToken || firstRequest.ExpiresAt.Sub(firstRequest.CreatedAt) != EmailChangeRequestLifetime {
-		require.FailNowf(t, "stored email change request = %+v, err=%v", "", firstRequest, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "new@example.com", firstRequest.NewEmail)
+	assert.NotEqual(t, firstToken, firstRequest.TokenHash)
+	assert.Equal(t, EmailChangeRequestLifetime, firstRequest.ExpiresAt.Sub(firstRequest.CreatedAt))
 	other, err := NewTeamService(repository).AddMember(ctx, member.TeamID, "Иван Петров", "taken@example.com")
-	if err != nil {
-		require.FailNowf(t, "add another member: %v", "", err)
-	}
-	if err := profiles.RequestEmailChange(ctx, member.TeamID, other.ID, "anna@example.com", "https://retro.example.com"); !errors.Is(err, ErrDuplicateEmail) {
-		require.FailNowf(t, "occupied email error = %v, want ErrDuplicateEmail", "", err)
-	}
+	require.NoError(t, err, "add another member")
+	requestErr := profiles.RequestEmailChange(ctx, member.TeamID, other.ID, "anna@example.com", "https://retro.example.com")
+	require.ErrorIs(t, requestErr, ErrDuplicateEmail)
 	_, _, invalidProfile, invalidMailer, invalidMember := newProfileTestServices(t)
-	if err := invalidProfile.RequestEmailChange(ctx, invalidMember.TeamID, invalidMember.ID, "bad-address", "https://retro.example.com"); !errors.Is(err, ErrInvalidEmail) {
-		require.FailNowf(t, "invalid email error = %v, want ErrInvalidEmail", "", err)
-	}
-	if err := invalidProfile.RequestEmailChange(ctx, invalidMember.TeamID, invalidMember.ID, "valid@example.com", "https://retro.example.com"); err != nil {
-		require.FailNowf(t, "valid request immediately after invalid address: %v", "", err)
-	}
-	if sent := <-invalidMailer.calls; sent.recipient != "valid@example.com" {
-		require.FailNowf(t, "email after invalid request was queued for %q", "", sent.recipient)
-	}
+	require.ErrorIs(t, invalidProfile.RequestEmailChange(ctx, invalidMember.TeamID, invalidMember.ID, "bad-address", "https://retro.example.com"), ErrInvalidEmail)
+	require.NoError(t, invalidProfile.RequestEmailChange(ctx, invalidMember.TeamID, invalidMember.ID, "valid@example.com", "https://retro.example.com"), "valid request immediately after invalid address")
+	sent := <-invalidMailer.calls
+	assert.Equal(t, "valid@example.com", sent.recipient)
 	unchangedRepo, _, unchangedProfile, _, unchangedMember := newProfileTestServices(t)
-	if err := unchangedProfile.RequestEmailChange(ctx, unchangedMember.TeamID, unchangedMember.ID, unchangedMember.Email, "https://retro.example.com"); !errors.Is(err, ErrEmailUnchanged) {
-		require.FailNowf(t, "unchanged email error = %v, want ErrEmailUnchanged", "", err)
-	}
-	if _, err := unchangedRepo.FindActiveMember(ctx, unchangedMember.TeamID, unchangedMember.ID); err != nil {
-		require.FailNowf(t, "unchanged email request affected the member: %v", "", err)
-	}
+	require.ErrorIs(t, unchangedProfile.RequestEmailChange(ctx, unchangedMember.TeamID, unchangedMember.ID, unchangedMember.Email, "https://retro.example.com"), ErrEmailUnchanged)
+	_, err = unchangedRepo.FindActiveMember(ctx, unchangedMember.TeamID, unchangedMember.ID)
+	require.NoError(t, err, "unchanged email request leaves member intact")
 	limiter := NewEmailChangeRateLimiter()
 	base := time.Now()
 	for index := 0; index < 5; index++ {
-		if !limiter.Allow("member", base.Add(time.Duration(index)*61*time.Second)) {
-			require.FailNowf(t, "rate limiter rejected request %d of 5", "", index+1)
-		}
+		assert.True(t, limiter.Allow("member", base.Add(time.Duration(index)*61*time.Second)), "rate limiter should allow request %d of 5", index+1)
 	}
 	if limiter.Allow("member", base.Add(5*61*time.Second)) {
 		require.FailNow(t, "rate limiter allowed a sixth request within one hour")
 	}
 	// Повторный запрос с тем же участником после паузы заменяет предыдущую ссылку.
 	profiles.limiter.attempts[member.ID] = []time.Time{time.Now().Add(-61 * time.Second)}
-	if err := profiles.RequestEmailChange(ctx, member.TeamID, member.ID, "second@example.com", "https://retro.example.com"); err != nil {
-		require.FailNowf(t, "replace pending email change: %v", "", err)
-	}
+	require.NoError(t, profiles.RequestEmailChange(ctx, member.TeamID, member.ID, "second@example.com", "https://retro.example.com"), "replace pending email change")
 	secondMail := <-mailer.calls
 	secondToken := strings.TrimPrefix(secondMail.link, "https://retro.example.com/profile/email/confirm/")
-	if _, err := profiles.EmailChangeByToken(ctx, firstToken); !errors.Is(err, ErrNotFound) {
-		require.FailNowf(t, "previous token error = %v, want ErrNotFound", "", err)
-	}
-	if _, err := profiles.EmailChangeByToken(ctx, secondToken); err != nil {
-		require.FailNowf(t, "replacement token lookup: %v", "", err)
-	}
-	if len(repository.requests) != 1 {
-		require.FailNowf(t, "pending requests = %d, want one", "", len(repository.requests))
-	}
+	_, err = profiles.EmailChangeByToken(ctx, firstToken)
+	require.ErrorIs(t, err, ErrNotFound)
+	_, err = profiles.EmailChangeByToken(ctx, secondToken)
+	require.NoError(t, err, "replacement token lookup")
+	require.Len(t, repository.requests, 1)
 }
 
 func TestUpdateProfileValidatesFieldsBeforeSavingAndUpdatesBoth(t *testing.T) {
@@ -383,62 +363,45 @@ func TestUpdateProfileValidatesFieldsBeforeSavingAndUpdatesBoth(t *testing.T) {
 func TestProfileEmailChangeSucceedsWhenNotificationQueueIsUnavailable(t *testing.T) {
 	repository, _, profiles, mailer, member := newProfileTestServices(t)
 	ctx := context.Background()
-	if err := profiles.RequestEmailChange(ctx, member.TeamID, member.ID, "new@example.com", "https://retro.example.com"); err != nil {
-		require.FailNowf(t, "request email change: %v", "", err)
-	}
+	require.NoError(t, profiles.RequestEmailChange(ctx, member.TeamID, member.ID, "new@example.com", "https://retro.example.com"), "request email change")
 	confirmation := <-mailer.calls
 	token := strings.TrimPrefix(confirmation.link, "https://retro.example.com/profile/email/confirm/")
 	profiles.emails = unavailableProfileEmailQueue{}
 	result, err := profiles.ConfirmEmailChange(ctx, token)
-	if err != nil {
-		require.FailNowf(t, "confirm email change with unavailable notification queue: %v", "", err)
-	}
-	if result.Member.Email != "new@example.com" {
-		require.FailNowf(t, "confirmed member email = %q, want new@example.com", "", result.Member.Email)
-	}
+	require.NoError(t, err, "confirm email change with unavailable notification queue")
+	assert.Equal(t, "new@example.com", result.Member.Email)
 	updated, err := repository.FindActiveMember(ctx, member.TeamID, member.ID)
-	if err != nil || updated.Email != "new@example.com" {
-		require.FailNowf(t, "stored member email = %q, err=%v", "", updated.Email, err)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, "new@example.com", updated.Email)
 }
 
 func TestProfileEmailChangeConfirmationAndLoginTokenInvalidation(t *testing.T) {
 	repository, logins, profiles, mailer, member := newProfileTestServices(t)
 	ctx := context.Background()
 	oldLink, err := logins.CreateManualLoginLink(ctx, member.TeamID, member.ID, "https://retro.example.com")
-	if err != nil {
-		require.FailNowf(t, "create old login link: %v", "", err)
-	}
+	require.NoError(t, err, "create old login link")
 	oldToken := strings.TrimPrefix(oldLink, "https://retro.example.com/login/consume/")
-	if err := profiles.RequestEmailChange(ctx, member.TeamID, member.ID, "new@example.com", "https://retro.example.com"); err != nil {
-		require.FailNowf(t, "request email change: %v", "", err)
-	}
+	require.NoError(t, profiles.RequestEmailChange(ctx, member.TeamID, member.ID, "new@example.com", "https://retro.example.com"), "request email change")
 	confirmationMail := <-mailer.calls
 	confirmationToken := strings.TrimPrefix(confirmationMail.link, "https://retro.example.com/profile/email/confirm/")
-	if _, err := profiles.ConfirmEmailChange(ctx, confirmationToken); err != nil {
-		require.FailNowf(t, "confirm email change: %v", "", err)
-	}
+	_, err = profiles.ConfirmEmailChange(ctx, confirmationToken)
+	require.NoError(t, err, "confirm email change")
 	notification := <-mailer.calls
-	if notification.kind != "notification" || notification.recipient != member.Email || notification.newEmail != "new@example.com" {
-		require.FailNowf(t, "old address notification = %+v", "", notification)
-	}
-	if _, err := logins.ConsumeLoginToken(ctx, oldToken); !errors.Is(err, ErrNotFound) {
-		require.FailNowf(t, "old login link error = %v, want ErrNotFound", "", err)
-	}
-	if _, err := profiles.ConfirmEmailChange(ctx, confirmationToken); !errors.Is(err, ErrNotFound) {
-		require.FailNowf(t, "reused confirmation token error = %v, want ErrNotFound", "", err)
-	}
-	if err := logins.RequestEmailLogin(ctx, "Example Team", "new@example.com", "192.0.2.1", "https://retro.example.com", "ru"); err != nil {
-		require.FailNowf(t, "request login at new email: %v", "", err)
-	}
+	assert.Equal(t, "notification", notification.kind)
+	assert.Equal(t, member.Email, notification.recipient)
+	assert.Equal(t, "new@example.com", notification.newEmail)
+	_, err = logins.ConsumeLoginToken(ctx, oldToken)
+	require.ErrorIs(t, err, ErrNotFound)
+	_, err = profiles.ConfirmEmailChange(ctx, confirmationToken)
+	require.ErrorIs(t, err, ErrNotFound)
+	require.NoError(t, logins.RequestEmailLogin(ctx, "Example Team", "new@example.com", "192.0.2.1", "https://retro.example.com", "ru"), "request login at new email")
 	newLogin := <-mailer.calls
-	if newLogin.kind != "login" || newLogin.recipient != "new@example.com" {
-		require.FailNowf(t, "new address login email = %+v", "", newLogin)
-	}
+	assert.Equal(t, "login", newLogin.kind)
+	assert.Equal(t, "new@example.com", newLogin.recipient)
 	newToken := strings.TrimPrefix(newLogin.link, "https://retro.example.com/login/consume/")
-	if authenticated, err := logins.ConsumeLoginToken(ctx, newToken); err != nil || authenticated.Email != "new@example.com" {
-		require.FailNowf(t, "login with new email = %+v, err=%v", "", authenticated, err)
-	}
+	authenticated, err := logins.ConsumeLoginToken(ctx, newToken)
+	require.NoError(t, err)
+	assert.Equal(t, "new@example.com", authenticated.Email)
 	if _, ok := repository.requests[member.ID]; ok {
 		require.FailNow(t, "confirmed request remains stored")
 	}
@@ -447,38 +410,32 @@ func TestProfileEmailChangeConfirmationAndLoginTokenInvalidation(t *testing.T) {
 func TestProfileEmailChangeRejectsExpiredTakenAndArchivedRequests(t *testing.T) {
 	for _, test := range []struct {
 		name string
-		act  func(*testing.T, *profileTestRepository, *ProfileService, Member, string)
+		act  func(*testing.T, *profileTestRepository, ProfileService, Member, string)
 		want error
 	}{
-		{name: "expired", want: ErrNotFound, act: func(t *testing.T, repository *profileTestRepository, profiles *ProfileService, member Member, token string) {
+		{name: "expired", want: ErrNotFound, act: func(_ *testing.T, repository *profileTestRepository, _ ProfileService, member Member, _ string) {
 			repository.mu.Lock()
 			request := repository.requests[member.ID]
 			request.ExpiresAt = time.Now().Add(-time.Minute)
-			repository.requests[member.ID] = request
 			repository.mu.Unlock()
 		}},
-		{name: "taken after request", want: ErrDuplicateEmail, act: func(t *testing.T, repository *profileTestRepository, profiles *ProfileService, member Member, _ string) {
+		{name: "taken after request", want: ErrDuplicateEmail, act: func(_ *testing.T, repository *profileTestRepository, _ ProfileService, member Member, _ string) {
 			repository.mu.Lock()
 			repository.members["other-member"] = Member{ID: "other-member", TeamID: member.TeamID, DisplayName: "Иван Петров", Email: "new@example.com"}
 			repository.mu.Unlock()
 		}},
-		{name: "archived", want: ErrNotFound, act: func(t *testing.T, repository *profileTestRepository, _ *ProfileService, member Member, _ string) {
-			if err := repository.ArchiveMember(context.Background(), member.TeamID, member.ID, time.Now()); err != nil {
-				require.FailNowf(t, "archive member: %v", "", err)
-			}
+		{name: "archived", want: ErrNotFound, act: func(t *testing.T, repository *profileTestRepository, _ ProfileService, member Member, _ string) {
+			require.NoError(t, repository.ArchiveMember(context.Background(), member.TeamID, member.ID, time.Now()), "archive member")
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			repository, _, profiles, mailer, member := newProfileTestServices(t)
-			if err := profiles.RequestEmailChange(context.Background(), member.TeamID, member.ID, "new@example.com", "https://retro.example.com"); err != nil {
-				require.FailNowf(t, "request email change: %v", "", err)
-			}
+			require.NoError(t, profiles.RequestEmailChange(context.Background(), member.TeamID, member.ID, "new@example.com", "https://retro.example.com"), "request email change")
 			mail := <-mailer.calls
 			token := strings.TrimPrefix(mail.link, "https://retro.example.com/profile/email/confirm/")
 			test.act(t, repository, profiles, member, token)
-			if _, err := profiles.ConfirmEmailChange(context.Background(), token); !errors.Is(err, test.want) {
-				require.FailNowf(t, "confirmation error = %v, want %v", "", err, test.want)
-			}
+			_, err := profiles.ConfirmEmailChange(context.Background(), token)
+			require.ErrorIs(t, err, test.want)
 		})
 	}
 }

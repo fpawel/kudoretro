@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -29,10 +30,8 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 	for _, port := range []int{465, 587} {
 		t.Run(fmt.Sprintf("port_%d", port), func(t *testing.T) {
 			serverTLS, roots := testTLSConfigs(t)
-			listener, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				require.FailNowf(t, "listen for test SMTP server: %v", "", err)
-			}
+			listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err, "listen for test SMTP server")
 			t.Cleanup(func() { _ = listener.Close() })
 			message := make(chan string, 1)
 			helo := make(chan string, 2)
@@ -41,32 +40,24 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 			go serveTestSMTP(listener, port == 465, port == 587, serverTLS, message, helo, serverErr, done)
 
 			sender, err := NewSender("localhost", port, "", "", "KudoRetro <no-reply@example.com>", "https://retro.example.com:8443")
-			if err != nil {
-				require.FailNowf(t, "NewSender: %v", "", err)
-			}
+			require.NoError(t, err, "NewSender")
 			sender.address = listener.Addr().String()
 			sender.tlsRoots = roots
 			if err := sender.SendLoginLink(context.Background(), "member@example.com", "https://retro.example.com/login/consume/test-token", "en"); err != nil {
-				require.FailNowf(t, "SendLoginLink on %d: %v", "", port, err)
+				require.NoError(t, err, "SendLoginLink on port %d", port)
 			}
 			select {
 			case got := <-helo:
-				if got != "retro.example.com" {
-					assert.Failf(t, "SMTP EHLO domain = %q, want retro.example.com", "", got)
-				}
+				assert.Equal(t, "retro.example.com", got)
 			case <-time.After(time.Second):
 				require.FailNow(t, "SMTP server did not receive EHLO")
 			}
 			select {
 			case got := <-message:
-				if !strings.Contains(got, "To: member@example.com") {
-					assert.Failf(t, "SMTP server received unexpected message: %s", "", got)
-				}
-				if !emailContainsLoginLink(t, got) {
-					assert.Failf(t, "SMTP email does not contain login link: %s", "", got)
-				}
+				assert.Contains(t, got, "To: member@example.com")
+				assert.True(t, emailContainsLoginLink(t, got), "SMTP email should contain the login link")
 			case err := <-serverErr:
-				require.FailNowf(t, "test SMTP server: %v", "", err)
+				require.NoError(t, err, "test SMTP server")
 			case <-time.After(2 * time.Second):
 				require.FailNow(t, "test SMTP server did not receive a message")
 			}
@@ -77,7 +68,7 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 			}
 			select {
 			case err := <-serverErr:
-				require.FailNowf(t, "test SMTP server: %v", "", err)
+				require.NoError(t, err, "test SMTP server")
 			default:
 			}
 		})
@@ -85,10 +76,8 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 
 	t.Run("local unencrypted Mailpit port", func(t *testing.T) {
 		serverTLS, _ := testTLSConfigs(t)
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			require.FailNowf(t, "listen for test SMTP server: %v", "", err)
-		}
+		listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+		require.NoError(t, err, "listen for test SMTP server")
 		t.Cleanup(func() { _ = listener.Close() })
 		message := make(chan string, 1)
 		helo := make(chan string, 2)
@@ -97,28 +86,20 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 		go serveTestSMTP(listener, false, false, serverTLS, message, helo, serverErr, done)
 
 		sender, err := NewSender("mailpit", 1025, "", "", "no-reply@example.com", "http://localhost:8080")
-		if err != nil {
-			require.FailNowf(t, "NewSender for Mailpit: %v", "", err)
-		}
+		require.NoError(t, err, "NewSender for Mailpit")
 		sender.address = listener.Addr().String()
-		if err := sender.SendLoginLink(context.Background(), "member@example.com", "https://retro.example.com/login/consume/test-token", "en"); err != nil {
-			require.FailNowf(t, "SendLoginLink to local Mailpit: %v", "", err)
-		}
+		require.NoError(t, sender.SendLoginLink(context.Background(), "member@example.com", "https://retro.example.com/login/consume/test-token", "en"), "SendLoginLink to local Mailpit")
 		select {
 		case got := <-helo:
-			if got != "example.com" {
-				assert.Failf(t, "SMTP EHLO domain = %q, want example.com fallback", "", got)
-			}
+			assert.Equal(t, "example.com", got)
 		case <-time.After(time.Second):
 			require.FailNow(t, "local SMTP server did not receive EHLO")
 		}
 		select {
 		case got := <-message:
-			if !emailContainsLoginLink(t, got) {
-				assert.Failf(t, "local SMTP email does not contain login link: %s", "", got)
-			}
+			assert.True(t, emailContainsLoginLink(t, got), "local SMTP email should contain the login link")
 		case err := <-serverErr:
-			require.FailNowf(t, "test SMTP server: %v", "", err)
+			require.NoError(t, err, "test SMTP server")
 		case <-time.After(2 * time.Second):
 			require.FailNow(t, "test SMTP server did not receive a message")
 		}
@@ -133,26 +114,18 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 func emailContainsLoginLink(t *testing.T, raw string) bool {
 	t.Helper()
 	message, err := mail.ReadMessage(strings.NewReader(raw))
-	if err != nil {
-		require.FailNowf(t, "parse SMTP email: %v", "", err)
-	}
+	require.NoError(t, err, "parse SMTP email")
 	_, params, err := mime.ParseMediaType(message.Header.Get("Content-Type"))
-	if err != nil {
-		require.FailNowf(t, "parse SMTP email MIME type: %v", "", err)
-	}
+	require.NoError(t, err, "parse SMTP email MIME type")
 	reader := multipart.NewReader(message.Body, params["boundary"])
 	for {
 		part, err := reader.NextPart()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return false
 		}
-		if err != nil {
-			require.FailNowf(t, "read SMTP email MIME part: %v", "", err)
-		}
+		require.NoError(t, err, "read SMTP email MIME part")
 		body, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, part))
-		if err != nil {
-			require.FailNowf(t, "decode SMTP email MIME part: %v", "", err)
-		}
+		require.NoError(t, err, "decode SMTP email MIME part")
 		if strings.Contains(string(body), "https://retro.example.com/login/consume/test-token") {
 			return true
 		}
@@ -162,9 +135,7 @@ func emailContainsLoginLink(t *testing.T, raw string) bool {
 func testTLSConfigs(t *testing.T) (*tls.Config, *x509.CertPool) {
 	t.Helper()
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		require.FailNowf(t, "generate test TLS key: %v", "", err)
-	}
+	require.NoError(t, err, "generate test TLS key")
 	certificate := x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		IsCA:                  true,
@@ -176,27 +147,19 @@ func testTLSConfigs(t *testing.T) (*tls.Config, *x509.CertPool) {
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, &certificate, &certificate, &privateKey.PublicKey, privateKey)
-	if err != nil {
-		require.FailNowf(t, "create test TLS certificate: %v", "", err)
-	}
+	require.NoError(t, err, "create test TLS certificate")
 	keyDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
-	if err != nil {
-		require.FailNowf(t, "marshal test TLS key: %v", "", err)
-	}
+	require.NoError(t, err, "marshal test TLS key")
 	keyPair, err := tls.X509KeyPair(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
-	if err != nil {
-		require.FailNowf(t, "load test TLS key pair: %v", "", err)
-	}
+	require.NoError(t, err, "load test TLS key pair")
 	parsedCertificate, err := x509.ParseCertificate(der)
-	if err != nil {
-		require.FailNowf(t, "parse test TLS certificate: %v", "", err)
-	}
+	require.NoError(t, err, "parse test TLS certificate")
 	roots := x509.NewCertPool()
 	roots.AddCert(parsedCertificate)
 	return &tls.Config{Certificates: []tls.Certificate{keyPair}, MinVersion: tls.VersionTLS12}, roots
 }
 
-func serveTestSMTP(listener net.Listener, implicitTLS, advertiseSTARTTLS bool, tlsConfig *tls.Config, message chan<- string, helo chan<- string, result chan<- error, done chan<- struct{}) {
+func serveTestSMTP(listener net.Listener, implicitTLS, advertiseSTARTTLS bool, tlsConfig *tls.Config, message, helo chan<- string, result chan<- error, done chan<- struct{}) {
 	defer close(done)
 	connection, err := listener.Accept()
 	if err != nil {
@@ -204,10 +167,14 @@ func serveTestSMTP(listener net.Listener, implicitTLS, advertiseSTARTTLS bool, t
 		return
 	}
 	defer func() { _ = connection.Close() }()
-	_ = connection.SetDeadline(time.Now().Add(10 * time.Second))
+	if err := connection.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		result <- fmt.Errorf("set SMTP test deadline: %w", err)
+		return
+	}
 	if implicitTLS {
-		connection = tls.Server(connection, tlsConfig)
-		if err := connection.(*tls.Conn).Handshake(); err != nil {
+		tlsConnection := tls.Server(connection, tlsConfig)
+		connection = tlsConnection
+		if err := tlsConnection.HandshakeContext(context.Background()); err != nil {
 			result <- fmt.Errorf("implicit TLS handshake: %w", err)
 			return
 		}
@@ -255,7 +222,7 @@ func serveTestSMTP(listener net.Listener, implicitTLS, advertiseSTARTTLS bool, t
 				return
 			}
 			tlsConnection := tls.Server(connection, tlsConfig)
-			if err := tlsConnection.Handshake(); err != nil {
+			if err := tlsConnection.HandshakeContext(context.Background()); err != nil {
 				result <- fmt.Errorf("STARTTLS handshake: %w", err)
 				return
 			}

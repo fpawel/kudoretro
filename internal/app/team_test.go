@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +36,7 @@ func (r *memberNameTestRepository) MemberEmailExists(_ context.Context, teamID d
 	return false, nil
 }
 
+//nolint:gocritic // Сохраняет сигнатуру тестовой реализации TeamRepository.
 func (r *memberNameTestRepository) CreateMember(_ context.Context, member Member) error {
 	r.members = append(r.members, member)
 	return nil
@@ -76,30 +76,17 @@ func TestMemberDisplayNamesAreUniqueAcrossActiveRoster(t *testing.T) {
 	repository := &memberNameTestRepository{}
 	service := NewTeamService(repository)
 	first, err := service.AddMember(context.Background(), "team", " Иван Петров ", "ivan@example.com")
-	if err != nil {
-		require.FailNowf(t, "add first member: %v", "", err)
-	}
-	if _, err := service.AddMember(context.Background(), "team", "ИВАН Петров", "other@example.com"); !errors.Is(err, ErrDisplayNameTaken) {
-		require.FailNowf(t, "add duplicate name error = %v, want ErrDisplayNameTaken", "", err)
-	}
+	require.NoError(t, err, "add first member")
+	_, operationErr := service.AddMember(context.Background(), "team", "ИВАН Петров", "other@example.com")
+	require.ErrorIs(t, operationErr, ErrDisplayNameTaken)
 	second, err := service.AddMember(context.Background(), "team", "Анна Смирнова", "anna@example.com")
-	if err != nil {
-		require.FailNowf(t, "add second member: %v", "", err)
-	}
-	if err := service.UpdateMemberName(context.Background(), "team", second.ID, " иВАн пЕтРоВ "); !errors.Is(err, ErrDisplayNameTaken) {
-		require.FailNowf(t, "update duplicate name error = %v, want ErrDisplayNameTaken", "", err)
-	}
+	require.NoError(t, err, "add second member")
+	require.ErrorIs(t, service.UpdateMemberName(context.Background(), "team", second.ID, " иВАн пЕтРоВ "), ErrDisplayNameTaken)
 	archivedAt := time.Now().UTC()
 	repository.members = append(repository.members, Member{ID: "archived", TeamID: "team", DisplayName: "Иван Петров", Email: "", ArchivedAt: &archivedAt})
-	if err := service.RestoreMember(context.Background(), "team", "archived", "иван петров", "archived@example.com"); !errors.Is(err, ErrDisplayNameTaken) {
-		require.FailNowf(t, "restore duplicate name error = %v, want ErrDisplayNameTaken", "", err)
-	}
-	if err := service.UpdateMemberName(context.Background(), "team", first.ID, " "); !errors.Is(err, ErrInvalidDisplayName) {
-		require.FailNowf(t, "empty name update error = %v, want ErrInvalidDisplayName", "", err)
-	}
-	if err := service.UpdateMemberName(context.Background(), "team", first.ID, strings.Repeat("a", 101)); !errors.Is(err, ErrInvalidDisplayName) {
-		require.FailNowf(t, "long name update error = %v, want ErrInvalidDisplayName", "", err)
-	}
+	require.ErrorIs(t, service.RestoreMember(context.Background(), "team", "archived", "иван петров", "archived@example.com"), ErrDisplayNameTaken)
+	require.ErrorIs(t, service.UpdateMemberName(context.Background(), "team", first.ID, " "), ErrInvalidDisplayName)
+	require.ErrorIs(t, service.UpdateMemberName(context.Background(), "team", first.ID, strings.Repeat("a", 101)), ErrInvalidDisplayName)
 }
 
 type loginTestRepository struct {
@@ -193,18 +180,12 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 		releaseLookup()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		if err := service.Shutdown(ctx); err != nil {
-			assert.Failf(t, "shutdown login service: %v", "", err)
-		}
+		assert.NoError(t, service.Shutdown(ctx), "shutdown login service")
 	})
 
 	started := time.Now()
-	if err := service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://retro.example.com", "en"); err != nil {
-		require.FailNowf(t, "RequestEmailLogin: %v", "", err)
-	}
-	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
-		require.FailNowf(t, "RequestEmailLogin took %s, expected asynchronous enqueue", "", elapsed)
-	}
+	require.NoError(t, service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://retro.example.com", "en"), "RequestEmailLogin")
+	assert.LessOrEqual(t, time.Since(started), 100*time.Millisecond, "RequestEmailLogin should enqueue asynchronously")
 	select {
 	case <-repository.lookupStarted:
 	case <-time.After(time.Second):
@@ -226,9 +207,7 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 func TestFullLoginQueueDoesNotBlock(t *testing.T) {
 	repository := &loginTestRepository{team: Team{ID: "team-id"}, member: Member{ID: "member-id"}, lookupStarted: make(chan struct{}, 1), continueLookup: make(chan struct{})}
 	service := NewLoginService(repository, &loginTestMailer{calls: make(chan struct{}, 128)}, NewLoginRateLimiter())
-	if err := service.enqueue(context.Background(), loginRequest{}); err != nil {
-		require.FailNowf(t, "fill queue with first request: %v", "", err)
-	}
+	require.NoError(t, service.enqueue(context.Background(), &loginRequest{}), "fill queue with first request")
 	select {
 	case <-repository.lookupStarted:
 	case <-time.After(time.Second):
@@ -240,16 +219,10 @@ func TestFullLoginQueueDoesNotBlock(t *testing.T) {
 	}
 	service.queueMu.Unlock()
 	started := time.Now()
-	if err := service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://example.test", "en"); err != nil {
-		require.FailNowf(t, "request email login with full queue: %v", "", err)
-	}
-	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
-		require.FailNowf(t, "request with full queue blocked for %s", "", elapsed)
-	}
+	require.NoError(t, service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://example.test", "en"), "request email login with full queue")
+	assert.LessOrEqual(t, time.Since(started), 100*time.Millisecond, "request with full queue should not block")
 	close(repository.continueLookup)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := service.Shutdown(ctx); err != nil {
-		assert.Failf(t, "shutdown login service: %v", "", err)
-	}
+	assert.NoError(t, service.Shutdown(ctx), "shutdown login service")
 }

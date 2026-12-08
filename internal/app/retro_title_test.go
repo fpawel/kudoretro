@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/fpawel/kudoretro/internal/domain"
-	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestSuggestedRetroTitle(t *testing.T) {
@@ -50,9 +50,7 @@ func TestSuggestedRetroTitle(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := SuggestedRetroTitle(test.retros); got != test.want {
-				require.FailNowf(t, "SuggestedRetroTitle() = %q, want %q", "", got, test.want)
-			}
+			assert.Equal(t, test.want, SuggestedRetroTitle(test.retros))
 		})
 	}
 }

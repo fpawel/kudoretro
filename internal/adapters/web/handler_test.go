@@ -1,11 +1,16 @@
 package web_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -102,7 +107,7 @@ func (m *fakeMailer) waitCalls(t *testing.T, count int) []mailCall {
 		select {
 		case <-m.callCh:
 		case <-deadline:
-			require.FailNowf(t, "fake mailer got %d calls, want %d", "", len(m.snapshotCalls()), count)
+			require.FailNowf(t, "fake mailer call count mismatch", "got %d calls, want %d", len(m.snapshotCalls()), count)
 		}
 	}
 	return m.snapshotCalls()
@@ -119,37 +124,40 @@ const testCookieSecret = "01234567890123456789012345678901"
 func TestHandlerServesLandingAndLoginPages(t *testing.T) {
 	h := newHarness(t, &fakeMailer{enabled: true})
 	response := serve(t, h.handler, http.MethodGet, "/", "", nil)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "<h1>KudoRetro</h1>") || strings.Contains(response.Body.String(), `class="brand"`) || !strings.Contains(response.Body.String(), `action="/login"`) || !strings.Contains(response.Body.String(), "Получить ссылку для входа") || !strings.Contains(response.Body.String(), `href="/admin/login"`) {
-		require.FailNowf(t, "landing page response = %d %q", "", response.Code, response.Body.String())
-	}
-	login := httptest.NewRequest(http.MethodGet, "/login", nil)
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Contains(t, response.Body.String(), "<h1>KudoRetro</h1>")
+	assert.NotContains(t, response.Body.String(), `class="brand"`)
+	assert.Contains(t, response.Body.String(), `action="/login"`)
+	assert.Contains(t, response.Body.String(), "Получить ссылку для входа")
+	assert.Contains(t, response.Body.String(), `href="/admin/login"`)
+	login := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/login", http.NoBody)
 	login.Header.Set("Accept-Language", "en")
 	loginResponse := httptest.NewRecorder()
 	h.handler.ServeHTTP(loginResponse, login)
 	loginBody := loginResponse.Body.String()
-	if loginResponse.Code != http.StatusOK || !strings.Contains(loginBody, `name="email"`) || strings.Count(loginBody, `data-theme-toggle`) != 1 || !strings.Contains(loginBody, `/static/theme.js`) || strings.Contains(loginBody, `class="site-brand"`) {
-		require.FailNowf(t, "participant login page response = %d %q", "", loginResponse.Code, loginResponse.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, loginResponse.Code)
+	assert.Contains(t, loginBody, `name="email"`)
+	assert.Equal(t, 1, strings.Count(loginBody, `data-theme-toggle`))
+	assert.Contains(t, loginBody, `/static/theme.js`)
+	assert.NotContains(t, loginBody, `class="site-brand"`)
 	if strings.Index(loginBody, `localStorage.getItem("kudoretro-theme")`) > strings.Index(loginBody, `/static/pico.min.css`) {
 		require.FailNow(t, "saved theme should be applied before stylesheets load")
 	}
 	themeScript := serve(t, h.handler, http.MethodGet, "/static/theme.js", "", nil)
-	if themeScript.Code != http.StatusOK || !strings.Contains(themeScript.Body.String(), `localStorage.setItem(storageKey, theme)`) {
-		require.FailNowf(t, "theme script response = %d %q", "", themeScript.Code, themeScript.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, themeScript.Code)
+	assert.Contains(t, themeScript.Body.String(), `localStorage.setItem(storageKey, theme)`)
 	disabled := newHarness(t, &fakeMailer{})
-	disabledLogin := httptest.NewRequest(http.MethodGet, "/login", nil)
+	disabledLogin := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/login", http.NoBody)
 	disabledLogin.Header.Set("Accept-Language", "en")
 	disabledResponse := httptest.NewRecorder()
 	disabled.handler.ServeHTTP(disabledResponse, disabledLogin)
-	if !strings.Contains(disabledResponse.Body.String(), "Email sign-in is disabled") || strings.Contains(disabledResponse.Body.String(), `name="email"`) {
-		require.FailNowf(t, "disabled participant login page response = %d %q", "", disabledResponse.Code, disabledResponse.Body.String())
-	}
+	assert.Contains(t, disabledResponse.Body.String(), "Email sign-in is disabled")
+	assert.NotContains(t, disabledResponse.Body.String(), `name="email"`)
 }
 
 func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
-	participant, _ := participantSession(t, h, h.team.ID, h.member.ID)
+	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 
 	for _, test := range []struct {
@@ -169,9 +177,7 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 				`name="csrf"`,
 				`data-theme-toggle`,
 			} {
-				if !strings.Contains(body, expected) {
-					assert.Failf(t, "header is missing %q", "", expected)
-				}
+				assert.Contains(t, body, expected)
 			}
 			if strings.Contains(body, `details class="dropdown user-menu"`) {
 				assert.Fail(t, "user dropdown should not appear in the site header")
@@ -188,28 +194,22 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 
 func TestProfileIsParticipantOnlyAndEmailFormRequiresSMTP(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
-	participant, _ := participantSession(t, h, h.team.ID, h.member.ID)
+	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	page := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{participant})
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Профиль") || !strings.Contains(page.Body.String(), `value="Alice"`) || !strings.Contains(page.Body.String(), `value="alice@example.com"`) {
-		require.FailNowf(t, "participant profile = %d: %s", "", page.Code, page.Body.String())
-	}
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), "Профиль")
+	assert.Contains(t, page.Body.String(), `value="Alice"`)
+	assert.Contains(t, page.Body.String(), `value="alice@example.com"`)
 	if strings.Contains(page.Body.String(), `action="/profile/email"`) || !strings.Contains(page.Body.String(), "Email меняет администратор команды") || !strings.Contains(page.Body.String(), `action="/profile"`) || !strings.Contains(page.Body.String(), `readonly`) || strings.Count(page.Body.String(), `<form method="post" action="/profile"`) != 1 {
 		require.FailNow(t, "email form should be hidden when SMTP is disabled")
 	}
-	if response := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{admin}); response.Code != http.StatusNotFound {
-		require.FailNowf(t, "admin profile status = %d, want 404", "", response.Code)
-	}
-	if response := serve(t, h.handler, http.MethodPost, "/profile", url.Values{"display_name": {"Alice"}}.Encode(), []*http.Cookie{participant}); response.Code != http.StatusForbidden {
-		require.FailNowf(t, "profile POST without CSRF status = %d, want 403", "", response.Code)
-	}
-	if response := serve(t, h.handler, http.MethodPost, "/profile/email/cancel", "", []*http.Cookie{participant}); response.Code != http.StatusForbidden {
-		require.FailNowf(t, "profile email cancel without CSRF status = %d, want 403", "", response.Code)
-	}
+	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{admin}).Code)
+	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, "/profile", url.Values{"display_name": {"Alice"}}.Encode(), []*http.Cookie{participant}).Code)
+	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, "/profile/email/cancel", "", []*http.Cookie{participant}).Code)
 	for _, oldRoute := range []string{"/profile/name", "/profile/email"} {
-		if response := serve(t, h.handler, http.MethodPost, oldRoute, "", []*http.Cookie{participant}); response.Code != http.StatusMethodNotAllowed && response.Code != http.StatusNotFound {
-			assert.Failf(t, "removed profile route %s status = %d", "", oldRoute, response.Code)
-		}
+		response := serve(t, h.handler, http.MethodPost, oldRoute, "", []*http.Cookie{participant})
+		assert.True(t, response.Code == http.StatusMethodNotAllowed || response.Code == http.StatusNotFound, "removed profile route %s status = %d", oldRoute, response.Code)
 	}
 }
 
@@ -219,37 +219,37 @@ func TestProfileNameUpdateValidatesAndKeepsDraftOnError(t *testing.T) {
 	if err != nil {
 		require.NoError(t, err)
 	}
-	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
 	update := func(name string) *httptest.ResponseRecorder {
 		return serve(t, h.handler, http.MethodPost, "/profile", url.Values{"csrf": {csrf}, "display_name": {name}, "email": {h.member.Email}}.Encode(), []*http.Cookie{participant})
 	}
-	if response := update("  Алиса Смирнова  "); response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/profile?message=saved" {
-		require.FailNowf(t, "valid profile name update = %d, redirect %q", "", response.Code, response.Header().Get("Location"))
-	}
+	response := update("  Алиса Смирнова  ")
+	assert.Equal(t, http.StatusSeeOther, response.Code)
+	assert.Equal(t, "/profile?message=saved", response.Header().Get("Location"))
 	nameNotice := serve(t, h.handler, http.MethodGet, "/profile?message=saved", "", []*http.Cookie{participant})
-	if !strings.Contains(nameNotice.Body.String(), "Сохранено") || !strings.Contains(nameNotice.Body.String(), `value="Алиса Смирнова"`) {
-		require.FailNowf(t, "profile after name redirect = %d: %s", "", nameNotice.Code, nameNotice.Body.String())
-	}
-	if response := update(" bOB example "); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "Такое имя уже есть в команде") || !strings.Contains(response.Body.String(), `value=" bOB example "`) {
-		require.FailNowf(t, "duplicate profile name response = %d: %s", "", response.Code, response.Body.String())
-	}
-	if response := update(" "); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Имя должно содержать") || !strings.Contains(response.Body.String(), `value=" "`) {
-		require.FailNowf(t, "invalid profile name response = %d: %s", "", response.Code, response.Body.String())
-	}
+	assert.Contains(t, nameNotice.Body.String(), "Сохранено")
+	assert.Contains(t, nameNotice.Body.String(), `value="Алиса Смирнова"`)
+	response = update(" bOB example ")
+	assert.Equal(t, http.StatusConflict, response.Code)
+	assert.Contains(t, response.Body.String(), "Такое имя уже есть в команде")
+	assert.Contains(t, response.Body.String(), `value=" bOB example "`)
+	response = update(" ")
+	assert.Equal(t, http.StatusBadRequest, response.Code)
+	assert.Contains(t, response.Body.String(), "Имя должно содержать")
+	assert.Contains(t, response.Body.String(), `value=" "`)
 	board, err := h.retros.Create(context.Background(), h.team.ID, "Name check", h.member.ID)
 	if err != nil {
 		require.NoError(t, err)
 	}
-	other, _ := participantSession(t, h, h.team.ID, bob.ID)
-	response := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(board.ID), "", []*http.Cookie{other})
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Алиса Смирнова") || strings.Contains(response.Body.String(), "Alice") {
-		require.FailNowf(t, "updated profile name was not used on the board: %d %s", "", response.Code, response.Body.String())
-	}
+	other, _ := participantSession(t, &h, h.team.ID, bob.ID)
+	response = serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(board.ID), "", []*http.Cookie{other})
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Contains(t, response.Body.String(), "Алиса Смирнова")
+	assert.NotContains(t, response.Body.String(), "Alice")
 	fragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(board.ID)+"/fragment", "", []*http.Cookie{other})
 	for _, page := range []*httptest.ResponseRecorder{response, fragment} {
-		if strings.Contains(page.Body.String(), "alice@example.com") || strings.Contains(page.Body.String(), "bob@example.com") {
-			require.FailNowf(t, "participant email appeared on a board page or fragment: %s", "", page.Body.String())
-		}
+		assert.NotContains(t, page.Body.String(), "alice@example.com")
+		assert.NotContains(t, page.Body.String(), "bob@example.com")
 	}
 }
 
@@ -259,19 +259,17 @@ func TestProfileFormShowsBothFieldErrorsWithoutSavingEitherField(t *testing.T) {
 	if _, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com"); err != nil {
 		require.NoError(t, err)
 	}
-	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
 	form := url.Values{"csrf": {csrf}, "display_name": {" "}, "email": {"bob@example.com"}}
 	response := serve(t, h.handler, http.MethodPost, "/profile", form.Encode(), []*http.Cookie{participant})
 	body := response.Body.String()
-	if response.Code != http.StatusConflict || !strings.Contains(body, "Имя должно содержать от 1 до 100 символов") || !strings.Contains(body, "Этот email уже используется в команде") {
-		require.FailNowf(t, "combined profile validation response = %d: %s", "", response.Code, body)
-	}
-	if strings.Count(body, `aria-invalid="true"`) != 2 || !strings.Contains(body, `value=" "`) || !strings.Contains(body, `value="bob@example.com"`) {
-		require.FailNowf(t, "profile field errors or drafts are missing: %s", "", body)
-	}
-	if strings.Contains(body, `class="feedback feedback--error"`) {
-		require.FailNowf(t, "field validation should not be repeated in the page banner: %s", "", body)
-	}
+	assert.Equal(t, http.StatusConflict, response.Code)
+	assert.Contains(t, body, "Имя должно содержать от 1 до 100 символов")
+	assert.Contains(t, body, "Этот email уже используется в команде")
+	assert.Equal(t, 2, strings.Count(body, `aria-invalid="true"`))
+	assert.Contains(t, body, `value=" "`)
+	assert.Contains(t, body, `value="bob@example.com"`)
+	assert.NotContains(t, body, `class="feedback feedback--error"`)
 	member, err := h.teams.ValidateMemberSession(context.Background(), h.team.ID, h.member.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "Alice", member.DisplayName)
@@ -286,122 +284,101 @@ func TestProfileEmailChangeRequiresCSRFAndConfirmationPOST(t *testing.T) {
 	if err != nil {
 		require.NoError(t, err)
 	}
-	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	oldLink, err := h.logins.CreateManualLoginLink(context.Background(), h.team.ID, h.member.ID, "http://example.test")
 	if err != nil {
 		require.NoError(t, err)
 	}
 	oldToken := tokenFromLink(t, oldLink)
-	if response := serve(t, h.handler, http.MethodPost, "/profile", url.Values{"email": {"new@example.com"}}.Encode(), []*http.Cookie{participant}); response.Code != http.StatusForbidden {
-		require.FailNowf(t, "email request without CSRF status = %d, want 403", "", response.Code)
-	}
+	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, "/profile", url.Values{"email": {"new@example.com"}}.Encode(), []*http.Cookie{participant}).Code)
 	form := url.Values{"csrf": {csrf}, "display_name": {h.member.DisplayName}, "email": {" NEW@EXAMPLE.COM "}}
 	response := serve(t, h.handler, http.MethodPost, "/profile", form.Encode(), []*http.Cookie{participant})
-	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/profile?message=saved-email" {
-		require.FailNowf(t, "request profile email change = %d, redirect %q", "", response.Code, response.Header().Get("Location"))
-	}
+	assert.Equal(t, http.StatusSeeOther, response.Code)
+	assert.Equal(t, "/profile?message=saved-email", response.Header().Get("Location"))
 	profileAfterRequest := serve(t, h.handler, http.MethodGet, response.Header().Get("Location"), "", []*http.Cookie{participant})
-	if !strings.Contains(profileAfterRequest.Body.String(), "Сохранено. Подтвердите новый email по ссылке из письма") || !strings.Contains(profileAfterRequest.Body.String(), "Ждёт подтверждения: new@example.com") {
-		require.FailNowf(t, "profile after email request redirect = %d: %s", "", profileAfterRequest.Code, profileAfterRequest.Body.String())
-	}
+	assert.Contains(t, profileAfterRequest.Body.String(), "Сохранено. Подтвердите новый email по ссылке из письма")
+	assert.Contains(t, profileAfterRequest.Body.String(), "Ждёт подтверждения: new@example.com")
 	calls := mailer.waitCalls(t, 1)
 	confirmation := calls[0]
-	if confirmation.Kind != "email-change-confirmation" || confirmation.Recipient != "new@example.com" || !strings.HasPrefix(confirmation.Link, "http://example.test/profile/email/confirm/") {
-		require.FailNowf(t, "confirmation mail = %+v", "", confirmation)
-	}
+	assert.Equal(t, "email-change-confirmation", confirmation.Kind)
+	assert.Equal(t, "new@example.com", confirmation.Recipient)
+	assert.True(t, strings.HasPrefix(confirmation.Link, "http://example.test/profile/email/confirm/"))
 	token := tokenFromLink(t, confirmation.Link)
 	var tokenHash, savedEmail string
-	if err := h.db.QueryRow(`SELECT token_hash, new_email FROM email_change_requests WHERE member_id = ?`, h.member.ID).Scan(&tokenHash, &savedEmail); err != nil {
-		require.NoError(t, err)
-	}
-	if tokenHash == token || savedEmail != "new@example.com" {
-		require.FailNowf(t, "stored confirmation token or email = %q, %q", "", tokenHash, savedEmail)
-	}
+	err = h.db.QueryRowContext(context.Background(), `SELECT token_hash, new_email FROM email_change_requests WHERE member_id = ?`, h.member.ID).Scan(&tokenHash, &savedEmail)
+	require.NoError(t, err)
+	assert.NotEqual(t, token, tokenHash)
+	assert.Equal(t, "new@example.com", savedEmail)
 	confirmPath := "/profile/email/confirm/" + token
 	confirmPage := serve(t, h.handler, http.MethodGet, confirmPath, "", nil)
-	if confirmPage.Code != http.StatusOK || !strings.Contains(confirmPage.Body.String(), "Подтвердить новый email?") || !strings.Contains(confirmPage.Body.String(), "new@example.com") {
-		require.FailNowf(t, "GET email confirmation = %d: %s", "", confirmPage.Code, confirmPage.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, confirmPage.Code)
+	assert.Contains(t, confirmPage.Body.String(), "Подтвердить новый email?")
+	assert.Contains(t, confirmPage.Body.String(), "new@example.com")
 	var currentEmail string
-	if err := h.db.QueryRow(`SELECT email FROM team_members WHERE id = ?`, h.member.ID).Scan(&currentEmail); err != nil || currentEmail != "alice@example.com" {
-		require.FailNowf(t, "GET confirmation changed email to %q, err=%v", "", currentEmail, err)
-	}
+	err = h.db.QueryRowContext(context.Background(), `SELECT email FROM team_members WHERE id = ?`, h.member.ID).Scan(&currentEmail)
+	require.NoError(t, err)
+	assert.Equal(t, "alice@example.com", currentEmail)
 	csrfCookie := findCookie(t, confirmPage, "kudoretro_email_confirm_csrf")
 	confirmCSRF := csrfValueFrom(t, confirmPage.Body.String())
 	confirmForm := url.Values{"csrf": {confirmCSRF}, "token": {token}}
-	if failed := serve(t, h.handler, http.MethodPost, confirmPath, confirmForm.Encode(), nil); failed.Code != http.StatusForbidden {
-		require.FailNowf(t, "confirmation POST without CSRF cookie = %d, want 403", "", failed.Code)
-	}
+	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, confirmPath, confirmForm.Encode(), nil).Code)
 	confirmed := serve(t, h.handler, http.MethodPost, confirmPath, confirmForm.Encode(), []*http.Cookie{csrfCookie, participant})
-	if confirmed.Code != http.StatusSeeOther || confirmed.Header().Get("Location") != "/profile?message=email-changed" {
-		require.FailNowf(t, "confirm profile email = %d %q", "", confirmed.Code, confirmed.Header().Get("Location"))
-	}
-	if err := h.db.QueryRow(`SELECT email FROM team_members WHERE id = ?`, h.member.ID).Scan(&currentEmail); err != nil || currentEmail != "new@example.com" {
-		require.FailNowf(t, "confirmed email = %q, err=%v", "", currentEmail, err)
-	}
+	assert.Equal(t, http.StatusSeeOther, confirmed.Code)
+	assert.Equal(t, "/profile?message=email-changed", confirmed.Header().Get("Location"))
+	err = h.db.QueryRowContext(context.Background(), `SELECT email FROM team_members WHERE id = ?`, h.member.ID).Scan(&currentEmail)
+	require.NoError(t, err)
+	assert.Equal(t, "new@example.com", currentEmail)
 	var requests, unusedLoginTokens int
-	if err := h.db.QueryRow(`SELECT count(*) FROM email_change_requests WHERE member_id = ?`, h.member.ID).Scan(&requests); err != nil {
+	if err := h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM email_change_requests WHERE member_id = ?`, h.member.ID).Scan(&requests); err != nil {
 		require.NoError(t, err)
 	}
-	if err := h.db.QueryRow(`SELECT count(*) FROM login_tokens WHERE member_id = ? AND used_at IS NULL`, h.member.ID).Scan(&unusedLoginTokens); err != nil {
+	if err := h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM login_tokens WHERE member_id = ? AND used_at IS NULL`, h.member.ID).Scan(&unusedLoginTokens); err != nil {
 		require.NoError(t, err)
 	}
-	if requests != 0 || unusedLoginTokens != 0 {
-		require.FailNowf(t, "requests=%d unused login tokens=%d after confirmation", "", requests, unusedLoginTokens)
-	}
-	if response := postLoginConsume(t, h.handler, oldToken); response.Code != http.StatusNotFound {
-		require.FailNowf(t, "pre-change login link status = %d, want 404", "", response.Code)
-	}
+	assert.Zero(t, requests)
+	assert.Zero(t, unusedLoginTokens)
+	assert.Equal(t, http.StatusNotFound, postLoginConsume(t, h.handler, oldToken).Code)
 	profile := serve(t, h.handler, http.MethodGet, "/profile?message=email-changed", "", []*http.Cookie{participant})
-	if !strings.Contains(profile.Body.String(), `value="new@example.com"`) || !strings.Contains(profile.Body.String(), "Email изменён") {
-		require.FailNowf(t, "updated profile page = %d: %s", "", profile.Code, profile.Body.String())
-	}
+	assert.Contains(t, profile.Body.String(), `value="new@example.com"`)
+	assert.Contains(t, profile.Body.String(), "Email изменён")
 	notifications := mailer.waitCalls(t, 2)
-	if notifications[1].Kind != "email-changed-notification" || notifications[1].Recipient != "alice@example.com" || notifications[1].NewEmail != "new@example.com" {
-		require.FailNowf(t, "old email notification = %+v", "", notifications[1])
-	}
-	if err := h.logins.RequestEmailLogin(context.Background(), h.team.Name, "new@example.com", "192.0.2.11", "http://example.test", "ru"); err != nil {
-		require.NoError(t, err)
-	}
+	assert.Equal(t, "email-changed-notification", notifications[1].Kind)
+	assert.Equal(t, "alice@example.com", notifications[1].Recipient)
+	assert.Equal(t, "new@example.com", notifications[1].NewEmail)
+	require.NoError(t, h.logins.RequestEmailLogin(context.Background(), h.team.Name, "new@example.com", "192.0.2.11", "http://example.test", "ru"))
 	loginCalls := mailer.waitCalls(t, 3)
 	newLogin := loginCalls[2]
-	if newLogin.Kind != "login" || newLogin.Recipient != "new@example.com" {
-		require.FailNowf(t, "login at new email = %+v", "", newLogin)
-	}
+	assert.Equal(t, "login", newLogin.Kind)
+	assert.Equal(t, "new@example.com", newLogin.Recipient)
 	newLoginToken := tokenFromLink(t, newLogin.Link)
-	if response := postLoginConsume(t, h.handler, newLoginToken); response.Code != http.StatusSeeOther {
-		require.FailNowf(t, "new email login token status = %d", "", response.Code)
-	}
-	if page := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{mustParticipantCookie(t, h, bob.ID)}); strings.Contains(page.Body.String(), "new@example.com") || strings.Contains(page.Body.String(), "alice@example.com") {
-		require.FailNowf(t, "another participant can see a profile email: %s", "", page.Body.String())
-	}
+	assert.Equal(t, http.StatusSeeOther, postLoginConsume(t, h.handler, newLoginToken).Code)
+	page := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{mustParticipantCookie(t, &h, bob.ID)})
+	assert.NotContains(t, page.Body.String(), "new@example.com")
+	assert.NotContains(t, page.Body.String(), "alice@example.com")
 	_ = admin
 }
 
 func TestProfileEmailChangeRequestAndCancelUsePostRedirectGet(t *testing.T) {
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 4)}
 	h := newHarness(t, mailer)
-	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
 	requested := serve(t, h.handler, http.MethodPost, "/profile", url.Values{
 		"csrf": {csrf}, "display_name": {h.member.DisplayName}, "email": {"next@example.com"},
 	}.Encode(), []*http.Cookie{participant})
-	if requested.Code != http.StatusSeeOther || requested.Header().Get("Location") != "/profile?message=saved-email" {
-		require.FailNowf(t, "email request response = %d, redirect %q", "", requested.Code, requested.Header().Get("Location"))
-	}
+	assert.Equal(t, http.StatusSeeOther, requested.Code)
+	assert.Equal(t, "/profile?message=saved-email", requested.Header().Get("Location"))
 	mailer.waitCalls(t, 1)
 	form := url.Values{"csrf": {csrf}}
 	cancelled := serve(t, h.handler, http.MethodPost, "/profile/email/cancel", form.Encode(), []*http.Cookie{participant})
-	if cancelled.Code != http.StatusSeeOther || cancelled.Header().Get("Location") != "/profile?message=email-change-cancelled" {
-		require.FailNowf(t, "email cancellation response = %d, redirect %q", "", cancelled.Code, cancelled.Header().Get("Location"))
-	}
+	assert.Equal(t, http.StatusSeeOther, cancelled.Code)
+	assert.Equal(t, "/profile?message=email-change-cancelled", cancelled.Header().Get("Location"))
 	page := serve(t, h.handler, http.MethodGet, cancelled.Header().Get("Location"), "", []*http.Cookie{participant})
-	if !strings.Contains(page.Body.String(), "Запрос смены email отменён") || strings.Contains(page.Body.String(), "Ждёт подтверждения:") {
-		require.FailNowf(t, "profile after cancellation redirect = %d: %s", "", page.Code, page.Body.String())
-	}
+	assert.Contains(t, page.Body.String(), "Запрос смены email отменён")
+	assert.NotContains(t, page.Body.String(), "Ждёт подтверждения:")
 }
 
-func mustParticipantCookie(t *testing.T, h harness, memberID domain.ID) *http.Cookie {
+func mustParticipantCookie(t *testing.T, h *harness, memberID domain.ID) *http.Cookie {
 	t.Helper()
 	cookie, _ := participantSession(t, h, h.team.ID, memberID)
 	return cookie
@@ -413,9 +390,7 @@ func TestEmailLoginRateLimitIsGeneric(t *testing.T) {
 	var firstBody string
 	for i := 0; i < 6; i++ {
 		response := requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en")
-		if response.Code != http.StatusOK {
-			require.FailNowf(t, "login request %d status = %d, want 200", "", i+1, response.Code)
-		}
+		assert.Equal(t, http.StatusOK, response.Code, "login request %d", i+1)
 		if i == 0 {
 			firstBody = response.Body.String()
 		} else if response.Body.String() != firstBody {
@@ -423,9 +398,7 @@ func TestEmailLoginRateLimitIsGeneric(t *testing.T) {
 		}
 	}
 	calls := mailer.waitCalls(t, 5)
-	if len(calls) != 5 {
-		assert.Failf(t, "email sent %d times, want 5 per-email limit", "", len(calls))
-	}
+	assert.Len(t, calls, 5, "per-email rate limit should enqueue five messages")
 }
 
 func TestEmailLoginRateLimitByIP(t *testing.T) {
@@ -433,17 +406,13 @@ func TestEmailLoginRateLimitByIP(t *testing.T) {
 	h := newHarness(t, mailer)
 	for i := 0; i < 30; i++ {
 		response := requestEmailLogin(t, h.handler, h.team.Name, fmt.Sprintf("unknown%d@example.com", i), "en")
-		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "If the address belongs to a team") {
-			require.FailNowf(t, "unknown email request %d response = %d %q", "", i+1, response.Code, response.Body.String())
-		}
+		assert.Equal(t, http.StatusOK, response.Code, "unknown email request %d", i+1)
+		assert.Contains(t, response.Body.String(), "If the address belongs to a team")
 	}
 	response := requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en")
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "If the address belongs to a team") {
-		require.FailNowf(t, "IP-limited response = %d %q", "", response.Code, response.Body.String())
-	}
-	if len(mailer.snapshotCalls()) != 0 {
-		assert.Failf(t, "rate-limited IP triggered %d emails, want 0", "", len(mailer.snapshotCalls()))
-	}
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Contains(t, response.Body.String(), "If the address belongs to a team")
+	assert.Empty(t, mailer.snapshotCalls(), "rate-limited IP should not trigger email")
 }
 
 func TestEmailLoginUsesLanguageFromLoginPage(t *testing.T) {
@@ -451,9 +420,8 @@ func TestEmailLoginUsesLanguageFromLoginPage(t *testing.T) {
 	h := newHarness(t, mailer)
 	_ = requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en")
 	calls := mailer.waitCalls(t, 1)
-	if len(calls) != 1 || calls[0].Language != "en" {
-		require.FailNowf(t, "email language calls = %#v, want English", "", calls)
-	}
+	require.Len(t, calls, 1)
+	assert.Equal(t, "en", calls[0].Language)
 }
 
 func TestEmailLoginRequestDoesNotWaitForSender(t *testing.T) {
@@ -466,9 +434,7 @@ func TestEmailLoginRequestDoesNotWaitForSender(t *testing.T) {
 	}()
 	select {
 	case got := <-response:
-		if got.Code != http.StatusOK {
-			require.FailNowf(t, "login request status = %d", "", got.Code)
-		}
+		assert.Equal(t, http.StatusOK, got.Code)
 	case <-time.After(300 * time.Millisecond):
 		require.FailNow(t, "login handler waited for the SMTP sender")
 	}
@@ -484,42 +450,34 @@ func TestEmailLoginLinkUsesBaseURLWhenHostIsSpoofed(t *testing.T) {
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 2)}
 	h := newHarness(t, mailer)
 	form := url.Values{"team": {h.team.Name}, "email": {h.member.Email}, "language": {"en"}}
-	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/login", strings.NewReader(form.Encode()))
 	request.Host = "attacker.example"
 	request.RemoteAddr = "192.0.2.10:12345"
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
 	h.handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		require.FailNowf(t, "login request status = %d", "", response.Code)
-	}
+	assert.Equal(t, http.StatusOK, response.Code)
 	call := mailer.waitCalls(t, 1)[0]
 	parsed, err := url.Parse(call.Link)
-	if err != nil {
-		require.FailNowf(t, "parse login link: %v", "", err)
-	}
-	if parsed.Host != "example.test" || strings.Contains(call.Link, "attacker.example") {
-		assert.Failf(t, "login link used request Host header: %q", "", call.Link)
-	}
+	require.NoError(t, err, "parse login link")
+	assert.Equal(t, "example.test", parsed.Host)
+	assert.NotContains(t, call.Link, "attacker.example")
 }
 
 func TestAdminPasswordResetInvalidatesExistingSession(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	oldCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
 	newPassword, err := h.teams.ResetAdminPassword(context.Background(), h.team.Name)
-	if err != nil {
-		require.FailNowf(t, "reset admin password: %v", "", err)
-	}
-	if response := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{oldCookie}); response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/admin/login" {
-		assert.Failf(t, "old admin session response = %d, location %q", "", response.Code, response.Header().Get("Location"))
-	}
+	require.NoError(t, err, "reset admin password")
+	response := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{oldCookie})
+	assert.Equal(t, http.StatusSeeOther, response.Code)
+	assert.Equal(t, "/admin/login", response.Header().Get("Location"))
 	page := serve(t, h.handler, http.MethodGet, "/admin/login", "", nil)
 	loginCookie := findCookie(t, page, "kudoretro_session")
 	form := url.Values{"team": {h.team.Name}, "password": {newPassword}, "csrf": {csrfValueFrom(t, page.Body.String())}}
-	response := serve(t, h.handler, http.MethodPost, "/admin/login", form.Encode(), []*http.Cookie{loginCookie})
-	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/admin" {
-		assert.Failf(t, "login with reset password = %d, location %q", "", response.Code, response.Header().Get("Location"))
-	}
+	response = serve(t, h.handler, http.MethodPost, "/admin/login", form.Encode(), []*http.Cookie{loginCookie})
+	assert.Equal(t, http.StatusSeeOther, response.Code)
+	assert.Equal(t, "/admin", response.Header().Get("Location"))
 }
 
 func TestEmailLoginResponseIsGenericAndTokenIsSingleUse(t *testing.T) {
@@ -527,68 +485,51 @@ func TestEmailLoginResponseIsGenericAndTokenIsSingleUse(t *testing.T) {
 	h := newHarness(t, mailer)
 	known := requestEmailLogin(t, h.handler, h.team.Name, "  ALICE@EXAMPLE.COM  ", "ru")
 	unknown := requestEmailLogin(t, h.handler, h.team.Name, "nobody@example.com", "ru")
-	if known.Code != http.StatusOK || unknown.Code != http.StatusOK || known.Body.String() != unknown.Body.String() {
-		require.FailNowf(t, "known and unknown email responses differ: known=%d %q unknown=%d %q", "", known.Code, known.Body.String(), unknown.Code, unknown.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, known.Code)
+	assert.Equal(t, http.StatusOK, unknown.Code)
+	assert.Equal(t, known.Body.String(), unknown.Body.String())
 	if !strings.Contains(known.Body.String(), "Если адрес есть в команде, письмо отправлено.") {
 		require.FailNow(t, "generic Russian sign-in response was not shown")
 	}
 	calls := mailer.waitCalls(t, 1)
 	call := calls[0]
-	if call.Recipient != "alice@example.com" || call.Language != "ru" {
-		require.FailNowf(t, "mail call = %#v", "", call)
-	}
+	assert.Equal(t, "alice@example.com", call.Recipient)
+	assert.Equal(t, "ru", call.Language)
 	token := tokenFromLink(t, call.Link)
 	hash := sha256.Sum256([]byte(token))
 	var storedHash string
-	if err := h.db.QueryRow(`SELECT token_hash FROM login_tokens WHERE member_id = ?`, h.member.ID).Scan(&storedHash); err != nil {
-		require.FailNowf(t, "read stored token hash: %v", "", err)
-	}
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT token_hash FROM login_tokens WHERE member_id = ?`, h.member.ID).Scan(&storedHash), "read stored token hash")
 	if storedHash != hex.EncodeToString(hash[:]) {
 		require.FailNow(t, "login token was not stored only as its SHA-256 hash")
 	}
 	var expiresAt string
-	if err := h.db.QueryRow(`SELECT expires_at FROM login_tokens WHERE token_hash = ?`, storedHash).Scan(&expiresAt); err != nil {
-		require.FailNowf(t, "read token expiry: %v", "", err)
-	}
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT expires_at FROM login_tokens WHERE token_hash = ?`, storedHash).Scan(&expiresAt), "read token expiry")
 	expires, err := time.Parse(time.RFC3339Nano, expiresAt)
-	if err != nil {
-		require.FailNowf(t, "parse token expiry: %v", "", err)
-	}
-	if remaining := time.Until(expires); remaining < 14*time.Minute || remaining > 15*time.Minute {
-		assert.Failf(t, "token lifetime remaining = %s, want approximately 15 minutes", "", remaining)
-	}
+	require.NoError(t, err, "parse token expiry")
+	remaining := time.Until(expires)
+	assert.GreaterOrEqual(t, remaining, 14*time.Minute)
+	assert.LessOrEqual(t, remaining, 15*time.Minute)
 
 	consumed := serve(t, h.handler, http.MethodGet, "/login/consume/"+token, "", nil)
-	if consumed.Code != http.StatusOK || !strings.Contains(consumed.Body.String(), `method="post"`) {
-		require.FailNowf(t, "GET consume page response = %d %q", "", consumed.Code, consumed.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, consumed.Code)
+	assert.Contains(t, consumed.Body.String(), `method="post"`)
 	var beforeUse sql.NullString
-	if err := h.db.QueryRow(`SELECT used_at FROM login_tokens WHERE token_hash = ?`, storedHash).Scan(&beforeUse); err != nil {
-		require.FailNowf(t, "read used_at after GET: %v", "", err)
-	}
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT used_at FROM login_tokens WHERE token_hash = ?`, storedHash).Scan(&beforeUse), "read used_at after GET")
 	if beforeUse.Valid {
 		require.FailNow(t, "GET consumed login token")
 	}
 	consumed = postLoginConsume(t, h.handler, token)
-	if consumed.Code != http.StatusSeeOther || consumed.Header().Get("Location") != "/team" {
-		require.FailNowf(t, "consume token response = %d %q", "", consumed.Code, consumed.Header().Get("Location"))
-	}
+	assert.Equal(t, http.StatusSeeOther, consumed.Code)
+	assert.Equal(t, "/team", consumed.Header().Get("Location"))
 	participantCookie := findCookie(t, consumed, "kudoretro_session")
-	if participantCookie.MaxAge < int((89 * 24 * time.Hour).Seconds()) {
-		assert.Failf(t, "participant cookie MaxAge = %d, want approximately 90 days", "", participantCookie.MaxAge)
-	}
+	assert.GreaterOrEqual(t, participantCookie.MaxAge, int((89 * 24 * time.Hour).Seconds()))
 	page := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participantCookie})
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Alice") || strings.Contains(page.Body.String(), "alice@example.com") {
-		require.FailNowf(t, "participant page leaks email or failed: %d %s", "", page.Code, page.Body.String())
-	}
-	if repeat := postLoginConsume(t, h.handler, token); repeat.Code != http.StatusNotFound {
-		assert.Failf(t, "second token use status = %d, want %d", "", repeat.Code, http.StatusNotFound)
-	}
+	assert.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), "Alice")
+	assert.NotContains(t, page.Body.String(), "alice@example.com")
+	assert.Equal(t, http.StatusNotFound, postLoginConsume(t, h.handler, token).Code)
 	var usedAt sql.NullString
-	if err := h.db.QueryRow(`SELECT used_at FROM login_tokens WHERE token_hash = ?`, storedHash).Scan(&usedAt); err != nil {
-		require.FailNowf(t, "read used_at: %v", "", err)
-	}
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT used_at FROM login_tokens WHERE token_hash = ?`, storedHash).Scan(&usedAt), "read used_at")
 	if !usedAt.Valid {
 		assert.Fail(t, "consumed token was not marked used")
 	}
@@ -601,12 +542,9 @@ func TestExpiredAndArchivedLoginTokensAreRejected(t *testing.T) {
 		_ = requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en")
 		token := tokenFromLink(t, mailer.waitCalls(t, 1)[0].Link)
 		hash := sha256.Sum256([]byte(token))
-		if _, err := h.db.Exec(`UPDATE login_tokens SET expires_at = ? WHERE token_hash = ?`, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano), hex.EncodeToString(hash[:])); err != nil {
-			require.FailNowf(t, "expire token: %v", "", err)
-		}
-		if response := postLoginConsume(t, h.handler, token); response.Code != http.StatusNotFound {
-			assert.Failf(t, "expired token status = %d, want %d", "", response.Code, http.StatusNotFound)
-		}
+		_, err := h.db.ExecContext(context.Background(), `UPDATE login_tokens SET expires_at = ? WHERE token_hash = ?`, time.Now().Add(-time.Minute).UTC().Format(time.RFC3339Nano), hex.EncodeToString(hash[:]))
+		require.NoError(t, err, "expire token")
+		assert.Equal(t, http.StatusNotFound, postLoginConsume(t, h.handler, token).Code)
 	})
 
 	t.Run("archived member", func(t *testing.T) {
@@ -621,30 +559,18 @@ func TestExpiredAndArchivedLoginTokensAreRejected(t *testing.T) {
 		_ = requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en")
 		calls = mailer.waitCalls(t, 2)
 		unusedToken := tokenFromLink(t, calls[1].Link)
-		if err := h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID); err != nil {
-			require.FailNowf(t, "archive member: %v", "", err)
-		}
-		if response := postLoginConsume(t, h.handler, unusedToken); response.Code != http.StatusNotFound {
-			assert.Failf(t, "archived member token status = %d, want %d", "", response.Code, http.StatusNotFound)
-		}
-		if response := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participantCookie}); response.Code != http.StatusUnauthorized {
-			assert.Failf(t, "archived member session status = %d, want %d", "", response.Code, http.StatusUnauthorized)
-		}
+		require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID), "archive member")
+		assert.Equal(t, http.StatusNotFound, postLoginConsume(t, h.handler, unusedToken).Code)
+		assert.Equal(t, http.StatusUnauthorized, serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participantCookie}).Code)
 		var email sql.NullString
 		var archived sql.NullString
-		if err := h.db.QueryRow(`SELECT email, archived_at FROM team_members WHERE id = ?`, h.member.ID).Scan(&email, &archived); err != nil {
-			require.FailNowf(t, "read archived member: %v", "", err)
-		}
-		if email.Valid {
-			assert.Failf(t, "archived member email = %q, want NULL", "", email.String)
-		}
+		require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT email, archived_at FROM team_members WHERE id = ?`, h.member.ID).Scan(&email, &archived), "read archived member")
+		assert.False(t, email.Valid)
 		if !archived.Valid {
 			assert.Fail(t, "archived member lost its archive timestamp")
 		}
 		var usedAt sql.NullString
-		if err := h.db.QueryRow(`SELECT used_at FROM login_tokens WHERE member_id = ?`, h.member.ID).Scan(&usedAt); err != nil {
-			require.FailNowf(t, "read archived token: %v", "", err)
-		}
+		require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT used_at FROM login_tokens WHERE member_id = ?`, h.member.ID).Scan(&usedAt), "read archived token")
 		if !usedAt.Valid {
 			assert.Fail(t, "archiving member did not invalidate the unused token")
 		}
@@ -660,17 +586,11 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	}
 	response := serve(t, h.handler, http.MethodPost, "/admin/members", form.Encode(), []*http.Cookie{adminCookie})
 	for _, want := range []string{"Добавлено участников: 2", "Строка 2:", "Строка 3:"} {
-		if !strings.Contains(response.Body.String(), want) {
-			assert.Failf(t, "bulk roster response does not contain %q: %s", "", want, response.Body.String())
-		}
+		assert.Contains(t, response.Body.String(), want)
 	}
 	var emails string
-	if err := h.db.QueryRow(`SELECT group_concat(email, ',') FROM (SELECT email FROM team_members WHERE team_id = ? ORDER BY email)`, h.team.ID).Scan(&emails); err != nil {
-		require.FailNowf(t, "read normalized emails: %v", "", err)
-	}
-	if emails != "alice@example.com,bob@example.com,carol@example.com" {
-		assert.Failf(t, "stored emails = %q", "", emails)
-	}
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT group_concat(email, ',') FROM (SELECT email FROM team_members WHERE team_id = ? ORDER BY email)`, h.team.ID).Scan(&emails), "read normalized emails")
+	assert.Equal(t, "alice@example.com,bob@example.com,carol@example.com", emails)
 	if !strings.Contains(response.Body.String(), "alice@example.com") {
 		assert.Fail(t, "admin roster does not show member email")
 	}
@@ -679,20 +599,16 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	}
 
 	var memberID string
-	if err := h.db.QueryRow(`SELECT id FROM team_members WHERE team_id = ? AND email = 'carol@example.com'`, h.team.ID).Scan(&memberID); err != nil {
-		require.FailNowf(t, "find member id: %v", "", err)
-	}
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM team_members WHERE team_id = ? AND email = 'carol@example.com'`, h.team.ID).Scan(&memberID), "find member id")
 	confirmation := serve(t, h.handler, http.MethodGet, "/admin/members/"+memberID+"/archive/confirm", "", []*http.Cookie{adminCookie})
-	if confirmation.Code != http.StatusOK || !strings.Contains(confirmation.Body.String(), "Carol") || !strings.Contains(confirmation.Body.String(), "Подтвердить архивирование") {
-		require.FailNowf(t, "archive confirmation page = %d: %s", "", confirmation.Code, confirmation.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, confirmation.Code)
+	assert.Contains(t, confirmation.Body.String(), "Carol")
+	assert.Contains(t, confirmation.Body.String(), "Подтвердить архивирование")
 	manualForm := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}}
 	manual := serve(t, h.handler, http.MethodPost, "/admin/members/"+memberID+"/login-link", manualForm.Encode(), []*http.Cookie{adminCookie})
 	link := adminLinkFromBody(t, manual.Body.String())
 	token := tokenFromLink(t, link)
-	if joined := postLoginConsume(t, h.handler, token); joined.Code != http.StatusSeeOther {
-		assert.Failf(t, "manual login link status = %d, want redirect", "", joined.Code)
-	}
+	assert.Equal(t, http.StatusSeeOther, postLoginConsume(t, h.handler, token).Code)
 }
 
 func TestAdminCanEditMembersAndEmailChangeInvalidatesLoginLinks(t *testing.T) {
@@ -703,59 +619,48 @@ func TestAdminCanEditMembersAndEmailChangeInvalidatesLoginLinks(t *testing.T) {
 		require.NoError(t, err)
 	}
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
-	if response := requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en"); response.Code != http.StatusOK {
-		require.FailNowf(t, "request login link: %d %s", "", response.Code, response.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en").Code)
 	calls := mailer.waitCalls(t, 1)
 	token := tokenFromLink(t, calls[0].Link)
 	editPage := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/edit", "", []*http.Cookie{admin})
-	if editPage.Code != http.StatusOK || !strings.Contains(editPage.Body.String(), `value="alice@example.com"`) {
-		require.FailNowf(t, "member edit page = %d: %s", "", editPage.Code, editPage.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, editPage.Code)
+	assert.Contains(t, editPage.Body.String(), `value="alice@example.com"`)
 	form := url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Updated"}, "email": {" ALICE.NEW@EXAMPLE.COM "},
 	}
 	updated := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", form.Encode(), []*http.Cookie{admin})
-	if updated.Code != http.StatusOK || !strings.Contains(updated.Body.String(), "Изменения участника сохранены") {
-		require.FailNowf(t, "update member = %d: %s", "", updated.Code, updated.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, updated.Code)
+	assert.Contains(t, updated.Body.String(), "Изменения участника сохранены")
 	var name, email string
-	if err := h.db.QueryRow(`SELECT display_name, email FROM team_members WHERE id=?`, h.member.ID).Scan(&name, &email); err != nil {
+	if err := h.db.QueryRowContext(context.Background(), `SELECT display_name, email FROM team_members WHERE id=?`, h.member.ID).Scan(&name, &email); err != nil {
 		require.NoError(t, err)
 	}
-	if name != "Alice Updated" || email != "alice.new@example.com" {
-		require.FailNowf(t, "updated member = %q <%q>", "", name, email)
-	}
+	assert.Equal(t, "Alice Updated", name)
+	assert.Equal(t, "alice.new@example.com", email)
 	var tokenCount int
-	if err := h.db.QueryRow(`SELECT count(*) FROM login_tokens WHERE member_id=? AND used_at IS NULL`, h.member.ID).Scan(&tokenCount); err != nil {
+	if err := h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM login_tokens WHERE member_id=? AND used_at IS NULL`, h.member.ID).Scan(&tokenCount); err != nil {
 		require.NoError(t, err)
 	}
-	if tokenCount != 0 {
-		require.FailNowf(t, "unused login token count after email change = %d, want 0", "", tokenCount)
-	}
-	if response := postLoginConsume(t, h.handler, token); response.Code != http.StatusNotFound {
-		require.FailNowf(t, "old email login token status = %d, want 404", "", response.Code)
-	}
+	assert.Zero(t, tokenCount)
+	assert.Equal(t, http.StatusNotFound, postLoginConsume(t, h.handler, token).Code)
 	duplicate := url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Updated"}, "email": {"alice.new@example.com"},
 	}
-	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", duplicate.Encode(), []*http.Cookie{admin}); response.Code != http.StatusOK {
-		require.FailNowf(t, "saving unchanged normalized email status = %d, want 200", "", response.Code)
-	}
+	assert.Equal(t, http.StatusOK, serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", duplicate.Encode(), []*http.Cookie{admin}).Code)
 	conflict := url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Updated"}, "email": {bob.Email},
 	}
-	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", conflict.Encode(), []*http.Cookie{admin}); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "Этот email уже используется") {
-		require.FailNowf(t, "duplicate email update = %d: %s", "", response.Code, response.Body.String())
-	}
+	response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", conflict.Encode(), []*http.Cookie{admin})
+	assert.Equal(t, http.StatusConflict, response.Code)
+	assert.Contains(t, response.Body.String(), "Этот email уже используется")
 	invalidName := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {" "}, "email": {"valid@example.com"}}
-	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", invalidName.Encode(), []*http.Cookie{admin}); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Имя должно содержать") {
-		require.FailNowf(t, "invalid member name = %d: %s", "", response.Code, response.Body.String())
-	}
+	response = serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", invalidName.Encode(), []*http.Cookie{admin})
+	assert.Equal(t, http.StatusBadRequest, response.Code)
+	assert.Contains(t, response.Body.String(), "Имя должно содержать")
 	invalidEmail := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice"}, "email": {"not-an-email"}}
-	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", invalidEmail.Encode(), []*http.Cookie{admin}); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Укажите корректный email") {
-		require.FailNowf(t, "invalid member email = %d: %s", "", response.Code, response.Body.String())
-	}
+	response = serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", invalidEmail.Encode(), []*http.Cookie{admin})
+	assert.Equal(t, http.StatusBadRequest, response.Code)
+	assert.Contains(t, response.Body.String(), "Укажите корректный email")
 }
 
 func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
@@ -765,16 +670,12 @@ func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
 		require.NoError(t, err)
 	}
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
-	if err := h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID); err != nil {
-		require.NoError(t, err)
-	}
-	if _, err := h.db.Exec(`INSERT INTO login_tokens (token_hash, member_id, expires_at) VALUES (?, ?, ?)`, "unused-before-restore", h.member.ID, time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)); err != nil {
-		require.FailNowf(t, "insert pending token for restoration check: %v", "", err)
-	}
+	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID), "archive member")
+	_, err = h.db.ExecContext(context.Background(), `INSERT INTO login_tokens (token_hash, member_id, expires_at) VALUES (?, ?, ?)`, "unused-before-restore", h.member.ID, time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano))
+	require.NoError(t, err, "insert pending token for restoration check")
 	page := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/restore", "", []*http.Cookie{admin})
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Восстановить участника") {
-		require.FailNowf(t, "restore page = %d: %s", "", page.Code, page.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), "Восстановить участника")
 	roster := serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{admin})
 	if !strings.Contains(roster.Body.String(), `href="/admin/members/`+string(h.member.ID)+`/restore"`) {
 		require.FailNow(t, "archived roster row does not offer a restore action")
@@ -782,31 +683,22 @@ func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
 	conflict := url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Restored"}, "email": {bob.Email},
 	}
-	if response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/restore", conflict.Encode(), []*http.Cookie{admin}); response.Code != http.StatusConflict {
-		require.FailNowf(t, "restore with duplicate email = %d: %s", "", response.Code, response.Body.String())
-	}
+	assert.Equal(t, http.StatusConflict, serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/restore", conflict.Encode(), []*http.Cookie{admin}).Code)
 	form := url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Restored"}, "email": {" ALICE.RESTORED@EXAMPLE.COM "},
 	}
 	response := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/restore", form.Encode(), []*http.Cookie{admin})
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Участник восстановлен") {
-		require.FailNowf(t, "restore member = %d: %s", "", response.Code, response.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Contains(t, response.Body.String(), "Участник восстановлен")
 	var name, email string
 	var archived sql.NullString
-	if err := h.db.QueryRow(`SELECT display_name, email, archived_at FROM team_members WHERE id=?`, h.member.ID).Scan(&name, &email, &archived); err != nil {
-		require.NoError(t, err)
-	}
-	if name != "Alice Restored" || email != "alice.restored@example.com" || archived.Valid {
-		require.FailNowf(t, "restored member = %q <%q>, archived_at=%v", "", name, email, archived)
-	}
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT display_name, email, archived_at FROM team_members WHERE id=?`, h.member.ID).Scan(&name, &email, &archived))
+	assert.Equal(t, "Alice Restored", name)
+	assert.Equal(t, "alice.restored@example.com", email)
+	assert.False(t, archived.Valid)
 	var tokenCount int
-	if err := h.db.QueryRow(`SELECT count(*) FROM login_tokens WHERE member_id=? AND used_at IS NULL`, h.member.ID).Scan(&tokenCount); err != nil {
-		require.NoError(t, err)
-	}
-	if tokenCount != 0 {
-		require.FailNowf(t, "unused login token count after restore = %d, want 0", "", tokenCount)
-	}
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM login_tokens WHERE member_id=? AND used_at IS NULL`, h.member.ID).Scan(&tokenCount))
+	assert.Zero(t, tokenCount)
 }
 
 func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {
@@ -814,39 +706,32 @@ func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Logout"}, "facilitator_member_id": {string(h.member.ID)}}
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{admin})
-	if created.Code != http.StatusSeeOther {
-		require.FailNowf(t, "create retrospective status = %d", "", created.Code)
-	}
+	require.Equal(t, http.StatusSeeOther, created.Code, "create retrospective")
 	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
-	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
 	var columnID string
-	if err := h.db.QueryRow(`SELECT id FROM retro_columns WHERE retro_id=? AND kind='regular' LIMIT 1`, retroID).Scan(&columnID); err != nil {
+	if err := h.db.QueryRowContext(context.Background(), `SELECT id FROM retro_columns WHERE retro_id=? AND kind='regular' LIMIT 1`, retroID).Scan(&columnID); err != nil {
 		require.NoError(t, err)
 	}
 	added := serve(t, h.handler, http.MethodPost, "/retrospectives/"+retroID+"/cards", url.Values{
 		"csrf": {csrf}, "column_id": {columnID}, "body": {"Logout card"},
 	}.Encode(), []*http.Cookie{participant})
-	if added.Code != http.StatusSeeOther {
-		require.FailNowf(t, "add card before logout: %d %s", "", added.Code, added.Body.String())
-	}
+	require.Equal(t, http.StatusSeeOther, added.Code, "add card before logout: %s", added.Body.String())
 	assertNoEditTokenCookie(t, added)
 	form := url.Values{"csrf": {csrf}}
 	response := serve(t, h.handler, http.MethodPost, "/logout", form.Encode(), []*http.Cookie{participant})
-	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/" {
-		require.FailNowf(t, "logout response = %d, location %q", "", response.Code, response.Header().Get("Location"))
-	}
-	if cookie := findCookie(t, response, "kudoretro_session"); cookie.MaxAge != -1 {
-		assert.Failf(t, "session cookie MaxAge = %d, want -1", "", cookie.MaxAge)
-	}
+	require.Equal(t, http.StatusSeeOther, response.Code)
+	require.Equal(t, "/", response.Header().Get("Location"))
+	assert.Equal(t, -1, findCookie(t, response, "kudoretro_session").MaxAge)
 	assertNoEditTokenCookie(t, response)
 }
 
 type harness struct {
 	db       *sql.DB
-	teams    *app.TeamService
+	teams    app.TeamService
 	logins   *app.LoginService
-	profiles *app.ProfileService
-	retros   *app.RetroService
+	profiles app.ProfileService
+	retros   app.RetroService
 	events   *sseadapter.Hub
 	team     app.Team
 	password string
@@ -860,31 +745,21 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 	t.Helper()
 	ctx := context.Background()
 	db, err := sqlite.Open(ctx, t.TempDir()+"/web.db")
-	if err != nil {
-		require.FailNowf(t, "open database: %v", "", err)
-	}
+	require.NoError(t, err, "open database")
 	t.Cleanup(func() { _ = db.Close() })
-	if err := sqlite.Migrate(ctx, db); err != nil {
-		require.FailNowf(t, "migrate database: %v", "", err)
-	}
+	require.NoError(t, sqlite.Migrate(ctx, db), "migrate database")
 	repository := sqlite.NewTeamRepository(db)
 	teams := app.NewTeamService(repository)
 	team, password, err := teams.CreateTeam(ctx, "Example Team")
-	if err != nil {
-		require.FailNowf(t, "create team: %v", "", err)
-	}
+	require.NoError(t, err, "create team")
 	member, err := teams.AddMember(ctx, team.ID, "Alice", " Alice@Example.com ")
-	if err != nil {
-		require.FailNowf(t, "create member: %v", "", err)
-	}
+	require.NoError(t, err, "create member")
 	logins := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
 	profiles := app.NewProfileService(teams, repository, logins, app.NewEmailChangeRateLimiter())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		if err := logins.Shutdown(ctx); err != nil {
-			assert.Failf(t, "shutdown login service: %v", "", err)
-		}
+		assert.NoError(t, logins.Shutdown(ctx), "shutdown login service")
 	})
 	events := sseadapter.NewHub()
 	clockMu := sync.Mutex{}
@@ -903,26 +778,20 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		if err := events.Shutdown(ctx); err != nil {
-			assert.Failf(t, "shutdown SSE hub: %v", "", err)
-		}
+		assert.NoError(t, events.Shutdown(ctx), "shutdown SSE hub")
 	})
-	handler, err := webadapter.NewHandler(teams, logins, profiles, retros, events, testCookieSecret, "http://example.test")
-	if err != nil {
-		require.FailNowf(t, "NewHandler() error = %v", "", err)
-	}
+	handler, err := webadapter.NewHandler(teams, logins, profiles, app.NewAvatarService(teams, repository), retros, events, testCookieSecret, "http://example.test")
+	require.NoError(t, err, "NewHandler")
 	return harness{db: db, teams: teams, logins: logins, profiles: profiles, retros: retros, events: events, team: team, password: password, member: member, handler: handler, advance: advance, now: now}
 }
 
 func requestEmailLogin(t *testing.T, handler http.Handler, team, email, language string) *httptest.ResponseRecorder {
 	t.Helper()
-	loginPage := httptest.NewRequest(http.MethodGet, "/login", nil)
+	loginPage := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/login", http.NoBody)
 	loginPage.Header.Set("Accept-Language", language)
 	loginPageResponse := httptest.NewRecorder()
 	handler.ServeHTTP(loginPageResponse, loginPage)
-	if loginPageResponse.Code != http.StatusOK {
-		require.FailNowf(t, "login page status = %d", "", loginPageResponse.Code)
-	}
+	require.Equal(t, http.StatusOK, loginPageResponse.Code, "login page")
 	match := regexp.MustCompile(`name="language" value="([^"]+)"`).FindStringSubmatch(loginPageResponse.Body.String())
 	if len(match) != 2 {
 		require.FailNow(t, "language field not found on login page")
@@ -943,9 +812,7 @@ func loginAdmin(t *testing.T, handler http.Handler, team, password string) *http
 	cookie := findCookie(t, page, "kudoretro_session")
 	form := url.Values{"team": {team}, "password": {password}, "csrf": {csrfValueFrom(t, page.Body.String())}}
 	response := serve(t, handler, http.MethodPost, "/admin/login", form.Encode(), []*http.Cookie{cookie})
-	if response.Code != http.StatusSeeOther {
-		require.FailNowf(t, "admin login status = %d, want redirect", "", response.Code)
-	}
+	require.Equal(t, http.StatusSeeOther, response.Code, "admin login")
 	return findCookie(t, response, "kudoretro_session")
 }
 
@@ -955,7 +822,7 @@ func serve(t *testing.T, handler http.Handler, method, target, body string, cook
 
 func serveWithHeaders(t *testing.T, handler http.Handler, method, target, body string, cookies []*http.Cookie, headers http.Header) *httptest.ResponseRecorder {
 	t.Helper()
-	request := httptest.NewRequest(method, target, strings.NewReader(body))
+	request := httptest.NewRequestWithContext(context.Background(), method, target, strings.NewReader(body))
 	request.RemoteAddr = "192.0.2.10:12345"
 	if body != "" {
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -980,16 +847,14 @@ func findCookie(t *testing.T, response *httptest.ResponseRecorder, name string) 
 			return cookie
 		}
 	}
-	require.FailNowf(t, "response did not set cookie %q", "", name)
+	require.FailNow(t, "response did not set expected cookie")
 	return nil
 }
 
 func csrfFrom(t *testing.T, handler http.Handler, cookie *http.Cookie) string {
 	t.Helper()
 	response := serve(t, handler, http.MethodGet, "/admin", "", []*http.Cookie{cookie})
-	if response.Code != http.StatusOK {
-		require.FailNowf(t, "admin roster status = %d", "", response.Code)
-	}
+	require.Equal(t, http.StatusOK, response.Code, "admin roster")
 	return csrfValueFrom(t, response.Body.String())
 }
 
@@ -1005,17 +870,86 @@ func csrfValueFrom(t *testing.T, body string) string {
 func tokenFromLink(t *testing.T, link string) string {
 	t.Helper()
 	parsed, err := url.Parse(link)
-	if err != nil {
-		require.FailNowf(t, "parse login link: %v", "", err)
-	}
+	require.NoError(t, err, "parse login link")
 	return path.Base(parsed.Path)
 }
 
 func adminLinkFromBody(t *testing.T, body string) string {
 	t.Helper()
 	match := regexp.MustCompile(`value="(http://example\.test/login/consume/[A-Za-z0-9_-]+)"`).FindStringSubmatch(body)
-	if len(match) != 2 {
-		require.FailNowf(t, "manual login link not found: %s", "", body)
-	}
+	require.Len(t, match, 2, "manual login link")
 	return match[1]
+}
+
+func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
+	imageBytes := testPNG(t)
+	upload := func(cookie *http.Cookie, token string) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		if err := writer.WriteField("csrf", token); err != nil {
+			require.NoError(t, err)
+		}
+		part, err := writer.CreateFormFile("avatar", "profile.png")
+		require.NoError(t, err)
+		_, err = part.Write(imageBytes)
+		require.NoError(t, err)
+		require.NoError(t, writer.Close())
+		request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/profile/avatar", &body)
+		request.Header.Set("Content-Type", writer.FormDataContentType())
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		h.handler.ServeHTTP(response, request)
+		return response
+	}
+	response := upload(participant, csrf)
+	require.Equal(t, http.StatusSeeOther, response.Code, "avatar upload: %s", response.Body.String())
+	require.Equal(t, "/profile?message=avatar-updated", response.Header().Get("Location"))
+	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{participant})
+	match := regexp.MustCompile(`/avatars/([^"?]+\.jpg)\?v=(\d+)`).FindStringSubmatch(profile.Body.String())
+	require.Len(t, match, 3, "profile renders versioned avatar URL")
+	avatarPath := "/avatars/" + match[1] + "?v=" + match[2]
+	imageResponse := serve(t, h.handler, http.MethodGet, avatarPath, "", []*http.Cookie{participant})
+	require.Equal(t, http.StatusOK, imageResponse.Code)
+	assert.Equal(t, "image/jpeg", imageResponse.Header().Get("Content-Type"))
+	assert.Equal(t, "nosniff", imageResponse.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "private, max-age=31536000, immutable", imageResponse.Header().Get("Cache-Control"))
+	config, format, err := image.DecodeConfig(bytes.NewReader(imageResponse.Body.Bytes()))
+	require.NoError(t, err)
+	assert.Equal(t, "jpeg", format)
+	assert.Equal(t, image.Point{X: 256, Y: 256}, image.Point{X: config.Width, Y: config.Height})
+	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", nil).Code)
+	otherTeam, _, err := h.teams.CreateTeam(context.Background(), "Other avatar team")
+	require.NoError(t, err)
+	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other Person", "other@example.com")
+	require.NoError(t, err)
+	otherCookie, _ := participantSession(t, &h, otherTeam.ID, otherMember.ID)
+	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", []*http.Cookie{otherCookie}).Code)
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	adminDelete := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/avatar/delete", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}.Encode(), []*http.Cookie{admin})
+	assert.Equal(t, http.StatusSeeOther, adminDelete.Code, "administrator avatar deletion: %s", adminDelete.Body.String())
+	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", []*http.Cookie{participant}).Code)
+	assert.Equal(t, http.StatusSeeOther, upload(participant, csrf).Code, "second avatar upload")
+	deleteOwn := serve(t, h.handler, http.MethodPost, "/profile/avatar/delete", url.Values{"csrf": {csrf}}.Encode(), []*http.Cookie{participant})
+	assert.Equal(t, http.StatusSeeOther, deleteOwn.Code)
+	assert.Equal(t, "/profile?message=avatar-deleted", deleteOwn.Header().Get("Location"))
+	assert.Equal(t, http.StatusSeeOther, upload(participant, csrf).Code, "third avatar upload")
+	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID))
+	var avatarCount int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM member_avatars WHERE team_id=? AND member_id=?`, h.team.ID, h.member.ID).Scan(&avatarCount))
+	assert.Zero(t, avatarCount)
+}
+
+func testPNG(t *testing.T) []byte {
+	t.Helper()
+	imageData := image.NewRGBA(image.Rect(0, 0, 32, 24))
+	for y := 0; y < 24; y++ {
+		for x := 0; x < 32; x++ {
+			imageData.Set(x, y, color.RGBA{R: uint8(x * 7), G: uint8(y * 8), B: 90, A: 255})
+		}
+	}
+	var output bytes.Buffer
+	require.NoError(t, png.Encode(&output, imageData))
+	return output.Bytes()
 }

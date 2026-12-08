@@ -20,14 +20,14 @@ func TestHubSendsHeartbeatComments(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		if err := hub.Shutdown(ctx); err != nil {
-			assert.Failf(t, "shutdown hub: %v", "", err)
+			assert.NoError(t, err, "hub shutdown should succeed")
 		}
 	})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hub.ServeHTTP(w, r, Topic(domain.ID("retro"))) }))
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, http.NoBody)
 	if err != nil {
 		require.NoError(t, err)
 	}
@@ -36,14 +36,12 @@ func TestHubSendsHeartbeatComments(t *testing.T) {
 		require.NoError(t, err)
 	}
 	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		require.FailNowf(t, "SSE status = %d", "", response.StatusCode)
-	}
+	require.Equal(t, http.StatusOK, response.StatusCode, "SSE connection should be accepted")
 	reader := bufio.NewReader(response.Body)
 	for i := 0; i < 4; i++ {
 		line, err := reader.ReadString('\n')
 		if err != nil {
-			require.FailNowf(t, "read heartbeat: %v", "", err)
+			require.NoError(t, err, "heartbeat should arrive")
 		}
 		if strings.Contains(line, "keep-alive") {
 			return
