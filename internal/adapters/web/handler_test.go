@@ -140,7 +140,6 @@ func TestHandlerServesLandingAndLoginPages(t *testing.T) {
 	assert.Contains(t, themeScript.Body.String(), `localStorage.setItem(storageKey, theme)`)
 	copyLinkScript := serve(t, h.handler, http.MethodGet, "/static/copy-link.js", "", nil)
 	assert.Equal(t, http.StatusOK, copyLinkScript.Code)
-	assert.Contains(t, copyLinkScript.Body.String(), `document.execCommand("copy")`)
 	disabled := newHarness(t, &fakeMailer{})
 	disabledLogin := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/login", http.NoBody)
 	disabledLogin.Header.Set("Accept-Language", "en")

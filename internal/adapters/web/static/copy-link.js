@@ -1,16 +1,13 @@
-let resetTimer;
-
-const bindCopyButton = (button) => {
-  if (button.dataset.copyBound) return;
-  const container = button.closest(".issued-link");
+document.addEventListener("DOMContentLoaded", () => {
+  const button = document.querySelector("[data-copy-link]");
+  const container = button?.closest(".issued-link");
   const field = container?.querySelector("[data-copy-link-field]");
   const status = container?.querySelector("[data-copy-link-status]");
-  if (!field || !status) return;
-  button.dataset.copyBound = "true";
+  if (!button || !field || !status) return;
 
+  const originalText = button.textContent;
+  let resetTimer;
   button.addEventListener("click", async () => {
-  const originalText = button.dataset.originalText || button.textContent;
-  button.dataset.originalText = originalText;
   let copied = false;
   if (window.isSecureContext && navigator.clipboard) {
     try {
@@ -41,14 +38,4 @@ const bindCopyButton = (button) => {
 
   status.textContent = "Нажмите Ctrl+C или ⌘C";
   });
-};
-
-const bindCopyButtons = () => {
-  document.querySelectorAll("[data-copy-link]").forEach(bindCopyButton);
-};
-
-bindCopyButtons();
-new MutationObserver(bindCopyButtons).observe(document.documentElement, {
-  childList: true,
-  subtree: true,
 });
