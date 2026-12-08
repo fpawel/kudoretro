@@ -91,8 +91,16 @@ func TestHandlerServesLandingAndLoginPages(t *testing.T) {
 	login.Header.Set("Accept-Language", "en")
 	loginResponse := httptest.NewRecorder()
 	h.handler.ServeHTTP(loginResponse, login)
-	if loginResponse.Code != http.StatusOK || !strings.Contains(loginResponse.Body.String(), `name="email"`) {
+	loginBody := loginResponse.Body.String()
+	if loginResponse.Code != http.StatusOK || !strings.Contains(loginBody, `name="email"`) || strings.Count(loginBody, `data-theme-toggle`) != 1 || !strings.Contains(loginBody, `/static/theme.js`) || strings.Contains(loginBody, `class="site-brand"`) {
 		t.Fatalf("participant login page response = %d %q", loginResponse.Code, loginResponse.Body.String())
+	}
+	if strings.Index(loginBody, `localStorage.getItem("kudoretro-theme")`) > strings.Index(loginBody, `/static/pico.min.css`) {
+		t.Fatal("saved theme should be applied before stylesheets load")
+	}
+	themeScript := serve(t, h.handler, http.MethodGet, "/static/theme.js", "", nil)
+	if themeScript.Code != http.StatusOK || !strings.Contains(themeScript.Body.String(), `localStorage.setItem(storageKey, theme)`) {
+		t.Fatalf("theme script response = %d %q", themeScript.Code, themeScript.Body.String())
 	}
 	disabled := newHarness(t, &fakeMailer{})
 	disabledLogin := httptest.NewRequest(http.MethodGet, "/login", nil)
@@ -124,6 +132,7 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 				`<form method="post" action="/logout">`,
 				`class="nav-logout-link" type="submit">Выйти</button>`,
 				`name="csrf"`,
+				`data-theme-toggle`,
 			} {
 				if !strings.Contains(body, expected) {
 					t.Errorf("header is missing %q", expected)
@@ -132,7 +141,7 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 			if strings.Contains(body, `details class="dropdown user-menu"`) {
 				t.Error("user dropdown should not appear in the site header")
 			}
-			if test.name == "participant" && !strings.Contains(body, `class="site-user-name" href="/profile"`) {
+			if test.name == "participant" && (!strings.Contains(body, `class="site-user-name" href="/profile" title="Alice"`) || !strings.Contains(body, "Alice</a>")) {
 				t.Error("participant name should link to the profile")
 			}
 			if test.name == "admin" && !strings.Contains(body, `<span class="site-user-name">Администратор</span>`) {

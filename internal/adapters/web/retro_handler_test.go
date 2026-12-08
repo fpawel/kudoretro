@@ -368,10 +368,10 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 		t.Fatal("board should use the active header navigation without duplicate breadcrumbs")
 	}
 	boardMarkup := facilitatorBoard.Body.String()
-	if strings.Index(boardMarkup, "<h1>") > strings.Index(boardMarkup, "Ведущий:") || strings.Index(boardMarkup, "Ведущий:") > strings.Index(boardMarkup, `id="retro-phase-live"`) {
+	if strings.Index(boardMarkup, "<h1>") > strings.Index(boardMarkup, "· Ведёт") || strings.Index(boardMarkup, "· Ведёт") > strings.Index(boardMarkup, `id="retro-phase-live"`) {
 		t.Fatal("board heading should show title, facilitator, and phase steps in that order")
 	}
-	if !strings.Contains(facilitatorBoard.Body.String(), "Ведущий: Alice") || strings.Contains(facilitatorBoard.Body.String(), "Фасилитатор") {
+	if !strings.Contains(facilitatorBoard.Body.String(), "· Ведёт Alice") || strings.Contains(facilitatorBoard.Body.String(), "Ведущий:") || strings.Contains(facilitatorBoard.Body.String(), "Фасилитатор") {
 		t.Fatal("board should use the Russian UI term for the facilitator")
 	}
 	if !strings.Contains(facilitatorBoard.Body.String(), "Завершить сбор") || strings.Contains(ordinaryBoard.Body.String(), "Завершить сбор") {
