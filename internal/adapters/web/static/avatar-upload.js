@@ -1,13 +1,18 @@
 document.addEventListener("DOMContentLoaded", () => {
   const input = document.getElementById("profile-avatar-file"), stage = document.getElementById("avatar-crop-stage"), panel = document.getElementById("avatar-crop-panel"), image = document.getElementById("avatar-crop-image");
   const scaleInput = document.getElementById("avatar-crop-scale"), save = document.getElementById("profile-avatar-save"), reset = document.getElementById("profile-avatar-reset");
-  const choose = document.getElementById("profile-avatar-choose");
-  if (!input || !stage || !panel || !image || !scaleInput || !save || !reset || !choose) return;
+  const picker = document.querySelector(".profile-avatar-picker"), actions = document.querySelector(".avatar-upload-actions");
+  if (!input || !stage || !panel || !image || !scaleInput || !save || !reset || !picker || !actions) return;
 
   const form = input.form, maxFileSize = 25 * 1024 * 1024;
   input.classList.add("avatar-file-input-enhanced");
-  choose.hidden = false;
-  save.hidden = true;
+  input.tabIndex = -1;
+  actions.hidden = true;
+  picker.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    input.click();
+  });
   const cropFields = ["crop_x", "crop_y", "crop_size"].map((name) => {
     let field = form.querySelector(`input[name="${name}"]`);
     if (!field) {
@@ -40,7 +45,7 @@ document.addEventListener("DOMContentLoaded", () => {
       error.id = "profile-avatar-error";
       error.className = "field-error";
       error.setAttribute("role", "alert");
-      choose.insertAdjacentElement("afterend", error);
+      picker.insertAdjacentElement("afterend", error);
     }
     error.textContent = message;
     input.setAttribute("aria-invalid", "true");
@@ -75,12 +80,10 @@ document.addEventListener("DOMContentLoaded", () => {
     input.setCustomValidity("");
     clearError();
     panel.hidden = true;
-    choose.hidden = false;
-    save.hidden = true;
+    actions.hidden = true;
     reset.hidden = true;
-    save.textContent = "Загрузить фото";
     cropFields.forEach((field) => { field.value = ""; });
-    input.focus();
+    picker.focus();
   };
 
   input.addEventListener("change", () => {
@@ -90,14 +93,12 @@ document.addEventListener("DOMContentLoaded", () => {
     cropFields.forEach((field) => { field.value = ""; });
     if (!file) {
       panel.hidden = true;
-      choose.hidden = false;
-      save.hidden = true;
+      actions.hidden = true;
       return;
     }
     if (file.size > maxFileSize) {
       panel.hidden = true;
-      choose.hidden = false;
-      save.hidden = true;
+      actions.hidden = true;
       const message = "Файл слишком большой";
       showError(message);
       input.setCustomValidity(message);
@@ -109,8 +110,7 @@ document.addEventListener("DOMContentLoaded", () => {
       naturalWidth = image.naturalWidth;
       naturalHeight = image.naturalHeight;
       if (!naturalWidth || !naturalHeight) {
-        choose.hidden = false;
-        save.hidden = true;
+        actions.hidden = true;
         showError("Не удалось прочитать изображение");
         return;
       }
@@ -118,16 +118,14 @@ document.addEventListener("DOMContentLoaded", () => {
       offsetX = 0;
       offsetY = 0;
       panel.hidden = false;
-      choose.hidden = true;
+      actions.hidden = false;
       reset.hidden = false;
-      save.hidden = false;
       save.textContent = "Сохранить";
       updateCrop();
       stage.focus();
     };
     image.onerror = () => {
-      choose.hidden = false;
-      save.hidden = true;
+      actions.hidden = true;
       showError("Не удалось прочитать изображение");
     };
     image.src = objectURL;

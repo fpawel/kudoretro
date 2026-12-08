@@ -337,7 +337,7 @@ img.member-avatar {
 }
 
 .profile-avatar {
-  flex-wrap: wrap;
+  display: block;
 }
 
 .profile-avatar form,
@@ -345,15 +345,20 @@ img.member-avatar {
   margin: 0;
 }
 
-.profile-avatar form {
-  flex: 1 1 100%;
+.profile-avatar-control {
+  position: relative;
+  width: min(26rem, calc(100vw - 3rem));
+  min-height: 6rem;
+  margin-bottom: 1rem;
 }
 
-.profile-avatar input[type="file"] {
-  max-width: 100%;
+.profile-avatar-file {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
 }
 
-.profile-avatar input[type="file"].avatar-file-input-enhanced {
+.profile-avatar-file.avatar-file-input-enhanced {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -366,21 +371,119 @@ img.member-avatar {
   border: 0;
 }
 
-.avatar-file-trigger {
-  display: inline-flex;
-  width: fit-content;
-  align-items: center;
+.profile-avatar-picker {
+  position: relative;
+  display: block;
+  width: 6rem;
+  height: 6rem;
   margin: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
   text-decoration: none;
 }
 
-#profile-avatar-file.avatar-file-input-enhanced:focus-visible + .avatar-file-trigger {
-  outline: 2px solid var(--pico-primary);
+.profile-avatar-picker .member-avatar--md {
+  display: block;
+  width: 6rem;
+  height: 6rem;
+  object-fit: cover;
+}
+
+.profile-avatar-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.profile-avatar-overlay svg {
+  width: 2rem;
+  height: 2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.profile-avatar-picker:hover .profile-avatar-overlay,
+.profile-avatar-picker:focus-visible .profile-avatar-overlay {
+  opacity: 1;
+}
+
+.profile-avatar-picker:focus-visible {
+  outline: 3px solid var(--pico-primary);
   outline-offset: 3px;
 }
 
-.compact-avatar-delete {
+.profile-avatar-delete {
+  position: absolute;
+  left: 4.25rem;
+  top: 4.25rem;
+  z-index: 1;
   margin: 0;
+}
+
+.profile-avatar-delete .owned-icon-button {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  margin: 0;
+  padding: 0.3rem;
+  border-radius: 50%;
+  background: var(--pico-background-color);
+}
+
+.profile-avatar-delete .owned-icon-button svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+}
+
+.profile-avatar-delete .owned-icon-button:hover {
+  border-color: var(--pico-del-color);
+  color: var(--pico-del-color);
+}
+
+.profile-avatar .field-error {
+  display: block;
+  margin: 0 0 0.5rem;
+}
+
+#profile-avatar-upload {
+  width: 100%;
+  margin: 0;
+}
+
+.avatar-upload-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  width: fit-content;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.avatar-upload-actions[hidden] {
+  display: none;
+}
+
+.avatar-upload-actions :is(button, a[role="button"]) {
+  width: auto;
+  min-width: 0;
+  min-height: 2.75rem;
   white-space: nowrap;
 }
 
@@ -394,64 +497,173 @@ img.member-avatar {
   vertical-align: middle;
 }
 
-.recipient-tile-fieldset {
-  min-width: 0;
-}
-
-.recipient-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
-  gap: 0.5rem;
-}
-
-.recipient-tile {
+.recipient-select-control {
   position: relative;
-  display: flex;
   min-width: 0;
-  min-height: 7rem;
-  margin: 0;
-  padding: 0.65rem 0.35rem;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: var(--pico-border-radius);
-  text-align: center;
-  cursor: pointer;
+  margin-bottom: 1rem;
 }
 
-.recipient-tile input[type="radio"] {
+.recipient-select-control > label {
+  display: block;
+}
+
+.recipient-select-control select.recipient-select-enhanced {
   position: absolute;
   width: 1px;
   height: 1px;
-  opacity: 0;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
-.recipient-tile:has(input:checked) {
-  border-color: var(--pico-primary);
-  background: color-mix(in srgb, var(--pico-primary) 12%, var(--pico-card-background-color));
+.recipient-combobox {
+  position: relative;
 }
 
-.recipient-tile:has(input:focus-visible) {
+.recipient-combobox[hidden],
+.recipient-listbox-popup[hidden],
+.recipient-listbox-option[hidden],
+.recipient-listbox-empty[hidden],
+.recipient-select-error[hidden] {
+  display: none;
+}
+
+.recipient-combobox-trigger {
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--pico-form-element-border-color);
+  background: var(--pico-form-element-background-color);
+  color: var(--pico-form-element-color);
+  text-align: left;
+}
+
+.recipient-combobox-trigger:focus-visible,
+.recipient-listbox-popup > input:focus-visible {
   outline: 3px solid var(--pico-primary);
   outline-offset: 2px;
 }
 
-.recipient-tile--disabled {
+.recipient-combobox-trigger[aria-invalid="true"] {
+  border-color: var(--pico-del-color);
+}
+
+.recipient-combobox-trigger > [data-recipient-selected-name],
+.recipient-listbox-option-name {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.recipient-combobox-trigger .member-avatar--sm,
+.recipient-listbox-option .member-avatar--sm {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: 0 0 1.5rem;
+  margin: 0;
+  border-radius: 50%;
+}
+
+.recipient-combobox-trigger > svg {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 1rem;
+  fill: none;
+  stroke: currentColor;
+}
+
+.recipient-combobox-trigger .recipient-placeholder {
+  color: var(--pico-muted-color);
+}
+
+.recipient-listbox-popup {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  left: 0;
+  z-index: 5;
+  padding: 0.5rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  box-shadow: var(--pico-box-shadow);
+}
+
+.recipient-listbox-popup > label {
+  margin-bottom: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.recipient-listbox-popup > input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 2.75rem;
+  margin: 0 0 0.5rem;
+}
+
+.recipient-listbox {
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.recipient-listbox-option {
+  display: flex;
+  min-height: 2.5rem;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: var(--pico-border-radius);
+  cursor: pointer;
+}
+
+.recipient-listbox-option[aria-disabled="true"] {
   color: var(--pico-muted-color);
   cursor: not-allowed;
   opacity: 0.58;
 }
 
-.recipient-tile-name {
-  overflow-wrap: break-word;
-  word-break: normal;
+.recipient-listbox-option[aria-disabled="true"] .member-avatar {
+  filter: grayscale(1);
 }
 
-.recipient-tile small {
+.recipient-listbox-option[aria-current="true"] {
+  outline: 2px solid var(--pico-primary);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--pico-primary) 14%, var(--pico-card-background-color));
+}
+
+.recipient-listbox-option:not([aria-disabled="true"]):hover {
+  background: color-mix(in srgb, var(--pico-primary) 8%, var(--pico-card-background-color));
+}
+
+.recipient-listbox-option small {
+  flex: 0 0 auto;
   color: var(--pico-muted-color);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.recipient-listbox-empty,
+.recipient-select-error {
+  display: block;
+  margin: 0;
+  padding: 0.5rem;
+  color: var(--pico-muted-color);
+}
+
+.recipient-select-error {
+  padding: 0.25rem 0;
+  color: var(--pico-del-color);
 }
 
 .kudos-messages {
@@ -1627,6 +1839,16 @@ button.nav-logout-link:hover {
 		width: 100%;
 	}
 
+	.profile-avatar .form-actions.avatar-upload-actions {
+		align-items: center;
+		flex-direction: row;
+		width: fit-content;
+	}
+
+	.profile-avatar .avatar-upload-actions :is(button, a[role="button"]) {
+		width: auto;
+	}
+
 	.pending-email {
 		align-items: flex-start;
 	}
@@ -1672,17 +1894,6 @@ button.nav-logout-link:hover {
   .kudos-recipient-grid {
     width: 100%;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  }
-
-  .recipient-tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.35rem;
-  }
-
-  .recipient-tile {
-    min-height: 6.5rem;
-    padding-inline: 0.2rem;
-    font-size: 0.82rem;
   }
 
   .phase-steps {

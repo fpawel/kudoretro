@@ -35,41 +35,40 @@ type retrospectivesPageData struct {
 }
 
 type boardPageData struct {
-	Board                    domain.RetroBoard
-	CollectionProgress       app.CollectionProgress
-	TeamName                 string
-	Language                 string
-	Messages                 []string
-	SelectedTab              string
-	EditEntryID              domain.ID
-	CardGroups               map[domain.ID][]domain.Card
-	ColumnTitles             map[domain.ID]string
-	CardRemaining            map[domain.ID]int
-	KudosRemaining           int
-	CardAvailable            bool
-	KudosAvailable           bool
-	CardDraft                string
-	CardDraftColumn          domain.ID
-	KudosDraft               string
-	KudosRecipient           domain.ID
-	KudosRecipientError      string
-	KudosRecipientsNoted     map[domain.ID]bool
-	KudosEditDrafts          map[domain.ID]kudosEditDraft
-	CardEditDrafts           map[domain.ID]cardEditDraft
-	OwnCards                 []domain.Card
-	OwnKudos                 []domain.Kudos
-	Members                  []app.Member
-	KudosGroups              map[domain.ID][]kudosRecipientGroup
-	FacilitatorName          string
-	Facilitator              app.Member
-	CSRF                     string
-	CanManage                bool
-	CanAddCards              bool
-	Role                     string
-	UserName                 string
-	UserAvatar               app.Member
-	ShowKudosRecipientSearch bool
-	OOB                      bool
+	Board                domain.RetroBoard
+	CollectionProgress   app.CollectionProgress
+	TeamName             string
+	Language             string
+	Messages             []string
+	SelectedTab          string
+	EditEntryID          domain.ID
+	CardGroups           map[domain.ID][]domain.Card
+	ColumnTitles         map[domain.ID]string
+	CardRemaining        map[domain.ID]int
+	KudosRemaining       int
+	CardAvailable        bool
+	KudosAvailable       bool
+	CardDraft            string
+	CardDraftColumn      domain.ID
+	KudosDraft           string
+	KudosRecipient       domain.ID
+	KudosRecipientError  string
+	KudosRecipientsNoted map[domain.ID]bool
+	KudosEditDrafts      map[domain.ID]kudosEditDraft
+	CardEditDrafts       map[domain.ID]cardEditDraft
+	OwnCards             []domain.Card
+	OwnKudos             []domain.Kudos
+	Members              []app.Member
+	KudosGroups          map[domain.ID][]kudosRecipientGroup
+	FacilitatorName      string
+	Facilitator          app.Member
+	CSRF                 string
+	CanManage            bool
+	CanAddCards          bool
+	Role                 string
+	UserName             string
+	UserAvatar           app.Member
+	OOB                  bool
 }
 
 type boardColumnTemplateData struct {
@@ -77,7 +76,7 @@ type boardColumnTemplateData struct {
 	Column domain.RetroColumn
 }
 
-type recipientTileData struct {
+type recipientSelectTemplateData struct {
 	Data               boardPageData
 	Selected           domain.ID
 	FieldID            string
@@ -873,7 +872,6 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 			data.Members = append(data.Members, member)
 		}
 	}
-	data.ShowKudosRecipientSearch = len(data.Members) > 20
 	for _, column := range board.Columns {
 		data.ColumnTitles[column.ID] = column.Title
 	}

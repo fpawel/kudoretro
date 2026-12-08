@@ -533,7 +533,8 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if err != nil {
 		require.NoError(t, err)
 	}
-	if _, operationErr := h.teams.AddMember(context.Background(), h.team.ID, "Dave Example", "dave@example.com"); operationErr != nil {
+	dave, operationErr := h.teams.AddMember(context.Background(), h.team.ID, "Dave Example", "dave@example.com")
+	if operationErr != nil {
 		require.NoError(t, operationErr)
 	}
 	otherTeam, _, err := h.teams.CreateTeam(context.Background(), "Other Team")
@@ -557,9 +558,16 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	bobCookie, bobCSRF := participantSession(t, &h, h.team.ID, bob.ID)
 	carolCookie, carolCSRF := participantSession(t, &h, h.team.ID, carol.ID)
 	emptyBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
+	recipientOptions := regexp.MustCompile(`<option\s+value="([^"]+)"`).FindAllStringSubmatch(emptyBoard.Body.String(), -1)
+	require.Len(t, recipientOptions, 3, "one option for each active member except the sender")
+	assert.NotContains(t, emptyBoard.Body.String(), `value="`+string(h.member.ID)+`"`)
+	assert.Contains(t, emptyBoard.Body.String(), `value="`+string(bob.ID)+`"`)
+	assert.Contains(t, emptyBoard.Body.String(), `value="`+string(carol.ID)+`"`)
+	assert.Contains(t, emptyBoard.Body.String(), `value="`+string(dave.ID)+`"`)
 	for _, expected := range []string{
-		`class="recipient-tile-fieldset"`,
-		`<legend>Кому</legend>`,
+		`id="kudos-entry" class="recipient-select-control"`,
+		`<label for="kudos-entry-select">Кому</label>`,
+		`value="" disabled selected>Выберите, кого отметить</option>`,
 		`name="recipient_member_id"`,
 		`<label for="kudos-message">За что</label>`,
 		`rows="3"`,
@@ -586,8 +594,8 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 		require.NoError(t, operationErr)
 	}
 	currentRecipientEdit := serve(t, h.handler, http.MethodGet, path+"?edit="+firstKudosID, "", []*http.Cookie{aliceCookie})
-	currentRecipientRadio := regexp.MustCompile(`<input[^>]*type="radio"[^>]*name="recipient_member_id"[^>]*value="` + string(bob.ID) + `"[^>]*>`).FindString(currentRecipientEdit.Body.String())
-	require.False(t, currentRecipientRadio == "" || strings.Contains(currentRecipientRadio, "disabled") || !strings.Contains(currentRecipientRadio, "checked"), "current kudos recipient should remain enabled and selected: %q", currentRecipientRadio)
+	currentRecipientOption := regexp.MustCompile(`<option[^>]*value="` + string(bob.ID) + `"[^>]*>`).FindString(currentRecipientEdit.Body.String())
+	require.False(t, currentRecipientOption == "" || strings.Contains(currentRecipientOption, "disabled") || !strings.Contains(currentRecipientOption, "selected"), "current kudos recipient should remain enabled and selected: %q", currentRecipientOption)
 	emptyKudosEdit := serve(t, h.handler, http.MethodPost, path+"/kudos/"+firstKudosID+"/edit", url.Values{
 		"csrf": {aliceCSRF}, "recipient_member_id": {string(bob.ID)}, "message": {"  \n  "},
 	}.Encode(), []*http.Cookie{aliceCookie})
@@ -599,7 +607,8 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 		"csrf": {aliceCSRF}, "column_id": {kudosColumn}, "recipient_member_id": {string(bob.ID)}, "message": {"Повторный kudos тому же человеку"},
 	}.Encode(), []*http.Cookie{aliceCookie})
 	require.False(t, duplicate.Code != http.StatusConflict || !strings.Contains(duplicate.Body.String(), "уже отправили kudos этому участнику") || !strings.Contains(duplicate.Body.String(), "Повторный kudos тому же человеку"), "duplicate recipient response = %d, draft or message lost: %s", duplicate.Code, duplicate.Body.String())
-	require.False(t, !strings.Contains(duplicate.Body.String(), `value="`+string(bob.ID)+`"`) || !strings.Contains(duplicate.Body.String(), `disabled`) || !strings.Contains(duplicate.Body.String(), `уже отмечен`), "already noted recipient was not disabled with an explanation")
+	duplicateRecipientOption := regexp.MustCompile(`<option[^>]*value="` + string(bob.ID) + `"[^>]*>[^<]*</option>`).FindString(duplicate.Body.String())
+	require.False(t, !strings.Contains(duplicateRecipientOption, `disabled`) || !strings.Contains(duplicateRecipientOption, `уже отмечен`), "already noted recipient was not disabled with an explanation: %q", duplicateRecipientOption)
 	var aliceKudosID, storedOwnerTag string
 	if shadowErr767 := h.db.QueryRowContext(context.Background(), `SELECT id, owner_tag FROM kudos WHERE retro_id=? AND message=?`, retroID, "Спасибо за помощь с релизом").Scan(&aliceKudosID, &storedOwnerTag); shadowErr767 != nil {
 		require.NoError(t, shadowErr767)
@@ -676,8 +685,8 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	adminBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
 	require.NotContains(t, adminBoard.Body.String(), `id="kudos-entry"`, "administrator without participant session received a kudos form")
 	require.Contains(t, adminBoard.Body.String(), "Написали участников: 3 из 4", "admin collection table should count distinct quota owner keys and active team members")
-	recipientRadios := regexp.MustCompile(`(?s)<fieldset[^>]*class="recipient-tile-fieldset".*?</fieldset>`).FindAllString(blind.Body.String(), -1)
-	require.False(t, len(recipientRadios) == 0 || strings.Contains(strings.Join(recipientRadios, ""), string(bob.ID)) || strings.Contains(strings.Join(recipientRadios, ""), "bob@example.com"), "kudos recipient tiles include the sender or expose email: %q", recipientRadios)
+	recipientSelects := regexp.MustCompile(`(?s)<select[^>]*name="recipient_member_id".*?</select>`).FindAllString(blind.Body.String(), -1)
+	require.False(t, len(recipientSelects) == 0 || strings.Contains(strings.Join(recipientSelects, ""), `value="`+string(bob.ID)+`"`) || strings.Contains(strings.Join(recipientSelects, ""), "bob@example.com"), "kudos recipient selects include the sender or expose email: %q", recipientSelects)
 	require.False(t, strings.Contains(blind.Body.String(), "Спасибо за помощь с релизом") || strings.Contains(blind.Body.String(), "Спасибо за ревью"), "another participant's kudos message leaked during collection")
 	require.False(t, strings.Contains(fragment.Body.String(), "Спасибо за помощь с релизом") || strings.Contains(fragment.Body.String(), "Спасибо за поддержку") || strings.Contains(fragment.Body.String(), "Спасибо за ревью"), "kudos message leaked in the shared board fragment during collection")
 	updatedFragment := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
@@ -826,7 +835,7 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 	require.Contains(t, page.Body.String(), "href=\"/retrospectives/"+older+"?focus=kudos#tab-kudos\"", "current retro card did not link to the earliest collecting retro's kudos form: %s", page.Body.String())
 	require.False(t, !strings.Contains(page.Body.String(), `class="current-retro-actions"`) || strings.Contains(page.Body.String(), `class="kudos-nav-action`), "current retro card should contain the kudos action and the header should not")
 	board := serve(t, h.handler, http.MethodGet, "/retrospectives/"+older, "", []*http.Cookie{participant})
-	require.Regexp(t, `(?s)<fieldset\s+id="kudos-entry"[^>]*>.*?name="recipient_member_id"`, board.Body.String(), "current retro kudos link should target the recipient field")
+	require.Regexp(t, `(?s)<div\s+id="kudos-entry"\s+class="recipient-select-control".*?<select\s+id="kudos-entry-select"\s+name="recipient_member_id"`, board.Body.String(), "current retro kudos link should target the recipient field")
 	adminPage := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{admin})
 	require.NotContains(t, adminPage.Body.String(), "Отправить kudos", "administrator should not see the participant kudos action")
 }

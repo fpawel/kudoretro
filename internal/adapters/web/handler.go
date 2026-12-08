@@ -262,8 +262,8 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 		"ownedKudos": func(data boardPageData, kudos domain.Kudos) ownedKudosTemplateData {
 			return ownedKudosTemplateData{Data: data, Kudos: kudos}
 		},
-		"recipientTileData": func(data boardPageData, selected domain.ID, fieldID, fieldError string, allowSelectedNoted bool) recipientTileData {
-			return recipientTileData{Data: data, Selected: selected, FieldID: fieldID, Error: fieldError, AllowSelectedNoted: allowSelectedNoted}
+		"recipientSelectData": func(data boardPageData, selected domain.ID, fieldID, fieldError string, allowSelectedNoted bool) recipientSelectTemplateData {
+			return recipientSelectTemplateData{Data: data, Selected: selected, FieldID: fieldID, Error: fieldError, AllowSelectedNoted: allowSelectedNoted}
 		},
 		"editRecipient": func(draft kudosEditDraft, current domain.ID) domain.ID {
 			if draft.Present {

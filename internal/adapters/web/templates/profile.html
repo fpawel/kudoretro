@@ -3,28 +3,66 @@
   {{template "page-heading" (heading "Профиль" "" "")}}
   <article class="form-card profile-card">
     <section class="profile-avatar" aria-label="Фото профиля">
-      <div id="profile-avatar-preview">
-        {{template "member-avatar" (avatar .Data.Member "md" .Data.Member.DisplayName)}}
-      </div>
-      <form method="post" action="/profile/avatar" enctype="multipart/form-data">
-        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+      <div class="profile-avatar-control">
+        <label
+          class="profile-avatar-picker"
+          for="profile-avatar-file"
+          role="button"
+          tabindex="0"
+          aria-label="Изменить фото"
+        >
+          <span id="profile-avatar-preview">
+            {{template "member-avatar" (avatar .Data.Member "md" .Data.Member.DisplayName)}}
+          </span>
+          <span class="profile-avatar-overlay" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 7h3l1.5-2h7L17 7h3v12H4V7Z" />
+              <circle cx="12" cy="13" r="3.5" />
+            </svg>
+          </span>
+          <span class="visually-hidden">Изменить фото</span>
+        </label>
         <input
           id="profile-avatar-file"
           name="avatar"
           type="file"
           accept="image/jpeg,image/png,image/webp,image/*"
-          aria-label="Фото профиля"
+          class="profile-avatar-file"
+          form="profile-avatar-upload"
+          aria-label="Изменить фото"
           aria-invalid="{{if .Data.AvatarError}}true{{else}}false{{end}}"
           {{if .Data.AvatarError}}aria-describedby="profile-avatar-error"{{end}}
           required
         >
-        <label
-          id="profile-avatar-choose"
-          class="secondary outline avatar-file-trigger"
-          role="button"
-          for="profile-avatar-file"
-          hidden
-        >Выбрать фото</label>
+        {{if .Data.Member.AvatarUpdatedAt}}
+          <form
+            class="profile-avatar-delete"
+            method="post"
+            action="/profile/avatar/delete"
+            hx-post="/profile/avatar/delete"
+            hx-confirm="Удалить фото?"
+          >
+            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+            <button
+              class="owned-icon-button owned-delete"
+              type="submit"
+              aria-label="Удалить фото"
+              title="Удалить фото"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z" />
+              </svg>
+            </button>
+          </form>
+        {{end}}
+      </div>
+      <form
+        id="profile-avatar-upload"
+        method="post"
+        action="/profile/avatar"
+        enctype="multipart/form-data"
+      >
+        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
         {{if .Data.AvatarError}}
           <small id="profile-avatar-error" class="field-error" role="alert">{{.Data.AvatarError}}</small>
         {{end}}
@@ -45,22 +83,16 @@
             <small>4×</small>
           </div>
         </div>
-        <div class="form-actions">
+        <div class="form-actions avatar-upload-actions">
           <button id="profile-avatar-save" class="primary" type="submit">Загрузить фото</button>
           <button
             id="profile-avatar-reset"
             class="secondary outline"
             type="button"
             hidden
-          >Выбрать другое фото</button>
+          >Отмена</button>
         </div>
       </form>
-      {{if .Data.Member.AvatarUpdatedAt}}
-        <form method="post" action="/profile/avatar/delete">
-          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-          <button class="secondary outline compact-avatar-delete" type="submit">Удалить</button>
-        </form>
-      {{end}}
     </section>
     <form method="post" action="/profile">
       <input type="hidden" name="csrf" value="{{.Data.CSRF}}">

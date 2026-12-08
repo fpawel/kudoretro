@@ -23,7 +23,8 @@
       allTabs[0];
     selectTab(tab);
     if (focusKudos && requested === "tab-kudos") {
-      const recipient = document.querySelector("#kudos-entry input[type='radio']:not(:disabled)");
+      const recipient = document.querySelector("#kudos-entry [data-recipient-trigger]") ||
+        document.querySelector("#kudos-entry select[name='recipient_member_id']");
       (recipient || document.getElementById("kudos-entry"))?.focus({ preventScroll: true });
     }
   };
