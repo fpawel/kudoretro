@@ -4,14 +4,15 @@
 {{if or $data.KudosAvailable $data.KudosDraft}}
   <form
     class="column-entry"
+    aria-label="Отправить kudos"
     method="post"
     action="/retrospectives/{{$data.Board.Retro.ID}}/kudos"
   >
     <input type="hidden" name="csrf" value="{{$data.CSRF}}">
     <input type="hidden" name="column_id" value="{{$column.ID}}">
-    <label for="kudos-recipient">Кого отметить</label>
+    <label for="kudos-entry">Кого отметить</label>
     <select
-      id="kudos-recipient"
+      id="kudos-entry"
       name="recipient_member_id"
       required
       {{if not $data.KudosAvailable}}disabled{{end}}
@@ -45,6 +46,11 @@
     <small>Можно ещё {{$data.KudosRemaining}}</small>
   </form>
 {{else}}
-  <p class="limit-note">Лимит kudos исчерпан</p>
+  <p
+    id="kudos-entry"
+    class="limit-note"
+    tabindex="-1"
+    aria-label="Лимит kudos исчерпан"
+  >Лимит kudos исчерпан</p>
 {{end}}
 {{end}}

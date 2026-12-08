@@ -1,10 +1,7 @@
 {{define "kudos-stripe"}}
 {{$data := .Data}}
 <section
-  id="kudos-entry"
   class="column-owned kudos-owned"
-  tabindex="-1"
-  aria-label="Отправить kudos"
 >
   {{if $data.OwnKudos}}
     <p class="private-note">Ваши kudos · видно только вам</p>

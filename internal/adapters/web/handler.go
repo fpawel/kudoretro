@@ -103,7 +103,6 @@ type pageView struct {
 	CSRFMeta  string
 	WithHTMX  bool
 	Messages  []pageMessage
-	KudosURL  string
 	UserName  string
 	ActiveNav string
 	Auth      bool
@@ -629,7 +628,6 @@ func makePageView(name string, data any, status int) pageView {
 		view.Title, view.TeamName, view.Role, view.Language = "Ретроспективы · KudoRetro", page.TeamName, page.Role, page.Language
 		view.CSRF = page.CSRF
 		view.CSRFMeta = page.CSRF
-		view.KudosURL = page.KudosURL
 		view.ActiveNav = "retrospectives"
 		if page.New {
 			view.Title = "Новое ретро · KudoRetro"
@@ -645,7 +643,6 @@ func makePageView(name string, data any, status int) pageView {
 	case boardPageData:
 		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
-		view.KudosURL = page.KudosURL
 		view.ActiveNav, view.UserName = "retrospectives", page.UserName
 		if page.Role == "admin" {
 			view.UserName = "Администратор"
@@ -667,7 +664,6 @@ func makePageView(name string, data any, status int) pageView {
 			view.Auth = true
 		case "member.html":
 			view.Title, view.Role, view.CSRF, view.CSRFMeta, view.TeamName = "KudoRetro", "participant", page["CSRF"], page["CSRF"], page["TeamName"]
-			view.KudosURL = page["KudosURL"]
 			view.UserName, view.ActiveNav = page["Name"], "retrospectives"
 		}
 		if name == "admin_login.html" {

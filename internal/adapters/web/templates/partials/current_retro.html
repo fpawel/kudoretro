@@ -11,11 +11,20 @@
         <span>Собрано {{count .CurrentCardCount $.Language}}</span>
       </p>
     </div>
-    <a
-      class="secondary outline"
-      role="button"
-      href="/retrospectives/{{.CurrentRetro.ID}}"
-    >Открыть доску</a>
+    <div class="current-retro-actions">
+      <a
+        class="primary"
+        role="button"
+        href="/retrospectives/{{.CurrentRetro.ID}}"
+      >Открыть доску</a>
+      {{if eq .Role "participant"}}
+        <a
+          class="secondary outline"
+          role="button"
+          href="/retrospectives/{{.CurrentRetro.ID}}#kudos-entry"
+        >Отправить kudos</a>
+      {{end}}
+    </div>
   </article>
 {{end}}
 {{end}}

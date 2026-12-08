@@ -584,6 +584,9 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 		t.Fatalf("kudos quota=%d, err=%v", used, err)
 	}
 	ownedKudosLimitBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{participant})
+	if !strings.Contains(ownedKudosLimitBoard.Body.String(), `id="kudos-entry"`) || !strings.Contains(ownedKudosLimitBoard.Body.String(), `class="limit-note"`) {
+		t.Error("kudos destination should remain focusable after the participant quota is exhausted")
+	}
 	for _, message := range []string{"Kudos 1", "Kudos 2", "Kudos 3"} {
 		if !strings.Contains(ownedKudosLimitBoard.Body.String(), message) {
 			t.Errorf("owner tags should keep own kudos visible after restart; missing %q", message)
@@ -651,7 +654,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	emptyBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
 	for _, expected := range []string{
 		`<option value="" disabled selected>Выберите, кого отметить</option>`,
-		`<label for="kudos-recipient">Кого отметить</label>`,
+		`<label for="kudos-entry">Кого отметить</label>`,
 		`<label for="kudos-message">За что</label>`,
 		`rows="3"`,
 		`type="submit"`,
@@ -791,7 +794,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if !strings.Contains(adminBoard.Body.String(), "Написали участников: 3 из 4") {
 		t.Fatal("admin collection table should count distinct quota owner keys and active team members")
 	}
-	recipientSelect := regexp.MustCompile(`(?s)<select\s+id="kudos-recipient"[^>]*>(.*?)</select>`).FindStringSubmatch(blind.Body.String())
+	recipientSelect := regexp.MustCompile(`(?s)<select\s+id="kudos-entry"[^>]*>(.*?)</select>`).FindStringSubmatch(blind.Body.String())
 	if len(recipientSelect) != 2 || strings.Contains(recipientSelect[1], string(bob.ID)) || strings.Contains(recipientSelect[1], "bob@example.com") {
 		t.Fatalf("kudos recipient select includes the sender or exposes email: %q", recipientSelect)
 	}
@@ -807,8 +810,8 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 		strings.Contains(blind.Body.String(), `class="board-count"`) {
 		t.Fatal("collection views must show the bare kudos count in the column heading and SSE fragment")
 	}
-	if !strings.Contains(blind.Body.String(), "Отправить kudos") || !strings.Contains(blind.Body.String(), "#kudos-entry") {
-		t.Fatal("participant header lacks the active retro kudos link")
+	if !strings.Contains(blind.Body.String(), "Отправить kudos") || !strings.Contains(blind.Body.String(), `id="kudos-entry"`) {
+		t.Fatal("participant board lacks the focusable kudos form")
 	}
 	ownKudosBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
 	if !strings.Contains(ownKudosBoard.Body.String(), "Спасибо за помощь с релизом") {
@@ -966,15 +969,12 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	}
 }
 
-func TestParticipantKudosHeaderUsesEarliestCollectingRetro(t *testing.T) {
+func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	participant, _ := participantSession(t, h, h.team.ID, h.member.ID)
 	noRetro := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
-	if !strings.Contains(noRetro.Body.String(), `class="secondary outline kudos-nav-action kudos-nav-action--disabled"`) ||
-		!strings.Contains(noRetro.Body.String(), `title="Ретро ещё не создано"`) ||
-		!strings.Contains(noRetro.Body.String(), `aria-disabled="true"`) ||
-		strings.Contains(noRetro.Body.String(), `<small>Ретро ещё не создано</small>`) {
-		t.Fatal("kudos header should be disabled before the first retro")
+	if strings.Contains(noRetro.Body.String(), `class="current-retro"`) || strings.Contains(noRetro.Body.String(), "Отправить kudos") {
+		t.Fatal("participant without a collecting retro should not see a current-retro card or kudos action")
 	}
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	create := func(title string) string {
@@ -993,10 +993,18 @@ func TestParticipantKudosHeaderUsesEarliestCollectingRetro(t *testing.T) {
 	}
 	page := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
 	if !strings.Contains(page.Body.String(), "href=\"/retrospectives/"+older+"#kudos-entry\"") {
-		t.Fatalf("kudos header did not select the earliest collecting retro: %s", page.Body.String())
+		t.Fatalf("current retro card did not link to the earliest collecting retro's kudos form: %s", page.Body.String())
 	}
-	if !strings.Contains(page.Body.String(), `class="secondary outline kudos-nav-action"`) || !strings.Contains(page.Body.String(), "Отправить kudos") {
-		t.Fatal("participant header is missing the kudos action")
+	if !strings.Contains(page.Body.String(), `class="current-retro-actions"`) || strings.Contains(page.Body.String(), `class="kudos-nav-action`) {
+		t.Fatal("current retro card should contain the kudos action and the header should not")
+	}
+	board := serve(t, h.handler, http.MethodGet, "/retrospectives/"+older, "", []*http.Cookie{participant})
+	if !regexp.MustCompile(`(?s)<select\s+id="kudos-entry"`).MatchString(board.Body.String()) {
+		t.Fatalf("current retro kudos link should target the recipient field: status %d, body %s", board.Code, board.Body.String())
+	}
+	adminPage := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{admin})
+	if strings.Contains(adminPage.Body.String(), "Отправить kudos") {
+		t.Fatal("administrator should not see the participant kudos action")
 	}
 }
 
