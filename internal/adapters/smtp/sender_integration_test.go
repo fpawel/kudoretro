@@ -20,6 +20,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
@@ -28,7 +31,7 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 			serverTLS, roots := testTLSConfigs(t)
 			listener, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
-				t.Fatalf("listen for test SMTP server: %v", err)
+				require.FailNowf(t, "listen for test SMTP server: %v", "", err)
 			}
 			t.Cleanup(func() { _ = listener.Close() })
 			message := make(chan string, 1)
@@ -39,42 +42,42 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 
 			sender, err := NewSender("localhost", port, "", "", "KudoRetro <no-reply@example.com>", "https://retro.example.com:8443")
 			if err != nil {
-				t.Fatalf("NewSender: %v", err)
+				require.FailNowf(t, "NewSender: %v", "", err)
 			}
 			sender.address = listener.Addr().String()
 			sender.tlsRoots = roots
 			if err := sender.SendLoginLink(context.Background(), "member@example.com", "https://retro.example.com/login/consume/test-token", "en"); err != nil {
-				t.Fatalf("SendLoginLink on %d: %v", port, err)
+				require.FailNowf(t, "SendLoginLink on %d: %v", "", port, err)
 			}
 			select {
 			case got := <-helo:
 				if got != "retro.example.com" {
-					t.Errorf("SMTP EHLO domain = %q, want retro.example.com", got)
+					assert.Failf(t, "SMTP EHLO domain = %q, want retro.example.com", "", got)
 				}
 			case <-time.After(time.Second):
-				t.Fatal("SMTP server did not receive EHLO")
+				require.FailNow(t, "SMTP server did not receive EHLO")
 			}
 			select {
 			case got := <-message:
 				if !strings.Contains(got, "To: member@example.com") {
-					t.Errorf("SMTP server received unexpected message: %s", got)
+					assert.Failf(t, "SMTP server received unexpected message: %s", "", got)
 				}
 				if !emailContainsLoginLink(t, got) {
-					t.Errorf("SMTP email does not contain login link: %s", got)
+					assert.Failf(t, "SMTP email does not contain login link: %s", "", got)
 				}
 			case err := <-serverErr:
-				t.Fatalf("test SMTP server: %v", err)
+				require.FailNowf(t, "test SMTP server: %v", "", err)
 			case <-time.After(2 * time.Second):
-				t.Fatal("test SMTP server did not receive a message")
+				require.FailNow(t, "test SMTP server did not receive a message")
 			}
 			select {
 			case <-done:
 			case <-time.After(2 * time.Second):
-				t.Fatal("test SMTP server did not close the SMTP session")
+				require.FailNow(t, "test SMTP server did not close the SMTP session")
 			}
 			select {
 			case err := <-serverErr:
-				t.Fatalf("test SMTP server: %v", err)
+				require.FailNowf(t, "test SMTP server: %v", "", err)
 			default:
 			}
 		})
@@ -84,7 +87,7 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 		serverTLS, _ := testTLSConfigs(t)
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
-			t.Fatalf("listen for test SMTP server: %v", err)
+			require.FailNowf(t, "listen for test SMTP server: %v", "", err)
 		}
 		t.Cleanup(func() { _ = listener.Close() })
 		message := make(chan string, 1)
@@ -95,34 +98,34 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 
 		sender, err := NewSender("mailpit", 1025, "", "", "no-reply@example.com", "http://localhost:8080")
 		if err != nil {
-			t.Fatalf("NewSender for Mailpit: %v", err)
+			require.FailNowf(t, "NewSender for Mailpit: %v", "", err)
 		}
 		sender.address = listener.Addr().String()
 		if err := sender.SendLoginLink(context.Background(), "member@example.com", "https://retro.example.com/login/consume/test-token", "en"); err != nil {
-			t.Fatalf("SendLoginLink to local Mailpit: %v", err)
+			require.FailNowf(t, "SendLoginLink to local Mailpit: %v", "", err)
 		}
 		select {
 		case got := <-helo:
 			if got != "example.com" {
-				t.Errorf("SMTP EHLO domain = %q, want example.com fallback", got)
+				assert.Failf(t, "SMTP EHLO domain = %q, want example.com fallback", "", got)
 			}
 		case <-time.After(time.Second):
-			t.Fatal("local SMTP server did not receive EHLO")
+			require.FailNow(t, "local SMTP server did not receive EHLO")
 		}
 		select {
 		case got := <-message:
 			if !emailContainsLoginLink(t, got) {
-				t.Errorf("local SMTP email does not contain login link: %s", got)
+				assert.Failf(t, "local SMTP email does not contain login link: %s", "", got)
 			}
 		case err := <-serverErr:
-			t.Fatalf("test SMTP server: %v", err)
+			require.FailNowf(t, "test SMTP server: %v", "", err)
 		case <-time.After(2 * time.Second):
-			t.Fatal("test SMTP server did not receive a message")
+			require.FailNow(t, "test SMTP server did not receive a message")
 		}
 		select {
 		case <-done:
 		case <-time.After(2 * time.Second):
-			t.Fatal("test SMTP server did not close the SMTP session")
+			require.FailNow(t, "test SMTP server did not close the SMTP session")
 		}
 	})
 }
@@ -131,11 +134,11 @@ func emailContainsLoginLink(t *testing.T, raw string) bool {
 	t.Helper()
 	message, err := mail.ReadMessage(strings.NewReader(raw))
 	if err != nil {
-		t.Fatalf("parse SMTP email: %v", err)
+		require.FailNowf(t, "parse SMTP email: %v", "", err)
 	}
 	_, params, err := mime.ParseMediaType(message.Header.Get("Content-Type"))
 	if err != nil {
-		t.Fatalf("parse SMTP email MIME type: %v", err)
+		require.FailNowf(t, "parse SMTP email MIME type: %v", "", err)
 	}
 	reader := multipart.NewReader(message.Body, params["boundary"])
 	for {
@@ -144,11 +147,11 @@ func emailContainsLoginLink(t *testing.T, raw string) bool {
 			return false
 		}
 		if err != nil {
-			t.Fatalf("read SMTP email MIME part: %v", err)
+			require.FailNowf(t, "read SMTP email MIME part: %v", "", err)
 		}
 		body, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, part))
 		if err != nil {
-			t.Fatalf("decode SMTP email MIME part: %v", err)
+			require.FailNowf(t, "decode SMTP email MIME part: %v", "", err)
 		}
 		if strings.Contains(string(body), "https://retro.example.com/login/consume/test-token") {
 			return true
@@ -160,7 +163,7 @@ func testTLSConfigs(t *testing.T) (*tls.Config, *x509.CertPool) {
 	t.Helper()
 	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		t.Fatalf("generate test TLS key: %v", err)
+		require.FailNowf(t, "generate test TLS key: %v", "", err)
 	}
 	certificate := x509.Certificate{
 		SerialNumber:          big.NewInt(1),
@@ -174,19 +177,19 @@ func testTLSConfigs(t *testing.T) (*tls.Config, *x509.CertPool) {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, &certificate, &certificate, &privateKey.PublicKey, privateKey)
 	if err != nil {
-		t.Fatalf("create test TLS certificate: %v", err)
+		require.FailNowf(t, "create test TLS certificate: %v", "", err)
 	}
 	keyDER, err := x509.MarshalPKCS8PrivateKey(privateKey)
 	if err != nil {
-		t.Fatalf("marshal test TLS key: %v", err)
+		require.FailNowf(t, "marshal test TLS key: %v", "", err)
 	}
 	keyPair, err := tls.X509KeyPair(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
 	if err != nil {
-		t.Fatalf("load test TLS key pair: %v", err)
+		require.FailNowf(t, "load test TLS key pair: %v", "", err)
 	}
 	parsedCertificate, err := x509.ParseCertificate(der)
 	if err != nil {
-		t.Fatalf("parse test TLS certificate: %v", err)
+		require.FailNowf(t, "parse test TLS certificate: %v", "", err)
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(parsedCertificate)

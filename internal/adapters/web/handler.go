@@ -35,6 +35,7 @@ var (
 
 const sessionCookieName = "kudoretro_session"
 const emailConfirmCSRFCookieName = "kudoretro_email_confirm_csrf"
+const boardFlashCookieName = "kudoretro_board_flash"
 const adminSessionLifetime = 30 * 24 * time.Hour
 const participantSessionLifetime = 90 * 24 * time.Hour
 const loginFormLifetime = 10 * time.Minute
@@ -224,13 +225,10 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.
 			return boardColumnTemplateData{Data: data, Column: column}
 		},
 		"tabKey": func(column domain.RetroColumn) string {
-			if column.Kind == domain.ColumnKudos {
-				return "kudos"
-			}
-			return string(column.ID)
+			return boardTabKey(column)
 		},
-		"isFirstBoardColumn": func(columns []domain.RetroColumn, id domain.ID) bool {
-			return len(columns) > 0 && columns[0].ID == id
+		"isSelectedBoardColumn": func(data boardPageData, column domain.RetroColumn) bool {
+			return data.SelectedTab == boardTabKey(column)
 		},
 		"boardCount": boardColumnCount,
 		"boardTotalCount": func(data boardPageData) int {

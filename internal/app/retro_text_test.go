@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fpawel/kudoretro/internal/domain"
+	"github.com/stretchr/testify/require"
 )
 
 type textTestRepository struct {
@@ -83,10 +84,10 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 		service := NewRetroService(repo, nil, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
 		_, err := service.AddCard(context.Background(), "member", "retro-card-create", "column", input)
 		if err != nil {
-			t.Fatalf("AddCard: %v", err)
+			require.FailNowf(t, "AddCard: %v", "", err)
 		}
 		if repo.cardBody != want {
-			t.Fatalf("stored card body = %q, want %q", repo.cardBody, want)
+			require.FailNowf(t, "stored card body = %q, want %q", "", repo.cardBody, want)
 		}
 	})
 
@@ -94,10 +95,10 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 		repo := &textTestRepository{}
 		service := NewRetroService(repo, nil, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
 		if err := service.UpdateOwnedCard(context.Background(), "member", "retro", "card", input); err != nil {
-			t.Fatalf("UpdateOwnedCard: %v", err)
+			require.FailNowf(t, "UpdateOwnedCard: %v", "", err)
 		}
 		if repo.cardBody != want {
-			t.Fatalf("stored card body = %q, want %q", repo.cardBody, want)
+			require.FailNowf(t, "stored card body = %q, want %q", "", repo.cardBody, want)
 		}
 	})
 
@@ -106,10 +107,10 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 		service := NewRetroService(repo, nil, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
 		_, err := service.AddKudos(context.Background(), "sender", "retro-kudos-create", "column", "recipient", input)
 		if err != nil {
-			t.Fatalf("AddKudos: %v", err)
+			require.FailNowf(t, "AddKudos: %v", "", err)
 		}
 		if repo.kudosText != want {
-			t.Fatalf("stored kudos text = %q, want %q", repo.kudosText, want)
+			require.FailNowf(t, "stored kudos text = %q, want %q", "", repo.kudosText, want)
 		}
 	})
 
@@ -117,10 +118,10 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 		repo := &textTestRepository{}
 		service := NewRetroService(repo, nil, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
 		if err := service.UpdateOwnedKudos(context.Background(), "sender", "retro", "kudos", "recipient", input); err != nil {
-			t.Fatalf("UpdateOwnedKudos: %v", err)
+			require.FailNowf(t, "UpdateOwnedKudos: %v", "", err)
 		}
 		if repo.kudosText != want {
-			t.Fatalf("stored kudos text = %q, want %q", repo.kudosText, want)
+			require.FailNowf(t, "stored kudos text = %q, want %q", "", repo.kudosText, want)
 		}
 	})
 }
@@ -149,7 +150,7 @@ func TestEntryTextRejectsBlankAfterNormalization(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			service := NewRetroService(&textTestRepository{}, nil, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
 			if err := test.call(service); !errors.Is(err, ErrEmptyText) {
-				t.Fatalf("error = %v, want ErrEmptyText", err)
+				require.FailNowf(t, "error = %v, want ErrEmptyText", "", err)
 			}
 		})
 	}

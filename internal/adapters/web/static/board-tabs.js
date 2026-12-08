@@ -17,7 +17,10 @@
   const syncFromHash = (focusKudos = false) => {
     const allTabs = tabs();
     const requested = window.location.hash.slice(1);
-    const tab = allTabs.find((candidate) => candidate.dataset.tabHash === requested) || allTabs[0];
+    const tab =
+      allTabs.find((candidate) => candidate.dataset.tabHash === requested) ||
+      allTabs.find((candidate) => candidate.getAttribute("aria-selected") === "true") ||
+      allTabs[0];
     selectTab(tab);
     if (focusKudos && requested === "tab-kudos") {
       document.getElementById("kudos-entry")?.focus();

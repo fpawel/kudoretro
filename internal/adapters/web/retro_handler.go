@@ -39,6 +39,8 @@ type boardPageData struct {
 	TeamName             string
 	Language             string
 	Messages             []string
+	SelectedTab          string
+	EditEntryID          domain.ID
 	CardGroups           map[domain.ID][]domain.Card
 	ColumnTitles         map[domain.ID]string
 	CardRemaining        map[domain.ID]int
@@ -79,14 +81,17 @@ type kudosRecipientGroup struct {
 }
 
 type kudosEditDraft struct {
-	Present     bool
-	RecipientID domain.ID
-	Message     string
+	Present        bool
+	RecipientID    domain.ID
+	Message        string
+	RecipientError string
+	MessageError   string
 }
 
 type cardEditDraft struct {
 	Present bool
 	Body    string
+	Error   string
 }
 
 func pageLanguage(r *http.Request) string {
@@ -348,7 +353,9 @@ func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	if !refreshAfterHTMX(w, r) {
+		http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	}
 }
 
 func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
@@ -367,6 +374,12 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, "Failed to handle request", err)
 		return
 	}
+	if flash := h.consumeBoardFlash(w, r, retroID); flash != "" {
+		data.Messages = []string{flash}
+	}
+	if editID := domain.ID(r.URL.Query().Get("edit")); editID != "" {
+		selectOwnedEntry(&data, editID)
+	}
 	h.renderBoard(r.Context(), w, data)
 }
 
@@ -381,7 +394,7 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	columnID, body := domain.ID(r.FormValue("column_id")), r.FormValue("body")
-	_, err := h.retros.AddCard(r.Context(), sess.MemberID, retroID, columnID, body)
+	card, err := h.retros.AddCard(r.Context(), sess.MemberID, retroID, columnID, body)
 	if err != nil {
 		if h.renderQuotaError(w, r, sess, retroID, err, body, columnID, "", "") {
 			return
@@ -389,7 +402,7 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 		h.entryCreationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	http.Redirect(w, r, boardMutationLocation(retroID, string(card.ColumnID)), http.StatusSeeOther)
 }
 
 func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
@@ -399,7 +412,7 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 	}
 	retroID := domain.ID(r.PathValue("id"))
 	columnID, message, recipientID := domain.ID(r.FormValue("column_id")), r.FormValue("message"), domain.ID(r.FormValue("recipient_member_id"))
-	_, err := h.retros.AddKudos(r.Context(), sess.MemberID, retroID, columnID, recipientID, message)
+	kudos, err := h.retros.AddKudos(r.Context(), sess.MemberID, retroID, columnID, recipientID, message)
 	if err != nil {
 		if h.renderQuotaError(w, r, sess, retroID, err, "", "", message, recipientID) {
 			return
@@ -407,7 +420,7 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 		h.entryCreationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	http.Redirect(w, r, boardMutationLocation(retroID, boardTabKey(domain.RetroColumn{ID: kudos.ColumnID, Kind: domain.ColumnKudos})), http.StatusSeeOther)
 }
 
 func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess session, retroID domain.ID, cause error, cardDraft string, cardColumn domain.ID, kudosDraft string, kudosRecipient domain.ID) bool {
@@ -442,8 +455,118 @@ func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess 
 	data.Messages = []string{message}
 	data.CardDraft, data.CardDraftColumn = cardDraft, cardColumn
 	data.KudosDraft, data.KudosRecipient = kudosDraft, kudosRecipient
+	if cardColumn != "" {
+		selectBoardTabByColumnID(&data, cardColumn)
+	} else if kudosDraft != "" || kudosRecipient != "" {
+		selectKudosTab(&data)
+	}
 	h.renderStatus(r.Context(), w, "retro_board.html", data, status)
 	return true
+}
+
+func boardMutationLocation(retroID domain.ID, tabKey string) string {
+	return "/retrospectives/" + string(retroID) + "#tab-" + tabKey
+}
+
+func redirectAfterHTMX(w http.ResponseWriter, r *http.Request, location string) {
+	if r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("HX-Redirect", location)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, location, http.StatusSeeOther)
+}
+
+func refreshAfterHTMX(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("HX-Request") != "true" {
+		return false
+	}
+	w.Header().Set("HX-Refresh", "true")
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}
+
+func (h *Handler) refreshAfterDeleteError(w http.ResponseWriter, r *http.Request, retroID domain.ID, status int, messageKey string) bool {
+	if r.Header.Get("HX-Request") != "true" {
+		return false
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: boardFlashCookieName, Value: messageKey,
+		Path: "/retrospectives/" + string(retroID), MaxAge: 60,
+		HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+	w.Header().Set("HX-Refresh", "true")
+	w.WriteHeader(status)
+	return true
+}
+
+func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retroID domain.ID) string {
+	cookie, err := r.Cookie(boardFlashCookieName)
+	if err != nil {
+		return ""
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: boardFlashCookieName, Value: "", Path: "/retrospectives/" + string(retroID),
+		MaxAge: -1, HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+	switch cookie.Value {
+	case "entry-not-found":
+		return "Не удалось удалить запись: она уже недоступна."
+	case "entry-conflict":
+		return "Не удалось удалить запись из-за конфликта. Обновите доску и попробуйте снова."
+	default:
+		return ""
+	}
+}
+
+func (h *Handler) refreshAfterDeleteFailure(w http.ResponseWriter, r *http.Request, retroID domain.ID, err error) bool {
+	status, messageKey := http.StatusNotFound, "entry-not-found"
+	switch {
+	case errors.Is(err, app.ErrNotFound), errors.Is(err, app.ErrInvalidCard), errors.Is(err, app.ErrInvalidRetro):
+	case errors.Is(err, app.ErrKudosRecipientAlreadyNoted):
+		status, messageKey = http.StatusConflict, "entry-conflict"
+	default:
+		return false
+	}
+	return h.refreshAfterDeleteError(w, r, retroID, status, messageKey)
+}
+
+func selectBoardTabByColumnID(data *boardPageData, columnID domain.ID) {
+	for _, column := range data.Board.Columns {
+		if column.ID == columnID {
+			data.SelectedTab = boardTabKey(column)
+			return
+		}
+	}
+}
+
+func selectKudosTab(data *boardPageData) {
+	for _, column := range data.Board.Columns {
+		if column.Kind == domain.ColumnKudos {
+			data.SelectedTab = boardTabKey(column)
+			return
+		}
+	}
+}
+
+func selectOwnedEntry(data *boardPageData, entryID domain.ID) {
+	if data.Role != "participant" || data.Board.Retro.Phase != domain.PhaseCollect {
+		return
+	}
+	for _, card := range data.OwnCards {
+		if card.ID == entryID {
+			data.EditEntryID = entryID
+			selectBoardTabByColumnID(data, card.ColumnID)
+			return
+		}
+	}
+	for _, kudos := range data.OwnKudos {
+		if kudos.ID == entryID {
+			data.EditEntryID = entryID
+			selectKudosTab(data)
+			return
+		}
+	}
 }
 
 func (h *Handler) entryCreationError(w http.ResponseWriter, r *http.Request, err error) {
@@ -462,6 +585,40 @@ func (h *Handler) entryMutationError(w http.ResponseWriter, r *http.Request, err
 	h.internalError(w, r, "Failed to update or delete retrospective entry", err)
 }
 
+func (h *Handler) ownedCardColumn(r *http.Request, sess session, retroID, cardID domain.ID) (domain.ID, error) {
+	cards, err := h.retros.OwnCards(r.Context(), sess.TeamID, retroID, sess.MemberID)
+	if err != nil {
+		return "", err
+	}
+	for _, card := range cards {
+		if card.ID == cardID {
+			return card.ColumnID, nil
+		}
+	}
+	return "", app.ErrNotFound
+}
+
+func (h *Handler) ownedKudosColumn(r *http.Request, sess session, retroID, kudosID domain.ID) (domain.ID, error) {
+	items, err := h.retros.OwnKudos(r.Context(), sess.TeamID, retroID, sess.MemberID)
+	if err != nil {
+		return "", err
+	}
+	for _, kudos := range items {
+		if kudos.ID == kudosID {
+			return kudos.ColumnID, nil
+		}
+	}
+	return "", app.ErrNotFound
+}
+
+func (h *Handler) ownedEntryLookupError(w http.ResponseWriter, r *http.Request, message string, err error) {
+	if errors.Is(err, app.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	h.internalError(w, r, message, err)
+}
+
 func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeParticipantPost(w, r)
 	if !ok {
@@ -469,11 +626,16 @@ func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 	}
 	retroID := domain.ID(r.PathValue("id"))
 	kudosID := domain.ID(r.PathValue("kudos_id"))
+	columnID, err := h.ownedKudosColumn(r, sess, retroID, kudosID)
+	if err != nil {
+		h.ownedEntryLookupError(w, r, "Failed to find owned kudos", err)
+		return
+	}
 	recipientID, message := domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message")
-	err := h.retros.UpdateOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID, recipientID, message)
+	err = h.retros.UpdateOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID, recipientID, message)
 	if err != nil {
 		if errors.Is(err, app.ErrEmptyText) {
-			h.renderEmptyEntryError(w, r, sess, retroID, "", kudosID, recipientID, message)
+			h.renderEmptyEntryError(w, r, sess, retroID, "", kudosID, "", recipientID, message)
 			return
 		}
 		if errors.Is(err, app.ErrKudosRecipientAlreadyNoted) {
@@ -483,7 +645,7 @@ func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 		h.entryMutationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	redirectAfterHTMX(w, r, boardMutationLocation(retroID, boardTabKey(domain.RetroColumn{ID: columnID, Kind: domain.ColumnKudos})))
 }
 
 func (h *Handler) renderKudosEditConflict(w http.ResponseWriter, r *http.Request, sess session, retroID, kudosID, recipientID domain.ID, message string) {
@@ -498,7 +660,12 @@ func (h *Handler) renderKudosEditConflict(w http.ResponseWriter, r *http.Request
 		return
 	}
 	data.Messages = []string{"Вы уже отправили kudos этому участнику в этом ретро."}
-	data.KudosEditDrafts[kudosID] = kudosEditDraft{Present: true, RecipientID: recipientID, Message: message}
+	data.KudosEditDrafts[kudosID] = kudosEditDraft{
+		Present: true, RecipientID: recipientID, Message: message,
+		RecipientError: "Вы уже отметили этого участника другим kudos.",
+	}
+	data.EditEntryID = kudosID
+	selectKudosTab(&data)
 	h.renderStatus(r.Context(), w, "retro_board.html", data, http.StatusConflict)
 }
 
@@ -508,11 +675,25 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	if err := h.retros.DeleteOwnedKudos(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("kudos_id"))); err != nil {
+	kudosID := domain.ID(r.PathValue("kudos_id"))
+	columnID, err := h.ownedKudosColumn(r, sess, retroID, kudosID)
+	if err != nil {
+		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
+			return
+		}
+		h.ownedEntryLookupError(w, r, "Failed to find owned kudos", err)
+		return
+	}
+	if err := h.retros.DeleteOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID); err != nil {
+		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
+			return
+		}
 		h.entryMutationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	if !refreshAfterHTMX(w, r) {
+		http.Redirect(w, r, boardMutationLocation(retroID, boardTabKey(domain.RetroColumn{ID: columnID, Kind: domain.ColumnKudos})), http.StatusSeeOther)
+	}
 }
 
 func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -521,22 +702,23 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID, cardID := domain.ID(r.PathValue("id")), domain.ID(r.PathValue("card_id"))
-	if err := h.retros.AuthorizeTeam(r.Context(), sess.TeamID, retroID); err != nil {
-		http.NotFound(w, r)
+	columnID, err := h.ownedCardColumn(r, sess, retroID, cardID)
+	if err != nil {
+		h.ownedEntryLookupError(w, r, "Failed to find owned card", err)
 		return
 	}
 	if err := h.retros.UpdateOwnedCard(r.Context(), sess.MemberID, retroID, cardID, r.FormValue("body")); err != nil {
 		if errors.Is(err, app.ErrEmptyText) {
-			h.renderEmptyEntryError(w, r, sess, retroID, cardID, "", "", r.FormValue("body"))
+			h.renderEmptyEntryError(w, r, sess, retroID, cardID, "", columnID, "", r.FormValue("body"))
 			return
 		}
 		h.entryMutationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	redirectAfterHTMX(w, r, boardMutationLocation(retroID, string(columnID)))
 }
 
-func (h *Handler) renderEmptyEntryError(w http.ResponseWriter, r *http.Request, sess session, retroID, cardID, kudosID, recipientID domain.ID, text string) {
+func (h *Handler) renderEmptyEntryError(w http.ResponseWriter, r *http.Request, sess session, retroID, cardID, kudosID, columnID, recipientID domain.ID, text string) {
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if err != nil {
 		h.internalError(w, r, "Failed to reload board after empty entry", err)
@@ -547,12 +729,15 @@ func (h *Handler) renderEmptyEntryError(w http.ResponseWriter, r *http.Request, 
 		h.internalError(w, r, "Failed to render board after empty entry", err)
 		return
 	}
-	data.Messages = []string{"Пустой текст нельзя сохранить."}
 	if cardID != "" {
-		data.CardEditDrafts[cardID] = cardEditDraft{Present: true, Body: text}
+		data.CardEditDrafts[cardID] = cardEditDraft{Present: true, Body: text, Error: "Пустой текст нельзя сохранить."}
+		data.EditEntryID = cardID
+		selectBoardTabByColumnID(&data, columnID)
 	}
 	if kudosID != "" {
-		data.KudosEditDrafts[kudosID] = kudosEditDraft{Present: true, RecipientID: recipientID, Message: text}
+		data.KudosEditDrafts[kudosID] = kudosEditDraft{Present: true, RecipientID: recipientID, Message: text, MessageError: "Пустой текст нельзя сохранить."}
+		data.EditEntryID = kudosID
+		selectKudosTab(&data)
 	}
 	h.renderStatus(r.Context(), w, "retro_board.html", data, http.StatusBadRequest)
 }
@@ -563,15 +748,25 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	if err := h.retros.AuthorizeTeam(r.Context(), sess.TeamID, retroID); err != nil {
-		http.NotFound(w, r)
+	cardID := domain.ID(r.PathValue("card_id"))
+	columnID, err := h.ownedCardColumn(r, sess, retroID, cardID)
+	if err != nil {
+		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
+			return
+		}
+		h.ownedEntryLookupError(w, r, "Failed to find owned card", err)
 		return
 	}
-	if err := h.retros.DeleteOwnedCard(r.Context(), sess.MemberID, retroID, domain.ID(r.PathValue("card_id"))); err != nil {
+	if err := h.retros.DeleteOwnedCard(r.Context(), sess.MemberID, retroID, cardID); err != nil {
+		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
+			return
+		}
 		h.entryMutationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	if !refreshAfterHTMX(w, r) {
+		http.Redirect(w, r, boardMutationLocation(retroID, string(columnID)), http.StatusSeeOther)
+	}
 }
 
 func (h *Handler) renderBoard(ctx context.Context, w http.ResponseWriter, data boardPageData) {
@@ -606,6 +801,9 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
 	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	if len(board.Columns) > 0 {
+		data.SelectedTab = boardTabKey(board.Columns[0])
+	}
 	if sess.Role == "participant" {
 		member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
 		if err != nil {
@@ -673,6 +871,13 @@ func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoa
 		}
 	}
 	return data, nil
+}
+
+func boardTabKey(column domain.RetroColumn) string {
+	if column.Kind == domain.ColumnKudos {
+		return "kudos"
+	}
+	return string(column.ID)
 }
 
 // groupKudosByRecipient сохраняет порядок получателей по первому случайному kudos.position,
