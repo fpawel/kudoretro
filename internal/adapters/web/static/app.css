@@ -852,6 +852,10 @@ button.nav-logout-link:hover {
   color: var(--pico-muted-color);
 }
 
+.retro-facilitator-separator {
+  margin-right: 0.35em;
+}
+
 .board-heading form {
   flex: 0 0 auto;
   margin: 0;
@@ -1295,6 +1299,10 @@ button.nav-logout-link:hover {
     align-items: flex-start;
     flex-direction: column;
     gap: 0;
+  }
+
+  .retro-facilitator-separator {
+    display: none;
   }
 
   .page-heading > a[role="button"],
