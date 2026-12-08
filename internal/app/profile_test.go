@@ -340,6 +340,44 @@ func TestProfileEmailChangeRequestValidationAndReplacement(t *testing.T) {
 	}
 }
 
+func TestUpdateProfileValidatesFieldsBeforeSavingAndUpdatesBoth(t *testing.T) {
+	repository, _, profiles, mailer, member := newProfileTestServices(t)
+	ctx := context.Background()
+	if _, err := NewTeamService(repository).AddMember(ctx, member.TeamID, "Other Person", "taken@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := profiles.UpdateProfile(ctx, member.TeamID, member.ID, " ", "taken@example.com", "https://retro.example.com")
+	if !errors.Is(err, ErrInvalidDisplayName) || !errors.Is(err, ErrDuplicateEmail) {
+		t.Fatalf("validation error = %v, want invalid name and duplicate email", err)
+	}
+	saved, err := repository.FindActiveMember(ctx, member.TeamID, member.ID)
+	if err != nil || saved.DisplayName != member.DisplayName || saved.Email != member.Email {
+		t.Fatalf("member changed despite validation errors: %+v, err=%v", saved, err)
+	}
+	if len(repository.requests) != 0 {
+		t.Fatalf("invalid profile update created %d requests", len(repository.requests))
+	}
+	select {
+	case sent := <-mailer.calls:
+		t.Fatalf("invalid profile update sent email to %q", sent.recipient)
+	default:
+	}
+	result, err := profiles.UpdateProfile(ctx, member.TeamID, member.ID, "Alice Updated", " NEW@EXAMPLE.COM ", "https://retro.example.com")
+	if err != nil || !result.NameChanged || !result.EmailChangeRequested {
+		t.Fatalf("valid profile update result = %+v, err=%v", result, err)
+	}
+	saved, err = repository.FindActiveMember(ctx, member.TeamID, member.ID)
+	if err != nil || saved.DisplayName != "Alice Updated" || saved.Email != member.Email {
+		t.Fatalf("member after update = %+v, err=%v", saved, err)
+	}
+	if pending := repository.requests[member.ID]; pending.NewEmail != "new@example.com" {
+		t.Fatalf("pending email request = %+v", pending)
+	}
+	if sent := <-mailer.calls; sent.recipient != "new@example.com" {
+		t.Fatalf("confirmation recipient = %q", sent.recipient)
+	}
+}
+
 func TestProfileEmailChangeSucceedsWhenNotificationQueueIsUnavailable(t *testing.T) {
 	repository, _, profiles, mailer, member := newProfileTestServices(t)
 	ctx := context.Background()

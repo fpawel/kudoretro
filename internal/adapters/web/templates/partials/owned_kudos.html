@@ -5,7 +5,7 @@
 <article class="owned-item owned-kudos-item">
   <div class="owned-kudos-heading">
     <small class="owned-kudos-recipient">→ {{$kudos.RecipientName}}</small>
-    <div class="owned-item-actions">
+    <div class="owned-item-actions compact-actions">
       <details class="owned-edit" {{if $draft.Present}}open{{end}}>
         <summary aria-label="Изменить kudos" title="Изменить kudos">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -43,7 +43,7 @@
             required
             maxlength="500"
           >{{if $draft.Present}}{{$draft.Message}}{{else}}{{$kudos.Message}}{{end}}</textarea>
-          <div class="owned-form-actions">
+          <div class="owned-form-actions compact-actions">
             <button class="secondary outline" type="submit">Сохранить</button>
             <a class="secondary outline" href="/retrospectives/{{$data.Board.Retro.ID}}">Отмена</a>
           </div>

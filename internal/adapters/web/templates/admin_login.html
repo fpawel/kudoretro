@@ -6,7 +6,13 @@
     <form method="post" action="/admin/login">
       <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
       <label for="team">Команда</label>
-      <input id="team" name="team" required autocomplete="organization">
+      <input
+        id="team"
+        name="team"
+        required
+        autocomplete="organization"
+        {{if .Data.Error}}aria-invalid="true" aria-describedby="credentials-error"{{end}}
+      >
       <label for="password">Пароль администратора</label>
       <input
         id="password"
@@ -14,8 +20,14 @@
         type="password"
         required
         autocomplete="current-password"
+        {{if .Data.Error}}aria-invalid="true" aria-describedby="credentials-error"{{end}}
       >
-      <button class="primary" type="submit">Войти</button>
+      {{if .Data.Error}}
+        <small id="credentials-error" class="field-error">{{.Data.Error}}</small>
+      {{end}}
+      <div class="form-actions">
+        <button class="primary" type="submit">Войти</button>
+      </div>
     </form>
     <a class="auth-switch" href="/login">Вход участника</a>
   </article>

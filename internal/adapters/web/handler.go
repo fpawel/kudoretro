@@ -88,6 +88,8 @@ type memberFormPageData struct {
 	CSRF        string
 	Restore     bool
 	Messages    []string
+	NameError   string
+	EmailError  string
 }
 
 type profileNotice struct {
@@ -106,6 +108,8 @@ type profilePageData struct {
 	EmailEnabled  bool
 	PendingEmail  string
 	Messages      []profileNotice
+	NameError     string
+	EmailError    string
 }
 
 type emailConfirmPageData struct {
@@ -283,8 +287,7 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.
 	mux.HandleFunc("POST /admin/login", handler.adminLogin)
 	mux.HandleFunc("POST /logout", handler.logout)
 	mux.HandleFunc("GET /profile", handler.profilePage)
-	mux.HandleFunc("POST /profile/name", handler.updateProfileName)
-	mux.HandleFunc("POST /profile/email", handler.requestProfileEmailChange)
+	mux.HandleFunc("POST /profile", handler.updateProfile)
 	mux.HandleFunc("POST /profile/email/cancel", handler.cancelProfileEmailChange)
 	mux.HandleFunc("GET /profile/email/confirm/{token}", handler.confirmProfileEmailPage)
 	mux.HandleFunc("POST /profile/email/confirm/{token}", handler.confirmProfileEmail)
@@ -323,7 +326,7 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.
 }
 
 func (h *Handler) landing(w http.ResponseWriter, r *http.Request) {
-	h.render(r.Context(), w, "index.html", nil)
+	h.render(r.Context(), w, "index.html", h.loginData("ru", ""))
 }
 
 func (h *Handler) adminLoginPage(w http.ResponseWriter, r *http.Request) {
@@ -383,10 +386,12 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 	}
 	var messages []profileNotice
 	switch r.URL.Query().Get("message") {
-	case "name-saved":
-		messages = append(messages, profileNotice{Text: "Имя сохранено"})
-	case "email-change-requested":
-		messages = append(messages, profileNotice{Text: "Ссылка отправлена на новый адрес"})
+	case "saved":
+		messages = append(messages, profileNotice{Text: "Сохранено"})
+	case "saved-email":
+		messages = append(messages, profileNotice{Text: "Сохранено. Подтвердите новый email по ссылке из письма"})
+	case "unchanged":
+		messages = append(messages, profileNotice{Text: "Ничего не изменилось"})
 	case "email-change-cancelled":
 		messages = append(messages, profileNotice{Text: "Запрос смены email отменён"})
 	case "email-changed":
@@ -395,32 +400,78 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 	h.renderProfile(w, r, sess, member, "", false, "", false, messages, http.StatusOK)
 }
 
-func (h *Handler) updateProfileName(w http.ResponseWriter, r *http.Request) {
-	sess, _, ok := h.authorizeProfilePost(w, r)
+func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
+	sess, member, ok := h.authorizeProfilePost(w, r)
 	if !ok {
 		return
 	}
-	draft := r.FormValue("display_name")
-	err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, sess.MemberID, draft)
+	nameDraft, emailDraft := r.FormValue("display_name"), r.FormValue("email")
+	result, err := h.profiles.UpdateProfile(r.Context(), sess.TeamID, sess.MemberID, nameDraft, emailDraft, h.baseURL)
 	if err != nil {
-		status, message := profileNameError(err)
-		if status == http.StatusInternalServerError {
-			h.internalError(w, r, "Failed to update profile name", err)
+		var validation *app.ProfileValidationError
+		if errors.As(err, &validation) {
+			if validation.DisplayName != nil {
+				if status, _ := profileNameError(validation.DisplayName); status == http.StatusInternalServerError {
+					h.internalError(w, r, "Failed to validate profile name", validation.DisplayName)
+					return
+				}
+			}
+			if validation.Email != nil {
+				if status, _ := profileEmailError(validation.Email); status == http.StatusInternalServerError {
+					h.internalError(w, r, "Failed to validate profile email", validation.Email)
+					return
+				}
+			}
+			data, dataErr := h.profileDraftData(r, sess, member, nameDraft, emailDraft)
+			if dataErr != nil {
+				h.internalError(w, r, "Failed to load profile after validation", dataErr)
+				return
+			}
+			data.NameError = profileFieldMessage(validation.DisplayName, profileNameError)
+			data.EmailError = profileFieldMessage(validation.Email, profileEmailError)
+			status := http.StatusBadRequest
+			if errors.Is(err, app.ErrDisplayNameTaken) || errors.Is(err, app.ErrDuplicateEmail) {
+				status = http.StatusConflict
+			}
+			if errors.Is(err, app.ErrRateLimited) {
+				status = http.StatusTooManyRequests
+			}
+			h.renderStatus(r.Context(), w, "profile.html", data, status)
 			return
 		}
-		if status == http.StatusNotFound {
+		if errors.Is(err, app.ErrRateLimited) {
+			data, dataErr := h.profileDraftData(r, sess, member, nameDraft, emailDraft)
+			if dataErr != nil {
+				h.internalError(w, r, "Failed to load profile after rate limit", dataErr)
+				return
+			}
+			data.EmailError = "Слишком много попыток, попробуйте позже"
+			h.renderStatus(r.Context(), w, "profile.html", data, http.StatusTooManyRequests)
+			return
+		}
+		if errors.Is(err, app.ErrNotFound) {
 			http.NotFound(w, r)
 			return
 		}
-		member, memberErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
-		if memberErr != nil {
-			h.internalError(w, r, "Failed to load profile after name validation", memberErr)
-			return
-		}
-		h.renderProfile(w, r, sess, member, draft, true, "", false, []profileNotice{{Text: message, IsError: true}}, status)
+		h.internalError(w, r, "Failed to update profile", err)
 		return
 	}
-	http.Redirect(w, r, "/profile?message=name-saved", http.StatusSeeOther)
+	switch {
+	case result.EmailChangeRequested:
+		http.Redirect(w, r, "/profile?message=saved-email", http.StatusSeeOther)
+	case result.NameChanged:
+		http.Redirect(w, r, "/profile?message=saved", http.StatusSeeOther)
+	default:
+		http.Redirect(w, r, "/profile?message=unchanged", http.StatusSeeOther)
+	}
+}
+
+func profileFieldMessage(err error, mapper func(error) (int, string)) string {
+	if err == nil {
+		return ""
+	}
+	_, message := mapper(err)
+	return message
 }
 
 func profileNameError(err error) (int, string) {
@@ -434,33 +485,6 @@ func profileNameError(err error) (int, string) {
 	default:
 		return http.StatusInternalServerError, ""
 	}
-}
-
-func (h *Handler) requestProfileEmailChange(w http.ResponseWriter, r *http.Request) {
-	sess, member, ok := h.authorizeProfilePost(w, r)
-	if !ok {
-		return
-	}
-	if !h.profiles.EmailChangeEnabled() {
-		http.NotFound(w, r)
-		return
-	}
-	draft := r.FormValue("email")
-	err := h.profiles.RequestEmailChange(r.Context(), sess.TeamID, sess.MemberID, draft, h.baseURL)
-	if err != nil {
-		status, message := profileEmailError(err)
-		if status == http.StatusInternalServerError {
-			h.internalError(w, r, "Failed to request profile email change", err)
-			return
-		}
-		if status == http.StatusNotFound {
-			http.NotFound(w, r)
-			return
-		}
-		h.renderProfile(w, r, sess, member, "", false, draft, true, []profileNotice{{Text: message, IsError: true}}, status)
-		return
-	}
-	http.Redirect(w, r, "/profile?message=email-change-requested", http.StatusSeeOther)
 }
 
 func profileEmailError(err error) (int, string) {
@@ -511,6 +535,26 @@ func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, sess ses
 		data.PendingEmail = pending.NewEmail
 	}
 	h.renderStatus(r.Context(), w, "profile.html", data, status)
+}
+
+func (h *Handler) profileDraftData(r *http.Request, sess session, member app.Member, nameDraft, emailDraft string) (profilePageData, error) {
+	emailEnabled := h.profiles.EmailChangeEnabled()
+	if !emailEnabled {
+		emailDraft = member.Email
+	}
+	data := profilePageData{
+		TeamName: sess.TeamName, Member: member, NameDraft: nameDraft, HasNameDraft: true,
+		EmailDraft: emailDraft, HasEmailDraft: true, CSRF: sess.CSRF,
+		EmailEnabled: emailEnabled,
+	}
+	if data.EmailEnabled {
+		pending, err := h.profiles.PendingEmailChange(r.Context(), sess.TeamID, sess.MemberID)
+		if err != nil && !errors.Is(err, app.ErrNotFound) {
+			return profilePageData{}, err
+		}
+		data.PendingEmail = pending.NewEmail
+	}
+	return data, nil
 }
 
 func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
@@ -728,16 +772,16 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 	if err != nil {
 		switch {
 		case errors.Is(err, app.ErrDuplicateEmail):
-			data.Messages = []string{"Этот email уже используется в команде"}
+			data.EmailError = "Этот email уже используется в команде"
 			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
 		case errors.Is(err, app.ErrDisplayNameTaken):
-			data.Messages = []string{"Такое имя уже есть в команде"}
+			data.NameError = "Такое имя уже есть в команде"
 			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
 		case errors.Is(err, app.ErrInvalidDisplayName):
-			data.Messages = []string{"Имя должно содержать от 1 до 100 символов"}
+			data.NameError = "Имя должно содержать от 1 до 100 символов"
 			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
 		case errors.Is(err, app.ErrInvalidEmail):
-			data.Messages = []string{"Укажите корректный email"}
+			data.EmailError = "Укажите корректный email"
 			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
 		case errors.Is(err, app.ErrNotFound):
 			http.NotFound(w, r)
@@ -842,21 +886,6 @@ func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
 	message := ""
 	if r.URL.Query().Get("message") == "email-changed" {
 		message = "Email изменён. Теперь войдите с новым адресом."
-	}
-	if !h.logins.EmailEnabled() {
-		if language == "ru" {
-			disabledMessage := "Вход по email отключён. Попросите администратора создать одноразовую ссылку."
-			if message != "" {
-				message += " "
-			}
-			message += disabledMessage
-		} else {
-			disabledMessage := "Email sign-in is disabled. Ask an administrator to create a one-time link."
-			if message != "" {
-				message += " "
-			}
-			message += disabledMessage
-		}
 	}
 	h.renderLogin(r.Context(), w, language, message)
 }
@@ -992,14 +1021,19 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) renderLogin(ctx context.Context, w http.ResponseWriter, language, message string) {
+	data := h.loginData(language, message)
+	w.Header().Set("Cache-Control", "no-store")
+	h.render(ctx, w, "login.html", data)
+}
+
+func (h *Handler) loginData(language, message string) loginPageData {
 	data := loginPageData{Language: language, Message: message, EmailEnabled: h.logins.EmailEnabled()}
 	if language == "ru" {
-		data.Title, data.Team, data.Email, data.Submit = "Вход в команду", "Команда", "Email", "Отправить ссылку"
+		data.Title, data.Team, data.Email, data.Submit = "Вход в команду", "Команда", "Email", "Получить ссылку для входа"
 	} else {
 		data.Title, data.Team, data.Email, data.Submit = "Sign in to your team", "Team", "Email", "Send sign-in link"
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	h.render(ctx, w, "login.html", data)
+	return data
 }
 
 func (h *Handler) render(ctx context.Context, w http.ResponseWriter, name string, data any) {
@@ -1110,7 +1144,6 @@ func makePageView(name string, data any, status int) pageView {
 		case "admin_login.html":
 			view.Title = "Вход администратора · KudoRetro"
 			view.Auth = true
-			addMessage(page["Error"], true)
 		case "consume_login.html":
 			view.Title = "Подтверждение входа · KudoRetro"
 			view.Auth = true
@@ -1124,6 +1157,7 @@ func makePageView(name string, data any, status int) pageView {
 	}
 	if name == "index.html" {
 		view.Auth = true
+		view.Title = "KudoRetro"
 	}
 	if name == "archive_confirm.html" {
 		view.Language = "ru"

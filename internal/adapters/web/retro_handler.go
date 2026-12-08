@@ -29,6 +29,8 @@ type retrospectivesPageData struct {
 	FacilitatorID    domain.ID
 	AfterID          domain.ID
 	FacilitatorName  string
+	TitleError       string
+	FacilitatorError string
 }
 
 type boardPageData struct {
@@ -293,6 +295,16 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 	}
 	retro, err := h.retros.Create(r.Context(), sess.TeamID, r.FormValue("title"), facilitatorID)
 	if err != nil {
+		titleError, facilitatorError := "", ""
+		switch {
+		case strings.Contains(err.Error(), "title must contain"):
+			titleError = "Название должно содержать от 1 до 160 символов"
+		case strings.Contains(err.Error(), "facilitator must be an active team member"):
+			facilitatorError = "Выберите активного ведущего"
+		default:
+			h.internalError(w, r, "Failed to create retrospective", err)
+			return
+		}
 		members, listErr := h.teams.ListMembers(r.Context(), sess.TeamID)
 		if listErr != nil {
 			h.internalError(w, r, "Failed to load team members", listErr)
@@ -312,7 +324,8 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		}
 		data := retrospectivesPageData{
 			TeamName: sess.TeamName, Role: sess.Role, Language: pageLanguage(r), UserName: userName, New: true, TitleDraft: r.FormValue("title"), FacilitatorID: facilitatorID, AfterID: afterID, FacilitatorName: facilitatorName, Members: active, CSRF: sess.CSRF,
-			Messages: []string{"Не удалось создать ретроспективу. Проверьте название и ведущего."},
+			TitleError:       titleError,
+			FacilitatorError: facilitatorError,
 		}
 		h.renderStatus(r.Context(), w, "retrospectives.html", data, http.StatusBadRequest)
 		return

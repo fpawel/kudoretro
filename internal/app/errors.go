@@ -20,6 +20,7 @@ var (
 	ErrDisplayNameTaken           = errors.New("display name already exists in team")
 	ErrInvalidEmail               = errors.New("valid email is required")
 	ErrEmailUnchanged             = errors.New("new email matches current email")
+	ErrEmailChangeDisabled        = errors.New("email change is disabled")
 
 	errInvalidTeamName            = errors.New("team name must contain between 1 and 100 characters")
 	errEmailDeliveryDisabled      = errors.New("email delivery is disabled")

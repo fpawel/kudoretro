@@ -2,7 +2,7 @@
 {{$draft := index .Data.CardEditDrafts .Card.ID}}
 <article class="owned-item">
   <p class="owned-item-text">{{.Card.Body}}</p>
-  <div class="owned-item-actions">
+  <div class="owned-item-actions compact-actions">
       <details class="owned-edit" {{if $draft.Present}}open{{end}}>
       <summary aria-label="Изменить карточку" title="Изменить карточку">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -16,7 +16,7 @@
       >
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
         <textarea name="body" aria-label="Текст карточки" required maxlength="2000">{{if $draft.Present}}{{$draft.Body}}{{else}}{{.Card.Body}}{{end}}</textarea>
-        <div class="owned-form-actions">
+        <div class="owned-form-actions compact-actions">
           <button class="secondary outline" type="submit">Сохранить</button>
           <a class="secondary outline" href="/retrospectives/{{.Data.Board.Retro.ID}}">Отмена</a>
         </div>
