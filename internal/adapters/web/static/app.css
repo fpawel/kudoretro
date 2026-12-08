@@ -1,7 +1,7 @@
 :root {
   --retro-accent: #8a3ffc;
   --retro-accent-soft: #f1e8ff;
-  --retro-accent-contrast: #fff;
+  --retro-primary-contrast: #fff;
   --phase-collect-color: #075985;
   --phase-collect-background: #e0f2fe;
   --phase-grouping-color: #166534;
@@ -14,7 +14,7 @@ html {
 
 :root[data-theme="dark"] {
   --retro-accent: #d0a6ff;
-  --retro-accent-contrast: #271238;
+  --retro-primary-contrast: #13161e;
   --phase-collect-color: #bae6fd;
   --phase-collect-background: #082f49;
   --phase-grouping-color: #bbf7d0;
@@ -24,7 +24,7 @@ html {
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     --retro-accent: #d0a6ff;
-    --retro-accent-contrast: #271238;
+    --retro-primary-contrast: #13161e;
     --phase-collect-color: #bae6fd;
     --phase-collect-background: #082f49;
     --phase-grouping-color: #bbf7d0;
@@ -194,8 +194,8 @@ input[readonly] {
 }
 
 .board-tab[aria-selected="true"] .board-tab-count {
-  background: var(--retro-accent);
-  color: var(--retro-accent-contrast);
+  background: var(--pico-primary);
+  color: var(--retro-primary-contrast);
 }
 
 .board-tab-panel {
@@ -929,8 +929,8 @@ button.nav-logout-link:hover {
 }
 
 .phase-steps .is-current {
-  background: var(--retro-accent);
-  color: var(--retro-accent-contrast);
+  background: var(--pico-primary);
+  color: var(--retro-primary-contrast);
   font-weight: 700;
 }
 
