@@ -901,6 +901,32 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 	assert.Zero(t, avatarCount)
 }
 
+func TestAvatarUploadInvalidCropKeepsAvatarUnchanged(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	require.NoError(t, writer.WriteField("csrf", csrf))
+	require.NoError(t, writer.WriteField("crop_x", "NaN"))
+	require.NoError(t, writer.WriteField("crop_y", "0"))
+	require.NoError(t, writer.WriteField("crop_size", "0.5"))
+	part, err := writer.CreateFormFile("avatar", "profile.png")
+	require.NoError(t, err)
+	_, err = part.Write(testPNG(t))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/profile/avatar", &body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	request.AddCookie(participant)
+	response := httptest.NewRecorder()
+	h.handler.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusBadRequest, response.Code)
+	assert.Contains(t, response.Body.String(), "Не удалось применить выбранную область")
+	var avatarCount int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM member_avatars WHERE team_id=? AND member_id=?`, h.team.ID, h.member.ID).Scan(&avatarCount))
+	assert.Zero(t, avatarCount, "invalid crop must not save the image")
+}
+
 func TestAvatarUploadTooLargeBodyRendersFieldError(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)

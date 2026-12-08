@@ -223,7 +223,7 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 			if avatarErr != nil {
 				return DemoTeamResult{}, fmt.Errorf("create demo avatar for member %d: %w", index+1, avatarErr)
 			}
-			if err := s.avatars.Upload(ctx, team.ID, member.ID, bytes.NewReader(avatar)); err != nil {
+			if err := s.avatars.Upload(ctx, team.ID, member.ID, bytes.NewReader(avatar), AvatarCrop{}); err != nil {
 				return DemoTeamResult{}, fmt.Errorf("create demo avatar for member %d: %w", index+1, err)
 			}
 		}
