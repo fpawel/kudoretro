@@ -1,10 +1,14 @@
 {{define "retro_board_fragment.html"}}
   {{$data := .}}
-  {{range .Board.Columns}}
-    {{$column := boardColumn $data .}}
-    {{template "board-tab" $column}}
-    {{template "board-column-live" $column}}
-    {{template "column-inputs" $column}}
+  {{if eq .Role "admin"}}
+    {{template "board-columns" .}}
+  {{else}}
+    {{range .Board.Columns}}
+      {{$column := boardColumn $data .}}
+      {{template "board-tab" $column}}
+      {{template "board-column-live" $column}}
+      {{template "column-inputs" $column}}
+    {{end}}
   {{end}}
   {{template "collection-summary-update" .}}
   {{template "retro-phase-steps" .}}

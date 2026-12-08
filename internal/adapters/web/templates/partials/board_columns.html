@@ -3,19 +3,22 @@
   class="board-tabs"
   id="board-columns"
   aria-label="Колонки ретроспективы"
+  {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  <div
-    class="board-tab-list"
-    id="board-tab-list"
-    role="tablist"
-    aria-label="Колонки ретроспективы"
-  >
+  {{if or (ne .Role "admin") (ne .Board.Retro.Phase "collect")}}
+    <div
+      class="board-tab-list"
+      id="board-tab-list"
+      role="tablist"
+      aria-label="Колонки ретроспективы"
+    >
+      {{range $index, $column := .Board.Columns}}
+        {{template "board-tab" (boardColumn $ $column)}}
+      {{end}}
+    </div>
     {{range $index, $column := .Board.Columns}}
-      {{template "board-tab" (boardColumn $ $column)}}
+      {{template "board-tab-panel" (boardColumn $ $column)}}
     {{end}}
-  </div>
-  {{range $index, $column := .Board.Columns}}
-    {{template "board-tab-panel" (boardColumn $ $column)}}
   {{end}}
 </section>
 {{end}}

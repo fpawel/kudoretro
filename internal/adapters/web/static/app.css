@@ -150,10 +150,6 @@ input[readonly] {
   min-width: 0;
 }
 
-#retro-live[data-role="admin"]:has(#retro-phase-live[data-phase="collect"]) #board-columns {
-  display: none;
-}
-
 .board-column {
   min-width: 0;
   min-height: 12rem;

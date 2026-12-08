@@ -11,7 +11,7 @@
       const panel = document.getElementById(candidate.getAttribute("aria-controls"));
       if (panel) panel.hidden = !selected;
     }
-    if (focus) tab.focus();
+    if (focus) tab.focus({ preventScroll: true });
   };
 
   const syncFromHash = (focusKudos = false) => {
@@ -27,7 +27,7 @@
   document.addEventListener("click", (event) => {
     const tab = event.target.closest("#board-tab-list [role='tab']");
     if (!tab) return;
-    window.location.hash = tab.dataset.tabHash;
+    window.history.replaceState(null, "", `#${tab.dataset.tabHash}`);
     selectTab(tab, true);
   });
 
@@ -44,7 +44,7 @@
     if (next < 0) return;
     event.preventDefault();
     const tab = allTabs[next];
-    window.location.hash = tab.dataset.tabHash;
+    window.history.replaceState(null, "", `#${tab.dataset.tabHash}`);
     selectTab(tab, true);
   });
 

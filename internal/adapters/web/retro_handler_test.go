@@ -357,12 +357,12 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 		t.Fatal("ordinary participants should see the columns without the facilitator summary")
 	}
 	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{admin})
-	if !strings.Contains(adminBoard.Body.String(), `id="collection-summary"`) || !strings.Contains(adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Колонка</th>") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Записей</th>") || !strings.Contains(adminBoard.Body.String(), "Написали участников: 0 из 2") || !strings.Contains(adminBoard.Body.String(), `id="board-columns"`) || !strings.Contains(adminBoard.Body.String(), `data-role="admin"`) {
-		t.Fatal("administrator should see the collection summary without board columns")
+	if !strings.Contains(adminBoard.Body.String(), `id="collection-summary"`) || !strings.Contains(adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Колонка</th>") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Записей</th>") || !strings.Contains(adminBoard.Body.String(), "Написали участников: 0 из 2") || !strings.Contains(adminBoard.Body.String(), `id="board-columns"`) || strings.Contains(adminBoard.Body.String(), `role="tablist"`) || strings.Contains(adminBoard.Body.String(), `role="tabpanel"`) || strings.Contains(adminBoard.Body.String(), `data-role="admin"`) {
+		t.Fatal("administrator should see the collection summary without rendered board tabs or panels")
 	}
 	adminFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
-	if !strings.Contains(adminFragment.Body.String(), `id="collection-summary-table"`) || !strings.Contains(adminFragment.Body.String(), `id="tab-`) || strings.Count(adminFragment.Body.String(), `hx-swap-oob="outerHTML"`) < 10 {
-		t.Fatal("admin collection table and hidden columns should update together through SSE")
+	if !strings.Contains(adminFragment.Body.String(), `id="collection-summary-table"`) || !strings.Contains(adminFragment.Body.String(), `id="board-columns"`) || strings.Contains(adminFragment.Body.String(), `role="tablist"`) || strings.Contains(adminFragment.Body.String(), `role="tabpanel"`) {
+		t.Fatal("admin collection fragment should update the summary without rendering tabs or panels")
 	}
 	if strings.Contains(facilitatorBoard.Body.String(), `class="breadcrumbs"`) || !strings.Contains(facilitatorBoard.Body.String(), `href="/retrospectives"`) || !strings.Contains(facilitatorBoard.Body.String(), `aria-current="page"`) {
 		t.Fatal("board should use the active header navigation without duplicate breadcrumbs")
@@ -387,6 +387,10 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	adminBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{admin})
 	if strings.Contains(adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.") || !strings.Contains(adminBoard.Body.String(), `class="board-column`) {
 		t.Fatal("after reveal, administrator should see the normal board and no collection summary")
+	}
+	adminFragment = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
+	if !strings.Contains(adminFragment.Body.String(), `role="tablist"`) || !strings.Contains(adminFragment.Body.String(), `role="tabpanel"`) || !strings.Contains(adminFragment.Body.String(), `id="board-columns"`) || !strings.Contains(adminFragment.Body.String(), `hx-swap-oob="outerHTML"`) {
+		t.Fatal("after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
 	}
 	facilitatorBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{facilitator})
 	if strings.Contains(facilitatorBoard.Body.String(), "Создать следующее ретро") || strings.Contains(facilitatorBoard.Body.String(), "href=\"/retrospectives/new?after=") {

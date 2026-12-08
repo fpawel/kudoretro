@@ -186,6 +186,9 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 			return pageHeadingData{Title: title, Action: action, FormID: formID}
 		},
 		"boardColumn": func(data boardPageData, column domain.RetroColumn) boardColumnTemplateData {
+			if data.Role == "admin" {
+				data.OOB = false
+			}
 			return boardColumnTemplateData{Data: data, Column: column}
 		},
 		"tabKey": func(column domain.RetroColumn) string {
