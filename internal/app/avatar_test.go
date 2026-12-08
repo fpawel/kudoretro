@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,7 +24,7 @@ func TestProcessAvatarConvertsSupportedFormatsToMetadataFreeJPEG(t *testing.T) {
 	}
 	for format, source := range fixtures {
 		t.Run(format, func(t *testing.T) {
-			result, err := ProcessAvatar(bytes.NewReader(source))
+			result, err := ProcessAvatar(bytes.NewReader(source), AvatarCrop{})
 			require.NoError(t, err)
 			config, outputFormat, err := image.DecodeConfig(bytes.NewReader(result))
 			require.NoError(t, err)
@@ -36,21 +37,21 @@ func TestProcessAvatarConvertsSupportedFormatsToMetadataFreeJPEG(t *testing.T) {
 
 func TestProcessAvatarAcceptsLargeImageAndRejectsExcessiveResolutionFromHeader(t *testing.T) {
 	large := encodeTestJPEG(t, 6000, 4000)
-	result, err := ProcessAvatar(bytes.NewReader(large))
+	result, err := ProcessAvatar(bytes.NewReader(large), AvatarCrop{})
 	require.NoError(t, err)
 	config, _, err := image.DecodeConfig(bytes.NewReader(result))
 	require.NoError(t, err)
 	assert.Equal(t, image.Point{X: 256, Y: 256}, image.Point{X: config.Width, Y: config.Height})
 
-	_, err = ProcessAvatar(bytes.NewReader(pngHeader(10000, 10000)))
+	_, err = ProcessAvatar(bytes.NewReader(pngHeader(10000, 10000)), AvatarCrop{})
 	assert.ErrorIs(t, err, ErrAvatarTooLarge)
 }
 
 func TestProcessAvatarRejectsUnsupportedAndUnreadableFiles(t *testing.T) {
 	gif := mustDecodeBase64(t, "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
-	_, err := ProcessAvatar(bytes.NewReader(gif))
+	_, err := ProcessAvatar(bytes.NewReader(gif), AvatarCrop{})
 	require.ErrorIs(t, err, ErrAvatarUnsupportedFormat)
-	_, err = ProcessAvatar(bytes.NewReader([]byte("not an image")))
+	_, err = ProcessAvatar(bytes.NewReader([]byte("not an image")), AvatarCrop{})
 	require.ErrorIs(t, err, ErrAvatarUnreadable)
 }
 
@@ -68,7 +69,7 @@ func TestProcessAvatarAppliesJPEGOrientationSix(t *testing.T) {
 	var jpegBytes bytes.Buffer
 	require.NoError(t, jpeg.Encode(&jpegBytes, imageData, &jpeg.Options{Quality: 95}))
 	input := addExifOrientation(jpegBytes.Bytes(), 6)
-	result, err := ProcessAvatar(bytes.NewReader(input))
+	result, err := ProcessAvatar(bytes.NewReader(input), AvatarCrop{})
 	require.NoError(t, err)
 	decoded, err := jpeg.Decode(bytes.NewReader(result))
 	require.NoError(t, err)
@@ -133,4 +134,112 @@ func mustDecodeBase64(t *testing.T, value string) []byte {
 	data, err := base64.StdEncoding.DecodeString(value)
 	require.NoError(t, err)
 	return data
+}
+
+func TestProcessAvatarUsesSelectedCropCorners(t *testing.T) {
+	imageData := quadrantImage(200, 200)
+	tests := []struct {
+		name  string
+		crop  AvatarCrop
+		red   bool
+		green bool
+		blue  bool
+	}{
+		{name: "top left", crop: AvatarCrop{X: 0, Y: 0, Size: 0.5, Set: true}, red: true},
+		{name: "bottom right", crop: AvatarCrop{X: 0.5, Y: 0.5, Size: 0.5, Set: true}, red: true, green: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := ProcessAvatar(bytes.NewReader(encodeImagePNG(t, imageData)), test.crop)
+			require.NoError(t, err)
+			decoded, err := jpeg.Decode(bytes.NewReader(result))
+			require.NoError(t, err)
+			pixel, ok := color.RGBAModel.Convert(decoded.At(128, 128)).(color.RGBA)
+			require.True(t, ok)
+			assert.Equal(t, test.red, pixel.R > 180)
+			assert.Equal(t, test.green, pixel.G > 180)
+			assert.Equal(t, test.blue, pixel.B > 180)
+		})
+	}
+}
+
+func TestProcessAvatarCropUsesExifOrientedCoordinates(t *testing.T) {
+	imageData := quadrantImage(600, 400)
+	var jpegBytes bytes.Buffer
+	require.NoError(t, jpeg.Encode(&jpegBytes, imageData, &jpeg.Options{Quality: 95}))
+	input := addExifOrientation(jpegBytes.Bytes(), 6)
+	result, err := ProcessAvatar(bytes.NewReader(input), AvatarCrop{X: 0, Y: 0, Size: 0.5, Set: true})
+	require.NoError(t, err)
+	decoded, err := jpeg.Decode(bytes.NewReader(result))
+	require.NoError(t, err)
+	pixel, ok := color.RGBAModel.Convert(decoded.At(128, 128)).(color.RGBA)
+	require.True(t, ok)
+	assert.Greater(t, pixel.B, pixel.R, "top-left of the oriented image should map to original bottom-left quadrant")
+}
+
+func TestProcessAvatarWithoutCropKeepsCenteredBehavior(t *testing.T) {
+	imageData := image.NewRGBA(image.Rect(0, 0, 300, 100))
+	for y := 0; y < 100; y++ {
+		for x := 0; x < 300; x++ {
+			shade := color.RGBA{R: 20, A: 255}
+			if x >= 100 && x < 200 {
+				shade = color.RGBA{G: 240, A: 255}
+			} else if x >= 200 {
+				shade = color.RGBA{B: 240, A: 255}
+			}
+			imageData.Set(x, y, shade)
+		}
+	}
+	result, err := ProcessAvatar(bytes.NewReader(encodeImagePNG(t, imageData)), AvatarCrop{})
+	require.NoError(t, err)
+	decoded, err := jpeg.Decode(bytes.NewReader(result))
+	require.NoError(t, err)
+	pixel, ok := color.RGBAModel.Convert(decoded.At(128, 128)).(color.RGBA)
+	require.True(t, ok)
+	assert.Greater(t, pixel.G, pixel.R)
+	assert.Greater(t, pixel.G, pixel.B)
+}
+
+func TestProcessAvatarRejectsInvalidCrop(t *testing.T) {
+	imageBytes := encodeTestPNG(t, 100, 100)
+	tests := []struct {
+		name string
+		crop AvatarCrop
+	}{
+		{name: "NaN", crop: AvatarCrop{X: math.NaN(), Y: 0, Size: 0.5, Set: true}},
+		{name: "negative", crop: AvatarCrop{X: -0.1, Y: 0, Size: 0.5, Set: true}},
+		{name: "outside", crop: AvatarCrop{X: 0.9, Y: 0.9, Size: 0.5, Set: true}},
+		{name: "zero size", crop: AvatarCrop{X: 0, Y: 0, Size: 0, Set: true}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := ProcessAvatar(bytes.NewReader(imageBytes), test.crop)
+			require.ErrorIs(t, err, ErrAvatarCropInvalid)
+		})
+	}
+}
+
+func quadrantImage(width, height int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	colors := [4]color.RGBA{{R: 240, A: 255}, {G: 240, A: 255}, {B: 240, A: 255}, {R: 240, G: 240, A: 255}}
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			index := 0
+			if x >= width/2 {
+				index++
+			}
+			if y >= height/2 {
+				index += 2
+			}
+			img.Set(x, y, colors[index])
+		}
+	}
+	return img
+}
+
+func encodeImagePNG(t *testing.T, img image.Image) []byte {
+	t.Helper()
+	var output bytes.Buffer
+	require.NoError(t, png.Encode(&output, img))
+	return output.Bytes()
 }

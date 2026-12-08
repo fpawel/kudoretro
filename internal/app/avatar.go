@@ -11,6 +11,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"math"
 	"time"
 
 	"github.com/fpawel/kudoretro/internal/domain"
@@ -23,6 +24,12 @@ const maxAvatarPixels = 50_000_000
 type Avatar struct {
 	Image     []byte
 	UpdatedAt time.Time
+}
+
+// AvatarCrop задаёт обрезку в долях ориентированного изображения: X и Y от ширины и высоты, Size от короткой стороны. Set=false означает обрезку по центру.
+type AvatarCrop struct {
+	X, Y, Size float64
+	Set        bool
 }
 
 type AvatarRepository interface {
@@ -40,11 +47,11 @@ func NewAvatarService(teams TeamService, repository AvatarRepository) AvatarServ
 	return AvatarService{teams: teams, repository: repository}
 }
 
-func (s AvatarService) Upload(ctx context.Context, teamID, memberID domain.ID, source io.Reader) error {
+func (s AvatarService) Upload(ctx context.Context, teamID, memberID domain.ID, source io.Reader, crop AvatarCrop) error {
 	if _, err := s.teams.ValidateMemberSession(ctx, teamID, memberID); err != nil {
 		return err
 	}
-	imageData, err := ProcessAvatar(source)
+	imageData, err := ProcessAvatar(source, crop)
 	if err != nil {
 		return err
 	}
@@ -65,8 +72,8 @@ func (s AvatarService) Delete(ctx context.Context, teamID, memberID domain.ID) e
 	return nil
 }
 
-// ProcessAvatar удаляет исходные метаданные и сохраняет нормализованный JPEG.
-func ProcessAvatar(source io.Reader) ([]byte, error) {
+// ProcessAvatar применяет EXIF-ориентацию до обрезки, удаляет метаданные и сохраняет нормализованный JPEG.
+func ProcessAvatar(source io.Reader, crop AvatarCrop) ([]byte, error) {
 	data, err := io.ReadAll(source)
 	if err != nil {
 		return nil, ErrAvatarUnreadable
@@ -90,12 +97,58 @@ func ProcessAvatar(source io.Reader) ([]byte, error) {
 	if decodedFormat != format {
 		return nil, ErrAvatarUnreadable
 	}
-	imageData := orientImage(cropAndResize(decoded, 256), jpegOrientation(data))
+	oriented := orientImage(decoded, jpegOrientation(data))
+	var imageData *image.RGBA
+	if crop.Set {
+		imageData, err = cropAndResizeRegion(oriented, crop, 256)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		imageData = cropAndResize(oriented, 256)
+	}
 	var output bytes.Buffer
 	if err := jpeg.Encode(&output, imageData, &jpeg.Options{Quality: 85}); err != nil {
 		return nil, fmt.Errorf("encode avatar JPEG: %w", err)
 	}
 	return output.Bytes(), nil
+}
+
+func cropAndResizeRegion(src image.Image, crop AvatarCrop, size int) (*image.RGBA, error) {
+	bounds := src.Bounds()
+	width, height := bounds.Dx(), bounds.Dy()
+	shortSide := min(width, height)
+	values := []float64{crop.X, crop.Y, crop.Size}
+	for _, value := range values {
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return nil, ErrAvatarCropInvalid
+		}
+	}
+	if crop.X < 0 || crop.X > 1 || crop.Y < 0 || crop.Y > 1 || crop.Size <= 0 || crop.Size > 1.005 {
+		return nil, ErrAvatarCropInvalid
+	}
+	x := crop.X * float64(width)
+	y := crop.Y * float64(height)
+	square := crop.Size * float64(shortSide)
+	tolerance := 0.005
+	if x+square > float64(width)*(1+tolerance) || y+square > float64(height)*(1+tolerance) {
+		return nil, ErrAvatarCropInvalid
+	}
+	if square > float64(shortSide) {
+		square = float64(shortSide)
+	}
+	pixels := int(math.Round(square))
+	if pixels < 1 {
+		return nil, ErrAvatarCropInvalid
+	}
+	xPixel := int(math.Round(x))
+	yPixel := int(math.Round(y))
+	xPixel = min(max(xPixel, 0), width-pixels)
+	yPixel = min(max(yPixel, 0), height-pixels)
+	region := image.Rect(bounds.Min.X+xPixel, bounds.Min.Y+yPixel, bounds.Min.X+xPixel+pixels, bounds.Min.Y+yPixel+pixels)
+	resized := image.NewRGBA(image.Rect(0, 0, size, size))
+	xdraw.CatmullRom.Scale(resized, resized.Bounds(), src, region, xdraw.Over, nil)
+	return resized, nil
 }
 
 func cropAndResize(src image.Image, size int) *image.RGBA {

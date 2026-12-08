@@ -19,10 +19,33 @@
           required
         >
         {{if .Data.AvatarError}}
-          <small id="profile-avatar-error" class="field-error">{{.Data.AvatarError}}</small>
+          <small id="profile-avatar-error" class="field-error" role="alert">{{.Data.AvatarError}}</small>
         {{end}}
+        <div id="avatar-crop-panel" class="avatar-crop-panel" hidden>
+          <div
+            id="avatar-crop-stage"
+            class="avatar-crop-stage"
+            role="img"
+            aria-label="Область обрезки. Стрелки перемещают фото, плюс и минус меняют масштаб."
+            tabindex="0"
+          >
+            <img id="avatar-crop-image" alt="Подгонка фото профиля" draggable="false">
+          </div>
+          <label for="avatar-crop-scale">Масштаб</label>
+          <div class="avatar-crop-scale-row">
+            <small>Вписать целиком по короткой стороне</small>
+            <input id="avatar-crop-scale" type="range" min="1" max="4" step="0.01" value="1">
+            <small>4×</small>
+          </div>
+        </div>
         <div class="form-actions">
-          <button class="primary" type="submit">Загрузить фото</button>
+          <button id="profile-avatar-save" class="primary" type="submit">Загрузить фото</button>
+          <button
+            id="profile-avatar-reset"
+            class="secondary outline"
+            type="button"
+            hidden
+          >Выбрать другое фото</button>
         </div>
       </form>
       {{if .Data.Member.AvatarUpdatedAt}}

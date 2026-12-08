@@ -35,13 +35,18 @@ func (h *Handler) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
+	crop, err := parseAvatarCrop(r)
+	if err != nil {
+		h.renderAvatarError(w, r, &sess, &member, avatarErrorMessage(err))
+		return
+	}
 	file, _, err := r.FormFile("avatar")
 	if err != nil {
 		h.renderAvatarError(w, r, &sess, &member, "Не удалось прочитать изображение")
 		return
 	}
 	defer func() { _ = file.Close() }()
-	if err := h.avatars.Upload(r.Context(), sess.TeamID, sess.MemberID, file); err != nil {
+	if err := h.avatars.Upload(r.Context(), sess.TeamID, sess.MemberID, file, crop); err != nil {
 		message := avatarErrorMessage(err)
 		if message != "" {
 			h.renderAvatarError(w, r, &sess, &member, message)
@@ -75,9 +80,34 @@ func avatarErrorMessage(err error) string {
 		return "Изображение слишком большое по разрешению"
 	case errors.Is(err, app.ErrAvatarUnreadable):
 		return "Не удалось прочитать изображение"
+	case errors.Is(err, app.ErrAvatarCropInvalid):
+		return "Не удалось применить выбранную область"
 	default:
 		return ""
 	}
+}
+
+func parseAvatarCrop(r *http.Request) (app.AvatarCrop, error) {
+	values := []string{r.FormValue("crop_x"), r.FormValue("crop_y"), r.FormValue("crop_size")}
+	present := 0
+	for _, value := range values {
+		if value != "" {
+			present++
+		}
+	}
+	if present == 0 {
+		return app.AvatarCrop{}, nil
+	}
+	if present != len(values) {
+		return app.AvatarCrop{}, app.ErrAvatarCropInvalid
+	}
+	x, xErr := strconv.ParseFloat(values[0], 64)
+	y, yErr := strconv.ParseFloat(values[1], 64)
+	size, sizeErr := strconv.ParseFloat(values[2], 64)
+	if xErr != nil || yErr != nil || sizeErr != nil {
+		return app.AvatarCrop{}, app.ErrAvatarCropInvalid
+	}
+	return app.AvatarCrop{X: x, Y: y, Size: size, Set: true}, nil
 }
 
 func (h *Handler) deleteOwnAvatar(w http.ResponseWriter, r *http.Request) {

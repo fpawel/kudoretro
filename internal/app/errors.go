@@ -24,6 +24,7 @@ var (
 	ErrAvatarUnsupportedFormat    = errors.New("unsupported avatar format")
 	ErrAvatarUnreadable           = errors.New("avatar image is unreadable")
 	ErrAvatarTooLarge             = errors.New("avatar image resolution is too large")
+	ErrAvatarCropInvalid          = errors.New("avatar crop is invalid")
 
 	errInvalidTeamName            = errors.New("team name must contain between 1 and 100 characters")
 	errEmailDeliveryDisabled      = errors.New("email delivery is disabled")

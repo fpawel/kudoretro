@@ -183,7 +183,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM retro_columns WHERE retro_id = ? AND kind = 'regular' ORDER BY position LIMIT 1`, retroID).Scan(&columnID), "find first regular column")
 	participantCookie, participantCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
 	otherCookie, _ := participantSession(t, &h, h.team.ID, secondMember.ID)
-	require.NoError(t, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)).Upload(context.Background(), h.team.ID, h.member.ID, bytes.NewReader(testPNG(t))))
+	require.NoError(t, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)).Upload(context.Background(), h.team.ID, h.member.ID, bytes.NewReader(testPNG(t)), app.AvatarCrop{}))
 	boardPath := "/retrospectives/" + retroID
 	initialBoard := serve(t, h.handler, http.MethodGet, boardPath, "", []*http.Cookie{participantCookie})
 	require.Equal(t, http.StatusOK, initialBoard.Code, "initial board")
