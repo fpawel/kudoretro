@@ -357,18 +357,18 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 		t.Fatal("ordinary participants should see the columns without the facilitator summary")
 	}
 	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{admin})
-	if !strings.Contains(adminBoard.Body.String(), `id="collection-summary"`) || !strings.Contains(adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Колонка</th>") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Записей</th>") || !strings.Contains(adminBoard.Body.String(), "Написали участников: 0 из 2") || !strings.Contains(adminBoard.Body.String(), `id="board-columns"`) || strings.Contains(adminBoard.Body.String(), `role="tablist"`) || strings.Contains(adminBoard.Body.String(), `role="tabpanel"`) || strings.Contains(adminBoard.Body.String(), `data-role="admin"`) {
+	if !strings.Contains(adminBoard.Body.String(), `id="collection-summary"`) || !strings.Contains(adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.") || !strings.Contains(adminBoard.Body.String(), `class="collection-summary-metrics"`) || !strings.Contains(adminBoard.Body.String(), `class="collection-summary-value"`) || !strings.Contains(adminBoard.Body.String(), "Написали участников: 0 из 2") || !strings.Contains(adminBoard.Body.String(), "<progress") || !strings.Contains(adminBoard.Body.String(), `id="board-columns"`) || strings.Contains(adminBoard.Body.String(), `role="tablist"`) || strings.Contains(adminBoard.Body.String(), `role="tabpanel"`) || strings.Contains(adminBoard.Body.String(), `data-role="admin"`) {
 		t.Fatal("administrator should see the collection summary without rendered board tabs or panels")
 	}
 	adminFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
-	if !strings.Contains(adminFragment.Body.String(), `id="collection-summary-table"`) || !strings.Contains(adminFragment.Body.String(), `id="board-columns"`) || strings.Contains(adminFragment.Body.String(), `role="tablist"`) || strings.Contains(adminFragment.Body.String(), `role="tabpanel"`) {
+	if !strings.Contains(adminFragment.Body.String(), `id="collection-summary-stats"`) || !strings.Contains(adminFragment.Body.String(), `hx-swap-oob="outerHTML"`) || !strings.Contains(adminFragment.Body.String(), `id="board-columns"`) || strings.Contains(adminFragment.Body.String(), `role="tablist"`) || strings.Contains(adminFragment.Body.String(), `role="tabpanel"`) {
 		t.Fatal("admin collection fragment should update the summary without rendering tabs or panels")
 	}
 	if strings.Contains(facilitatorBoard.Body.String(), `class="breadcrumbs"`) || !strings.Contains(facilitatorBoard.Body.String(), `href="/retrospectives"`) || !strings.Contains(facilitatorBoard.Body.String(), `aria-current="page"`) {
 		t.Fatal("board should use the active header navigation without duplicate breadcrumbs")
 	}
 	boardMarkup := facilitatorBoard.Body.String()
-	if strings.Index(boardMarkup, "<h1>") > strings.Index(boardMarkup, `class="retro-facilitator"`) || strings.Index(boardMarkup, `class="retro-facilitator"`) > strings.Index(boardMarkup, `id="retro-phase-live"`) {
+	if strings.Index(boardMarkup, "<h1>") > strings.Index(boardMarkup, `class="retro-facilitator service-note"`) || strings.Index(boardMarkup, `class="retro-facilitator service-note"`) > strings.Index(boardMarkup, `id="retro-phase-live"`) {
 		t.Fatal("board heading should show title, facilitator, and phase steps in that order")
 	}
 	if !strings.Contains(facilitatorBoard.Body.String(), `class="retro-facilitator-separator" aria-hidden="true">·</span>`) || !strings.Contains(facilitatorBoard.Body.String(), "Ведёт Alice") || strings.Contains(facilitatorBoard.Body.String(), "Ведущий:") || strings.Contains(facilitatorBoard.Body.String(), "Фасилитатор") {
@@ -387,6 +387,9 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	adminBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{admin})
 	if strings.Contains(adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.") || !strings.Contains(adminBoard.Body.String(), `class="board-column`) {
 		t.Fatal("after reveal, administrator should see the normal board and no collection summary")
+	}
+	if !strings.Contains(adminBoard.Body.String(), `class="is-current"`) || !strings.Contains(adminBoard.Body.String(), `class="phase-step-check"`) {
+		t.Fatal("after reveal, phase steps should mark the current phase and completed phases")
 	}
 	adminFragment = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
 	if !strings.Contains(adminFragment.Body.String(), `role="tablist"`) || !strings.Contains(adminFragment.Body.String(), `role="tabpanel"`) || !strings.Contains(adminFragment.Body.String(), `id="board-columns"`) || !strings.Contains(adminFragment.Body.String(), `hx-swap-oob="outerHTML"`) {
@@ -663,7 +666,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 		`rows="3"`,
 		`type="submit"`,
 		`>Отправить kudos</button>`,
-		`<small>Можно ещё 3</small>`,
+		`<small class="service-note">Можно ещё 3</small>`,
 	} {
 		if !strings.Contains(emptyBoard.Body.String(), expected) {
 			t.Errorf("empty kudos form is missing %q", expected)

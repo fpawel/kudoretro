@@ -1,5 +1,10 @@
 {{define "retro-phase-steps"}}
 {{$phase := .Board.Retro.Phase}}
+{{$collectState := phaseStep $phase "collect"}}
+{{$groupingState := phaseStep $phase "grouping"}}
+{{$votingState := phaseStep $phase "voting"}}
+{{$discussionState := phaseStep $phase "discussion"}}
+{{$resultsState := phaseStep $phase "results"}}
 <div
   class="retro-phase-live"
   id="retro-phase-live"
@@ -7,11 +12,36 @@
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   <ol class="phase-steps" aria-label="Этапы ретро">
-    <li class="{{phaseStep $phase "collect"}}">{{phaseStepLabel "collect" .Language}}</li>
-    <li class="{{phaseStep $phase "grouping"}}">{{phaseStepLabel "grouping" .Language}}</li>
-    <li class="{{phaseStep $phase "voting"}}">{{phaseStepLabel "voting" .Language}}</li>
-    <li class="{{phaseStep $phase "discussion"}}">{{phaseStepLabel "discussion" .Language}}</li>
-    <li class="{{phaseStep $phase "results"}}">{{phaseStepLabel "results" .Language}}</li>
+    <li class="{{$collectState}}">
+      {{if eq $collectState "is-done"}}
+        <span class="phase-step-check" aria-hidden="true">✓</span>
+      {{end}}
+      <span>{{phaseStepLabel "collect" .Language}}</span>
+    </li>
+    <li class="{{$groupingState}}">
+      {{if eq $groupingState "is-done"}}
+        <span class="phase-step-check" aria-hidden="true">✓</span>
+      {{end}}
+      <span>{{phaseStepLabel "grouping" .Language}}</span>
+    </li>
+    <li class="{{$votingState}}">
+      {{if eq $votingState "is-done"}}
+        <span class="phase-step-check" aria-hidden="true">✓</span>
+      {{end}}
+      <span>{{phaseStepLabel "voting" .Language}}</span>
+    </li>
+    <li class="{{$discussionState}}">
+      {{if eq $discussionState "is-done"}}
+        <span class="phase-step-check" aria-hidden="true">✓</span>
+      {{end}}
+      <span>{{phaseStepLabel "discussion" .Language}}</span>
+    </li>
+    <li class="{{$resultsState}}">
+      {{if eq $resultsState "is-done"}}
+        <span class="phase-step-check" aria-hidden="true">✓</span>
+      {{end}}
+      <span>{{phaseStepLabel "results" .Language}}</span>
+    </li>
   </ol>
 </div>
 {{end}}
