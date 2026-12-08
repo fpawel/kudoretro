@@ -16,18 +16,18 @@
           <td>
             <div class="compact-actions roster-actions">
               <a
-                class="secondary outline roster-action"
+                class="secondary outline"
                 role="button"
                 href="/admin/members/{{.ID}}/edit"
               >Изменить</a>
               <form method="post" action="/admin/members/{{.ID}}/login-link">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <button class="secondary outline roster-action" type="submit">
+                <button class="secondary outline" type="submit">
                   Ссылка входа
                 </button>
               </form>
               <a
-                class="secondary outline roster-action"
+                class="secondary outline"
                 role="button"
                 href="/admin/members/{{.ID}}/archive/confirm"
               >Архивировать</a>

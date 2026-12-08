@@ -45,7 +45,7 @@
           >{{if $draft.Present}}{{$draft.Message}}{{else}}{{$kudos.Message}}{{end}}</textarea>
           <div class="owned-form-actions compact-actions">
             <button class="secondary outline" type="submit">Сохранить</button>
-            <a class="secondary outline" href="/retrospectives/{{$data.Board.Retro.ID}}">Отмена</a>
+            <a class="secondary outline" role="button" href="/retrospectives/{{$data.Board.Retro.ID}}">Отмена</a>
           </div>
         </form>
       </details>

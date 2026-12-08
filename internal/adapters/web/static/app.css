@@ -128,12 +128,6 @@ input[readonly] {
   margin: 0;
 }
 
-.roster-action {
-  box-sizing: border-box;
-  display: inline-flex;
-  width: auto;
-}
-
 .issued-link {
   border-inline-start: 0.35rem solid var(--pico-primary);
 }
@@ -565,16 +559,6 @@ input[readonly] {
 .owned-edit textarea {
   min-height: 7rem;
   white-space: pre-wrap;
-}
-
-.owned-form-actions button,
-.owned-form-actions a {
-  width: auto;
-  margin: 0;
-  padding: 0.45rem 0.75rem;
-  font-size: 0.875rem;
-  line-height: 1.2;
-  text-decoration: none;
 }
 
 .owned-empty {
@@ -1294,7 +1278,6 @@ button.nav-logout-link:hover {
 	margin: 0;
 }
 
-.roster-action,
 .compact-actions :is(button, a[role="button"]),
 .compact-action {
 	box-sizing: border-box;

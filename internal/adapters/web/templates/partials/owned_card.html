@@ -18,7 +18,7 @@
         <textarea name="body" aria-label="Текст карточки" required maxlength="2000">{{if $draft.Present}}{{$draft.Body}}{{else}}{{.Card.Body}}{{end}}</textarea>
         <div class="owned-form-actions compact-actions">
           <button class="secondary outline" type="submit">Сохранить</button>
-          <a class="secondary outline" href="/retrospectives/{{.Data.Board.Retro.ID}}">Отмена</a>
+          <a class="secondary outline" role="button" href="/retrospectives/{{.Data.Board.Retro.ID}}">Отмена</a>
         </div>
       </form>
     </details>
