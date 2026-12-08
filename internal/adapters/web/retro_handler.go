@@ -353,7 +353,9 @@ func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	redirectAfterHTMX(w, r, "/retrospectives/"+string(retroID))
+	if !refreshAfterHTMX(w, r) {
+		http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	}
 }
 
 func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
@@ -371,6 +373,9 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.internalError(w, r, "Failed to handle request", err)
 		return
+	}
+	if flash := h.consumeBoardFlash(w, r, retroID); flash != "" {
+		data.Messages = []string{flash}
 	}
 	if editID := domain.ID(r.URL.Query().Get("edit")); editID != "" {
 		selectOwnedEntry(&data, editID)
@@ -470,6 +475,60 @@ func redirectAfterHTMX(w http.ResponseWriter, r *http.Request, location string) 
 		return
 	}
 	http.Redirect(w, r, location, http.StatusSeeOther)
+}
+
+func refreshAfterHTMX(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("HX-Request") != "true" {
+		return false
+	}
+	w.Header().Set("HX-Refresh", "true")
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}
+
+func (h *Handler) refreshAfterDeleteError(w http.ResponseWriter, r *http.Request, retroID domain.ID, status int, messageKey string) bool {
+	if r.Header.Get("HX-Request") != "true" {
+		return false
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: boardFlashCookieName, Value: messageKey,
+		Path: "/retrospectives/" + string(retroID), MaxAge: 60,
+		HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+	w.Header().Set("HX-Refresh", "true")
+	w.WriteHeader(status)
+	return true
+}
+
+func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retroID domain.ID) string {
+	cookie, err := r.Cookie(boardFlashCookieName)
+	if err != nil {
+		return ""
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: boardFlashCookieName, Value: "", Path: "/retrospectives/" + string(retroID),
+		MaxAge: -1, HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+	switch cookie.Value {
+	case "entry-not-found":
+		return "Не удалось удалить запись: она уже недоступна."
+	case "entry-conflict":
+		return "Не удалось удалить запись из-за конфликта. Обновите доску и попробуйте снова."
+	default:
+		return ""
+	}
+}
+
+func (h *Handler) refreshAfterDeleteFailure(w http.ResponseWriter, r *http.Request, retroID domain.ID, err error) bool {
+	status, messageKey := http.StatusNotFound, "entry-not-found"
+	switch {
+	case errors.Is(err, app.ErrNotFound), errors.Is(err, app.ErrInvalidCard), errors.Is(err, app.ErrInvalidRetro):
+	case errors.Is(err, app.ErrKudosRecipientAlreadyNoted):
+		status, messageKey = http.StatusConflict, "entry-conflict"
+	default:
+		return false
+	}
+	return h.refreshAfterDeleteError(w, r, retroID, status, messageKey)
 }
 
 func selectBoardTabByColumnID(data *boardPageData, columnID domain.ID) {
@@ -619,14 +678,22 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 	kudosID := domain.ID(r.PathValue("kudos_id"))
 	columnID, err := h.ownedKudosColumn(r, sess, retroID, kudosID)
 	if err != nil {
+		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
+			return
+		}
 		h.ownedEntryLookupError(w, r, "Failed to find owned kudos", err)
 		return
 	}
 	if err := h.retros.DeleteOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID); err != nil {
+		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
+			return
+		}
 		h.entryMutationError(w, r, err)
 		return
 	}
-	redirectAfterHTMX(w, r, boardMutationLocation(retroID, boardTabKey(domain.RetroColumn{ID: columnID, Kind: domain.ColumnKudos})))
+	if !refreshAfterHTMX(w, r) {
+		http.Redirect(w, r, boardMutationLocation(retroID, boardTabKey(domain.RetroColumn{ID: columnID, Kind: domain.ColumnKudos})), http.StatusSeeOther)
+	}
 }
 
 func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -684,14 +751,22 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 	cardID := domain.ID(r.PathValue("card_id"))
 	columnID, err := h.ownedCardColumn(r, sess, retroID, cardID)
 	if err != nil {
+		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
+			return
+		}
 		h.ownedEntryLookupError(w, r, "Failed to find owned card", err)
 		return
 	}
 	if err := h.retros.DeleteOwnedCard(r.Context(), sess.MemberID, retroID, cardID); err != nil {
+		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
+			return
+		}
 		h.entryMutationError(w, r, err)
 		return
 	}
-	redirectAfterHTMX(w, r, boardMutationLocation(retroID, string(columnID)))
+	if !refreshAfterHTMX(w, r) {
+		http.Redirect(w, r, boardMutationLocation(retroID, string(columnID)), http.StatusSeeOther)
+	}
 }
 
 func (h *Handler) renderBoard(ctx context.Context, w http.ResponseWriter, data boardPageData) {

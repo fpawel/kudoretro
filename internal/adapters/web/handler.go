@@ -35,6 +35,7 @@ var (
 
 const sessionCookieName = "kudoretro_session"
 const emailConfirmCSRFCookieName = "kudoretro_email_confirm_csrf"
+const boardFlashCookieName = "kudoretro_board_flash"
 const adminSessionLifetime = 30 * 24 * time.Hour
 const participantSessionLifetime = 90 * 24 * time.Hour
 const loginFormLifetime = 10 * time.Minute

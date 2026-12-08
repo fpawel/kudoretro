@@ -311,7 +311,8 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	}
 	deleted := serveWithHeaders(t, h.handler, http.MethodPost, boardPath+"/cards/"+thirdID+"/delete", url.Values{"csrf": {participantCSRF}}.Encode(), ownCookies, http.Header{"HX-Request": {"true"}})
 	require.Equal(t, http.StatusNoContent, deleted.Code)
-	require.Equal(t, boardPath+"#tab-"+columnID, deleted.Header().Get("HX-Redirect"))
+	require.Equal(t, "true", deleted.Header().Get("HX-Refresh"))
+	require.Empty(t, deleted.Header().Get("HX-Redirect"))
 	var storedOwnerTag string
 	if err := h.db.QueryRow(`SELECT owner_tag FROM cards WHERE retro_id = ? AND body = ?`, retroID, body).Scan(&storedOwnerTag); err != nil {
 		require.FailNowf(t, "read card owner tag: %v", "", err)
@@ -331,7 +332,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	}
 	revealForm := url.Values{"csrf": {adminCSRF}}
 	revealed := serveWithHeaders(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", revealForm.Encode(), []*http.Cookie{adminCookie}, http.Header{"HX-Request": {"true"}})
-	if revealed.Code != http.StatusNoContent || revealed.Header().Get("HX-Redirect") != boardPath {
+	if revealed.Code != http.StatusNoContent || revealed.Header().Get("HX-Refresh") != "true" || revealed.Header().Get("HX-Redirect") != "" {
 		require.FailNowf(t, "reveal response = %d: %s", "", revealed.Code, revealed.Body.String())
 	}
 	assertNoEditTokenCookie(t, revealed)
@@ -912,12 +913,18 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if !strings.Contains(conflictEdit.Body.String(), `class="owned-entry-edit"`) || !boardTabSelected(conflictEdit.Body.String(), "kudos") {
 		require.FailNow(t, "conflicting kudos edit draft was not rendered in the selected kudos tab")
 	}
-	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {bobCSRF}}.Encode(), []*http.Cookie{bobCookie}); response.Code != http.StatusNotFound {
-		require.FailNowf(t, "delete with foreign participant session status %d", "", response.Code)
+	foreignDelete := serveWithHeaders(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {bobCSRF}}.Encode(), []*http.Cookie{bobCookie}, http.Header{"HX-Request": {"true"}})
+	if foreignDelete.Code != http.StatusNotFound || foreignDelete.Header().Get("HX-Refresh") != "true" {
+		require.FailNowf(t, "delete with foreign participant session status %d", "", foreignDelete.Code)
+	}
+	boardAfterDeleteError := serve(t, h.handler, http.MethodGet, path, "", append([]*http.Cookie{bobCookie}, foreignDelete.Result().Cookies()...))
+	if !strings.Contains(boardAfterDeleteError.Body.String(), "Не удалось удалить запись: она уже недоступна.") {
+		require.FailNow(t, "board did not show a message after an htmx delete error")
 	}
 	deleted := serveWithHeaders(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie}, http.Header{"HX-Request": {"true"}})
 	require.Equal(t, http.StatusNoContent, deleted.Code)
-	require.Equal(t, path+"#tab-kudos", deleted.Header().Get("HX-Redirect"))
+	require.Equal(t, "true", deleted.Header().Get("HX-Refresh"))
+	require.Empty(t, deleted.Header().Get("HX-Redirect"))
 	h.advance(app.CreationInterval)
 	finalKudos := postKudos(aliceCookie, aliceCSRF, bob.ID, "Ещё спасибо Бобу")
 	if finalKudos.Code != http.StatusSeeOther {
