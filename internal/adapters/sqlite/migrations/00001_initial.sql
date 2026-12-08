@@ -22,6 +22,15 @@ CREATE TABLE team_members (
     FOREIGN KEY (team_id) REFERENCES teams (id)
 ) WITHOUT ROWID;
 
+CREATE TABLE member_avatars (
+    team_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    image BLOB NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (team_id, member_id),
+    FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
 CREATE TABLE login_tokens (
     token_hash TEXT PRIMARY KEY,
     member_id TEXT NOT NULL,

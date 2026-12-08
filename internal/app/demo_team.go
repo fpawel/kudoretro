@@ -1,9 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
 	mathrand "math/rand"
 	"strings"
 
@@ -75,9 +80,10 @@ type DemoTeamResult struct {
 }
 
 type DemoTeamService struct {
-	teams  *TeamService
-	logins *LoginService
-	retros DemoRetroService
+	teams   TeamService
+	logins  *LoginService
+	avatars AvatarService
+	retros  DemoRetroService
 }
 
 type DemoRetroService interface {
@@ -88,11 +94,95 @@ type DemoRetroService interface {
 	RevealWithSeed(context.Context, domain.ID, domain.ID, int64, map[domain.ID]string) error
 }
 
-func NewDemoTeamService(teams *TeamService, logins *LoginService, retros DemoRetroService) *DemoTeamService {
-	return &DemoTeamService{teams: teams, logins: logins, retros: retros}
+func NewDemoTeamService(teams TeamService, logins *LoginService, avatars AvatarService, retros DemoRetroService) DemoTeamService {
+	return DemoTeamService{teams: teams, logins: logins, avatars: avatars, retros: retros}
 }
 
-func (s *DemoTeamService) Create(ctx context.Context, name string, memberCount int, baseURL string) (DemoTeamResult, error) {
+func demoAvatarPNG(index int) ([]byte, error) {
+	random := mathrand.New(mathrand.NewSource(demoRandomSeed + int64(index))) //nolint:gosec // Фиксированный seed нужен для воспроизводимого демо, не для секретов.
+	backgrounds := []color.RGBA{{112, 177, 220, 255}, {133, 190, 160, 255}, {227, 174, 133, 255}, {177, 157, 213, 255}, {231, 205, 121, 255}, {108, 183, 180, 255}, {224, 143, 157, 255}, {150, 174, 218, 255}, {211, 171, 209, 255}}
+	skins := []color.RGBA{{245, 204, 165, 255}, {225, 172, 127, 255}, {199, 137, 96, 255}, {163, 106, 76, 255}, {246, 218, 187, 255}}
+	hairs := []color.RGBA{{48, 39, 37, 255}, {89, 55, 37, 255}, {202, 157, 71, 255}, {123, 61, 43, 255}, {45, 54, 72, 255}, {165, 161, 152, 255}}
+	canvas := image.NewRGBA(image.Rect(0, 0, 256, 256))
+	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{C: backgrounds[index%len(backgrounds)]}, image.Point{}, draw.Src)
+	skin := skins[random.Intn(len(skins))]
+	hair := hairs[random.Intn(len(hairs))]
+	drawEllipse(canvas, 128, 132, 79, 94, skin)
+	style := random.Intn(6)
+	for x := 55; x <= 201; x++ {
+		top := 48 + (x-128)*(x-128)/150
+		if style == 1 {
+			top = 56 + (x-128)*(x-128)/95
+		}
+		if style == 2 {
+			top = 42 + (x-128)*(x-128)/125
+		}
+		if style == 3 && x > 145 {
+			top += 20
+		}
+		if style == 4 && x < 111 {
+			top += 17
+		}
+		if style == 5 && x > 158 {
+			top += 28
+		}
+		for y := top; y < 111; y++ {
+			canvas.Set(x, y, hair)
+		}
+	}
+	if style == 2 || style == 5 {
+		drawEllipse(canvas, 52, 126, 16, 49, hair)
+		drawEllipse(canvas, 204, 126, 16, 49, hair)
+	}
+	eye := color.RGBA{42, 42, 48, 255}
+	drawEllipse(canvas, 99, 130, 6, 8, eye)
+	drawEllipse(canvas, 157, 130, 6, 8, eye)
+	for x := 111; x <= 145; x++ {
+		y := 171 + (x-128)*(x-128)/28
+		canvas.Set(x, y, color.RGBA{137, 55, 58, 255})
+	}
+	if random.Intn(3) == 0 {
+		drawEllipse(canvas, 128, 193, 44, 13, hair)
+	}
+	if random.Intn(3) == 0 {
+		frame := color.RGBA{40, 54, 64, 255}
+		for x := 79; x < 119; x++ {
+			canvas.Set(x, 123, frame)
+			canvas.Set(x, 139, frame)
+		}
+		for x := 137; x < 177; x++ {
+			canvas.Set(x, 123, frame)
+			canvas.Set(x, 139, frame)
+		}
+		for y := 123; y <= 139; y++ {
+			canvas.Set(79, y, frame)
+			canvas.Set(118, y, frame)
+			canvas.Set(137, y, frame)
+			canvas.Set(176, y, frame)
+		}
+		for x := 119; x <= 136; x++ {
+			canvas.Set(x, 128, frame)
+		}
+	}
+	var output bytes.Buffer
+	if err := png.Encode(&output, canvas); err != nil {
+		return nil, fmt.Errorf("encode demo avatar PNG: %w", err)
+	}
+	return output.Bytes(), nil
+}
+
+func drawEllipse(dst *image.RGBA, cx, cy, rx, ry int, fill color.Color) {
+	for y := cy - ry; y <= cy+ry; y++ {
+		for x := cx - rx; x <= cx+rx; x++ {
+			dx, dy := float64(x-cx)/float64(rx), float64(y-cy)/float64(ry)
+			if dx*dx+dy*dy <= 1 {
+				dst.Set(x, y, fill)
+			}
+		}
+	}
+}
+
+func (s DemoTeamService) Create(ctx context.Context, name string, memberCount int, baseURL string) (DemoTeamResult, error) {
 	if memberCount < 1 || memberCount > len(demoMemberNames) {
 		return DemoTeamResult{}, ErrInvalidDemoMemberCount
 	}
@@ -128,6 +218,15 @@ func (s *DemoTeamService) Create(ctx context.Context, name string, memberCount i
 		}
 		result.Members = append(result.Members, DemoMemberLogin{Name: member.DisplayName, URL: link})
 		members = append(members, member)
+		if (index+1)%5 != 0 {
+			avatar, avatarErr := demoAvatarPNG(index)
+			if avatarErr != nil {
+				return DemoTeamResult{}, fmt.Errorf("create demo avatar for member %d: %w", index+1, avatarErr)
+			}
+			if err := s.avatars.Upload(ctx, team.ID, member.ID, bytes.NewReader(avatar)); err != nil {
+				return DemoTeamResult{}, fmt.Errorf("create demo avatar for member %d: %w", index+1, err)
+			}
+		}
 	}
 	if err := s.seedRetrospectives(ctx, team.ID, members); err != nil {
 		return DemoTeamResult{}, fmt.Errorf("seed demo retrospectives: %w", err)
@@ -135,8 +234,8 @@ func (s *DemoTeamService) Create(ctx context.Context, name string, memberCount i
 	return result, nil
 }
 
-func (s *DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.ID, members []Member) error {
-	random := mathrand.New(mathrand.NewSource(demoRandomSeed))
+func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.ID, members []Member) error {
+	random := mathrand.New(mathrand.NewSource(demoRandomSeed)) //nolint:gosec // Фиксированный seed нужен для воспроизводимого демо, не для секретов.
 	for index, title := range []string{"Спринт 1", "Спринт 2", "Спринт 3"} {
 		facilitator := members[index%len(members)]
 		retro, err := s.retros.Create(ctx, teamID, title, facilitator.ID)
@@ -157,7 +256,7 @@ func (s *DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.
 			}
 		}
 		if index < 2 {
-			stableOrder, err := s.seedPastRetro(ctx, teamID, retro.ID, regularColumns, kudosColumn, members, random)
+			stableOrder, err := s.seedPastRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random)
 			if err != nil {
 				return fmt.Errorf("fill %s: %w", title, err)
 			}
@@ -173,7 +272,7 @@ func (s *DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.
 	return nil
 }
 
-func (s *DemoTeamService) seedPastRetro(ctx context.Context, teamID, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand) (map[domain.ID]string, error) {
+func (s DemoTeamService) seedPastRetro(ctx context.Context, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand) (map[domain.ID]string, error) {
 	stableOrder := make(map[domain.ID]string)
 	textIndex := 0
 	for _, column := range columns {
@@ -196,7 +295,7 @@ func (s *DemoTeamService) seedPastRetro(ctx context.Context, teamID, retroID dom
 	return stableOrder, nil
 }
 
-func (s *DemoTeamService) seedPastKudos(ctx context.Context, retroID, kudosColumn domain.ID, members []Member, random *mathrand.Rand, stableOrder map[domain.ID]string) error {
+func (s DemoTeamService) seedPastKudos(ctx context.Context, retroID, kudosColumn domain.ID, members []Member, random *mathrand.Rand, stableOrder map[domain.ID]string) error {
 	if len(members) < 2 {
 		return nil
 	}
@@ -242,7 +341,7 @@ func (s *DemoTeamService) seedPastKudos(ctx context.Context, retroID, kudosColum
 	return nil
 }
 
-func (s *DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand) error {
+func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand) error {
 	activeOrder := random.Perm(len(members))
 	activeCount := min(6, len(activeOrder))
 	active := make([]Member, activeCount)

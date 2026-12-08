@@ -21,6 +21,9 @@ var (
 	ErrInvalidEmail               = errors.New("valid email is required")
 	ErrEmailUnchanged             = errors.New("new email matches current email")
 	ErrEmailChangeDisabled        = errors.New("email change is disabled")
+	ErrAvatarUnsupportedFormat    = errors.New("unsupported avatar format")
+	ErrAvatarUnreadable           = errors.New("avatar image is unreadable")
+	ErrAvatarTooLarge             = errors.New("avatar image resolution is too large")
 
 	errInvalidTeamName            = errors.New("team name must contain between 1 and 100 characters")
 	errEmailDeliveryDisabled      = errors.New("email delivery is disabled")

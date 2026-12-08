@@ -10,24 +10,7 @@
   >
     <input type="hidden" name="csrf" value="{{$data.CSRF}}">
     <input type="hidden" name="column_id" value="{{$column.ID}}">
-    <label for="kudos-entry">Кого отметить</label>
-    <select
-      id="kudos-entry"
-      name="recipient_member_id"
-      required
-      {{if not $data.KudosAvailable}}disabled{{end}}
-    >
-      <option value="" disabled {{if not $data.KudosRecipient}}selected{{end}}>Выберите, кого отметить</option>
-      {{range $data.Members}}
-        <option
-          value="{{.ID}}"
-          {{if eq .ID $data.KudosRecipient}}selected{{end}}
-          {{if index $data.KudosRecipientsNoted .ID}}disabled{{end}}
-        >
-          {{.DisplayName}}{{if index $data.KudosRecipientsNoted .ID}} (уже отмечен){{end}}
-        </option>
-      {{end}}
-    </select>
+    {{template "kudos-recipient-tiles" (recipientTileData $data $data.KudosRecipient "kudos-entry" $data.KudosRecipientError false)}}
     <label for="kudos-message">За что</label>
     <textarea
       id="kudos-message"

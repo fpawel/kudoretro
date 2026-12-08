@@ -24,10 +24,10 @@ func AcquireDatabaseLock(databasePath string) (*DatabaseLock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve database path for lock: %w", err)
 	}
-	if err := os.MkdirAll(filepath.Dir(absolutePath), 0o750); err != nil {
-		return nil, fmt.Errorf("create database directory for lock: %w", err)
+	if operationErr := os.MkdirAll(filepath.Dir(absolutePath), 0o750); operationErr != nil { //nolint:gosec // Путь базы задаёт администратор в конфигурации локального сервиса.
+		return nil, fmt.Errorf("create database directory for lock: %w", operationErr)
 	}
-	file, err := os.OpenFile(absolutePath+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	file, err := os.OpenFile(absolutePath+".lock", os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // Путь базы задаёт администратор в конфигурации локального сервиса.
 	if err != nil {
 		return nil, fmt.Errorf("open database lock file: %w", err)
 	}

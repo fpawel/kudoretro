@@ -17,15 +17,15 @@ type RetroRepository struct {
 }
 
 var (
-	_                   app.RetroRepository = (*RetroRepository)(nil)
+	_                   app.RetroRepository = RetroRepository{}
 	errKudosPairMissing                     = errors.New("kudos recipient pair is missing")
 )
 
-func NewRetroRepository(db *sql.DB) *RetroRepository {
-	return &RetroRepository{db: db}
+func NewRetroRepository(db *sql.DB) RetroRepository {
+	return RetroRepository{db: db}
 }
 
-func (r *RetroRepository) CreateRetrospective(ctx context.Context, retro domain.Retrospective, columns []domain.RetroColumn) error {
+func (r RetroRepository) CreateRetrospective(ctx context.Context, retro *domain.Retrospective, columns []domain.RetroColumn) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin retrospective creation: %w", err)
@@ -34,8 +34,8 @@ func (r *RetroRepository) CreateRetrospective(ctx context.Context, retro domain.
 	result, err := tx.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
 		SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM team_members WHERE team_id = ? AND id = ? AND archived_at IS NULL)`,
 		retro.ID, retro.TeamID, retro.Title, retro.Phase, retro.FacilitatorMemberID, formatTime(retro.CreatedAt), retro.TeamID, retro.FacilitatorMemberID)
-	if err := requireOneRow(result, err); err != nil {
-		return fmt.Errorf("insert retrospective: %w", err)
+	if operationErr := requireOneRow(result, err); operationErr != nil {
+		return fmt.Errorf("insert retrospective: %w", operationErr)
 	}
 	for _, column := range columns {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES (?, ?, ?, ?, ?)`,
@@ -49,7 +49,7 @@ func (r *RetroRepository) CreateRetrospective(ctx context.Context, retro domain.
 	return nil
 }
 
-func (r *RetroRepository) ListRetrospectives(ctx context.Context, teamID domain.ID) (retros []domain.Retrospective, returnErr error) {
+func (r RetroRepository) ListRetrospectives(ctx context.Context, teamID domain.ID) (retros []domain.Retrospective, returnErr error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT id, team_id, title, phase, facilitator_member_id, created_at
 		FROM retrospectives WHERE team_id = ? ORDER BY created_at DESC, id`, teamID)
 	if err != nil {
@@ -73,7 +73,7 @@ func (r *RetroRepository) ListRetrospectives(ctx context.Context, teamID domain.
 	return retros, nil
 }
 
-func (r *RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
+func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
 	retro, err := scanRetrospective(r.db.QueryRowContext(ctx, `SELECT id, team_id, title, phase, facilitator_member_id, created_at
 		FROM retrospectives WHERE team_id = ? AND id = ?`, teamID, retroID))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -87,43 +87,45 @@ func (r *RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID dom
 	if err != nil {
 		return domain.RetroBoard{}, fmt.Errorf("query retrospective columns: %w", err)
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var column domain.RetroColumn
-		if err := rows.Scan(&column.ID, &column.RetroID, &column.Title, &column.Kind, &column.Position); err != nil {
+		if operationErr := rows.Scan(&column.ID, &column.RetroID, &column.Title, &column.Kind, &column.Position); operationErr != nil {
 			_ = rows.Close()
-			return domain.RetroBoard{}, fmt.Errorf("scan retrospective column: %w", err)
+			return domain.RetroBoard{}, fmt.Errorf("scan retrospective column: %w", operationErr)
 		}
 		board.Columns = append(board.Columns, column)
 	}
-	if err := rows.Err(); err != nil {
+	if operationErr := rows.Err(); operationErr != nil {
 		_ = rows.Close()
-		return domain.RetroBoard{}, fmt.Errorf("iterate retrospective columns: %w", err)
+		return domain.RetroBoard{}, fmt.Errorf("iterate retrospective columns: %w", operationErr)
 	}
-	if err := rows.Close(); err != nil {
-		return domain.RetroBoard{}, fmt.Errorf("close retrospective columns: %w", err)
+	if operationErr := rows.Close(); operationErr != nil {
+		return domain.RetroBoard{}, fmt.Errorf("close retrospective columns: %w", operationErr)
 	}
 	countRows, err := r.db.QueryContext(ctx, `SELECT column_id, count(*) FROM cards WHERE retro_id = ? GROUP BY column_id`, retroID)
 	if err != nil {
 		return domain.RetroBoard{}, fmt.Errorf("count retrospective cards: %w", err)
 	}
+	defer countRows.Close()
 	for countRows.Next() {
 		var columnID domain.ID
 		var count int
-		if err := countRows.Scan(&columnID, &count); err != nil {
+		if operationErr := countRows.Scan(&columnID, &count); operationErr != nil {
 			_ = countRows.Close()
-			return domain.RetroBoard{}, fmt.Errorf("scan retrospective card count: %w", err)
+			return domain.RetroBoard{}, fmt.Errorf("scan retrospective card count: %w", operationErr)
 		}
 		board.CardCounts[columnID] = count
 	}
-	if err := countRows.Err(); err != nil {
+	if operationErr := countRows.Err(); operationErr != nil {
 		_ = countRows.Close()
-		return domain.RetroBoard{}, fmt.Errorf("iterate retrospective card counts: %w", err)
+		return domain.RetroBoard{}, fmt.Errorf("iterate retrospective card counts: %w", operationErr)
 	}
-	if err := countRows.Close(); err != nil {
-		return domain.RetroBoard{}, fmt.Errorf("close retrospective card counts: %w", err)
+	if operationErr := countRows.Close(); operationErr != nil {
+		return domain.RetroBoard{}, fmt.Errorf("close retrospective card counts: %w", operationErr)
 	}
-	if err := r.db.QueryRowContext(ctx, `SELECT count(*) FROM kudos WHERE retro_id = ?`, retroID).Scan(&board.KudosCount); err != nil {
-		return domain.RetroBoard{}, fmt.Errorf("count retrospective kudos: %w", err)
+	if shadowErr126 := r.db.QueryRowContext(ctx, `SELECT count(*) FROM kudos WHERE retro_id = ?`, retroID).Scan(&board.KudosCount); shadowErr126 != nil {
+		return domain.RetroBoard{}, fmt.Errorf("count retrospective kudos: %w", shadowErr126)
 	}
 	if retro.Phase == domain.PhaseCollect {
 		return board, nil
@@ -137,8 +139,8 @@ func (r *RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID dom
 	for cardRows.Next() {
 		var card domain.Card
 		var position sql.NullInt64
-		if err := cardRows.Scan(&card.ID, &card.RetroID, &card.ColumnID, &card.Body, &position); err != nil {
-			return domain.RetroBoard{}, fmt.Errorf("scan retrospective card: %w", err)
+		if shadowErr141 := cardRows.Scan(&card.ID, &card.RetroID, &card.ColumnID, &card.Body, &position); shadowErr141 != nil {
+			return domain.RetroBoard{}, fmt.Errorf("scan retrospective card: %w", shadowErr141)
 		}
 		if position.Valid {
 			value := int(position.Int64)
@@ -146,8 +148,8 @@ func (r *RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID dom
 		}
 		board.Cards = append(board.Cards, card)
 	}
-	if err := cardRows.Err(); err != nil {
-		return domain.RetroBoard{}, fmt.Errorf("iterate retrospective cards: %w", err)
+	if shadowErr150 := cardRows.Err(); shadowErr150 != nil {
+		return domain.RetroBoard{}, fmt.Errorf("iterate retrospective cards: %w", shadowErr150)
 	}
 	kudosRows, err := r.db.QueryContext(ctx, `SELECT k.id, k.retro_id, k.column_id, k.recipient_member_id, m.display_name, COALESCE(m.avatar_color, ''), k.message, k.position
 		FROM kudos k JOIN team_members m ON m.team_id = ? AND m.id = k.recipient_member_id
@@ -155,6 +157,7 @@ func (r *RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID dom
 	if err != nil {
 		return domain.RetroBoard{}, fmt.Errorf("query revealed retrospective kudos: %w", err)
 	}
+	defer kudosRows.Close()
 	for kudosRows.Next() {
 		var item domain.Kudos
 		var position sql.NullInt64
@@ -177,7 +180,7 @@ func (r *RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID dom
 	return board, nil
 }
 
-func (r *RetroRepository) EnsureTeamRetrospective(ctx context.Context, teamID, retroID domain.ID) error {
+func (r RetroRepository) EnsureTeamRetrospective(ctx context.Context, teamID, retroID domain.ID) error {
 	var exists bool
 	if err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM retrospectives WHERE team_id = ? AND id = ?)`, teamID, retroID).Scan(&exists); err != nil {
 		return fmt.Errorf("check retrospective team: %w", err)
@@ -188,7 +191,7 @@ func (r *RetroRepository) EnsureTeamRetrospective(ctx context.Context, teamID, r
 	return nil
 }
 
-func (r *RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, ownerKey string, card domain.Card) error {
+func (r RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, ownerKey string, card *domain.Card) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin card creation: %w", err)
@@ -226,7 +229,7 @@ func (r *RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, ow
 	return nil
 }
 
-func (r *RetroRepository) ListCardOwnerTags(ctx context.Context, teamID, retroID domain.ID) ([]domain.EntryOwnerTag, error) {
+func (r RetroRepository) ListCardOwnerTags(ctx context.Context, teamID, retroID domain.ID) ([]domain.EntryOwnerTag, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT c.id, COALESCE(c.owner_tag, '') FROM cards c
 		JOIN retrospectives r ON r.id = c.retro_id WHERE r.team_id = ? AND r.id = ? AND r.phase = 'collect' ORDER BY c.id`, teamID, retroID)
 	if err != nil {
@@ -237,14 +240,17 @@ func (r *RetroRepository) ListCardOwnerTags(ctx context.Context, teamID, retroID
 	for rows.Next() {
 		var entry domain.EntryOwnerTag
 		if err := rows.Scan(&entry.ID, &entry.OwnerTag); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("scan card owner tag: %w", err)
 		}
 		entries = append(entries, entry)
 	}
-	return entries, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate card owner tags: %w", err)
+	}
+	return entries, nil
 }
 
-func (r *RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID domain.ID, ids []domain.ID) ([]domain.Card, error) {
+func (r RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID domain.ID, ids []domain.ID) ([]domain.Card, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -253,6 +259,7 @@ func (r *RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID do
 	for _, id := range ids {
 		args = append(args, id)
 	}
+	//nolint:gosec // Имена подстановок генерируются по числу ID, сами значения передаются аргументами.
 	rows, err := r.db.QueryContext(ctx, `SELECT c.id, c.retro_id, c.column_id, c.body, c.position FROM cards c
 		JOIN retrospectives r ON r.id = c.retro_id WHERE r.team_id = ? AND r.id = ? AND r.phase = 'collect' AND c.id IN (`+marks+`) ORDER BY c.id`, args...)
 	if err != nil {
@@ -264,7 +271,7 @@ func (r *RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID do
 		var c domain.Card
 		var position sql.NullInt64
 		if err := rows.Scan(&c.ID, &c.RetroID, &c.ColumnID, &c.Body, &position); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("scan owned card: %w", err)
 		}
 		if position.Valid {
 			p := int(position.Int64)
@@ -272,23 +279,26 @@ func (r *RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID do
 		}
 		cards = append(cards, c)
 	}
-	return cards, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate owned cards: %w", err)
+	}
+	return cards, nil
 }
 
-func (r *RetroRepository) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, ownerTag, body string) error {
+func (r RetroRepository) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, ownerTag, body string) error {
 	result, err := r.db.ExecContext(ctx, `UPDATE cards SET body = ? WHERE retro_id = ? AND id = ? AND owner_tag = ?
 		AND EXISTS (SELECT 1 FROM retrospectives r JOIN team_members m ON m.team_id = r.team_id
 			WHERE r.id = cards.retro_id AND r.phase = 'collect' AND m.id = ? AND m.archived_at IS NULL)`,
 		body, retroID, cardID, ownerTag, memberID)
-	if err := requireOneRow(result, err); errors.Is(err, app.ErrNotFound) {
+	if operationErr := requireOneRow(result, err); errors.Is(operationErr, app.ErrNotFound) {
 		return app.ErrNotFound
-	} else if err != nil {
-		return fmt.Errorf("update owned retrospective card: %w", err)
+	} else if operationErr != nil {
+		return fmt.Errorf("update owned retrospective card: %w", operationErr)
 	}
 	return nil
 }
 
-func (r *RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, ownerKey, ownerTag string) error {
+func (r RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, ownerKey, ownerTag string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin owned card deletion: %w", err)
@@ -314,7 +324,7 @@ func (r *RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID
 	return nil
 }
 
-func (r *RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, ownerKey, pairKey string, item domain.Kudos) error {
+func (r RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, ownerKey, pairKey string, item *domain.Kudos) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin kudos creation: %w", err)
@@ -356,7 +366,7 @@ func (r *RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, o
 	return nil
 }
 
-func (r *RetroRepository) ListKudosOwnerTags(ctx context.Context, teamID, retroID domain.ID) ([]domain.EntryOwnerTag, error) {
+func (r RetroRepository) ListKudosOwnerTags(ctx context.Context, teamID, retroID domain.ID) ([]domain.EntryOwnerTag, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT k.id, COALESCE(k.owner_tag, '') FROM kudos k
 		JOIN retrospectives r ON r.id = k.retro_id WHERE r.team_id = ? AND r.id = ? AND r.phase = 'collect' ORDER BY k.id`, teamID, retroID)
 	if err != nil {
@@ -367,14 +377,17 @@ func (r *RetroRepository) ListKudosOwnerTags(ctx context.Context, teamID, retroI
 	for rows.Next() {
 		var entry domain.EntryOwnerTag
 		if err := rows.Scan(&entry.ID, &entry.OwnerTag); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("scan kudos owner tag: %w", err)
 		}
 		entries = append(entries, entry)
 	}
-	return entries, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate kudos owner tags: %w", err)
+	}
+	return entries, nil
 }
 
-func (r *RetroRepository) ListOwnedKudos(ctx context.Context, teamID, retroID domain.ID, ids []domain.ID) (items []domain.Kudos, returnErr error) {
+func (r RetroRepository) ListOwnedKudos(ctx context.Context, teamID, retroID domain.ID, ids []domain.ID) (items []domain.Kudos, returnErr error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -383,7 +396,7 @@ func (r *RetroRepository) ListOwnedKudos(ctx context.Context, teamID, retroID do
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT k.id,k.retro_id,k.column_id,k.recipient_member_id,m.display_name,COALESCE(m.avatar_color,''),k.message,k.position FROM kudos k JOIN retrospectives r ON r.id=k.retro_id JOIN team_members m ON m.id=k.recipient_member_id AND m.team_id=r.team_id WHERE r.team_id=? AND r.id=? AND r.phase='collect' AND k.id IN (`+marks+`) ORDER BY k.id`, args...)
+	rows, err := r.db.QueryContext(ctx, `SELECT k.id,k.retro_id,k.column_id,k.recipient_member_id,m.display_name,COALESCE(m.avatar_color,''),k.message,k.position FROM kudos k JOIN retrospectives r ON r.id=k.retro_id JOIN team_members m ON m.id=k.recipient_member_id AND m.team_id=r.team_id WHERE r.team_id=? AND r.id=? AND r.phase='collect' AND k.id IN (`+marks+`) ORDER BY k.id`, args...) //nolint:gosec // SQL содержит только динамическое число placeholders; все значения передаются аргументами.
 	if err != nil {
 		return nil, fmt.Errorf("query owned retrospective kudos: %w", err)
 	}
@@ -396,17 +409,20 @@ func (r *RetroRepository) ListOwnedKudos(ctx context.Context, teamID, retroID do
 		var item domain.Kudos
 		var position sql.NullInt64
 		if err := rows.Scan(&item.ID, &item.RetroID, &item.ColumnID, &item.RecipientMemberID, &item.RecipientName, &item.RecipientColor, &item.Message, &position); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("scan owned kudos: %w", err)
 		}
 		if position.Valid {
 			item.Position = int(position.Int64)
 		}
 		items = append(items, item)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate owned kudos: %w", err)
+	}
+	return items, nil
 }
 
-func (r *RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, ownerTag string, keyForRecipient func(domain.ID) string, recipientID, message string) error {
+func (r RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, ownerTag string, keyForRecipient func(domain.ID) string, recipientID, message string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin owned kudos update: %w", err)
@@ -425,17 +441,17 @@ func (r *RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroI
 	}
 	oldPairKey := keyForRecipient(oldRecipientID)
 	newPairKey := keyForRecipient(domain.ID(recipientID))
-	if err := deleteKudosPair(ctx, tx, retroID, oldPairKey); err != nil {
-		return err
+	if operationErr := deleteKudosPair(ctx, tx, retroID, oldPairKey); operationErr != nil {
+		return operationErr
 	}
-	if err := insertKudosPair(ctx, tx, retroID, newPairKey); err != nil {
-		return err
+	if operationErr := insertKudosPair(ctx, tx, retroID, newPairKey); operationErr != nil {
+		return operationErr
 	}
 	result, err := tx.ExecContext(ctx, `UPDATE kudos SET recipient_member_id=?, message=? WHERE retro_id=? AND id=? AND owner_tag=? AND recipient_member_id=? AND EXISTS(SELECT 1 FROM retrospectives r JOIN retro_columns c ON c.retro_id=r.id AND c.id=kudos.column_id AND c.kind='kudos' JOIN team_members m ON m.team_id=r.team_id AND m.id=? AND m.archived_at IS NULL JOIN team_members recipient ON recipient.team_id=r.team_id AND recipient.id=? AND recipient.archived_at IS NULL WHERE r.id=kudos.retro_id AND r.phase='collect' AND m.id<>recipient.id)`, recipientID, message, retroID, kudosID, ownerTag, oldRecipientID, memberID, recipientID)
-	if err := requireOneRow(result, err); errors.Is(err, app.ErrNotFound) {
+	if operationErr := requireOneRow(result, err); errors.Is(operationErr, app.ErrNotFound) {
 		return app.ErrNotFound
-	} else if err != nil {
-		return fmt.Errorf("update owned retrospective kudos: %w", err)
+	} else if operationErr != nil {
+		return fmt.Errorf("update owned retrospective kudos: %w", operationErr)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit owned kudos update: %w", err)
@@ -443,7 +459,7 @@ func (r *RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroI
 	return nil
 }
 
-func (r *RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, ownerKey, ownerTag string, keyForRecipient func(domain.ID) string) error {
+func (r RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, ownerKey, ownerTag string, keyForRecipient func(domain.ID) string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin owned kudos deletion: %w", err)
@@ -470,7 +486,7 @@ func (r *RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroI
 	return nil
 }
 
-func (r *RetroRepository) QuotaUsage(ctx context.Context, retroID domain.ID, ownerKey string) (map[domain.ID]int, error) {
+func (r RetroRepository) QuotaUsage(ctx context.Context, retroID domain.ID, ownerKey string) (map[domain.ID]int, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT column_id, used FROM entry_quota WHERE retro_id=? AND owner_key=?`, retroID, ownerKey)
 	if err != nil {
 		return nil, fmt.Errorf("query participant entry quota: %w", err)
@@ -491,7 +507,7 @@ func (r *RetroRepository) QuotaUsage(ctx context.Context, retroID domain.ID, own
 	return usage, nil
 }
 
-func (r *RetroRepository) CollectionProgress(ctx context.Context, retroID domain.ID) (app.CollectionProgress, error) {
+func (r RetroRepository) CollectionProgress(ctx context.Context, retroID domain.ID) (app.CollectionProgress, error) {
 	var progress app.CollectionProgress
 	err := r.db.QueryRowContext(ctx, `SELECT
 		(SELECT count(DISTINCT owner_key) FROM entry_quota WHERE retro_id = ? AND used > 0),
@@ -559,87 +575,89 @@ func deleteKudosPair(ctx context.Context, tx *sql.Tx, retroID domain.ID, pairKey
 	return nil
 }
 
-func (r *RetroRepository) RevealCards(ctx context.Context, teamID, retroID domain.ID, shuffle func([]domain.ID) error) error {
+func (r RetroRepository) RevealCards(ctx context.Context, teamID, retroID domain.ID, shuffle func([]domain.ID) error) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin card reveal: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	result, err := tx.ExecContext(ctx, `UPDATE retrospectives SET phase = phase WHERE team_id = ? AND id = ? AND phase = 'collect'`, teamID, retroID)
-	if err := requireOneRow(result, err); err != nil {
-		return err
+	if operationErr := requireOneRow(result, err); operationErr != nil {
+		return operationErr
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM cards WHERE retro_id = ? ORDER BY id`, retroID)
 	if err != nil {
 		return fmt.Errorf("query cards for reveal validation: %w", err)
 	}
+	defer rows.Close()
 	var ids []domain.ID
 	for rows.Next() {
 		var id domain.ID
-		if err := rows.Scan(&id); err != nil {
+		if operationErr := rows.Scan(&id); operationErr != nil {
 			_ = rows.Close()
-			return fmt.Errorf("scan reveal card ID: %w", err)
+			return fmt.Errorf("scan reveal card ID: %w", operationErr)
 		}
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
+	if operationErr := rows.Err(); operationErr != nil {
 		_ = rows.Close()
-		return fmt.Errorf("iterate reveal cards: %w", err)
+		return fmt.Errorf("iterate reveal cards: %w", operationErr)
 	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("close reveal cards: %w", err)
+	if operationErr := rows.Close(); operationErr != nil {
+		return fmt.Errorf("close reveal cards: %w", operationErr)
 	}
-	if err := shuffle(ids); err != nil {
-		return fmt.Errorf("shuffle cards for reveal: %w", err)
+	if operationErr := shuffle(ids); operationErr != nil {
+		return fmt.Errorf("shuffle cards for reveal: %w", operationErr)
 	}
 	for position, id := range ids {
-		if _, err := tx.ExecContext(ctx, `UPDATE cards SET position = ? WHERE retro_id = ? AND id = ?`, position, retroID, id); err != nil {
-			return fmt.Errorf("set revealed card position: %w", err)
+		if _, operationErr := tx.ExecContext(ctx, `UPDATE cards SET position = ? WHERE retro_id = ? AND id = ?`, position, retroID, id); operationErr != nil {
+			return fmt.Errorf("set revealed card position: %w", operationErr)
 		}
 	}
 	kudosRows, err := tx.QueryContext(ctx, `SELECT id FROM kudos WHERE retro_id = ? ORDER BY id`, retroID)
 	if err != nil {
 		return fmt.Errorf("query kudos for reveal: %w", err)
 	}
+	defer kudosRows.Close()
 	var kudosIDs []domain.ID
 	for kudosRows.Next() {
 		var id domain.ID
-		if err := kudosRows.Scan(&id); err != nil {
+		if shadowErr614 := kudosRows.Scan(&id); shadowErr614 != nil {
 			_ = kudosRows.Close()
-			return fmt.Errorf("scan kudos ID for reveal: %w", err)
+			return fmt.Errorf("scan kudos ID for reveal: %w", shadowErr614)
 		}
 		kudosIDs = append(kudosIDs, id)
 	}
-	if err := kudosRows.Err(); err != nil {
+	if shadowErr620 := kudosRows.Err(); shadowErr620 != nil {
 		_ = kudosRows.Close()
-		return fmt.Errorf("iterate kudos for reveal: %w", err)
+		return fmt.Errorf("iterate kudos for reveal: %w", shadowErr620)
 	}
-	if err := kudosRows.Close(); err != nil {
-		return fmt.Errorf("close kudos for reveal: %w", err)
+	if shadowErr624 := kudosRows.Close(); shadowErr624 != nil {
+		return fmt.Errorf("close kudos for reveal: %w", shadowErr624)
 	}
-	if err := shuffle(kudosIDs); err != nil {
-		return fmt.Errorf("shuffle kudos for reveal: %w", err)
+	if shadowErr627 := shuffle(kudosIDs); shadowErr627 != nil {
+		return fmt.Errorf("shuffle kudos for reveal: %w", shadowErr627)
 	}
 	for position, id := range kudosIDs {
-		if _, err := tx.ExecContext(ctx, `UPDATE kudos SET position = ? WHERE retro_id = ? AND id = ?`, position, retroID, id); err != nil {
-			return fmt.Errorf("set revealed kudos position: %w", err)
+		if _, shadowErr631 := tx.ExecContext(ctx, `UPDATE kudos SET position = ? WHERE retro_id = ? AND id = ?`, position, retroID, id); shadowErr631 != nil {
+			return fmt.Errorf("set revealed kudos position: %w", shadowErr631)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE cards SET owner_tag = NULL WHERE retro_id = ?`, retroID); err != nil {
-		return fmt.Errorf("clear card owner tags after reveal: %w", err)
+	if _, shadowErr635 := tx.ExecContext(ctx, `UPDATE cards SET owner_tag = NULL WHERE retro_id = ?`, retroID); shadowErr635 != nil {
+		return fmt.Errorf("clear card owner tags after reveal: %w", shadowErr635)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE kudos SET owner_tag = NULL WHERE retro_id = ?`, retroID); err != nil {
-		return fmt.Errorf("clear kudos owner tags after reveal: %w", err)
+	if _, shadowErr638 := tx.ExecContext(ctx, `UPDATE kudos SET owner_tag = NULL WHERE retro_id = ?`, retroID); shadowErr638 != nil {
+		return fmt.Errorf("clear kudos owner tags after reveal: %w", shadowErr638)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM entry_quota WHERE retro_id = ?`, retroID); err != nil {
-		return fmt.Errorf("clear entry quotas after reveal: %w", err)
+	if _, shadowErr641 := tx.ExecContext(ctx, `DELETE FROM entry_quota WHERE retro_id = ?`, retroID); shadowErr641 != nil {
+		return fmt.Errorf("clear entry quotas after reveal: %w", shadowErr641)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM kudos_pair WHERE retro_id = ?`, retroID); err != nil {
-		return fmt.Errorf("clear kudos recipient pairs after reveal: %w", err)
+	if _, shadowErr644 := tx.ExecContext(ctx, `DELETE FROM kudos_pair WHERE retro_id = ?`, retroID); shadowErr644 != nil {
+		return fmt.Errorf("clear kudos recipient pairs after reveal: %w", shadowErr644)
 	}
 	result, err = tx.ExecContext(ctx, `UPDATE retrospectives SET phase = 'grouping' WHERE team_id = ? AND id = ? AND phase = 'collect'`, teamID, retroID)
-	if err := requireOneRow(result, err); err != nil {
-		return err
+	if shadowErr648 := requireOneRow(result, err); shadowErr648 != nil {
+		return shadowErr648
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit card reveal: %w", err)
@@ -655,7 +673,7 @@ func scanRetrospective(row rowScanner) (domain.Retrospective, error) {
 	var retro domain.Retrospective
 	var createdAt string
 	if err := row.Scan(&retro.ID, &retro.TeamID, &retro.Title, &retro.Phase, &retro.FacilitatorMemberID, &createdAt); err != nil {
-		return domain.Retrospective{}, err
+		return domain.Retrospective{}, fmt.Errorf("scan retrospective: %w", err)
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, createdAt)
 	if err != nil {

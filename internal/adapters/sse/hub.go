@@ -2,6 +2,7 @@ package sse
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -65,20 +66,35 @@ func (p heartbeatProvider) Subscribe(ctx context.Context, sub gosse.Subscription
 			case <-ticker.C:
 				msg := &gosse.Message{}
 				msg.AppendComment("keep-alive")
-				_ = w.Send(msg)
-				_ = w.Flush()
+				if err := w.Send(msg); err != nil {
+					return
+				}
+				if err := w.Flush(); err != nil {
+					return
+				}
 			}
 		}
 	}()
 	err := p.provider.Subscribe(ctx, sub)
 	close(stop)
 	<-done
-	return err
+	if err != nil {
+		return fmt.Errorf("subscribe SSE client: %w", err)
+	}
+	return nil
 }
 func (p heartbeatProvider) Publish(m *gosse.Message, topics []string) error {
-	return p.provider.Publish(m, topics)
+	if err := p.provider.Publish(m, topics); err != nil {
+		return fmt.Errorf("publish SSE message: %w", err)
+	}
+	return nil
 }
-func (p heartbeatProvider) Shutdown(ctx context.Context) error { return p.provider.Shutdown(ctx) }
+func (p heartbeatProvider) Shutdown(ctx context.Context) error {
+	if err := p.provider.Shutdown(ctx); err != nil {
+		return fmt.Errorf("shutdown SSE provider: %w", err)
+	}
+	return nil
+}
 
 type lockedWriter struct {
 	gosse.MessageWriter
@@ -88,12 +104,18 @@ type lockedWriter struct {
 func (w *lockedWriter) Send(m *gosse.Message) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.MessageWriter.Send(m)
+	if err := w.MessageWriter.Send(m); err != nil {
+		return fmt.Errorf("send SSE message: %w", err)
+	}
+	return nil
 }
 func (w *lockedWriter) Flush() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.MessageWriter.Flush()
+	if err := w.MessageWriter.Flush(); err != nil {
+		return fmt.Errorf("flush SSE message: %w", err)
+	}
+	return nil
 }
 
 func (h *Hub) Shutdown(ctx context.Context) error {

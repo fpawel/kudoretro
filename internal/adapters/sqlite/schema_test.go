@@ -19,182 +19,120 @@ func TestConsolidatedSchemaMatchesMigrationChain(t *testing.T) {
 	ctx := context.Background()
 	migrationDB := openTestDatabase(t, "migration-chain.db")
 	provider, err := newMigrationProvider(migrationDB)
-	if err != nil {
-		require.FailNowf(t, "newMigrationProvider() error = %v", "", err)
-	}
-	if _, err := provider.Up(ctx); err != nil {
-		require.FailNowf(t, "apply migration chain: %v", "", err)
-	}
+	require.NoError(t, err, "new migration provider")
+	_, err = provider.Up(ctx)
+	require.NoError(t, err, "apply migration chain")
 
 	schemaDB := openTestDatabase(t, "consolidated-schema.db")
-	if err := Migrate(ctx, schemaDB); err != nil {
-		require.FailNowf(t, "initialize from schema.sql: %v", "", err)
-	}
+	require.NoError(t, Migrate(ctx, schemaDB), "initialize from schema.sql")
 
 	fromMigrations, err := readNormalizedSchema(ctx, migrationDB)
-	if err != nil {
-		require.FailNowf(t, "read migration schema: %v", "", err)
-	}
+	require.NoError(t, err, "read migration schema")
 	fromSchema, err := readNormalizedSchema(ctx, schemaDB)
-	if err != nil {
-		require.FailNowf(t, "read consolidated schema: %v", "", err)
-	}
-	if diff := cmp.Diff(fromMigrations, fromSchema); diff != "" {
-		require.FailNowf(t, "schema mismatch (-migration chain +schema.sql):\n%s", "", diff)
-	}
+	require.NoError(t, err, "read consolidated schema")
+	diff := cmp.Diff(fromMigrations, fromSchema)
+	require.Empty(t, diff, "schema mismatch (-migration chain +schema.sql)")
 
 	migrationVersions, err := readMigrationVersions(ctx, migrationDB)
-	if err != nil {
-		require.FailNowf(t, "read migration-chain Goose versions: %v", "", err)
-	}
+	require.NoError(t, err, "read migration-chain Goose versions")
 	schemaVersions, err := readMigrationVersions(ctx, schemaDB)
-	if err != nil {
-		require.FailNowf(t, "read bootstrap Goose versions: %v", "", err)
-	}
-	if diff := cmp.Diff(migrationVersions, schemaVersions); diff != "" {
-		require.FailNowf(t, "Goose versions differ (-migration chain +schema.sql), ignoring timestamps:\n%s", "", diff)
-	}
+	require.NoError(t, err, "read bootstrap Goose versions")
+	diff = cmp.Diff(migrationVersions, schemaVersions)
+	require.Empty(t, diff, "Goose versions differ (-migration chain +schema.sql), ignoring timestamps")
 }
 
 func TestSchemaBootstrapMarksMigrationsAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	db := openTestDatabase(t, "schema-bootstrap.db")
 	provider, err := newMigrationProvider(db)
-	if err != nil {
-		require.FailNowf(t, "newMigrationProvider() error = %v", "", err)
-	}
-	if err := Migrate(ctx, db); err != nil {
-		require.FailNowf(t, "initialize from schema.sql: %v", "", err)
-	}
+	require.NoError(t, err, "new migration provider")
+	require.NoError(t, Migrate(ctx, db), "initialize from schema.sql")
 
 	before, err := readMigrationVersions(ctx, db)
-	if err != nil {
-		require.FailNowf(t, "read migration versions: %v", "", err)
-	}
-	if want := len(provider.ListSources()) + 1; len(before) != want {
-		require.FailNowf(t, "recorded %d Goose versions, want %d including baseline version", "", len(before), want)
-	}
+	require.NoError(t, err, "read migration versions")
+	assert.Len(t, before, len(provider.ListSources())+1)
 	for _, version := range before {
-		if !version.Applied {
-			assert.Failf(t, "Goose version %d was not marked applied", "", version.ID)
-		}
+		assert.True(t, version.Applied, "Goose version %d should be marked applied", version.ID)
 	}
 
-	if err := Migrate(ctx, db); err != nil {
-		require.FailNowf(t, "restart migration: %v", "", err)
-	}
+	require.NoError(t, Migrate(ctx, db), "restart migration")
 	after, err := readMigrationVersions(ctx, db)
-	if err != nil {
-		require.FailNowf(t, "read migration versions after restart: %v", "", err)
-	}
-	if diff := cmp.Diff(before, after); diff != "" {
-		require.FailNowf(t, "restart changed Goose migration state (-before +after):\n%s", "", diff)
-	}
+	require.NoError(t, err, "read migration versions after restart")
+	diff := cmp.Diff(before, after)
+	require.Empty(t, diff, "restart changed Goose migration state (-before +after)")
 }
 
 func TestSchemaComparatorIgnoresColumnDDLOrder(t *testing.T) {
 	ctx := context.Background()
 	altered := openTestDatabase(t, "altered-column.db")
-	if _, err := altered.ExecContext(ctx, `CREATE TABLE sample (id TEXT PRIMARY KEY, tail TEXT)`); err != nil {
-		require.FailNowf(t, "create initial table: %v", "", err)
-	}
-	if _, err := altered.ExecContext(ctx, `ALTER TABLE sample ADD COLUMN middle TEXT CHECK (middle <> 'bad')`); err != nil {
-		require.FailNowf(t, "add column: %v", "", err)
-	}
-	if _, err := altered.ExecContext(ctx, `CREATE INDEX sample_middle_idx ON sample (middle)`); err != nil {
-		require.FailNowf(t, "create regular index on added column: %v", "", err)
-	}
-	if _, err := altered.ExecContext(ctx, `CREATE UNIQUE INDEX sample_middle_unique_idx ON sample (middle)`); err != nil {
-		require.FailNowf(t, "create unique index on added column: %v", "", err)
-	}
+	_, err := altered.ExecContext(ctx, `CREATE TABLE sample (id TEXT PRIMARY KEY, tail TEXT)`)
+	require.NoError(t, err, "create initial table")
+	_, err = altered.ExecContext(ctx, `ALTER TABLE sample ADD COLUMN middle TEXT CHECK (middle <> 'bad')`)
+	require.NoError(t, err, "add column")
+	_, err = altered.ExecContext(ctx, `CREATE INDEX sample_middle_idx ON sample (middle)`)
+	require.NoError(t, err, "create regular index on added column")
+	_, err = altered.ExecContext(ctx, `CREATE UNIQUE INDEX sample_middle_unique_idx ON sample (middle)`)
+	require.NoError(t, err, "create unique index on added column")
 
 	declared := openTestDatabase(t, "declared-column.db")
-	if _, err := declared.ExecContext(ctx, `CREATE TABLE sample (id TEXT PRIMARY KEY, middle TEXT CHECK (middle <> 'bad'), tail TEXT)`); err != nil {
-		require.FailNowf(t, "create table with inline column: %v", "", err)
-	}
-	if _, err := declared.ExecContext(ctx, `CREATE INDEX sample_middle_idx ON sample (middle)`); err != nil {
-		require.FailNowf(t, "create regular index on inline column: %v", "", err)
-	}
-	if _, err := declared.ExecContext(ctx, `CREATE UNIQUE INDEX sample_middle_unique_idx ON sample (middle)`); err != nil {
-		require.FailNowf(t, "create unique index on inline column: %v", "", err)
-	}
+	_, err = declared.ExecContext(ctx, `CREATE TABLE sample (id TEXT PRIMARY KEY, middle TEXT CHECK (middle <> 'bad'), tail TEXT)`)
+	require.NoError(t, err, "create table with inline column")
+	_, err = declared.ExecContext(ctx, `CREATE INDEX sample_middle_idx ON sample (middle)`)
+	require.NoError(t, err, "create regular index on inline column")
+	_, err = declared.ExecContext(ctx, `CREATE UNIQUE INDEX sample_middle_unique_idx ON sample (middle)`)
+	require.NoError(t, err, "create unique index on inline column")
 
 	alteredSchema, err := readNormalizedSchema(ctx, altered)
-	if err != nil {
-		require.FailNowf(t, "read altered schema: %v", "", err)
-	}
+	require.NoError(t, err, "read altered schema")
 	declaredSchema, err := readNormalizedSchema(ctx, declared)
-	if err != nil {
-		require.FailNowf(t, "read declared schema: %v", "", err)
-	}
-	if diff := cmp.Diff(alteredSchema, declaredSchema); diff != "" {
-		require.FailNowf(t, "equivalent schemas differ (-ALTER TABLE +inline column):\n%s", "", diff)
-	}
+	require.NoError(t, err, "read declared schema")
+	diff := cmp.Diff(alteredSchema, declaredSchema)
+	require.Empty(t, diff, "equivalent schemas differ (-ALTER TABLE +inline column)")
 }
 
 func TestSchemaComparatorIgnoresAutoIndexNames(t *testing.T) {
 	ctx := context.Background()
 	first := openTestDatabase(t, "first-auto-index.db")
-	if _, err := first.ExecContext(ctx, `CREATE TABLE sample (a TEXT, b TEXT, UNIQUE (a), UNIQUE (b))`); err != nil {
-		require.FailNowf(t, "create first table: %v", "", err)
-	}
+	_, err := first.ExecContext(ctx, `CREATE TABLE sample (a TEXT, b TEXT, UNIQUE (a), UNIQUE (b))`)
+	require.NoError(t, err, "create first table")
 	second := openTestDatabase(t, "second-auto-index.db")
-	if _, err := second.ExecContext(ctx, `CREATE TABLE sample (a TEXT, b TEXT, UNIQUE (b), UNIQUE (a))`); err != nil {
-		require.FailNowf(t, "create second table: %v", "", err)
-	}
+	_, err = second.ExecContext(ctx, `CREATE TABLE sample (a TEXT, b TEXT, UNIQUE (b), UNIQUE (a))`)
+	require.NoError(t, err, "create second table")
 
 	firstSchema, err := readNormalizedSchema(ctx, first)
-	if err != nil {
-		require.FailNowf(t, "read first schema: %v", "", err)
-	}
+	require.NoError(t, err, "read first schema")
 	secondSchema, err := readNormalizedSchema(ctx, second)
-	if err != nil {
-		require.FailNowf(t, "read second schema: %v", "", err)
-	}
-	if diff := cmp.Diff(firstSchema, secondSchema); diff != "" {
-		require.FailNowf(t, "equivalent auto-index schemas differ (-first +second):\n%s", "", diff)
-	}
+	require.NoError(t, err, "read second schema")
+	diff := cmp.Diff(firstSchema, secondSchema)
+	require.Empty(t, diff, "equivalent auto-index schemas differ (-first +second)")
 }
 
 func TestSchemaComparatorDetectsDifferentChecks(t *testing.T) {
 	ctx := context.Background()
 	first := openTestDatabase(t, "first-check.db")
-	if _, err := first.ExecContext(ctx, `CREATE TABLE sample (value TEXT CHECK (value <> 'bad'))`); err != nil {
-		require.FailNowf(t, "create first table: %v", "", err)
-	}
+	_, err := first.ExecContext(ctx, `CREATE TABLE sample (value TEXT CHECK (value <> 'bad'))`)
+	require.NoError(t, err, "create first table")
 
 	second := openTestDatabase(t, "second-check.db")
-	if _, err := second.ExecContext(ctx, `CREATE TABLE sample (value TEXT CHECK (value <> 'worse'))`); err != nil {
-		require.FailNowf(t, "create second table: %v", "", err)
-	}
+	_, err = second.ExecContext(ctx, `CREATE TABLE sample (value TEXT CHECK (value <> 'worse'))`)
+	require.NoError(t, err, "create second table")
 
 	firstSchema, err := readNormalizedSchema(ctx, first)
-	if err != nil {
-		require.FailNowf(t, "read first schema: %v", "", err)
-	}
+	require.NoError(t, err, "read first schema")
 	secondSchema, err := readNormalizedSchema(ctx, second)
-	if err != nil {
-		require.FailNowf(t, "read second schema: %v", "", err)
-	}
+	require.NoError(t, err, "read second schema")
 	diff := cmp.Diff(firstSchema, secondSchema)
-	if diff == "" {
-		require.FailNow(t, "schemas with different CHECK expressions compared equal")
-	}
-	if !strings.Contains(diff, "bad") || !strings.Contains(diff, "worse") {
-		require.FailNowf(t, "CHECK mismatch diff is not clear:\n%s", "", diff)
-	}
+	require.NotEmpty(t, diff, "schemas with different CHECK expressions compared equal")
+	assert.Contains(t, diff, "bad")
+	assert.Contains(t, diff, "worse")
 }
 
 func openTestDatabase(t *testing.T, name string) *sql.DB {
 	t.Helper()
 	db, err := Open(context.Background(), filepath.Join(t.TempDir(), name))
-	if err != nil {
-		require.FailNowf(t, "Open() error = %v", "", err)
-	}
+	require.NoError(t, err, "open test database")
 	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			assert.Failf(t, "Close() error = %v", "", err)
-		}
+		assert.NoError(t, db.Close(), "close test database")
 	})
 	return db
 }
@@ -305,32 +243,31 @@ func readNormalizedSchema(ctx context.Context, db *sql.DB) (schema normalizedSch
 		return normalizedSchema{}, fmt.Errorf("read sqlite_master: %w", err)
 	}
 	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close sqlite_master rows: %w", err))
+		if operationErr := rows.Close(); operationErr != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close sqlite_master rows: %w", operationErr))
 		}
 	}()
 
 	var objects []schemaMasterObject
 	for rows.Next() {
 		var object schemaMasterObject
-		if err := rows.Scan(&object.Type, &object.Name, &object.Table, &object.SQL); err != nil {
-			return normalizedSchema{}, fmt.Errorf("scan sqlite_master object: %w", err)
+		if operationErr := rows.Scan(&object.Type, &object.Name, &object.Table, &object.SQL); operationErr != nil {
+			return normalizedSchema{}, fmt.Errorf("scan sqlite_master object: %w", operationErr)
 		}
 		objects = append(objects, object)
 	}
-	if err := rows.Err(); err != nil {
-		return normalizedSchema{}, fmt.Errorf("iterate sqlite_master: %w", err)
+	if operationErr := rows.Err(); operationErr != nil {
+		return normalizedSchema{}, fmt.Errorf("iterate sqlite_master: %w", operationErr)
 	}
-	if err := rows.Close(); err != nil {
-		return normalizedSchema{}, fmt.Errorf("close sqlite_master rows: %w", err)
+	if shadowErr324 := rows.Close(); shadowErr324 != nil {
+		return normalizedSchema{}, fmt.Errorf("close sqlite_master rows: %w", shadowErr324)
 	}
 
 	var tableNames []string
 	masterSQL := make(map[string]string, len(objects))
 	for _, object := range objects {
 		masterSQL[object.Type+":"+object.Name] = object.SQL
-		switch object.Type {
-		case "table":
+		if object.Type == "table" {
 			tableNames = append(tableNames, object.Name)
 		}
 	}
@@ -432,8 +369,8 @@ func readIndexInfo(ctx context.Context, db *sql.DB, quotedTable string, masterSQ
 		return nil, fmt.Errorf("read index_list for %s: %w", quotedTable, err)
 	}
 	defer func() {
-		if err := rows.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close index_list rows for %s: %w", quotedTable, err))
+		if operationErr := rows.Close(); operationErr != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close index_list rows for %s: %w", quotedTable, operationErr))
 		}
 	}()
 
@@ -441,8 +378,8 @@ func readIndexInfo(ctx context.Context, db *sql.DB, quotedTable string, masterSQ
 	for rows.Next() {
 		var index normalizedIndex
 		var sequence int
-		if err := rows.Scan(&sequence, &index.Name, &index.Unique, &index.Origin, &index.Partial); err != nil {
-			return nil, fmt.Errorf("scan index_list for %s: %w", quotedTable, err)
+		if operationErr := rows.Scan(&sequence, &index.Name, &index.Unique, &index.Origin, &index.Partial); operationErr != nil {
+			return nil, fmt.Errorf("scan index_list for %s: %w", quotedTable, operationErr)
 		}
 		indexName := index.Name
 		if index.Origin != "c" {
@@ -453,11 +390,11 @@ func readIndexInfo(ctx context.Context, db *sql.DB, quotedTable string, masterSQ
 		}
 		indexRows = append(indexRows, index)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate index_list for %s: %w", quotedTable, err)
+	if operationErr := rows.Err(); operationErr != nil {
+		return nil, fmt.Errorf("iterate index_list for %s: %w", quotedTable, operationErr)
 	}
-	if err := rows.Close(); err != nil {
-		return nil, fmt.Errorf("close index_list for %s: %w", quotedTable, err)
+	if shadowErr458 := rows.Close(); shadowErr458 != nil {
+		return nil, fmt.Errorf("close index_list for %s: %w", quotedTable, shadowErr458)
 	}
 	for i := range indexRows {
 		if indexRows[i].Columns, err = readIndexXInfo(ctx, db, indexRows[i].Name); err != nil {
@@ -465,7 +402,7 @@ func readIndexInfo(ctx context.Context, db *sql.DB, quotedTable string, masterSQ
 		}
 	}
 	sort.Slice(indexRows, func(i, j int) bool {
-		return normalizedIndexSortKey(indexRows[i]) < normalizedIndexSortKey(indexRows[j])
+		return normalizedIndexSortKey(&indexRows[i]) < normalizedIndexSortKey(&indexRows[j])
 	})
 	return indexRows, nil
 }
@@ -497,7 +434,7 @@ func readIndexXInfo(ctx context.Context, db *sql.DB, indexName string) (columns 
 	return columnRows, nil
 }
 
-func normalizedIndexSortKey(index normalizedIndex) string {
+func normalizedIndexSortKey(index *normalizedIndex) string {
 	var key strings.Builder
 	fmt.Fprintf(&key, "%t\x00%s\x00%s\x00%t\x00%s", index.Unique, index.Origin, index.Name, index.Partial, index.SQL)
 	for _, column := range index.Columns {
@@ -542,12 +479,12 @@ func readForeignKeyInfo(ctx context.Context, db *sql.DB, quotedTable string) (fo
 		foreignKeys = append(foreignKeys, *foreignKey)
 	}
 	sort.Slice(foreignKeys, func(i, j int) bool {
-		return foreignKeySortKey(foreignKeys[i]) < foreignKeySortKey(foreignKeys[j])
+		return foreignKeySortKey(&foreignKeys[i]) < foreignKeySortKey(&foreignKeys[j])
 	})
 	return foreignKeys, nil
 }
 
-func foreignKeySortKey(foreignKey normalizedForeignKey) string {
+func foreignKeySortKey(foreignKey *normalizedForeignKey) string {
 	var key strings.Builder
 	fmt.Fprintf(&key, "%s\x00%s\x00%s\x00%s", foreignKey.Table, foreignKey.OnUpdate, foreignKey.OnDelete, foreignKey.Match)
 	for _, column := range foreignKey.Columns {
@@ -711,11 +648,12 @@ func normalizeSQL(statement string) string {
 			normalized.WriteByte(' ')
 		}
 		pendingSpace = false
-		if value == '[' {
+		switch {
+		case value == '[':
 			quote = ']'
-		} else if value == '\'' || value == '"' || value == '`' {
+		case value == '\'' || value == '"' || value == '`':
 			quote = value
-		} else if value >= 'a' && value <= 'z' {
+		case value >= 'a' && value <= 'z':
 			value -= 'a' - 'A'
 		}
 		normalized.WriteByte(value)

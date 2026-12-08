@@ -27,9 +27,7 @@ func TestCardCountLabelPluralForms(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.want, func(t *testing.T) {
-			if got := cardCountLabel(test.count, "ru"); got != test.want {
-				assert.Failf(t, "cardCountLabel(%d, ru) = %q, want %q", "", test.count, got, test.want)
-			}
+			assert.Equal(t, test.want, cardCountLabel(test.count, "ru"), "cardCountLabel(%d, ru)", test.count)
 		})
 	}
 }
@@ -39,40 +37,26 @@ func TestKudosCountLabelKeepsKudosUnchanged(t *testing.T) {
 		count int
 		want  string
 	}{{0, "0 kudos"}, {1, "1 kudos"}, {2, "2 kudos"}, {4, "4 kudos"}, {5, "5 kudos"}, {11, "11 kudos"}, {14, "14 kudos"}, {21, "21 kudos"}, {22, "22 kudos"}, {25, "25 kudos"}} {
-		if got := kudosCountLabel(test.count, "ru"); got != test.want {
-			assert.Failf(t, "kudosCountLabel(%d, ru) = %q, want %q", "", test.count, got, test.want)
-		}
+		assert.Equal(t, test.want, kudosCountLabel(test.count, "ru"), "kudosCountLabel(%d, ru)", test.count)
 	}
 }
 
 func TestKudosCountLabelEnglish(t *testing.T) {
-	if got := kudosCountLabel(1, "en"); got != "1 kudos" {
-		assert.Failf(t, "kudosCountLabel(1, en) = %q", "", got)
-	}
-	if got := kudosCountLabel(3, "en"); got != "3 kudos" {
-		assert.Failf(t, "kudosCountLabel(3, en) = %q", "", got)
-	}
+	assert.Equal(t, "1 kudos", kudosCountLabel(1, "en"))
+	assert.Equal(t, "3 kudos", kudosCountLabel(3, "en"))
 }
 
 func TestFormatDateUsesConfiguredTimezone(t *testing.T) {
 	t.Setenv("TZ", "Europe/Moscow")
 	date := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-	if got, want := formatDate(date, "ru"), "07.12.2026 15:00"; got != want {
-		require.FailNowf(t, "formatDate()=%q, want %q", "", got, want)
-	}
+	require.Equal(t, "07.12.2026 15:00", formatDate(date, "ru"))
 	t.Setenv("TZ", "")
-	if got, want := formatDate(date, "ru"), "07.12.2026 12:00"; got != want {
-		require.FailNowf(t, "formatDate() with default TZ=%q, want %q", "", got, want)
-	}
+	require.Equal(t, "07.12.2026 12:00", formatDate(date, "ru"))
 }
 
 func TestCardCountLabelEnglish(t *testing.T) {
-	if got := cardCountLabel(1, "en"); got != "1 card" {
-		assert.Failf(t, "cardCountLabel(1, en) = %q, want %q", "", got, "1 card")
-	}
-	if got := cardCountLabel(2, "en"); got != "2 cards" {
-		assert.Failf(t, "cardCountLabel(2, en) = %q, want %q", "", got, "2 cards")
-	}
+	assert.Equal(t, "1 card", cardCountLabel(1, "en"))
+	assert.Equal(t, "2 cards", cardCountLabel(2, "en"))
 }
 
 func TestPresentPhaseLocalizesSharedBadge(t *testing.T) {
@@ -89,8 +73,7 @@ func TestPresentPhaseLocalizesSharedBadge(t *testing.T) {
 	}
 	for _, test := range tests {
 		got := presentPhase(test.phase, test.language)
-		if got.Label != test.label || got.Class != test.class {
-			assert.Failf(t, "presentPhase(%q, %q) = %#v, want label %q and class %q", "", test.phase, test.language, got, test.label, test.class)
-		}
+		assert.Equal(t, test.label, got.Label)
+		assert.Equal(t, test.class, got.Class)
 	}
 }

@@ -2,6 +2,36 @@
   {{template "layout-start" .}}
   {{template "page-heading" (heading "Профиль" "" "")}}
   <article class="form-card profile-card">
+    <section class="profile-avatar" aria-label="Фото профиля">
+      <div id="profile-avatar-preview">
+        {{template "member-avatar" (avatar .Data.Member "md" .Data.Member.DisplayName)}}
+      </div>
+      <form method="post" action="/profile/avatar" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+        <label for="profile-avatar-file" class="visually-hidden">Фото профиля</label>
+        <input
+          id="profile-avatar-file"
+          name="avatar"
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/*"
+          aria-invalid="{{if .Data.AvatarError}}true{{else}}false{{end}}"
+          {{if .Data.AvatarError}}aria-describedby="profile-avatar-error"{{end}}
+          required
+        >
+        {{if .Data.AvatarError}}
+          <small id="profile-avatar-error" class="field-error">{{.Data.AvatarError}}</small>
+        {{end}}
+        <div class="form-actions">
+          <button class="primary" type="submit">Загрузить фото</button>
+        </div>
+      </form>
+      {{if .Data.Member.AvatarUpdatedAt}}
+        <form method="post" action="/profile/avatar/delete">
+          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+          <button class="secondary outline compact-avatar-delete" type="submit">Удалить</button>
+        </form>
+      {{end}}
+    </section>
     <form method="post" action="/profile">
       <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
       <label for="profile-name">Имя</label>
@@ -51,5 +81,6 @@
       </div>
     </form>
   </article>
+  <script src="/static/avatar-upload.js" defer></script>
   {{template "layout-end" .}}
 {{end}}

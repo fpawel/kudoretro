@@ -1,16 +1,111 @@
 version: "2"
 
 linters:
+  default: standard
   enable:
     - err113
-    - grouper
+    - errcheck
     - errname
+    - errorlint
+    - wrapcheck
+    - asasalint
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - contextcheck
+    - copyloopvar
+    - durationcheck
+    - errchkjson
+    - exhaustive
+    - fatcontext
+    - gocheckcompilerdirectives
+    - gocritic
+    - gosec
+    - govet
+    - loggercheck
+    - makezero
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - noctx
+    - rowserrcheck
+    - sqlclosecheck
+    - misspell
+    - predeclared
+    - recvcheck
+    - revive
+    - testifylint
+    - unconvert
+    - unparam
+    - wastedassign
+    - whitespace
+    - grouper
   settings:
     grouper:
       var-require-single-var: true
       var-require-grouping: true
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+      exclude-functions:
+        - (*database/sql.Tx).Rollback
+        - (*database/sql.Rows).Close
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/fpawel/kudoretro/**
+      ignore-interface-regexps:
+        - ^github\.com/fpawel/kudoretro/.*$
+    govet:
+      enable:
+        - shadow
+        - slog
+        - waitgroup
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - performance
+        - style
+      disabled-checks:
+        - sloppyReassign
+      settings:
+        hugeParam:
+          sizeThreshold: 80
+    exhaustive:
+      check:
+        - switch
+      default-signifies-exhaustive: true
+    revive:
+      rules:
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: receiver-naming
+        - name: modifies-value-receiver
+        - name: unused-receiver
+        - name: unused-parameter
+          arguments:
+            - allow-regex: "^_"
+    nilnil:
+      checked-types:
+        - ptr
+        - func
+        - iface
+        - map
+        - chan
   exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - std-error-handling
     rules:
       - path: _test\.go
         linters:
           - err113
+          - wrapcheck
+

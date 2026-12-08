@@ -10,29 +10,7 @@
       action="/retrospectives/{{$data.Board.Retro.ID}}/kudos/{{$kudos.ID}}/edit"
     >
       <input type="hidden" name="csrf" value="{{$data.CSRF}}">
-      <label for="kudos-recipient-{{$kudos.ID}}">Кому</label>
-      <select
-        id="kudos-recipient-{{$kudos.ID}}"
-        name="recipient_member_id"
-        aria-invalid="{{if $draft.RecipientError}}true{{else}}false{{end}}"
-        required
-      >
-        {{range $data.Members}}
-          <option
-            value="{{.ID}}"
-            {{if $draft.Present}}
-              {{if eq .ID $draft.RecipientID}}selected{{end}}
-            {{else if eq .ID $kudos.RecipientMemberID}}
-              selected
-            {{end}}
-            {{if and (index $data.KudosRecipientsNoted .ID) (ne .ID $kudos.RecipientMemberID)}}
-              disabled
-            {{end}}
-          >
-            {{.DisplayName}}{{if and (index $data.KudosRecipientsNoted .ID) (ne .ID $kudos.RecipientMemberID)}} (уже отмечен){{end}}
-          </option>
-        {{end}}
-      </select>
+      {{template "kudos-recipient-tiles" (recipientTileData $data (editRecipient $draft $kudos.RecipientMemberID) (printf "kudos-recipient-%s" $kudos.ID) $draft.RecipientError true)}}
       {{if $draft.RecipientError}}
         <small class="owned-entry-error" role="alert">{{$draft.RecipientError}}</small>
       {{end}}

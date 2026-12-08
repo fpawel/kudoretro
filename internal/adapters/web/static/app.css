@@ -257,6 +257,127 @@ input[readonly] {
   font-weight: 700;
 }
 
+.member-avatar--sm {
+  flex-basis: 1.5rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  font-size: 0.65rem;
+}
+
+.member-avatar--md {
+  flex-basis: 2.5rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 0.9rem;
+  object-fit: cover;
+}
+
+img.member-avatar {
+  display: block;
+}
+
+.site-user-nav li:has(.member-avatar) {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.profile-avatar,
+.member-avatar-admin {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.profile-avatar {
+  flex-wrap: wrap;
+}
+
+.profile-avatar form,
+.member-avatar-admin form {
+  margin: 0;
+}
+
+.profile-avatar input[type="file"] {
+  max-width: 100%;
+}
+
+.compact-avatar-delete {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.roster-member-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.retro-facilitator .member-avatar {
+  vertical-align: middle;
+}
+
+.recipient-tile-fieldset {
+  min-width: 0;
+}
+
+.recipient-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: 0.5rem;
+}
+
+.recipient-tile {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 7rem;
+  margin: 0;
+  padding: 0.65rem 0.35rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  text-align: center;
+  cursor: pointer;
+}
+
+.recipient-tile input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.recipient-tile:has(input:checked) {
+  border-color: var(--pico-primary);
+  background: color-mix(in srgb, var(--pico-primary) 12%, var(--pico-card-background-color));
+}
+
+.recipient-tile:has(input:focus-visible) {
+  outline: 3px solid var(--pico-primary);
+  outline-offset: 2px;
+}
+
+.recipient-tile--disabled {
+  color: var(--pico-muted-color);
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.recipient-tile-name {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.recipient-tile small {
+  color: var(--pico-muted-color);
+  font-size: 0.72rem;
+}
+
 .kudos-messages {
   margin: 0;
   padding: 0;
@@ -1467,6 +1588,17 @@ button.nav-logout-link:hover {
   .kudos-recipient-grid {
     width: 100%;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  }
+
+  .recipient-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.35rem;
+  }
+
+  .recipient-tile {
+    min-height: 6.5rem;
+    padding-inline: 0.2rem;
+    font-size: 0.82rem;
   }
 
   .phase-steps {

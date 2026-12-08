@@ -38,13 +38,14 @@ type Team struct {
 }
 
 type Member struct {
-	ID          domain.ID
-	TeamID      domain.ID
-	DisplayName string
-	Email       string
-	AvatarColor string
-	Position    int
-	ArchivedAt  *time.Time
+	ID              domain.ID
+	TeamID          domain.ID
+	DisplayName     string
+	Email           string
+	AvatarColor     string
+	Position        int
+	ArchivedAt      *time.Time
+	AvatarUpdatedAt *time.Time
 }
 
 type TeamRepository interface {
@@ -54,7 +55,7 @@ type TeamRepository interface {
 	UpdateAdminPassword(context.Context, domain.ID, string) error
 	ListMembers(context.Context, domain.ID) ([]Member, error)
 	MemberEmailExists(context.Context, domain.ID, string) (bool, error)
-	CreateMember(context.Context, Member) error
+	CreateMember(context.Context, *Member) error
 	UpdateMember(context.Context, domain.ID, domain.ID, string, string) error
 	UpdateMemberName(context.Context, domain.ID, domain.ID, string) error
 	RestoreMember(context.Context, domain.ID, domain.ID, string, string) error
@@ -69,11 +70,11 @@ type TeamService struct {
 	repository TeamRepository
 }
 
-func NewTeamService(repository TeamRepository) *TeamService {
-	return &TeamService{repository: repository}
+func NewTeamService(repository TeamRepository) TeamService {
+	return TeamService{repository: repository}
 }
 
-func (s *TeamService) CreateTeam(ctx context.Context, name string) (Team, string, error) {
+func (s TeamService) CreateTeam(ctx context.Context, name string) (Team, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 100 {
 		return Team{}, "", errInvalidTeamName
@@ -90,7 +91,7 @@ func (s *TeamService) CreateTeam(ctx context.Context, name string) (Team, string
 	return team, password, nil
 }
 
-func (s *TeamService) ResetAdminPassword(ctx context.Context, teamName string) (string, error) {
+func (s TeamService) ResetAdminPassword(ctx context.Context, teamName string) (string, error) {
 	team, err := s.repository.FindTeamByName(ctx, strings.TrimSpace(teamName))
 	if err != nil {
 		return "", fmt.Errorf("find team to reset administrator password: %w", err)
@@ -106,7 +107,7 @@ func (s *TeamService) ResetAdminPassword(ctx context.Context, teamName string) (
 	return password, nil
 }
 
-func (s *TeamService) ValidateAdminSession(ctx context.Context, teamID domain.ID, fingerprint string) error {
+func (s TeamService) ValidateAdminSession(ctx context.Context, teamID domain.ID, fingerprint string) error {
 	team, err := s.repository.FindTeamByID(ctx, teamID)
 	if err != nil || AdminPasswordFingerprint(team.AdminPasswordHash) != fingerprint {
 		return ErrNotFound
@@ -119,7 +120,7 @@ func AdminPasswordFingerprint(encoded string) string {
 	return base64.RawURLEncoding.EncodeToString(digest[:])
 }
 
-func (s *TeamService) AuthenticateAdmin(ctx context.Context, teamName, password string) (Team, error) {
+func (s TeamService) AuthenticateAdmin(ctx context.Context, teamName, password string) (Team, error) {
 	team, err := s.repository.FindTeamByName(ctx, strings.TrimSpace(teamName))
 	if err != nil {
 		return Team{}, err
@@ -130,22 +131,22 @@ func (s *TeamService) AuthenticateAdmin(ctx context.Context, teamName, password 
 	return team, nil
 }
 
-func (s *TeamService) FindTeamByID(ctx context.Context, teamID domain.ID) (Team, error) {
+func (s TeamService) FindTeamByID(ctx context.Context, teamID domain.ID) (Team, error) {
 	return s.repository.FindTeamByID(ctx, teamID)
 }
 
-func (s *TeamService) ListMembers(ctx context.Context, teamID domain.ID) ([]Member, error) {
+func (s TeamService) ListMembers(ctx context.Context, teamID domain.ID) ([]Member, error) {
 	return s.repository.ListMembers(ctx, teamID)
 }
 
-func (s *TeamService) AddMember(ctx context.Context, teamID domain.ID, displayName, email string) (Member, error) {
+func (s TeamService) AddMember(ctx context.Context, teamID domain.ID, displayName, email string) (Member, error) {
 	var err error
 	displayName, email, err = validateMemberDetails(displayName, email)
 	if err != nil {
 		return Member{}, err
 	}
-	if err := s.ensureDisplayNameAvailable(ctx, teamID, domain.ID(""), displayName); err != nil {
-		return Member{}, err
+	if operationErr := s.ensureDisplayNameAvailable(ctx, teamID, domain.ID(""), displayName); operationErr != nil {
+		return Member{}, operationErr
 	}
 	exists, err := s.repository.MemberEmailExists(ctx, teamID, email)
 	if err != nil {
@@ -155,20 +156,20 @@ func (s *TeamService) AddMember(ctx context.Context, teamID domain.ID, displayNa
 		return Member{}, ErrDuplicateEmail
 	}
 	member := Member{ID: domain.NewID(), TeamID: teamID, DisplayName: displayName, Email: email}
-	if err := s.repository.CreateMember(ctx, member); err != nil {
+	if err := s.repository.CreateMember(ctx, &member); err != nil {
 		return Member{}, fmt.Errorf("add team member: %w", err)
 	}
 	return member, nil
 }
 
-func (s *TeamService) ArchiveMember(ctx context.Context, teamID, memberID domain.ID) error {
+func (s TeamService) ArchiveMember(ctx context.Context, teamID, memberID domain.ID) error {
 	if err := s.repository.ArchiveMember(ctx, teamID, memberID, time.Now().UTC()); err != nil {
 		return fmt.Errorf("archive team member: %w", err)
 	}
 	return nil
 }
 
-func (s *TeamService) UpdateMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
+func (s TeamService) UpdateMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
 	displayName, email, err := validateMemberDetails(displayName, email)
 	if err != nil {
 		return err
@@ -182,7 +183,7 @@ func (s *TeamService) UpdateMember(ctx context.Context, teamID, memberID domain.
 	return nil
 }
 
-func (s *TeamService) RestoreMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
+func (s TeamService) RestoreMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
 	displayName, email, err := validateMemberDetails(displayName, email)
 	if err != nil {
 		return err
@@ -196,7 +197,7 @@ func (s *TeamService) RestoreMember(ctx context.Context, teamID, memberID domain
 	return nil
 }
 
-func (s *TeamService) UpdateMemberName(ctx context.Context, teamID, memberID domain.ID, displayName string) error {
+func (s TeamService) UpdateMemberName(ctx context.Context, teamID, memberID domain.ID, displayName string) error {
 	displayName = strings.TrimSpace(displayName)
 	if displayName == "" || utf8.RuneCountInString(displayName) > 100 {
 		return ErrInvalidDisplayName
@@ -210,11 +211,11 @@ func (s *TeamService) UpdateMemberName(ctx context.Context, teamID, memberID dom
 	return nil
 }
 
-func (s *TeamService) MemberEmailExists(ctx context.Context, teamID domain.ID, email string) (bool, error) {
+func (s TeamService) MemberEmailExists(ctx context.Context, teamID domain.ID, email string) (bool, error) {
 	return s.repository.MemberEmailExists(ctx, teamID, NormalizeEmail(email))
 }
 
-func (s *TeamService) ensureDisplayNameAvailable(ctx context.Context, teamID, exceptID domain.ID, displayName string) error {
+func (s TeamService) ensureDisplayNameAvailable(ctx context.Context, teamID, exceptID domain.ID, displayName string) error {
 	members, err := s.repository.ListMembers(ctx, teamID)
 	if err != nil {
 		return fmt.Errorf("check duplicate member name: %w", err)
@@ -227,7 +228,7 @@ func (s *TeamService) ensureDisplayNameAvailable(ctx context.Context, teamID, ex
 	return nil
 }
 
-func validateMemberDetails(displayName, email string) (string, string, error) {
+func validateMemberDetails(displayName, email string) (normalizedName, normalizedEmail string, err error) {
 	displayName = strings.TrimSpace(displayName)
 	if displayName == "" || utf8.RuneCountInString(displayName) > 100 {
 		return "", "", ErrInvalidDisplayName
@@ -239,7 +240,7 @@ func validateMemberDetails(displayName, email string) (string, string, error) {
 	return displayName, email, nil
 }
 
-func (s *TeamService) ValidateMemberSession(ctx context.Context, teamID, memberID domain.ID) (Member, error) {
+func (s TeamService) ValidateMemberSession(ctx context.Context, teamID, memberID domain.ID) (Member, error) {
 	return s.repository.FindActiveMember(ctx, teamID, memberID)
 }
 
@@ -300,7 +301,7 @@ func (s *LoginService) EmailEnabled() bool { return s.mailer.Enabled() }
 
 func (s *LoginService) RequestEmailLogin(ctx context.Context, teamName, email, ip, baseURL, language string) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return fmt.Errorf("check login request context: %w", err)
 	}
 	email = NormalizeEmail(email)
 	if !s.limiter.Allow(hashToken(email), ip, time.Now()) {
@@ -309,25 +310,25 @@ func (s *LoginService) RequestEmailLogin(ctx context.Context, teamName, email, i
 	if !s.mailer.Enabled() || !ValidEmail(email) || strings.TrimSpace(teamName) == "" {
 		return nil
 	}
-	return s.enqueue(ctx, loginRequest{teamName: strings.TrimSpace(teamName), email: email, language: language, baseURL: baseURL})
+	return s.enqueue(ctx, &loginRequest{teamName: strings.TrimSpace(teamName), email: email, language: language, baseURL: baseURL})
 }
 
 func (s *LoginService) EnqueueEmailChangeConfirmation(ctx context.Context, memberID domain.ID, email, link string) error {
-	return s.enqueue(ctx, loginRequest{kind: emailJobChangeConfirmation, memberID: memberID, email: email, link: link})
+	return s.enqueue(ctx, &loginRequest{kind: emailJobChangeConfirmation, memberID: memberID, email: email, link: link})
 }
 
 func (s *LoginService) EnqueueEmailChangedNotification(ctx context.Context, memberID domain.ID, oldEmail, newEmail string) error {
-	return s.enqueueRequired(ctx, loginRequest{kind: emailJobChangedNotification, memberID: memberID, email: oldEmail, newEmail: newEmail})
+	return s.enqueueRequired(ctx, &loginRequest{kind: emailJobChangedNotification, memberID: memberID, email: oldEmail, newEmail: newEmail})
 }
 
 func (s *LoginService) runWorker() {
 	defer close(s.done)
 	for request := range s.queue {
-		s.deliverEmail(request)
+		s.deliverEmail(&request)
 	}
 }
 
-func (s *LoginService) deliverEmail(request loginRequest) {
+func (s *LoginService) deliverEmail(request *loginRequest) {
 	if request.kind == emailJobChangeConfirmation {
 		s.deliverEmailChangeConfirmation(request)
 		return
@@ -339,7 +340,7 @@ func (s *LoginService) deliverEmail(request loginRequest) {
 	s.deliverEmailLoginLink(request)
 }
 
-func (s *LoginService) deliverEmailChangeConfirmation(request loginRequest) {
+func (s *LoginService) deliverEmailChangeConfirmation(request *loginRequest) {
 	ctx := context.Background()
 	if err := s.mailer.SendEmailChangeConfirmation(ctx, request.email, request.link); err != nil {
 		reason := redactRecipient(err.Error(), request.email)
@@ -347,7 +348,7 @@ func (s *LoginService) deliverEmailChangeConfirmation(request loginRequest) {
 	}
 }
 
-func (s *LoginService) deliverEmailChangedNotification(request loginRequest) {
+func (s *LoginService) deliverEmailChangedNotification(request *loginRequest) {
 	ctx := context.Background()
 	if err := s.mailer.SendEmailChangedNotification(ctx, request.email, request.newEmail); err != nil {
 		reason := redactRecipient(err.Error(), request.email)
@@ -356,7 +357,7 @@ func (s *LoginService) deliverEmailChangedNotification(request loginRequest) {
 	}
 }
 
-func (s *LoginService) deliverEmailLoginLink(request loginRequest) {
+func (s *LoginService) deliverEmailLoginLink(request *loginRequest) {
 	ctx := context.Background()
 	team, err := s.repository.FindTeamByName(ctx, request.teamName)
 	if errors.Is(err, ErrNotFound) {
@@ -387,28 +388,28 @@ func (s *LoginService) deliverEmailLoginLink(request loginRequest) {
 	}
 }
 
-func (s *LoginService) enqueue(ctx context.Context, request loginRequest) error {
+func (s *LoginService) enqueue(ctx context.Context, request *loginRequest) error {
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()
 	if s.stopped {
 		return nil
 	}
 	select {
-	case s.queue <- request:
+	case s.queue <- *request:
 	default:
 		slog.WarnContext(ctx, "Login email queue is full")
 	}
 	return nil
 }
 
-func (s *LoginService) enqueueRequired(ctx context.Context, request loginRequest) error {
+func (s *LoginService) enqueueRequired(ctx context.Context, request *loginRequest) error {
 	s.queueMu.Lock()
 	defer s.queueMu.Unlock()
 	if s.stopped {
 		return errLoginEmailQueueUnavailable
 	}
 	select {
-	case s.queue <- request:
+	case s.queue <- *request:
 		return nil
 	default:
 		slog.WarnContext(ctx, "Login email queue is full")
@@ -427,7 +428,7 @@ func (s *LoginService) Shutdown(ctx context.Context) error {
 	case <-s.done:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("wait for login worker shutdown: %w", ctx.Err())
 	}
 }
 

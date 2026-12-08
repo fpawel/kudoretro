@@ -14,7 +14,9 @@
           <h1>{{.Data.Board.Retro.Title}}</h1>
           <small class="retro-facilitator service-note">
             <span class="retro-facilitator-separator" aria-hidden="true">·</span>
-            <span>Ведёт {{.Data.FacilitatorName}}</span>
+            <span>Ведёт</span>
+            {{template "member-avatar" (avatar .Data.Facilitator "sm" "")}}
+            <span>{{.Data.FacilitatorName}}</span>
           </small>
         </div>
         {{template "retro-phase-steps" .Data}}
@@ -25,5 +27,6 @@
     {{template "board-columns" .Data}}
   </div>
   <script src="/static/board-tabs.js" defer></script>
+  <script src="/static/kudos-recipient-filter.js" defer></script>
   {{template "layout-end" .}}
 {{end}}

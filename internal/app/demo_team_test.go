@@ -1,9 +1,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
-	"errors"
 	"fmt"
+	"image"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -19,6 +20,7 @@ type demoTestRepository struct {
 	teams   map[string]Team
 	members map[domain.ID]Member
 	tokens  map[string]demoTestToken
+	avatars map[string]Avatar
 }
 
 type demoTestRetros struct {
@@ -39,12 +41,12 @@ func (*demoTestRetros) Board(_ context.Context, teamID, retroID domain.ID) (doma
 		{ID: domain.NewID(), RetroID: retroID, Kind: domain.ColumnKudos},
 	}}, nil
 }
-func (r *demoTestRetros) AddCard(_ context.Context, memberID, retroID, columnID domain.ID, body string) (domain.Card, error) {
+func (r *demoTestRetros) AddCard(_ context.Context, _, retroID, columnID domain.ID, body string) (domain.Card, error) {
 	card := domain.Card{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, Body: body}
 	r.cards = append(r.cards, card)
 	return card, nil
 }
-func (r *demoTestRetros) AddKudos(_ context.Context, memberID, retroID, columnID, recipientID domain.ID, message string) (domain.Kudos, error) {
+func (r *demoTestRetros) AddKudos(_ context.Context, _, retroID, columnID, recipientID domain.ID, message string) (domain.Kudos, error) {
 	kudos := domain.Kudos{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, RecipientMemberID: recipientID, Message: message}
 	r.kudos = append(r.kudos, kudos)
 	return kudos, nil
@@ -65,7 +67,24 @@ type demoTestToken struct {
 }
 
 func newDemoTestRepository() *demoTestRepository {
-	return &demoTestRepository{teams: map[string]Team{}, members: map[domain.ID]Member{}, tokens: map[string]demoTestToken{}}
+	return &demoTestRepository{teams: map[string]Team{}, members: map[domain.ID]Member{}, tokens: map[string]demoTestToken{}, avatars: map[string]Avatar{}}
+}
+
+func demoAvatarKey(teamID, memberID domain.ID) string { return string(teamID) + ":" + string(memberID) }
+func (r *demoTestRepository) SaveAvatar(_ context.Context, teamID, memberID domain.ID, imageData []byte, updated time.Time) error {
+	r.avatars[demoAvatarKey(teamID, memberID)] = Avatar{Image: append([]byte(nil), imageData...), UpdatedAt: updated}
+	return nil
+}
+func (r *demoTestRepository) FindAvatar(_ context.Context, teamID, memberID domain.ID) (Avatar, error) {
+	avatar, ok := r.avatars[demoAvatarKey(teamID, memberID)]
+	if !ok {
+		return Avatar{}, ErrNotFound
+	}
+	return avatar, nil
+}
+func (r *demoTestRepository) DeleteAvatar(_ context.Context, teamID, memberID domain.ID) error {
+	delete(r.avatars, demoAvatarKey(teamID, memberID))
+	return nil
 }
 
 func (r *demoTestRepository) CreateTeam(_ context.Context, team Team) error {
@@ -108,8 +127,9 @@ func (r *demoTestRepository) MemberEmailExists(_ context.Context, teamID domain.
 	}
 	return false, nil
 }
-func (r *demoTestRepository) CreateMember(_ context.Context, member Member) error {
-	r.members[member.ID] = member
+
+func (r *demoTestRepository) CreateMember(_ context.Context, member *Member) error {
+	r.members[member.ID] = *member
 	return nil
 }
 func (*demoTestRepository) UpdateMember(context.Context, domain.ID, domain.ID, string, string) error {
@@ -180,53 +200,51 @@ func TestDemoTeamCreatesMembersAndWorkingOneTimeLinks(t *testing.T) {
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		if err := logins.Shutdown(ctx); err != nil {
-			assert.Failf(t, "shutdown login service: %v", "", err)
-		}
+		assert.NoError(t, logins.Shutdown(ctx), "shutdown login service")
 	})
 
 	const memberCount = 5
-	result, err := NewDemoTeamService(teams, logins, retros).Create(context.Background(), "Demo team", memberCount, "https://retro.example.test")
-	if err != nil {
-		require.FailNowf(t, "create demo team: %v", "", err)
-	}
-	if result.Password == "" || len(result.Members) != memberCount || len(retros.retrospectives) != 3 {
-		require.FailNowf(t, "demo team result has password %t, %d members, and %d retrospectives", "", result.Password != "", len(result.Members), len(retros.retrospectives))
-	}
+	avatars := NewAvatarService(teams, repository)
+	result, err := NewDemoTeamService(teams, logins, avatars, retros).Create(context.Background(), "Demo team", memberCount, "https://retro.example.test")
+	require.NoError(t, err, "create demo team")
+	require.False(t, result.Password == "" || len(result.Members) != memberCount || len(retros.retrospectives) != 3, "demo team result has password, expected members, and three retrospectives")
 	seenNames := make(map[string]bool)
 	seenEmails := make(map[string]bool)
 	for index, memberLogin := range result.Members {
-		if seenNames[memberLogin.Name] {
-			assert.Failf(t, "duplicate demo member name %q", "", memberLogin.Name)
-		}
+		assert.NotContains(t, seenNames, memberLogin.Name, "demo member names should be unique")
 		seenNames[memberLogin.Name] = true
 		email := fmt.Sprintf("member%02d@kudoretro.test", index+1)
-		if seenEmails[email] || !strings.HasSuffix(email, ".test") {
-			assert.Failf(t, "invalid or duplicate demo email %q", "", email)
-		}
+		assert.False(t, seenEmails[email], "demo emails should be unique")
+		assert.True(t, strings.HasSuffix(email, ".test"), "demo email must use the .test domain")
 		seenEmails[email] = true
 		parsed, parseErr := url.Parse(memberLogin.URL)
-		if parseErr != nil || parsed.Host != "retro.example.test" || !strings.HasPrefix(parsed.Path, "/login/consume/") {
-			require.FailNowf(t, "invalid demo login link %q", "", memberLogin.URL)
-		}
+		require.NoError(t, parseErr, "parse demo login link")
+		require.Equal(t, "retro.example.test", parsed.Host)
+		require.True(t, strings.HasPrefix(parsed.Path, "/login/consume/"), "demo link should point to token consumption")
 		token := strings.TrimPrefix(parsed.Path, "/login/consume/")
 		member, consumeErr := logins.ConsumeLoginToken(context.Background(), token)
-		if consumeErr != nil || member.DisplayName != memberLogin.Name || member.Email != email {
-			require.FailNowf(t, "demo login link for %q did not authenticate its member: member=%+v err=%v", "", memberLogin.Name, member, consumeErr)
-		}
-		if _, consumeErr := logins.ConsumeLoginToken(context.Background(), token); !errors.Is(consumeErr, ErrNotFound) {
-			assert.Failf(t, "second use of demo login link error = %v, want ErrNotFound", "", consumeErr)
-		}
+		require.NoError(t, consumeErr, "consume demo login link for %s", memberLogin.Name)
+		assert.Equal(t, memberLogin.Name, member.DisplayName)
+		assert.Equal(t, email, member.Email)
+		_, consumeErr = logins.ConsumeLoginToken(context.Background(), token)
+		require.ErrorIs(t, consumeErr, ErrNotFound)
 	}
-	if mailer.sent.Load() != 0 {
-		require.FailNowf(t, "seed-demo sent %d emails", "", mailer.sent.Load())
+	assert.Zero(t, mailer.sent.Load(), "seed-demo must not send email")
+	assert.Len(t, repository.avatars, memberCount-memberCount/5)
+	uniqueAvatars := make(map[string]bool)
+	for _, avatar := range repository.avatars {
+		config, format, decodeErr := image.DecodeConfig(bytes.NewReader(avatar.Image))
+		require.NoError(t, decodeErr, "decode demo avatar header")
+		assert.Equal(t, "jpeg", format)
+		assert.Equal(t, 256, config.Width)
+		assert.Equal(t, 256, config.Height)
+		require.False(t, uniqueAvatars[string(avatar.Image)], "demo participants have duplicate avatar images")
+		uniqueAvatars[string(avatar.Image)] = true
 	}
 
 	beforeMembers := len(repository.members)
-	if _, err := NewDemoTeamService(teams, logins, retros).Create(context.Background(), "Demo team", memberCount, "https://retro.example.test"); !errors.Is(err, ErrTeamAlreadyExists) {
-		require.FailNowf(t, "second seed-demo error = %v, want ErrTeamAlreadyExists", "", err)
-	}
-	if len(repository.teams) != 1 || len(repository.members) != beforeMembers {
-		require.FailNowf(t, "repeat seed-demo changed data: teams=%d members=%d", "", len(repository.teams), len(repository.members))
-	}
+	_, err = NewDemoTeamService(teams, logins, avatars, retros).Create(context.Background(), "Demo team", memberCount, "https://retro.example.test")
+	require.ErrorIs(t, err, ErrTeamAlreadyExists)
+	assert.Len(t, repository.teams, 1)
+	assert.Len(t, repository.members, beforeMembers)
 }

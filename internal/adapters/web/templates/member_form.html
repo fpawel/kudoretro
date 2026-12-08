@@ -8,6 +8,15 @@
     {{end}}
   </header>
   <article class="form-card">
+    {{if and (not .Data.Restore) .Data.Member.AvatarUpdatedAt}}
+      <section class="member-avatar-admin">
+        {{template "member-avatar" (avatar .Data.Member "md" .Data.Member.DisplayName)}}
+        <form method="post" action="/admin/members/{{.Data.Member.ID}}/avatar/delete">
+          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+          <button class="secondary outline compact-avatar-delete" type="submit">Удалить фото</button>
+        </form>
+      </section>
+    {{end}}
     <form
       method="post"
       action="/admin/members/{{.Data.Member.ID}}/{{if .Data.Restore}}restore{{else}}edit{{end}}"

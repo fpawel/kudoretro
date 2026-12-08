@@ -16,7 +16,7 @@
       {{$column := .}}
       <tr>
         <th scope="row">{{$column.Title}}</th>
-        <td>{{boardCount $data $column}}</td>
+        <td>{{boardCount $data.Board.Retro.Phase $data.Board.CardCounts $data.CardGroups $data.Board.KudosCount $column}}</td>
       </tr>
     {{end}}
   </tbody>

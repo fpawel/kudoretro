@@ -59,7 +59,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		members = flags.Int("members", 10, "number of demo participants")
 	}
 	if err := flags.Parse(args[2:]); err != nil {
-		return err
+		return fmt.Errorf("parse team command flags: %w", err)
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("%w %s --name <name>", errUnexpectedArguments, command)
@@ -72,47 +72,49 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer func() {
-		if err := db.Close(); err != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close database: %w", err))
+		if operationErr := db.Close(); operationErr != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close database: %w", operationErr))
 		}
 	}()
-	if err := sqlite.Migrate(ctx, db); err != nil {
-		return fmt.Errorf("migrate database: %w", err)
+	if operationErr := sqlite.Migrate(ctx, db); operationErr != nil {
+		return fmt.Errorf("migrate database: %w", operationErr)
 	}
 	teamRepository := sqlite.NewTeamRepository(db)
 	service := app.NewTeamService(teamRepository)
 	if command == "create" {
-		team, password, err := service.CreateTeam(ctx, *name)
-		if err != nil {
-			return err
+		team, password, operationErr := service.CreateTeam(ctx, *name)
+		if operationErr != nil {
+			return operationErr
 		}
-		if _, err := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", team.Name, password); err != nil {
-			return fmt.Errorf("print administrator password: %w", err)
+		if _, operationErr := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", team.Name, password); operationErr != nil {
+			return fmt.Errorf("print administrator password: %w", operationErr)
 		}
 		return nil
 	}
 	if command == "seed-demo" {
-		demoConfig, err := config.Load()
-		if err != nil {
-			return fmt.Errorf("load demo configuration: %w", err)
+		demoConfig, operationErr := config.Load()
+		if operationErr != nil {
+			return fmt.Errorf("load demo configuration: %w", operationErr)
 		}
+		//nolint:contextcheck // Фоновая очередь дренируется через Shutdown и не должна зависеть от контекста команды.
 		logins := app.NewLoginService(teamRepository, app.DisabledMailer{}, app.NewLoginRateLimiter())
 		defer func() {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			shutdownCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
 			returnErr = errors.Join(returnErr, logins.Shutdown(shutdownCtx))
 		}()
 		retroService := app.NewRetroService(sqlite.NewRetroRepository(db), service, discardRetroEvents{}, demoConfig.CookieSecret, app.NewUnlimitedCreationLimiter())
-		result, err := app.NewDemoTeamService(service, logins, retroService).Create(ctx, *name, *members, demoConfig.BaseURL)
-		if err != nil {
-			return err
+		avatarService := app.NewAvatarService(service, teamRepository)
+		result, operationErr := app.NewDemoTeamService(service, logins, avatarService, retroService).Create(ctx, *name, *members, demoConfig.BaseURL)
+		if operationErr != nil {
+			return operationErr
 		}
-		if _, err := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", result.Team.Name, result.Password); err != nil {
-			return fmt.Errorf("print demo team credentials: %w", err)
+		if _, shadowErr112 := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", result.Team.Name, result.Password); shadowErr112 != nil {
+			return fmt.Errorf("print demo team credentials: %w", shadowErr112)
 		}
 		for _, member := range result.Members {
-			if _, err := fmt.Fprintf(os.Stdout, "%s\t%s\n", member.Name, member.URL); err != nil {
-				return fmt.Errorf("print demo member login links: %w", err)
+			if _, shadowErr116 := fmt.Fprintf(os.Stdout, "%s\t%s\n", member.Name, member.URL); shadowErr116 != nil {
+				return fmt.Errorf("print demo member login links: %w", shadowErr116)
 			}
 		}
 		return nil
@@ -140,8 +142,8 @@ func run() error {
 		return err
 	}
 	defer func() {
-		if err := lock.Close(); err != nil {
-			slog.ErrorContext(ctx, "Failed to release database lock", "reason", err)
+		if operationErr := lock.Close(); operationErr != nil {
+			slog.ErrorContext(ctx, "Failed to release database lock", "reason", operationErr)
 		}
 	}()
 
@@ -150,16 +152,16 @@ func run() error {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer func() {
-		if err := db.Close(); err != nil {
-			slog.ErrorContext(ctx, "Failed to close database", "reason", err)
+		if operationErr := db.Close(); operationErr != nil {
+			slog.ErrorContext(ctx, "Failed to close database", "reason", operationErr)
 		}
 	}()
-	if err := sqlite.VerifyIntegrity(ctx, db); err != nil {
-		return fmt.Errorf("check database integrity: %w", err)
+	if operationErr := sqlite.VerifyIntegrity(ctx, db); operationErr != nil {
+		return fmt.Errorf("check database integrity: %w", operationErr)
 	}
 
-	if err := sqlite.Migrate(ctx, db); err != nil {
-		return fmt.Errorf("migrate database: %w", err)
+	if operationErr := sqlite.Migrate(ctx, db); operationErr != nil {
+		return fmt.Errorf("migrate database: %w", operationErr)
 	}
 	backupWorker, err := sqlite.StartBackupWorker(ctx, db, cfg.BackupDir)
 	if err != nil {
@@ -168,8 +170,8 @@ func run() error {
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := backupWorker.Shutdown(shutdownCtx); err != nil {
-			slog.ErrorContext(shutdownCtx, "Failed to stop SQLite backup worker", "reason", err)
+		if operationErr := backupWorker.Shutdown(shutdownCtx); operationErr != nil {
+			slog.ErrorContext(shutdownCtx, "Failed to stop SQLite backup worker", "reason", operationErr)
 		}
 	}()
 
@@ -184,11 +186,12 @@ func run() error {
 	}
 	loginService := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
 	profileService := app.NewProfileService(teamService, repository, loginService, app.NewEmailChangeRateLimiter())
+	avatarService := app.NewAvatarService(teamService, repository)
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := loginService.Shutdown(shutdownCtx); err != nil {
-			slog.ErrorContext(shutdownCtx, "Failed to drain participant login email queue", "reason", err)
+		if operationErr := loginService.Shutdown(shutdownCtx); operationErr != nil {
+			slog.ErrorContext(shutdownCtx, "Failed to drain participant login email queue", "reason", operationErr)
 		}
 	}()
 	events := sseadapter.NewHub()
@@ -196,11 +199,11 @@ func run() error {
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := events.Shutdown(shutdownCtx); err != nil {
-			slog.ErrorContext(shutdownCtx, "Failed to stop retrospective event streams", "reason", err)
+		if shadowErr202 := events.Shutdown(shutdownCtx); shadowErr202 != nil {
+			slog.ErrorContext(shutdownCtx, "Failed to stop retrospective event streams", "reason", shadowErr202)
 		}
 	}()
-	handler, err := webadapter.NewHandler(teamService, loginService, profileService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
+	handler, err := webadapter.NewHandler(teamService, loginService, profileService, avatarService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
 	if err != nil {
 		return fmt.Errorf("create HTTP handler: %w", err)
 	}

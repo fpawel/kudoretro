@@ -1,7 +1,7 @@
 {{define "board-column-live"}}
 {{$column := .Column}}
 {{$data := .Data}}
-{{$count := boardCount $data $column}}
+{{$count := boardCount $data.Board.Retro.Phase $data.Board.CardCounts $data.CardGroups $data.Board.KudosCount $column}}
 <div
   class="board-column-live"
   id="board-column-live-{{$column.ID}}"
