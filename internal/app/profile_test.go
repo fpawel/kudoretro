@@ -398,9 +398,7 @@ func TestProfileEmailChangeConfirmationAndLoginTokenInvalidation(t *testing.T) {
 	authenticated, err := logins.ConsumeLoginToken(ctx, newToken)
 	require.NoError(t, err)
 	assert.Equal(t, "new@example.com", authenticated.Email)
-	if _, ok := repository.requests[member.ID]; ok {
-		require.FailNow(t, "confirmed request remains stored")
-	}
+	assert.NotContains(t, repository.requests, member.ID, "confirmed request remains stored")
 }
 
 func TestProfileEmailChangeRejectsExpiredTakenAndArchivedRequests(t *testing.T) {

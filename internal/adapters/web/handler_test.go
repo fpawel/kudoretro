@@ -376,9 +376,8 @@ func TestEmailLoginRateLimitIsGeneric(t *testing.T) {
 		assert.Equal(t, http.StatusOK, response.Code, "login request %d", i+1)
 		if i == 0 {
 			firstBody = response.Body.String()
-		} else if response.Body.String() != firstBody {
-			require.FailNow(t, "rate-limited login response differs from normal response")
 		}
+		assert.Equal(t, firstBody, response.Body.String(), "rate-limited login response differs from normal response")
 	}
 	calls := mailer.waitCalls(t, 5)
 	assert.Len(t, calls, 5, "per-email rate limit should enqueue five messages")
