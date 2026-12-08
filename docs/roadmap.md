@@ -10,11 +10,7 @@ Stages 1–4: application foundation; teams, roster, and sign-in; blind collecti
 
 Participant profiles: participants can change their name and request an email change with a 24-hour confirmation link when SMTP is enabled. Administrators can edit roster names and email addresses.
 
-## Next PR
-
-Separate `refactor(errors)` PR: replace inline static errors with sentinels, add `.golangci.yml` with `err113`, `grouper` (one `var` block per file), and `errname`, and document the rule in `AGENTS.md`.
-
-## Stage 5: Grouping and voting
+## Next: Stage 5, Grouping and voting
 
 - Support the phases Collection, Grouping, Voting, Discussion, and Results. The facilitator or an administrator can skip Grouping and start Voting directly after revealing the board.
 - Let participants group cards by dragging one card onto another card in the same column. A group has an editable title, and cards can be removed from a group. Kudos do not take part in manual grouping.

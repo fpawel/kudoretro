@@ -382,7 +382,14 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var messages []profileNotice
-	if r.URL.Query().Get("message") == "email-changed" {
+	switch r.URL.Query().Get("message") {
+	case "name-saved":
+		messages = append(messages, profileNotice{Text: "Имя сохранено"})
+	case "email-change-requested":
+		messages = append(messages, profileNotice{Text: "Ссылка отправлена на новый адрес"})
+	case "email-change-cancelled":
+		messages = append(messages, profileNotice{Text: "Запрос смены email отменён"})
+	case "email-changed":
 		messages = append(messages, profileNotice{Text: "Email изменён"})
 	}
 	h.renderProfile(w, r, sess, member, "", false, "", false, messages, http.StatusOK)
@@ -413,12 +420,7 @@ func (h *Handler) updateProfileName(w http.ResponseWriter, r *http.Request) {
 		h.renderProfile(w, r, sess, member, draft, true, "", false, []profileNotice{{Text: message, IsError: true}}, status)
 		return
 	}
-	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
-	if err != nil {
-		h.internalError(w, r, "Failed to reload profile after name update", err)
-		return
-	}
-	h.renderProfile(w, r, sess, member, "", false, "", false, []profileNotice{{Text: "Имя сохранено"}}, http.StatusOK)
+	http.Redirect(w, r, "/profile?message=name-saved", http.StatusSeeOther)
 }
 
 func profileNameError(err error) (int, string) {
@@ -458,7 +460,7 @@ func (h *Handler) requestProfileEmailChange(w http.ResponseWriter, r *http.Reque
 		h.renderProfile(w, r, sess, member, "", false, draft, true, []profileNotice{{Text: message, IsError: true}}, status)
 		return
 	}
-	h.renderProfile(w, r, sess, member, "", false, "", false, []profileNotice{{Text: "Ссылка отправлена на новый адрес"}}, http.StatusOK)
+	http.Redirect(w, r, "/profile?message=email-change-requested", http.StatusSeeOther)
 }
 
 func profileEmailError(err error) (int, string) {
@@ -479,7 +481,7 @@ func profileEmailError(err error) (int, string) {
 }
 
 func (h *Handler) cancelProfileEmailChange(w http.ResponseWriter, r *http.Request) {
-	sess, member, ok := h.authorizeProfilePost(w, r)
+	sess, _, ok := h.authorizeProfilePost(w, r)
 	if !ok {
 		return
 	}
@@ -491,7 +493,7 @@ func (h *Handler) cancelProfileEmailChange(w http.ResponseWriter, r *http.Reques
 		h.internalError(w, r, "Failed to cancel profile email change", err)
 		return
 	}
-	h.renderProfile(w, r, sess, member, "", false, "", false, []profileNotice{{Text: "Запрос смены email отменён"}}, http.StatusOK)
+	http.Redirect(w, r, "/profile?message=email-change-cancelled", http.StatusSeeOther)
 }
 
 func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, sess session, member app.Member, nameDraft string, hasNameDraft bool, emailDraft string, hasEmailDraft bool, messages []profileNotice, status int) {

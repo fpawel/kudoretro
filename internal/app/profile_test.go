@@ -37,6 +37,16 @@ type profileTestMailer struct {
 	calls chan profileTestMail
 }
 
+type unavailableProfileEmailQueue struct{}
+
+func (unavailableProfileEmailQueue) EmailEnabled() bool { return true }
+func (unavailableProfileEmailQueue) EnqueueEmailChangeConfirmation(context.Context, domain.ID, string, string) error {
+	return errLoginEmailQueueUnavailable
+}
+func (unavailableProfileEmailQueue) EnqueueEmailChangedNotification(context.Context, domain.ID, string, string) error {
+	return errLoginEmailQueueUnavailable
+}
+
 func (*profileTestMailer) Enabled() bool { return true }
 func (m *profileTestMailer) SendLoginLink(_ context.Context, recipient, link, _ string) error {
 	m.calls <- profileTestMail{kind: "login", recipient: recipient, link: link}
@@ -285,12 +295,15 @@ func TestProfileEmailChangeRequestValidationAndReplacement(t *testing.T) {
 	if err := profiles.RequestEmailChange(ctx, member.TeamID, other.ID, "anna@example.com", "https://retro.example.com"); !errors.Is(err, ErrDuplicateEmail) {
 		t.Fatalf("occupied email error = %v, want ErrDuplicateEmail", err)
 	}
-	_, _, invalidProfile, _, invalidMember := newProfileTestServices(t)
+	_, _, invalidProfile, invalidMailer, invalidMember := newProfileTestServices(t)
 	if err := invalidProfile.RequestEmailChange(ctx, invalidMember.TeamID, invalidMember.ID, "bad-address", "https://retro.example.com"); !errors.Is(err, ErrInvalidEmail) {
 		t.Fatalf("invalid email error = %v, want ErrInvalidEmail", err)
 	}
-	if err := invalidProfile.RequestEmailChange(ctx, invalidMember.TeamID, invalidMember.ID, invalidMember.Email, "https://retro.example.com"); !errors.Is(err, ErrRateLimited) {
-		t.Fatalf("rapid repeat error = %v, want ErrRateLimited", err)
+	if err := invalidProfile.RequestEmailChange(ctx, invalidMember.TeamID, invalidMember.ID, "valid@example.com", "https://retro.example.com"); err != nil {
+		t.Fatalf("valid request immediately after invalid address: %v", err)
+	}
+	if sent := <-invalidMailer.calls; sent.recipient != "valid@example.com" {
+		t.Fatalf("email after invalid request was queued for %q", sent.recipient)
 	}
 	unchangedRepo, _, unchangedProfile, _, unchangedMember := newProfileTestServices(t)
 	if err := unchangedProfile.RequestEmailChange(ctx, unchangedMember.TeamID, unchangedMember.ID, unchangedMember.Email, "https://retro.example.com"); !errors.Is(err, ErrEmailUnchanged) {
@@ -324,6 +337,28 @@ func TestProfileEmailChangeRequestValidationAndReplacement(t *testing.T) {
 	}
 	if len(repository.requests) != 1 {
 		t.Fatalf("pending requests = %d, want one", len(repository.requests))
+	}
+}
+
+func TestProfileEmailChangeSucceedsWhenNotificationQueueIsUnavailable(t *testing.T) {
+	repository, _, profiles, mailer, member := newProfileTestServices(t)
+	ctx := context.Background()
+	if err := profiles.RequestEmailChange(ctx, member.TeamID, member.ID, "new@example.com", "https://retro.example.com"); err != nil {
+		t.Fatalf("request email change: %v", err)
+	}
+	confirmation := <-mailer.calls
+	token := strings.TrimPrefix(confirmation.link, "https://retro.example.com/profile/email/confirm/")
+	profiles.emails = unavailableProfileEmailQueue{}
+	result, err := profiles.ConfirmEmailChange(ctx, token)
+	if err != nil {
+		t.Fatalf("confirm email change with unavailable notification queue: %v", err)
+	}
+	if result.Member.Email != "new@example.com" {
+		t.Fatalf("confirmed member email = %q, want new@example.com", result.Member.Email)
+	}
+	updated, err := repository.FindActiveMember(ctx, member.TeamID, member.ID)
+	if err != nil || updated.Email != "new@example.com" {
+		t.Fatalf("stored member email = %q, err=%v", updated.Email, err)
 	}
 }
 

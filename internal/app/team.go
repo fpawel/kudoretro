@@ -317,7 +317,7 @@ func (s *LoginService) EnqueueEmailChangeConfirmation(ctx context.Context, membe
 }
 
 func (s *LoginService) EnqueueEmailChangedNotification(ctx context.Context, memberID domain.ID, oldEmail, newEmail string) error {
-	return s.enqueue(ctx, loginRequest{kind: emailJobChangedNotification, memberID: memberID, email: oldEmail, newEmail: newEmail})
+	return s.enqueueRequired(ctx, loginRequest{kind: emailJobChangedNotification, memberID: memberID, email: oldEmail, newEmail: newEmail})
 }
 
 func (s *LoginService) runWorker() {
@@ -399,6 +399,21 @@ func (s *LoginService) enqueue(ctx context.Context, request loginRequest) error 
 		slog.WarnContext(ctx, "Login email queue is full")
 	}
 	return nil
+}
+
+func (s *LoginService) enqueueRequired(ctx context.Context, request loginRequest) error {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if s.stopped {
+		return errLoginEmailQueueUnavailable
+	}
+	select {
+	case s.queue <- request:
+		return nil
+	default:
+		slog.WarnContext(ctx, "Login email queue is full")
+		return errLoginEmailQueueUnavailable
+	}
 }
 
 func (s *LoginService) Shutdown(ctx context.Context) error {

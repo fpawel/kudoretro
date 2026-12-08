@@ -216,8 +216,12 @@ func TestProfileNameUpdateValidatesAndKeepsDraftOnError(t *testing.T) {
 	update := func(name string) *httptest.ResponseRecorder {
 		return serve(t, h.handler, http.MethodPost, "/profile/name", url.Values{"csrf": {csrf}, "display_name": {name}}.Encode(), []*http.Cookie{participant})
 	}
-	if response := update("  Алиса Смирнова  "); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Имя сохранено") {
-		t.Fatalf("valid profile name update = %d: %s", response.Code, response.Body.String())
+	if response := update("  Алиса Смирнова  "); response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/profile?message=name-saved" {
+		t.Fatalf("valid profile name update = %d, redirect %q", response.Code, response.Header().Get("Location"))
+	}
+	nameNotice := serve(t, h.handler, http.MethodGet, "/profile?message=name-saved", "", []*http.Cookie{participant})
+	if !strings.Contains(nameNotice.Body.String(), "Имя сохранено") || !strings.Contains(nameNotice.Body.String(), `value="Алиса Смирнова"`) {
+		t.Fatalf("profile after name redirect = %d: %s", nameNotice.Code, nameNotice.Body.String())
 	}
 	if response := update(" bOB example "); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "Такое имя уже есть в команде") || !strings.Contains(response.Body.String(), `value=" bOB example "`) {
 		t.Fatalf("duplicate profile name response = %d: %s", response.Code, response.Body.String())
@@ -261,8 +265,12 @@ func TestProfileEmailChangeRequiresCSRFAndConfirmationPOST(t *testing.T) {
 	}
 	form := url.Values{"csrf": {csrf}, "email": {" NEW@EXAMPLE.COM "}}
 	response := serve(t, h.handler, http.MethodPost, "/profile/email", form.Encode(), []*http.Cookie{participant})
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Ждёт подтверждения: new@example.com") {
-		t.Fatalf("request profile email change = %d: %s", response.Code, response.Body.String())
+	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/profile?message=email-change-requested" {
+		t.Fatalf("request profile email change = %d, redirect %q", response.Code, response.Header().Get("Location"))
+	}
+	profileAfterRequest := serve(t, h.handler, http.MethodGet, response.Header().Get("Location"), "", []*http.Cookie{participant})
+	if !strings.Contains(profileAfterRequest.Body.String(), "Ссылка отправлена на новый адрес") || !strings.Contains(profileAfterRequest.Body.String(), "Ждёт подтверждения: new@example.com") {
+		t.Fatalf("profile after email request redirect = %d: %s", profileAfterRequest.Code, profileAfterRequest.Body.String())
 	}
 	calls := mailer.waitCalls(t, 1)
 	confirmation := calls[0]
@@ -336,6 +344,28 @@ func TestProfileEmailChangeRequiresCSRFAndConfirmationPOST(t *testing.T) {
 		t.Fatalf("another participant can see a profile email: %s", page.Body.String())
 	}
 	_ = admin
+}
+
+func TestProfileEmailChangeRequestAndCancelUsePostRedirectGet(t *testing.T) {
+	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 4)}
+	h := newHarness(t, mailer)
+	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	requested := serve(t, h.handler, http.MethodPost, "/profile/email", url.Values{
+		"csrf": {csrf}, "email": {"next@example.com"},
+	}.Encode(), []*http.Cookie{participant})
+	if requested.Code != http.StatusSeeOther || requested.Header().Get("Location") != "/profile?message=email-change-requested" {
+		t.Fatalf("email request response = %d, redirect %q", requested.Code, requested.Header().Get("Location"))
+	}
+	mailer.waitCalls(t, 1)
+	form := url.Values{"csrf": {csrf}}
+	cancelled := serve(t, h.handler, http.MethodPost, "/profile/email/cancel", form.Encode(), []*http.Cookie{participant})
+	if cancelled.Code != http.StatusSeeOther || cancelled.Header().Get("Location") != "/profile?message=email-change-cancelled" {
+		t.Fatalf("email cancellation response = %d, redirect %q", cancelled.Code, cancelled.Header().Get("Location"))
+	}
+	page := serve(t, h.handler, http.MethodGet, cancelled.Header().Get("Location"), "", []*http.Cookie{participant})
+	if !strings.Contains(page.Body.String(), "Запрос смены email отменён") || strings.Contains(page.Body.String(), "Ждёт подтверждения:") {
+		t.Fatalf("profile after cancellation redirect = %d: %s", page.Code, page.Body.String())
+	}
 }
 
 func mustParticipantCookie(t *testing.T, h harness, memberID domain.ID) *http.Cookie {

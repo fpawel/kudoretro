@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -37,14 +38,20 @@ type ProfileRepository interface {
 	CancelEmailChange(context.Context, domain.ID, domain.ID) error
 }
 
+type ProfileEmailQueue interface {
+	EmailEnabled() bool
+	EnqueueEmailChangeConfirmation(context.Context, domain.ID, string, string) error
+	EnqueueEmailChangedNotification(context.Context, domain.ID, string, string) error
+}
+
 type ProfileService struct {
 	teams      *TeamService
 	repository ProfileRepository
-	emails     *LoginService
+	emails     ProfileEmailQueue
 	limiter    *EmailChangeRateLimiter
 }
 
-func NewProfileService(teams *TeamService, repository ProfileRepository, emails *LoginService, limiter *EmailChangeRateLimiter) *ProfileService {
+func NewProfileService(teams *TeamService, repository ProfileRepository, emails ProfileEmailQueue, limiter *EmailChangeRateLimiter) *ProfileService {
 	return &ProfileService{teams: teams, repository: repository, emails: emails, limiter: limiter}
 }
 
@@ -58,9 +65,6 @@ func (s *ProfileService) RequestEmailChange(ctx context.Context, teamID, memberI
 		return err
 	}
 	now := time.Now().UTC()
-	if !s.limiter.Allow(memberID, now) {
-		return ErrRateLimited
-	}
 	newEmail = NormalizeEmail(newEmail)
 	if !ValidEmail(newEmail) {
 		return ErrInvalidEmail
@@ -75,6 +79,9 @@ func (s *ProfileService) RequestEmailChange(ctx context.Context, teamID, memberI
 	}
 	if strings.TrimSpace(baseURL) == "" {
 		return ErrBaseURLRequired
+	}
+	if !s.limiter.Allow(memberID, now) {
+		return ErrRateLimited
 	}
 	token := randomToken()
 	request := EmailChangeRequest{
@@ -112,7 +119,7 @@ func (s *ProfileService) ConfirmEmailChange(ctx context.Context, token string) (
 		return EmailChangeResult{}, err
 	}
 	if err := s.emails.EnqueueEmailChangedNotification(ctx, result.Member.ID, result.OldEmail, result.NewEmail); err != nil {
-		return EmailChangeResult{}, fmt.Errorf("queue email change notification: %w", err)
+		slog.ErrorContext(ctx, "Failed to queue email change notification", "member_id", result.Member.ID, "reason", err)
 	}
 	return result, nil
 }

@@ -21,6 +21,7 @@ var (
 	ErrInvalidEmail               = errors.New("valid email is required")
 	ErrEmailUnchanged             = errors.New("new email matches current email")
 
-	errInvalidTeamName       = errors.New("team name must contain between 1 and 100 characters")
-	errEmailDeliveryDisabled = errors.New("email delivery is disabled")
+	errInvalidTeamName            = errors.New("team name must contain between 1 and 100 characters")
+	errEmailDeliveryDisabled      = errors.New("email delivery is disabled")
+	errLoginEmailQueueUnavailable = errors.New("login email queue is unavailable")
 )
