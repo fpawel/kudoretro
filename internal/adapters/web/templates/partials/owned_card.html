@@ -22,7 +22,7 @@
       {{if $draft.Error}}
         <small class="owned-entry-error" role="alert">{{$draft.Error}}</small>
       {{end}}
-      <div class="compact-actions owned-form-actions">
+      <div class="compact-actions">
         <button class="secondary outline" type="submit">Сохранить</button>
         <a
           class="secondary outline"
@@ -34,7 +34,7 @@
   {{else}}
     <div class="owned-item-row">
       <p class="owned-item-text">{{$card.Body}}</p>
-      <div class="owned-item-actions compact-actions">
+      <div class="owned-item-actions">
         <a
           class="owned-icon-button"
           href="/retrospectives/{{$data.Board.Retro.ID}}?edit={{$card.ID}}#tab-{{$card.ColumnID}}"

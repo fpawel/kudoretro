@@ -49,7 +49,7 @@
       {{if $draft.MessageError}}
         <small class="owned-entry-error" role="alert">{{$draft.MessageError}}</small>
       {{end}}
-      <div class="compact-actions owned-form-actions">
+      <div class="compact-actions">
         <button class="secondary outline" type="submit">Сохранить</button>
         <a
           class="secondary outline"
@@ -61,7 +61,7 @@
   {{else}}
     <div class="owned-kudos-heading">
       <small class="owned-kudos-recipient">→ {{$kudos.RecipientName}}</small>
-      <div class="owned-item-actions compact-actions">
+      <div class="owned-item-actions">
         <a
           class="owned-icon-button"
           href="/retrospectives/{{$data.Board.Retro.ID}}?edit={{$kudos.ID}}#tab-kudos"

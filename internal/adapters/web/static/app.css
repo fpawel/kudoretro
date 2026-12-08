@@ -116,14 +116,6 @@ input[readonly] {
   min-width: 42rem;
 }
 
-.roster-actions {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 0.5rem;
-  align-items: center;
-}
-
-.roster-actions form,
 .board-actions form {
   margin: 0;
 }
@@ -471,22 +463,16 @@ input[readonly] {
   font-size: 0.95rem;
 }
 
-.owned-item-actions,
-.owned-form-actions,
-.compact-actions {
+.owned-item-actions {
   display: flex;
   flex: 0 0 auto;
-  align-items: center;
+  align-items: flex-start;
   justify-content: flex-end;
   gap: 0.4rem;
 }
 
-.owned-item-actions {
-  align-items: flex-start;
-}
-
-.owned-item-actions form,
-.owned-entry-edit > .compact-actions form {
+.owned-item-actions form {
+  display: flex;
   margin: 0;
 }
 
@@ -551,18 +537,6 @@ input[readonly] {
   width: 1rem;
   height: 1rem;
   fill: currentColor;
-}
-
-.owned-form-actions button,
-.owned-form-actions a,
-.compact-actions button,
-.compact-actions a[role="button"] {
-  width: auto;
-  margin: 0;
-  padding: 0.45rem 0.75rem;
-  font-size: 0.875rem;
-  line-height: 1.2;
-  text-decoration: none;
 }
 
 .owned-empty {
@@ -1301,15 +1275,6 @@ button.nav-logout-link:hover {
 	line-height: 1.25;
 	text-align: center;
 	text-decoration: none;
-}
-
-.roster-actions {
-  align-items: center;
-}
-
-.roster-actions form {
-  display: flex;
-  margin: 0;
 }
 
 .field-error {
