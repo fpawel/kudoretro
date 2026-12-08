@@ -9,7 +9,7 @@
     {{range .Board.Columns}}
       {{$column := .}}
       <article class="collection-summary-metric">
-        <strong class="collection-summary-value">{{boardCount $data $column}}</strong>
+        <strong class="collection-summary-value">{{boardCount $data.Board.Retro.Phase $data.Board.CardCounts $data.CardGroups $data.Board.KudosCount $column}}</strong>
         <span>{{$column.Title}}</span>
       </article>
     {{end}}

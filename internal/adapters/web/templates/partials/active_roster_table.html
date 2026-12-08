@@ -11,7 +11,12 @@
     <tbody>
       {{range .ActiveMembers}}
         <tr>
-          <th scope="row">{{.DisplayName}}</th>
+          <th scope="row">
+            <span class="roster-member-name">
+              {{template "member-avatar" (avatar . "sm" "")}}
+              <span>{{.DisplayName}}</span>
+            </span>
+          </th>
           <td>{{.Email}}</td>
           <td>
             <div class="compact-actions">

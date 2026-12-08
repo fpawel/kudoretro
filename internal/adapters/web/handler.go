@@ -41,10 +41,11 @@ const participantSessionLifetime = 90 * 24 * time.Hour
 const loginFormLifetime = 10 * time.Minute
 
 type Handler struct {
-	teams        *app.TeamService
+	teams        app.TeamService
 	logins       *app.LoginService
-	profiles     *app.ProfileService
-	retros       *app.RetroService
+	profiles     app.ProfileService
+	avatars      app.AvatarService
+	retros       app.RetroService
 	events       *sseadapter.Hub
 	page         *template.Template
 	cookieKey    []byte
@@ -111,6 +112,7 @@ type profilePageData struct {
 	Messages      []profileNotice
 	NameError     string
 	EmailError    string
+	AvatarError   string
 }
 
 type emailConfirmPageData struct {
@@ -138,19 +140,36 @@ type pageMessage struct {
 }
 
 type pageView struct {
-	Language  string
-	Title     string
-	TeamName  string
-	Role      string
-	CSRF      string
-	CSRFMeta  string
-	WithHTMX  bool
-	Messages  []pageMessage
-	UserName  string
-	ActiveNav string
-	Auth      bool
-	IssuedURL string
-	Data      any
+	Language   string
+	Title      string
+	TeamName   string
+	Role       string
+	CSRF       string
+	CSRFMeta   string
+	WithHTMX   bool
+	Messages   []pageMessage
+	UserName   string
+	UserAvatar app.Member
+	ActiveNav  string
+	Auth       bool
+	IssuedURL  string
+	Data       any
+}
+
+type avatarView struct {
+	URL      string
+	Initials string
+	Color    string
+	Size     string
+	Alt      string
+}
+
+func avatarTemplateData(member *app.Member, size, alt string) avatarView {
+	view := avatarView{Initials: memberInitials(member.DisplayName), Color: avatarColor(member.ID, member.AvatarColor), Size: size, Alt: alt}
+	if member.AvatarUpdatedAt != nil {
+		view.URL = "/avatars/" + string(member.ID) + ".jpg?v=" + strconv.FormatInt(member.AvatarUpdatedAt.Unix(), 10)
+	}
+	return view
 }
 
 type pageHeadingData struct {
@@ -177,7 +196,7 @@ type phasePresentation struct {
 	Class string
 }
 
-func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.ProfileService, retros *app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
+func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.ProfileService, avatars app.AvatarService, retros app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	page, err := template.New("pages").Funcs(template.FuncMap{
 		"phase":     presentPhase,
 		"phaseStep": phaseStepClass,
@@ -224,9 +243,7 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.
 			}
 			return boardColumnTemplateData{Data: data, Column: column}
 		},
-		"tabKey": func(column domain.RetroColumn) string {
-			return boardTabKey(column)
-		},
+		"tabKey": boardTabKey,
 		"isSelectedBoardColumn": func(data boardPageData, column domain.RetroColumn) bool {
 			return data.SelectedTab == boardTabKey(column)
 		},
@@ -234,7 +251,7 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.
 		"boardTotalCount": func(data boardPageData) int {
 			total := 0
 			for _, column := range data.Board.Columns {
-				total += boardColumnCount(data, column)
+				total += boardColumnCount(data.Board.Retro.Phase, data.Board.CardCounts, data.CardGroups, data.Board.KudosCount, column)
 			}
 			return total
 		},
@@ -244,11 +261,23 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.
 		"ownedKudos": func(data boardPageData, kudos domain.Kudos) ownedKudosTemplateData {
 			return ownedKudosTemplateData{Data: data, Kudos: kudos}
 		},
+		"recipientTileData": func(data boardPageData, selected domain.ID, fieldID, fieldError string, allowSelectedNoted bool) recipientTileData {
+			return recipientTileData{Data: data, Selected: selected, FieldID: fieldID, Error: fieldError, AllowSelectedNoted: allowSelectedNoted}
+		},
+		"editRecipient": func(draft kudosEditDraft, current domain.ID) domain.ID {
+			if draft.Present {
+				return draft.RecipientID
+			}
+			return current
+		},
 		"count":       cardCountLabel,
 		"date":        formatDate,
 		"kudosCount":  kudosCountLabel,
 		"initials":    memberInitials,
 		"avatarColor": avatarColor,
+		"avatar": func(member app.Member, size, alt string) avatarView {
+			return avatarTemplateData(&member, size, alt)
+		},
 		"cardsInColumn": func(cards []domain.Card, columnID domain.ID) []domain.Card {
 			var result []domain.Card
 			for _, card := range cards {
@@ -268,16 +297,16 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.
 		},
 	}).ParseFS(templateFiles, "templates/*.html", "templates/partials/*.html")
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 	}
 	handler := &Handler{
-		teams: teams, logins: logins, profiles: profiles, retros: retros, events: events, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
+		teams: teams, logins: logins, profiles: profiles, avatars: avatars, retros: retros, events: events, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
 		secureCookie: strings.HasPrefix(strings.ToLower(baseURL), "https://"),
 	}
 	mux := http.NewServeMux()
 	staticFiles, err := fs.Sub(templateFiles, "static")
 	if err != nil {
-		return nil, err
+		return nil, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFiles))))
 	mux.HandleFunc("GET /{$}", handler.landing)
@@ -286,6 +315,10 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.
 	mux.HandleFunc("POST /logout", handler.logout)
 	mux.HandleFunc("GET /profile", handler.profilePage)
 	mux.HandleFunc("POST /profile", handler.updateProfile)
+	mux.HandleFunc("POST /profile/avatar", handler.uploadAvatar)
+	mux.HandleFunc("POST /profile/avatar/delete", handler.deleteOwnAvatar)
+	mux.HandleFunc("POST /admin/members/{id}/avatar/delete", handler.deleteMemberAvatar)
+	mux.HandleFunc("GET /avatars/{file}", handler.avatarImage)
 	mux.HandleFunc("POST /profile/email/cancel", handler.cancelProfileEmailChange)
 	mux.HandleFunc("GET /profile/email/confirm/{token}", handler.confirmProfileEmailPage)
 	mux.HandleFunc("POST /profile/email/confirm/{token}", handler.confirmProfileEmail)
@@ -330,7 +363,7 @@ func (h *Handler) landing(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) adminLoginPage(w http.ResponseWriter, r *http.Request) {
 	csrf := randomCSRF()
 	sess := session{Role: "login", CSRF: csrf, Expires: time.Now().Add(loginFormLifetime).Unix()}
-	h.setSessionCookie(w, r, sess)
+	h.setSessionCookie(w, r, &sess)
 	h.render(r.Context(), w, "admin_login.html", map[string]string{"CSRF": csrf})
 }
 
@@ -354,7 +387,7 @@ func (h *Handler) adminLogin(w http.ResponseWriter, r *http.Request) {
 		h.renderStatus(r.Context(), w, "admin_login.html", map[string]string{"Error": "Неверная команда или пароль", "CSRF": loginSession.CSRF}, http.StatusUnauthorized)
 		return
 	}
-	h.setSessionCookie(w, r, session{Role: "admin", TeamID: team.ID, TeamName: team.Name, CSRF: loginSession.CSRF, PasswordFingerprint: app.AdminPasswordFingerprint(team.AdminPasswordHash), Expires: time.Now().Add(adminSessionLifetime).Unix()})
+	h.setSessionCookie(w, r, &session{Role: "admin", TeamID: team.ID, TeamName: team.Name, CSRF: loginSession.CSRF, PasswordFingerprint: app.AdminPasswordFingerprint(team.AdminPasswordHash), Expires: time.Now().Add(adminSessionLifetime).Unix()})
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
 
@@ -395,7 +428,10 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 	case "email-changed":
 		messages = append(messages, profileNotice{Text: "Email изменён"})
 	}
-	h.renderProfile(w, r, sess, member, "", false, "", false, messages, http.StatusOK)
+	if text := avatarMessage(r); text != "" {
+		messages = append(messages, profileNotice{Text: text})
+	}
+	h.renderProfile(w, r, &sess, &member, "", false, "", false, messages, http.StatusOK)
 }
 
 func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
@@ -410,19 +446,19 @@ func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &validation) {
 			if validation.DisplayName != nil {
 				if status, _ := profileNameError(validation.DisplayName); status == http.StatusInternalServerError {
-					h.internalError(w, r, "Failed to validate profile name", validation.DisplayName)
+					internalError(w, r, "Failed to validate profile name", validation.DisplayName)
 					return
 				}
 			}
 			if validation.Email != nil {
 				if status, _ := profileEmailError(validation.Email); status == http.StatusInternalServerError {
-					h.internalError(w, r, "Failed to validate profile email", validation.Email)
+					internalError(w, r, "Failed to validate profile email", validation.Email)
 					return
 				}
 			}
-			data, dataErr := h.profileDraftData(r, sess, member, nameDraft, emailDraft)
+			data, dataErr := h.profileDraftData(r, &sess, &member, nameDraft, emailDraft)
 			if dataErr != nil {
-				h.internalError(w, r, "Failed to load profile after validation", dataErr)
+				internalError(w, r, "Failed to load profile after validation", dataErr)
 				return
 			}
 			data.NameError = profileFieldMessage(validation.DisplayName, profileNameError)
@@ -438,9 +474,9 @@ func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if errors.Is(err, app.ErrRateLimited) {
-			data, dataErr := h.profileDraftData(r, sess, member, nameDraft, emailDraft)
+			data, dataErr := h.profileDraftData(r, &sess, &member, nameDraft, emailDraft)
 			if dataErr != nil {
-				h.internalError(w, r, "Failed to load profile after rate limit", dataErr)
+				internalError(w, r, "Failed to load profile after rate limit", dataErr)
 				return
 			}
 			data.EmailError = "Слишком много попыток, попробуйте позже"
@@ -451,7 +487,7 @@ func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		h.internalError(w, r, "Failed to update profile", err)
+		internalError(w, r, "Failed to update profile", err)
 		return
 	}
 	switch {
@@ -472,7 +508,7 @@ func profileFieldMessage(err error, mapper func(error) (int, string)) string {
 	return message
 }
 
-func profileNameError(err error) (int, string) {
+func profileNameError(err error) (status int, message string) {
 	switch {
 	case errors.Is(err, app.ErrInvalidDisplayName):
 		return http.StatusBadRequest, "Имя должно содержать от 1 до 100 символов"
@@ -485,7 +521,7 @@ func profileNameError(err error) (int, string) {
 	}
 }
 
-func profileEmailError(err error) (int, string) {
+func profileEmailError(err error) (status int, message string) {
 	switch {
 	case errors.Is(err, app.ErrInvalidEmail):
 		return http.StatusBadRequest, "Укажите корректный email"
@@ -512,22 +548,27 @@ func (h *Handler) cancelProfileEmailChange(w http.ResponseWriter, r *http.Reques
 			http.NotFound(w, r)
 			return
 		}
-		h.internalError(w, r, "Failed to cancel profile email change", err)
+		internalError(w, r, "Failed to cancel profile email change", err)
 		return
 	}
 	http.Redirect(w, r, "/profile?message=email-change-cancelled", http.StatusSeeOther)
 }
 
-func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, sess session, member app.Member, nameDraft string, hasNameDraft bool, emailDraft string, hasEmailDraft bool, messages []profileNotice, status int) {
+func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, sess *session, member *app.Member, nameDraft string, hasNameDraft bool, emailDraft string, hasEmailDraft bool, messages []profileNotice, status int) {
 	data := profilePageData{
-		TeamName: sess.TeamName, Member: member, NameDraft: nameDraft, HasNameDraft: hasNameDraft,
+		TeamName: sess.TeamName, Member: *member, NameDraft: nameDraft, HasNameDraft: hasNameDraft,
 		EmailDraft: emailDraft, HasEmailDraft: hasEmailDraft,
 		CSRF: sess.CSRF, EmailEnabled: h.profiles.EmailChangeEnabled(), Messages: messages,
+	}
+	for _, message := range messages {
+		if message.IsError {
+			data.AvatarError = message.Text
+		}
 	}
 	if data.EmailEnabled {
 		pending, err := h.profiles.PendingEmailChange(r.Context(), sess.TeamID, sess.MemberID)
 		if err != nil && !errors.Is(err, app.ErrNotFound) {
-			h.internalError(w, r, "Failed to load pending profile email change", err)
+			internalError(w, r, "Failed to load pending profile email change", err)
 			return
 		}
 		data.PendingEmail = pending.NewEmail
@@ -535,20 +576,20 @@ func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, sess ses
 	h.renderStatus(r.Context(), w, "profile.html", data, status)
 }
 
-func (h *Handler) profileDraftData(r *http.Request, sess session, member app.Member, nameDraft, emailDraft string) (profilePageData, error) {
+func (h *Handler) profileDraftData(r *http.Request, sess *session, member *app.Member, nameDraft, emailDraft string) (profilePageData, error) {
 	emailEnabled := h.profiles.EmailChangeEnabled()
 	if !emailEnabled {
 		emailDraft = member.Email
 	}
 	data := profilePageData{
-		TeamName: sess.TeamName, Member: member, NameDraft: nameDraft, HasNameDraft: true,
+		TeamName: sess.TeamName, Member: *member, NameDraft: nameDraft, HasNameDraft: true,
 		EmailDraft: emailDraft, HasEmailDraft: true, CSRF: sess.CSRF,
 		EmailEnabled: emailEnabled,
 	}
 	if data.EmailEnabled {
 		pending, err := h.profiles.PendingEmailChange(r.Context(), sess.TeamID, sess.MemberID)
 		if err != nil && !errors.Is(err, app.ErrNotFound) {
-			return profilePageData{}, err
+			return profilePageData{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 		}
 		data.PendingEmail = pending.NewEmail
 	}
@@ -609,7 +650,7 @@ func (h *Handler) confirmProfileEmailPage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err != nil {
-		h.profileConfirmationError(w, r, err)
+		profileConfirmationError(w, r, err)
 		return
 	}
 	csrf := randomCSRF()
@@ -642,7 +683,7 @@ func (h *Handler) confirmProfileEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.profileConfirmationError(w, r, err)
+		profileConfirmationError(w, r, err)
 		return
 	}
 	if h.activeParticipantSession(r) {
@@ -665,13 +706,13 @@ func (h *Handler) activeParticipantSession(r *http.Request) bool {
 	return err == nil
 }
 
-func (h *Handler) profileConfirmationError(w http.ResponseWriter, r *http.Request, err error) {
+func profileConfirmationError(w http.ResponseWriter, r *http.Request, err error) {
 	slog.ErrorContext(r.Context(), "Failed to confirm profile email", "path", "/profile/email/confirm/{token}", "reason", err)
 	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }
 
-func (h *Handler) setEmailConfirmCSRFCookie(w http.ResponseWriter, r *http.Request, csrf string) {
-	http.SetCookie(w, &http.Cookie{
+func (h *Handler) setEmailConfirmCSRFCookie(w http.ResponseWriter, _ *http.Request, csrf string) {
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure зависит от TLS; HttpOnly и SameSite установлены явно.
 		Name: emailConfirmCSRFCookieName, Value: csrf, Path: "/profile/email/confirm",
 		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteStrictMode,
 		MaxAge: int(loginFormLifetime.Seconds()),
@@ -679,7 +720,7 @@ func (h *Handler) setEmailConfirmCSRFCookie(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) clearEmailConfirmCSRFCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{Name: emailConfirmCSRFCookieName, Value: "", Path: "/profile/email/confirm", MaxAge: -1, HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: emailConfirmCSRFCookieName, Value: "", Path: "/profile/email/confirm", MaxAge: -1, HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteStrictMode}) //nolint:gosec // Secure зависит от TLS; HttpOnly и SameSite установлены явно.
 }
 
 func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
@@ -687,7 +728,7 @@ func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.renderAdmin(w, r, sess, adminPageData{})
+	h.renderAdmin(w, r, &sess, &adminPageData{})
 }
 
 func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -695,7 +736,7 @@ func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.renderAdmin(w, r, sess, adminPageData{NewMember: true})
+	h.renderAdmin(w, r, &sess, &adminPageData{NewMember: true})
 }
 
 func (h *Handler) editMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -703,9 +744,13 @@ func (h *Handler) editMemberPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	member, ok := h.rosterMember(w, r, sess, false)
+	member, ok := h.rosterMember(w, r, &sess, false)
 	if ok {
-		h.render(r.Context(), w, "member_form.html", memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: member.DisplayName, Email: member.Email, CSRF: sess.CSRF})
+		data := memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: member.DisplayName, Email: member.Email, CSRF: sess.CSRF}
+		if r.URL.Query().Get("message") == "avatar-deleted" {
+			data.Messages = append(data.Messages, "Фото удалено")
+		}
+		h.render(r.Context(), w, "member_form.html", data)
 	}
 }
 
@@ -714,7 +759,7 @@ func (h *Handler) restoreMemberPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	member, ok := h.rosterMember(w, r, sess, true)
+	member, ok := h.rosterMember(w, r, &sess, true)
 	if ok {
 		h.render(r.Context(), w, "member_form.html", memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: member.DisplayName, CSRF: sess.CSRF, Restore: true})
 	}
@@ -725,7 +770,7 @@ func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.saveMemberDetails(w, r, sess, false)
+	h.saveMemberDetails(w, r, &sess, false)
 }
 
 func (h *Handler) restoreMember(w http.ResponseWriter, r *http.Request) {
@@ -733,13 +778,13 @@ func (h *Handler) restoreMember(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.saveMemberDetails(w, r, sess, true)
+	h.saveMemberDetails(w, r, &sess, true)
 }
 
-func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess session, archived bool) (app.Member, bool) {
+func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *session, archived bool) (app.Member, bool) {
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
-		h.internalError(w, r, "Failed to load team member", err)
+		internalError(w, r, "Failed to load team member", err)
 		return app.Member{}, false
 	}
 	memberID := domain.ID(r.PathValue("id"))
@@ -752,7 +797,7 @@ func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess sess
 	return app.Member{}, false
 }
 
-func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess session, restore bool) {
+func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess *session, restore bool) {
 	member, ok := h.rosterMember(w, r, sess, restore)
 	if !ok {
 		return
@@ -784,7 +829,7 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 		case errors.Is(err, app.ErrNotFound):
 			http.NotFound(w, r)
 		default:
-			h.internalError(w, r, "Failed to save team member", err)
+			internalError(w, r, "Failed to save team member", err)
 		}
 		return
 	}
@@ -813,11 +858,12 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if _, err := h.teams.AddMember(r.Context(), sess.TeamID, name, email); err != nil {
-			if errors.Is(err, app.ErrDuplicateEmail) {
+			switch {
+			case errors.Is(err, app.ErrDuplicateEmail):
 				messages = append(messages, rosterLineError(lineNumber+1, "email уже есть в ростере"))
-			} else if errors.Is(err, app.ErrDisplayNameTaken) {
+			case errors.Is(err, app.ErrDisplayNameTaken):
 				messages = append(messages, rosterLineError(lineNumber+1, "такое имя уже есть в команде"))
-			} else {
+			default:
 				messages = append(messages, rosterLineError(lineNumber+1, "проверьте имя и email"))
 			}
 			continue
@@ -828,10 +874,10 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 		messages = append([]string{formatAddedMessage(added)}, messages...)
 	}
 	if len(messages) > 0 && added == 0 {
-		h.renderAdmin(w, r, sess, adminPageData{NewMember: true, Messages: messages, RosterDraft: r.FormValue("members")})
+		h.renderAdmin(w, r, &sess, &adminPageData{NewMember: true, Messages: messages, RosterDraft: r.FormValue("members")})
 		return
 	}
-	h.renderAdmin(w, r, sess, adminPageData{Messages: messages})
+	h.renderAdmin(w, r, &sess, &adminPageData{Messages: messages})
 }
 
 func (h *Handler) manualLoginLink(w http.ResponseWriter, r *http.Request) {
@@ -841,10 +887,10 @@ func (h *Handler) manualLoginLink(w http.ResponseWriter, r *http.Request) {
 	}
 	link, err := h.logins.CreateManualLoginLink(r.Context(), sess.TeamID, domain.ID(r.PathValue("id")), h.baseURL)
 	if err != nil {
-		h.renderAdminStatus(w, r, sess, "Не удалось создать ссылку. Проверьте настройки входа и участника.", http.StatusBadRequest)
+		h.renderAdminStatus(w, r, &sess, "Не удалось создать ссылку. Проверьте настройки входа и участника.", http.StatusBadRequest)
 		return
 	}
-	h.renderAdmin(w, r, sess, adminPageData{IssuedURL: link})
+	h.renderAdmin(w, r, &sess, &adminPageData{IssuedURL: link})
 }
 
 func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
@@ -853,10 +899,10 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.teams.ArchiveMember(r.Context(), sess.TeamID, domain.ID(r.PathValue("id"))); err != nil {
-		h.renderAdminStatus(w, r, sess, "Не удалось архивировать участника", http.StatusNotFound)
+		h.renderAdminStatus(w, r, &sess, "Не удалось архивировать участника", http.StatusNotFound)
 		return
 	}
-	h.renderAdminStatus(w, r, sess, "Участник архивирован", http.StatusOK)
+	h.renderAdminStatus(w, r, &sess, "Участник архивирован", http.StatusOK)
 }
 
 func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -866,7 +912,7 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 	}
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
-		h.internalError(w, r, "Failed to handle request", err)
+		internalError(w, r, "Failed to handle request", err)
 		return
 	}
 	memberID := domain.ID(r.PathValue("id"))
@@ -894,7 +940,7 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	language := supportedLanguage(r.FormValue("language"))
-	_ = h.logins.RequestEmailLogin(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL, language)
+	_ = h.logins.RequestEmailLogin(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL, language) //nolint:errcheck // Ответ намеренно одинаков для неизвестного адреса, лимита и переполненной очереди.
 	h.renderLogin(r.Context(), w, language, genericLoginMessage(language))
 }
 
@@ -921,7 +967,7 @@ func (h *Handler) confirmLoginToken(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.setSessionCookie(w, r, session{Role: "participant", TeamID: member.TeamID, MemberID: member.ID, TeamName: team.Name, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	h.setSessionCookie(w, r, &session{Role: "participant", TeamID: member.TeamID, MemberID: member.ID, TeamName: team.Name, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
 	http.Redirect(w, r, "/team", http.StatusSeeOther)
 }
 
@@ -967,10 +1013,10 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, role string)
 	return sess, true
 }
 
-func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess session, pageData adminPageData) {
+func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *session, pageData *adminPageData) {
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
-		h.internalError(w, r, "Failed to handle request", err)
+		internalError(w, r, "Failed to handle request", err)
 		return
 	}
 	pageData.TeamName = sess.TeamName
@@ -992,14 +1038,14 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess sessi
 	h.render(r.Context(), w, "admin.html", pageData)
 }
 
-func (h *Handler) renderAdminStatus(w http.ResponseWriter, r *http.Request, sess session, message string, status int) {
+func (h *Handler) renderAdminStatus(w http.ResponseWriter, r *http.Request, sess *session, message string, status int) {
 	h.renderAdminStatusMessages(w, r, sess, []string{message}, status)
 }
 
-func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Request, sess session, messages []string, status int) {
+func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Request, sess *session, messages []string, status int) {
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
-		h.internalError(w, r, "Failed to handle request", err)
+		internalError(w, r, "Failed to handle request", err)
 		return
 	}
 	pageData := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, EmailEnabled: h.logins.EmailEnabled(), Messages: messages}
@@ -1038,7 +1084,7 @@ func (h *Handler) render(ctx context.Context, w http.ResponseWriter, name string
 	h.renderStatus(ctx, w, name, data, http.StatusOK)
 }
 
-func (h *Handler) internalError(w http.ResponseWriter, r *http.Request, message string, err error) {
+func internalError(w http.ResponseWriter, r *http.Request, message string, err error) {
 	slog.ErrorContext(r.Context(), message, "path", r.URL.Path, "reason", err)
 	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }
@@ -1060,6 +1106,22 @@ func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name 
 }
 
 func makePageView(name string, data any, status int) pageView {
+	switch page := data.(type) {
+	case *adminPageData:
+		data = *page
+	case *retrospectivesPageData:
+		data = *page
+	case *boardPageData:
+		data = *page
+	case *archiveConfirmPageData:
+		data = *page
+	case *memberFormPageData:
+		data = *page
+	case *profilePageData:
+		data = *page
+	case *emailConfirmPageData:
+		data = *page
+	}
 	view := pageView{Language: "ru", Title: "KudoRetro", Data: data}
 	addMessage := func(text string, isError bool) {
 		if text == "" {
@@ -1094,6 +1156,7 @@ func makePageView(name string, data any, status int) pageView {
 		view.Title, view.TeamName, view.Role, view.Language = "Ретроспективы · KudoRetro", page.TeamName, page.Role, page.Language
 		view.CSRF = page.CSRF
 		view.CSRFMeta = page.CSRF
+		view.UserAvatar = page.UserAvatar
 		view.ActiveNav = "retrospectives"
 		if page.New {
 			view.Title = "Новое ретро · KudoRetro"
@@ -1109,6 +1172,7 @@ func makePageView(name string, data any, status int) pageView {
 	case boardPageData:
 		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
+		view.UserAvatar = page.UserAvatar
 		view.ActiveNav, view.UserName = "retrospectives", page.UserName
 		if page.Role == "admin" {
 			view.UserName = "Администратор"
@@ -1132,6 +1196,7 @@ func makePageView(name string, data any, status int) pageView {
 		view.Title, view.TeamName, view.Role, view.CSRF = "Профиль · KudoRetro", page.TeamName, "participant", page.CSRF
 		view.CSRFMeta = page.CSRF
 		view.UserName = page.Member.DisplayName
+		view.UserAvatar = page.Member
 		for _, message := range page.Messages {
 			addMessage(message.Text, message.IsError)
 		}
@@ -1286,14 +1351,15 @@ func avatarColor(id domain.ID, configured string) string {
 	return palette[n]
 }
 
-func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess session) {
-	data, _ := json.Marshal(sess)
+func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess *session) {
+	data, _ := json.Marshal(sess) //nolint:errchkjson,errcheck // Сессионная структура содержит только JSON-совместимые скалярные поля.
 	encoded := base64.RawURLEncoding.EncodeToString(data)
 	mac := hmac.New(sha256.New, h.cookieKey)
 	_, _ = mac.Write([]byte(encoded))
 	value := encoded + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	expires := time.Unix(sess.Expires, 0)
 	maxAge := int(time.Until(expires).Seconds())
+	//nolint:gosec // Secure включается для HTTPS или при явной конфигурации прокси.
 	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: value, Path: "/", HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: maxAge})
 }
 
@@ -1323,6 +1389,7 @@ func (h *Handler) verifySession(value string) (session, error) {
 }
 
 func (h *Handler) clearSessionCookie(w http.ResponseWriter) {
+	//nolint:gosec // Cookie удаления сохраняет HttpOnly, SameSite и Secure из конфигурации.
 	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }
 
@@ -1330,15 +1397,15 @@ func randomCSRF() string {
 	return rand.Text()
 }
 
-func parseRosterLine(line string) (string, string, error) {
+func parseRosterLine(line string) (name, email string, err error) {
 	line = strings.TrimSpace(line)
 	start := strings.LastIndex(line, "<")
 	end := strings.LastIndex(line, ">")
 	if start <= 0 || end != len(line)-1 || end < start {
 		return "", "", errInvalidRosterRow
 	}
-	name := strings.TrimSpace(line[:start])
-	email := app.NormalizeEmail(line[start+1 : end])
+	name = strings.TrimSpace(line[:start])
+	email = app.NormalizeEmail(line[start+1 : end])
 	if name == "" || !app.ValidEmail(email) {
 		return "", "", errInvalidRosterRow
 	}

@@ -65,20 +65,24 @@ func (p heartbeatProvider) Subscribe(ctx context.Context, sub gosse.Subscription
 			case <-ticker.C:
 				msg := &gosse.Message{}
 				msg.AppendComment("keep-alive")
-				_ = w.Send(msg)
-				_ = w.Flush()
+				if err := w.Send(msg); err != nil {
+					return
+				}
+				if err := w.Flush(); err != nil {
+					return
+				}
 			}
 		}
 	}()
 	err := p.provider.Subscribe(ctx, sub)
 	close(stop)
 	<-done
-	return err
+	return err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 }
 func (p heartbeatProvider) Publish(m *gosse.Message, topics []string) error {
-	return p.provider.Publish(m, topics)
+	return p.provider.Publish(m, topics) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 }
-func (p heartbeatProvider) Shutdown(ctx context.Context) error { return p.provider.Shutdown(ctx) }
+func (p heartbeatProvider) Shutdown(ctx context.Context) error { return p.provider.Shutdown(ctx) } //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 
 type lockedWriter struct {
 	gosse.MessageWriter
@@ -88,12 +92,12 @@ type lockedWriter struct {
 func (w *lockedWriter) Send(m *gosse.Message) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.MessageWriter.Send(m)
+	return w.MessageWriter.Send(m) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 }
 func (w *lockedWriter) Flush() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.MessageWriter.Flush()
+	return w.MessageWriter.Flush() //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 }
 
 func (h *Hub) Shutdown(ctx context.Context) error {

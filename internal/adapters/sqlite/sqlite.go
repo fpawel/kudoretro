@@ -31,8 +31,8 @@ func Open(ctx context.Context, path string) (*sql.DB, error) {
 		return nil, fmt.Errorf("resolve database path: %w", err)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(absolutePath), 0o750); err != nil {
-		return nil, fmt.Errorf("create database directory: %w", err)
+	if operationErr := os.MkdirAll(filepath.Dir(absolutePath), 0o750); operationErr != nil {
+		return nil, fmt.Errorf("create database directory: %w", operationErr)
 	}
 
 	databaseURL := url.URL{Scheme: "file", Path: absolutePath}
@@ -137,12 +137,12 @@ func isPristineDatabase(ctx context.Context, db *sql.DB) (bool, error) {
 		SELECT 1 FROM sqlite_master
 		WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'
 	)`).Scan(&hasUserTables); err != nil {
-		return false, err
+		return false, err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
 	}
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'goose_db_version'
 	)`).Scan(&hasVersionTable); err != nil {
-		return false, err
+		return false, err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
 	}
 	return !hasUserTables && !hasVersionTable, nil
 }
@@ -158,11 +158,11 @@ func initializeFromSchema(ctx context.Context, db *sql.DB, provider *goose.Provi
 		return fmt.Errorf("begin schema transaction: %w", err)
 	}
 	defer func() {
-		_ = tx.Rollback()
+		_ = tx.Rollback() //nolint:errcheck // Откат нужен для очистки транзакции при раннем выходе.
 	}()
 
-	if _, err := tx.ExecContext(ctx, string(schema)); err != nil {
-		return fmt.Errorf("execute consolidated schema: %w", err)
+	if _, operationErr := tx.ExecContext(ctx, string(schema)); operationErr != nil {
+		return fmt.Errorf("execute consolidated schema: %w", operationErr)
 	}
 	versionStore, err := goosedb.NewStore(goose.DialectSQLite3, goose.DefaultTablename)
 	if err != nil {

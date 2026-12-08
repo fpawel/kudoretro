@@ -127,13 +127,13 @@ func (s *Sender) sendMessage(ctx context.Context, recipient string, message []by
 		return fmt.Errorf("connect to SMTP server: %w", err)
 	}
 	defer func() { _ = connection.Close() }()
-	if err := connection.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
-		return fmt.Errorf("set SMTP deadline: %w", err)
+	if operationErr := connection.SetDeadline(time.Now().Add(20 * time.Second)); operationErr != nil {
+		return fmt.Errorf("set SMTP deadline: %w", operationErr)
 	}
 	if s.port == 465 {
 		tlsConnection := tls.Client(connection, s.tlsConfig())
-		if err := tlsConnection.HandshakeContext(ctx); err != nil {
-			return fmt.Errorf("start implicit SMTP TLS: %w", err)
+		if operationErr := tlsConnection.HandshakeContext(ctx); operationErr != nil {
+			return fmt.Errorf("start implicit SMTP TLS: %w", operationErr)
 		}
 		connection = tlsConnection
 	}
@@ -142,8 +142,8 @@ func (s *Sender) sendMessage(ctx context.Context, recipient string, message []by
 		return fmt.Errorf("create SMTP client: %w", err)
 	}
 	defer func() { _ = client.Close() }()
-	if err := client.Hello(s.heloDomain); err != nil {
-		return fmt.Errorf("introduce SMTP client as %s: %w", s.heloDomain, err)
+	if operationErr := client.Hello(s.heloDomain); operationErr != nil {
+		return fmt.Errorf("introduce SMTP client as %s: %w", s.heloDomain, operationErr)
 	}
 
 	secured := s.port == 465
@@ -151,8 +151,8 @@ func (s *Sender) sendMessage(ctx context.Context, recipient string, message []by
 		if ok, _ := client.Extension("STARTTLS"); !ok {
 			return errSMTPStartTLSRequired
 		}
-		if err := client.StartTLS(s.tlsConfig()); err != nil {
-			return fmt.Errorf("start SMTP TLS: %w", err)
+		if operationErr := client.StartTLS(s.tlsConfig()); operationErr != nil {
+			return fmt.Errorf("start SMTP TLS: %w", operationErr)
 		}
 		secured = true
 	}
@@ -160,15 +160,15 @@ func (s *Sender) sendMessage(ctx context.Context, recipient string, message []by
 		if !secured {
 			return errSMTPAuthRequiresTLS
 		}
-		if err := client.Auth(netsmtp.PlainAuth("", s.user, s.password, s.host)); err != nil {
-			return fmt.Errorf("authenticate with SMTP server: %w", err)
+		if operationErr := client.Auth(netsmtp.PlainAuth("", s.user, s.password, s.host)); operationErr != nil {
+			return fmt.Errorf("authenticate with SMTP server: %w", operationErr)
 		}
 	}
-	if err := client.Mail(s.from.Address); err != nil {
-		return fmt.Errorf("set SMTP sender: %w", err)
+	if operationErr := client.Mail(s.from.Address); operationErr != nil {
+		return fmt.Errorf("set SMTP sender: %w", operationErr)
 	}
-	if err := client.Rcpt(recipient); err != nil {
-		return fmt.Errorf("set SMTP recipient: %w", err)
+	if shadowErr170 := client.Rcpt(recipient); shadowErr170 != nil {
+		return fmt.Errorf("set SMTP recipient: %w", shadowErr170)
 	}
 	writer, err := client.Data()
 	if err != nil {

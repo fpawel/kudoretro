@@ -23,7 +23,8 @@
       allTabs[0];
     selectTab(tab);
     if (focusKudos && requested === "tab-kudos") {
-      document.getElementById("kudos-entry")?.focus();
+      const recipient = document.querySelector("#kudos-entry input[type='radio']:not(:disabled)");
+      (recipient || document.getElementById("kudos-entry"))?.focus({ preventScroll: true });
     }
   };
 

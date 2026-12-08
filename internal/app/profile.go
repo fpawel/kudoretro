@@ -40,7 +40,7 @@ type ProfileValidationError struct {
 	Email       error
 }
 
-func (e *ProfileValidationError) Error() string { return "profile contains invalid fields" }
+func (*ProfileValidationError) Error() string { return "profile contains invalid fields" }
 
 func (e *ProfileValidationError) Unwrap() []error {
 	var errs []error
@@ -68,34 +68,34 @@ type ProfileEmailQueue interface {
 }
 
 type ProfileService struct {
-	teams      *TeamService
+	teams      TeamService
 	repository ProfileRepository
 	emails     ProfileEmailQueue
 	limiter    *EmailChangeRateLimiter
 }
 
-func NewProfileService(teams *TeamService, repository ProfileRepository, emails ProfileEmailQueue, limiter *EmailChangeRateLimiter) *ProfileService {
-	return &ProfileService{teams: teams, repository: repository, emails: emails, limiter: limiter}
+func NewProfileService(teams TeamService, repository ProfileRepository, emails ProfileEmailQueue, limiter *EmailChangeRateLimiter) ProfileService {
+	return ProfileService{teams: teams, repository: repository, emails: emails, limiter: limiter}
 }
 
-func (s *ProfileService) EmailChangeEnabled() bool {
+func (s ProfileService) EmailChangeEnabled() bool {
 	return s.emails.EmailEnabled()
 }
 
-func (s *ProfileService) RequestEmailChange(ctx context.Context, teamID, memberID domain.ID, newEmail, baseURL string) error {
+func (s ProfileService) RequestEmailChange(ctx context.Context, teamID, memberID domain.ID, newEmail, baseURL string) error {
 	member, err := s.teams.ValidateMemberSession(ctx, teamID, memberID)
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC()
 	newEmail = NormalizeEmail(newEmail)
-	if err := s.validateEmailChange(ctx, member, newEmail, baseURL, true); err != nil {
+	if err := s.validateEmailChange(ctx, &member, newEmail, baseURL, true); err != nil {
 		return err
 	}
-	return s.createEmailChange(ctx, member, newEmail, baseURL, now)
+	return s.createEmailChange(ctx, &member, newEmail, baseURL, now)
 }
 
-func (s *ProfileService) UpdateProfile(ctx context.Context, teamID, memberID domain.ID, displayName, email, baseURL string) (ProfileUpdateResult, error) {
+func (s ProfileService) UpdateProfile(ctx context.Context, teamID, memberID domain.ID, displayName, email, baseURL string) (ProfileUpdateResult, error) {
 	member, err := s.teams.ValidateMemberSession(ctx, teamID, memberID)
 	if err != nil {
 		return ProfileUpdateResult{}, err
@@ -113,7 +113,7 @@ func (s *ProfileService) UpdateProfile(ctx context.Context, teamID, memberID dom
 	if s.EmailChangeEnabled() {
 		newEmail = NormalizeEmail(email)
 		if newEmail != member.Email {
-			emailErr = s.validateEmailChange(ctx, member, newEmail, baseURL, false)
+			emailErr = s.validateEmailChange(ctx, &member, newEmail, baseURL, false)
 		}
 	}
 	if nameErr != nil || emailErr != nil {
@@ -131,7 +131,7 @@ func (s *ProfileService) UpdateProfile(ctx context.Context, teamID, memberID dom
 		}
 	}
 	if newEmail != member.Email {
-		if err := s.createEmailChange(ctx, member, newEmail, baseURL, time.Now().UTC()); err != nil {
+		if err := s.createEmailChange(ctx, &member, newEmail, baseURL, time.Now().UTC()); err != nil {
 			return ProfileUpdateResult{}, err
 		}
 		result.EmailChangeRequested = true
@@ -139,7 +139,7 @@ func (s *ProfileService) UpdateProfile(ctx context.Context, teamID, memberID dom
 	return result, nil
 }
 
-func (s *ProfileService) validateEmailChange(ctx context.Context, member Member, newEmail, baseURL string, countAttempt bool) error {
+func (s ProfileService) validateEmailChange(ctx context.Context, member *Member, newEmail, baseURL string, countAttempt bool) error {
 	if !s.EmailChangeEnabled() {
 		return ErrEmailChangeDisabled
 	}
@@ -165,7 +165,7 @@ func (s *ProfileService) validateEmailChange(ctx context.Context, member Member,
 	return nil
 }
 
-func (s *ProfileService) createEmailChange(ctx context.Context, member Member, newEmail, baseURL string, now time.Time) error {
+func (s ProfileService) createEmailChange(ctx context.Context, member *Member, newEmail, baseURL string, now time.Time) error {
 	token := randomToken()
 	request := EmailChangeRequest{
 		ID: domain.NewID(), TeamID: member.TeamID, MemberID: member.ID,
@@ -179,27 +179,27 @@ func (s *ProfileService) createEmailChange(ctx context.Context, member Member, n
 		return fmt.Errorf("create email change request: %w", err)
 	}
 	link := strings.TrimRight(baseURL, "/") + "/profile/email/confirm/" + token
-	return s.emails.EnqueueEmailChangeConfirmation(ctx, member.ID, newEmail, link)
+	return s.emails.EnqueueEmailChangeConfirmation(ctx, member.ID, newEmail, link) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 }
 
-func (s *ProfileService) PendingEmailChange(ctx context.Context, teamID, memberID domain.ID) (EmailChangeRequest, error) {
-	return s.repository.PendingEmailChange(ctx, teamID, memberID, time.Now().UTC())
+func (s ProfileService) PendingEmailChange(ctx context.Context, teamID, memberID domain.ID) (EmailChangeRequest, error) {
+	return s.repository.PendingEmailChange(ctx, teamID, memberID, time.Now().UTC()) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 }
 
-func (s *ProfileService) EmailChangeByToken(ctx context.Context, token string) (EmailChangeRequest, error) {
+func (s ProfileService) EmailChangeByToken(ctx context.Context, token string) (EmailChangeRequest, error) {
 	if token == "" {
 		return EmailChangeRequest{}, ErrNotFound
 	}
-	return s.repository.EmailChangeByToken(ctx, hashToken(token), time.Now().UTC())
+	return s.repository.EmailChangeByToken(ctx, hashToken(token), time.Now().UTC()) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 }
 
-func (s *ProfileService) ConfirmEmailChange(ctx context.Context, token string) (EmailChangeResult, error) {
+func (s ProfileService) ConfirmEmailChange(ctx context.Context, token string) (EmailChangeResult, error) {
 	if token == "" {
 		return EmailChangeResult{}, ErrNotFound
 	}
 	result, err := s.repository.ConfirmEmailChange(ctx, hashToken(token), time.Now().UTC())
 	if err != nil {
-		return EmailChangeResult{}, err
+		return EmailChangeResult{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 	}
 	if err := s.emails.EnqueueEmailChangedNotification(ctx, result.Member.ID, result.OldEmail, result.NewEmail); err != nil {
 		slog.ErrorContext(ctx, "Failed to queue email change notification", "member_id", result.Member.ID, "reason", err)
@@ -207,11 +207,11 @@ func (s *ProfileService) ConfirmEmailChange(ctx context.Context, token string) (
 	return result, nil
 }
 
-func (s *ProfileService) CancelEmailChange(ctx context.Context, teamID, memberID domain.ID) error {
+func (s ProfileService) CancelEmailChange(ctx context.Context, teamID, memberID domain.ID) error {
 	if _, err := s.teams.ValidateMemberSession(ctx, teamID, memberID); err != nil {
 		return err
 	}
-	return s.repository.CancelEmailChange(ctx, teamID, memberID)
+	return s.repository.CancelEmailChange(ctx, teamID, memberID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
 }
 
 type EmailChangeRateLimiter struct {

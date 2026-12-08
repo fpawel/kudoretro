@@ -84,6 +84,7 @@
           {{if .Role}}
             <li>
               {{if eq .Role "participant"}}
+                {{template "member-avatar" (avatar .UserAvatar "sm" "")}}
                 <a class="site-user-name" href="/profile" title="{{.UserName}}">{{.UserName}}</a>
               {{else}}
                 <span class="site-user-name">Администратор</span>

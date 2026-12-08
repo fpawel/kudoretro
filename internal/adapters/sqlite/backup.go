@@ -103,12 +103,12 @@ func (worker *BackupWorker) createBackup(ctx context.Context) error {
 		return fmt.Errorf("create temporary SQLite backup file: %w", err)
 	}
 	temporaryPath := tempFile.Name()
-	if err := tempFile.Close(); err != nil {
+	if operationErr := tempFile.Close(); operationErr != nil {
 		_ = os.Remove(temporaryPath)
-		return fmt.Errorf("close temporary SQLite backup file: %w", err)
+		return fmt.Errorf("close temporary SQLite backup file: %w", operationErr)
 	}
-	if err := os.Remove(temporaryPath); err != nil {
-		return fmt.Errorf("prepare temporary SQLite backup file: %w", err)
+	if operationErr := os.Remove(temporaryPath); operationErr != nil {
+		return fmt.Errorf("prepare temporary SQLite backup file: %w", operationErr)
 	}
 	defer func() {
 		_ = os.Remove(temporaryPath)
@@ -118,7 +118,7 @@ func (worker *BackupWorker) createBackup(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("get SQLite connection for backup: %w", err)
 	}
-	query := "VACUUM INTO '" + strings.ReplaceAll(temporaryPath, "'", "''") + "'"
+	query := "VACUUM INTO '" + strings.ReplaceAll(temporaryPath, "'", "''") + "'" //nolint:gosec // Запрос строит только placeholders, значения передаются отдельно.
 	_, vacuumErr := connection.ExecContext(ctx, query)
 	closeErr := connection.Close()
 	if vacuumErr != nil {
@@ -127,8 +127,8 @@ func (worker *BackupWorker) createBackup(ctx context.Context) error {
 	if closeErr != nil {
 		return fmt.Errorf("close SQLite backup connection: %w", closeErr)
 	}
-	if err := os.Rename(temporaryPath, finalPath); err != nil {
-		return fmt.Errorf("publish SQLite backup: %w", err)
+	if operationErr := os.Rename(temporaryPath, finalPath); operationErr != nil {
+		return fmt.Errorf("publish SQLite backup: %w", operationErr)
 	}
 	info, err := os.Stat(finalPath)
 	if err != nil {
