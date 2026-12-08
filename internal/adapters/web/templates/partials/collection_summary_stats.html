@@ -1,0 +1,34 @@
+{{define "collection-summary-stats"}}
+{{$data := .}}
+<div
+  class="collection-summary-stats"
+  id="collection-summary-stats"
+  {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
+>
+  <div class="collection-summary-metrics">
+    {{range .Board.Columns}}
+      {{$column := .}}
+      <article class="collection-summary-metric">
+        <strong class="collection-summary-value">{{boardCount $data $column}}</strong>
+        <span>{{$column.Title}}</span>
+      </article>
+    {{end}}
+    <article class="collection-summary-metric">
+      <strong class="collection-summary-value">{{boardTotalCount $data}}</strong>
+      <span>Всего</span>
+    </article>
+  </div>
+  <div class="collection-summary-contributors">
+    <p class="service-note">
+      Написали участников: {{$data.CollectionProgress.Contributors}} из {{$data.CollectionProgress.Participants}}
+    </p>
+    {{if gt $data.CollectionProgress.Participants 0}}
+      <progress
+        value="{{$data.CollectionProgress.Contributors}}"
+        max="{{$data.CollectionProgress.Participants}}"
+        aria-label="Написали участников"
+      ></progress>
+    {{end}}
+  </div>
+</div>
+{{end}}

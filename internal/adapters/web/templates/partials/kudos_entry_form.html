@@ -43,7 +43,7 @@
       type="submit"
       {{if not $data.KudosAvailable}}disabled{{end}}
     >Отправить kudos</button>
-    <small>Можно ещё {{$data.KudosRemaining}}</small>
+    <small class="service-note">Можно ещё {{$data.KudosRemaining}}</small>
   </form>
 {{else}}
   <p

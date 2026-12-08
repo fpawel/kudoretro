@@ -1,6 +1,7 @@
 :root {
   --retro-accent: #8a3ffc;
   --retro-accent-soft: #f1e8ff;
+  --retro-accent-contrast: #fff;
   --phase-collect-color: #075985;
   --phase-collect-background: #e0f2fe;
   --phase-grouping-color: #166534;
@@ -13,6 +14,7 @@ html {
 
 :root[data-theme="dark"] {
   --retro-accent: #d0a6ff;
+  --retro-accent-contrast: #271238;
   --phase-collect-color: #bae6fd;
   --phase-collect-background: #082f49;
   --phase-grouping-color: #bbf7d0;
@@ -22,6 +24,7 @@ html {
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     --retro-accent: #d0a6ff;
+    --retro-accent-contrast: #271238;
     --phase-collect-color: #bae6fd;
     --phase-collect-background: #082f49;
     --phase-grouping-color: #bbf7d0;
@@ -56,6 +59,16 @@ body {
 
 .team-name {
   color: var(--pico-muted-color);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.site-brand {
+  gap: 0.6rem;
+}
+
+.site-brand > li {
+  padding-inline: 0;
 }
 
 .site-nav a {
@@ -163,9 +176,26 @@ input[readonly] {
 }
 
 .board-tab-count {
+  display: inline-grid;
+  min-width: 1.3rem;
+  height: 1.3rem;
+  place-items: center;
+  padding-inline: 0.2rem;
+  border-radius: 50%;
+  background: var(--pico-muted-border-color);
   color: var(--pico-muted-color);
-  font-size: 0.85em;
+  font-size: 0.7rem;
   font-weight: 500;
+  line-height: 1;
+}
+
+.board-tab-count[hidden] {
+  display: none;
+}
+
+.board-tab[aria-selected="true"] .board-tab-count {
+  background: var(--retro-accent);
+  color: var(--retro-accent-contrast);
 }
 
 .board-tab-panel {
@@ -174,7 +204,7 @@ input[readonly] {
 
 .board-column {
   min-width: 0;
-  min-height: 12rem;
+  min-height: 0;
   overflow-wrap: anywhere;
 }
 
@@ -871,35 +901,41 @@ button.nav-logout-link:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 1rem;
+  margin-top: 1rem;
 }
 
 .phase-steps {
   display: flex;
   flex-wrap: wrap;
-  gap: 0;
+  gap: 0.35rem 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
+  font-size: 0.85rem;
 }
 
 .phase-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
   color: var(--pico-muted-color);
   white-space: nowrap;
 }
 
-.phase-steps li + li::before {
-  margin-inline: 0.65rem;
-  color: var(--pico-muted-color);
-  content: "·";
+.phase-step-check {
+  line-height: 1;
 }
 
 .phase-steps .is-current {
-  color: var(--pico-primary);
+  background: var(--retro-accent);
+  color: var(--retro-accent-contrast);
   font-weight: 700;
 }
 
 .phase-steps .is-done {
-  color: var(--pico-color);
+  color: var(--pico-muted-color);
 }
 
 .collection-summary {
@@ -912,6 +948,49 @@ button.nav-logout-link:hover {
 
 .collection-summary > p {
   margin-bottom: 0.35rem;
+}
+
+.collection-summary-stats {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.collection-summary-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.65rem;
+}
+
+.collection-summary-metric {
+  display: grid;
+  min-width: 0;
+  justify-items: center;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0.65rem 0.5rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  text-align: center;
+}
+
+.collection-summary-metric > span {
+  color: var(--pico-muted-color);
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+.collection-summary-value {
+  font-size: 1.35rem;
+  line-height: 1.1;
+}
+
+.collection-summary-contributors .service-note {
+  margin: 0 0 0.25rem;
+}
+
+.collection-summary-contributors progress {
+  margin: 0;
 }
 
 .collection-summary-table {
@@ -944,8 +1023,12 @@ button.nav-logout-link:hover {
 }
 
 .board-column-live {
-  min-height: 3rem;
+  min-height: 0;
   overflow: hidden;
+}
+
+.board-column-live:not(:has(> *)) {
+  display: none;
 }
 
 .board-column-inputs {
@@ -966,11 +1049,14 @@ button.nav-logout-link:hover {
   display: none;
 }
 
+.service-note {
+  color: var(--pico-muted-color);
+  font-size: 0.8rem;
+}
+
 .private-note,
 .limit-note {
   margin-block: 0.25rem 0.5rem;
-  color: var(--pico-muted-color);
-  font-size: 0.8rem;
 }
 
 .owned-recipient-title {
@@ -1321,6 +1407,10 @@ button.nav-logout-link:hover {
     width: 100%;
   }
 
+  .collection-summary-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .board-column--kudos:has([data-phase="collect"]) {
     grid-template-columns: 1fr;
   }
@@ -1352,17 +1442,12 @@ button.nav-logout-link:hover {
   }
 
   .phase-steps {
-    flex-wrap: nowrap;
-    justify-content: space-between;
-    gap: 0;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.25rem 0.35rem;
     width: 100%;
-    overflow: hidden;
-    font-size: 0.62rem;
-    white-space: nowrap;
-  }
-
-  .phase-steps li + li::before {
-    margin-inline: 0.15rem;
+    overflow: visible;
+    font-size: 0.75rem;
   }
 
   .roster-table-wrap {
