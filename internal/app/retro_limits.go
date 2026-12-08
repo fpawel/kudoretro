@@ -27,11 +27,22 @@ type creationRateLimiter struct {
 	now     func() time.Time
 }
 
-func newCreationRateLimiter(now func() time.Time) *creationRateLimiter {
+type EntryCreationLimiter interface {
+	Reserve(domain.ID, domain.ID) (func(bool), error)
+	ClearRetro(domain.ID)
+}
+
+type unlimitedCreationLimiter struct{}
+
+func NewCreationRateLimiter(now func() time.Time) EntryCreationLimiter {
 	return &creationRateLimiter{last: make(map[creationKey]time.Time), pending: make(map[creationKey]bool), now: now}
 }
 
-func (l *creationRateLimiter) reserve(retroID, memberID domain.ID) (func(bool), error) {
+func NewUnlimitedCreationLimiter() EntryCreationLimiter {
+	return unlimitedCreationLimiter{}
+}
+
+func (l *creationRateLimiter) Reserve(retroID, memberID domain.ID) (func(bool), error) {
 	key := creationKey{retroID: retroID, memberID: memberID}
 	now := l.now()
 	l.mu.Lock()
@@ -50,7 +61,7 @@ func (l *creationRateLimiter) reserve(retroID, memberID domain.ID) (func(bool), 
 	}, nil
 }
 
-func (l *creationRateLimiter) clearRetro(retroID domain.ID) {
+func (l *creationRateLimiter) ClearRetro(retroID domain.ID) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for key := range l.last {
@@ -64,3 +75,9 @@ func (l *creationRateLimiter) clearRetro(retroID domain.ID) {
 		}
 	}
 }
+
+func (unlimitedCreationLimiter) Reserve(domain.ID, domain.ID) (func(bool), error) {
+	return func(bool) {}, nil
+}
+
+func (unlimitedCreationLimiter) ClearRetro(domain.ID) {}

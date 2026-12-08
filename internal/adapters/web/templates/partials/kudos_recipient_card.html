@@ -10,10 +10,10 @@
       <span class="recipient-kudos-count">{{kudosCount .Count "ru"}}</span>
     </div>
   </header>
-  <div class="kudos-messages">
+  <ul class="kudos-messages">
     {{range .Items}}
-      <p>{{.Message}}</p>
+      <li>{{.Message}}</li>
     {{end}}
-  </div>
+  </ul>
 </article>
 {{end}}

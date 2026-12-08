@@ -20,13 +20,18 @@ import (
 	webadapter "github.com/fpawel/kudoretro/internal/adapters/web"
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/config"
+	"github.com/fpawel/kudoretro/internal/domain"
 )
 
 var (
-	errUsage               = errors.New("usage: kudoretro team create --name <name> | kudoretro team reset-password --name <name>")
+	errUsage               = errors.New("usage: kudoretro team create --name <name> | kudoretro team reset-password --name <name> | kudoretro team seed-demo --name <name> [--members 10]")
 	errTeamNameRequired    = errors.New("team name is required")
 	errUnexpectedArguments = errors.New("unexpected arguments; usage: kudoretro team")
 )
+
+type discardRetroEvents struct{}
+
+func (discardRetroEvents) PublishBoardChanged(context.Context, domain.ID) {}
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
@@ -43,12 +48,16 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) (returnErr error) {
-	if len(args) < 2 || args[0] != "team" || (args[1] != "create" && args[1] != "reset-password") {
+	if len(args) < 2 || args[0] != "team" || (args[1] != "create" && args[1] != "reset-password" && args[1] != "seed-demo") {
 		return errUsage
 	}
 	command := args[1]
 	flags := flag.NewFlagSet("team "+command, flag.ContinueOnError)
 	name := flags.String("name", "", "team name")
+	var members *int
+	if command == "seed-demo" {
+		members = flags.Int("members", 10, "number of demo participants")
+	}
 	if err := flags.Parse(args[2:]); err != nil {
 		return err
 	}
@@ -70,7 +79,8 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	if err := sqlite.Migrate(ctx, db); err != nil {
 		return fmt.Errorf("migrate database: %w", err)
 	}
-	service := app.NewTeamService(sqlite.NewTeamRepository(db))
+	teamRepository := sqlite.NewTeamRepository(db)
+	service := app.NewTeamService(teamRepository)
 	if command == "create" {
 		team, password, err := service.CreateTeam(ctx, *name)
 		if err != nil {
@@ -78,6 +88,32 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		}
 		if _, err := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", team.Name, password); err != nil {
 			return fmt.Errorf("print administrator password: %w", err)
+		}
+		return nil
+	}
+	if command == "seed-demo" {
+		demoConfig, err := config.Load()
+		if err != nil {
+			return fmt.Errorf("load demo configuration: %w", err)
+		}
+		logins := app.NewLoginService(teamRepository, app.DisabledMailer{}, app.NewLoginRateLimiter())
+		defer func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			returnErr = errors.Join(returnErr, logins.Shutdown(shutdownCtx))
+		}()
+		retroService := app.NewRetroService(sqlite.NewRetroRepository(db), service, discardRetroEvents{}, demoConfig.CookieSecret, app.NewUnlimitedCreationLimiter())
+		result, err := app.NewDemoTeamService(service, logins, retroService).Create(ctx, *name, *members, demoConfig.BaseURL)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", result.Team.Name, result.Password); err != nil {
+			return fmt.Errorf("print demo team credentials: %w", err)
+		}
+		for _, member := range result.Members {
+			if _, err := fmt.Fprintf(os.Stdout, "%s\t%s\n", member.Name, member.URL); err != nil {
+				return fmt.Errorf("print demo member login links: %w", err)
+			}
 		}
 		return nil
 	}
@@ -155,7 +191,7 @@ func run() error {
 		}
 	}()
 	events := sseadapter.NewHub()
-	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events, cfg.CookieSecret, time.Now)
+	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events, cfg.CookieSecret, app.NewCreationRateLimiter(time.Now))
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

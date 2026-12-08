@@ -44,19 +44,17 @@
             </ul>
             <ul class="site-user-nav">
               <li>
-                <details class="dropdown user-menu">
-                  <summary>
-                    {{if .UserName}}{{.UserName}}{{else}}Профиль{{end}}
-                  </summary>
-                  <ul dir="rtl">
-                    <li>
-                      <form method="post" action="/logout">
-                        <input type="hidden" name="csrf" value="{{.CSRF}}">
-                        <button class="nav-logout-link" type="submit">Выйти</button>
-                      </form>
-                    </li>
-                  </ul>
-                </details>
+                {{if eq .Role "participant"}}
+                  <a class="site-user-name" href="/profile">{{.UserName}}</a>
+                {{else}}
+                  <span class="site-user-name">Администратор</span>
+                {{end}}
+              </li>
+              <li>
+                <form method="post" action="/logout">
+                  <input type="hidden" name="csrf" value="{{.CSRF}}">
+                  <button class="nav-logout-link" type="submit">Выйти</button>
+                </form>
               </li>
             </ul>
           {{end}}

@@ -41,6 +41,8 @@ docker compose run --rm kudoretro team create --name "Example Team"
 
 Then open <http://localhost:8080/admin/login> and sign in with the team name and generated password. Add people from the roster page with rows like `Anna Example <anna@example.com>`. The email login page is available at <http://localhost:8080/login>. An admin can create a one-time sign-in link from the roster with or without SMTP. Team registration and password reset are available only through the CLI; use `kudoretro team reset-password --name "Example Team"` to issue a new administrator password. This invalidates existing administrator sessions.
 
+For a local walkthrough, start Docker Compose and run `make demo-team NAME="Demo Team" MEMBERS=10`. It creates a separate demo team with sample retrospectives and prints the administrator password plus one-time participant links. The links expire after 15 minutes and are printed to the terminal; the command never sends email. Open each participant link in a separate browser profile or an incognito window to explore the board as different people.
+
 Create a retrospective from <http://localhost:8080/retrospectives/new> and choose a facilitator from the active roster. The administrator and participants open <http://localhost:8080/retrospectives> to find the current board and retro history. During collection, everyone sees only card counts; card text stays hidden until an administrator ends collection. The reveal order is saved and shared across clients. Board changes are sent over SSE.
 
 Configure all SMTP values in `.env` to send email login links. Links expire after 15 minutes and can be used once. Participant sessions last 90 days.

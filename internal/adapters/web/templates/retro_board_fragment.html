@@ -5,7 +5,7 @@
   {{else}}
     {{range .Board.Columns}}
       {{$column := boardColumn $data .}}
-      {{template "board-column-heading" $column}}
+      {{template "board-tab" $column}}
       {{template "board-column-live" $column}}
       {{template "column-inputs" $column}}
     {{end}}

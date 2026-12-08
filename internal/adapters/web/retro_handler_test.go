@@ -30,7 +30,7 @@ func ownerTagForTest(retroID string, memberID, entryID domain.ID) string {
 }
 
 func hasBoardColumnCount(markup string, columnID domain.ID, count int) bool {
-	pattern := regexp.MustCompile(`(?s)<span\s+class="board-column-count"\s+id="board-column-count-` + string(columnID) + `"[^>]*>\s*` + fmt.Sprint(count) + `\s*</span>`)
+	pattern := regexp.MustCompile(`(?s)<button\s+class="board-tab"[^>]*data-column-id="` + string(columnID) + `"[^>]*>.*?<span\s+class="board-tab-count"[^>]*>\s*` + fmt.Sprint(count) + `\s*</span>`)
 	return pattern.MatchString(markup)
 }
 
@@ -201,7 +201,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if initialBoard.Code != http.StatusOK || !strings.Contains(initialBoard.Body.String(), `class="is-current"`) || strings.Contains(initialBoard.Body.String(), `class="phase-badge phase-badge--collect">Сбор</span>`) || strings.Contains(initialBoard.Body.String(), "0 карточек") || strings.Contains(initialBoard.Body.String(), "Карточек собрано:") || !strings.Contains(initialBoard.Body.String(), "Пока ничего нет") || strings.Contains(initialBoard.Body.String(), `class="breadcrumbs"`) {
 		t.Fatalf("initial board = %d: %s", initialBoard.Code, initialBoard.Body.String())
 	}
-	if !strings.Contains(initialBoard.Body.String(), `class="board-column-count"`) || !strings.Contains(initialBoard.Body.String(), `class="board-column board-column--kudos"`) || strings.Contains(initialBoard.Body.String(), "0 kudos") {
+	if !strings.Contains(initialBoard.Body.String(), `role="tablist"`) || strings.Count(initialBoard.Body.String(), `role="tab"`) != 3 || strings.Count(initialBoard.Body.String(), `role="tabpanel"`) != 3 || !strings.Contains(initialBoard.Body.String(), `id="tab-kudos"`) || !strings.Contains(initialBoard.Body.String(), `data-tab-hash="tab-kudos"`) || !strings.Contains(initialBoard.Body.String(), `class="board-tab-count"`) || !strings.Contains(initialBoard.Body.String(), `class="board-column board-column--kudos"`) || strings.Contains(initialBoard.Body.String(), "0 kudos") {
 		t.Fatal("empty kudos column should hide its zero count")
 	}
 	englishRequest := httptest.NewRequest(http.MethodGet, boardPath, nil)
@@ -357,12 +357,12 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 		t.Fatal("ordinary participants should see the columns without the facilitator summary")
 	}
 	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{admin})
-	if !strings.Contains(adminBoard.Body.String(), `id="collection-summary"`) || !strings.Contains(adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Колонка</th>") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Записей</th>") || !strings.Contains(adminBoard.Body.String(), "Написали участников: 0 из 2") || !strings.Contains(adminBoard.Body.String(), `id="board-columns"`) || strings.Contains(adminBoard.Body.String(), `class="board-column `) {
-		t.Fatal("administrator should see the collection summary without board columns")
+	if !strings.Contains(adminBoard.Body.String(), `id="collection-summary"`) || !strings.Contains(adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Колонка</th>") || !strings.Contains(adminBoard.Body.String(), "<th scope=\"col\">Записей</th>") || !strings.Contains(adminBoard.Body.String(), "Написали участников: 0 из 2") || !strings.Contains(adminBoard.Body.String(), `id="board-columns"`) || strings.Contains(adminBoard.Body.String(), `role="tablist"`) || strings.Contains(adminBoard.Body.String(), `role="tabpanel"`) || strings.Contains(adminBoard.Body.String(), `data-role="admin"`) {
+		t.Fatal("administrator should see the collection summary without rendered board tabs or panels")
 	}
 	adminFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
-	if !strings.Contains(adminFragment.Body.String(), `id="collection-summary-table"`) || !strings.Contains(adminFragment.Body.String(), `id="board-columns"`) || strings.Count(adminFragment.Body.String(), `hx-swap-oob="outerHTML"`) != 4 {
-		t.Fatal("admin collection table and hidden columns should update together through SSE")
+	if !strings.Contains(adminFragment.Body.String(), `id="collection-summary-table"`) || !strings.Contains(adminFragment.Body.String(), `id="board-columns"`) || strings.Contains(adminFragment.Body.String(), `role="tablist"`) || strings.Contains(adminFragment.Body.String(), `role="tabpanel"`) {
+		t.Fatal("admin collection fragment should update the summary without rendering tabs or panels")
 	}
 	if strings.Contains(facilitatorBoard.Body.String(), `class="breadcrumbs"`) || !strings.Contains(facilitatorBoard.Body.String(), `href="/retrospectives"`) || !strings.Contains(facilitatorBoard.Body.String(), `aria-current="page"`) {
 		t.Fatal("board should use the active header navigation without duplicate breadcrumbs")
@@ -387,6 +387,10 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	adminBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{admin})
 	if strings.Contains(adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.") || !strings.Contains(adminBoard.Body.String(), `class="board-column`) {
 		t.Fatal("after reveal, administrator should see the normal board and no collection summary")
+	}
+	adminFragment = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
+	if !strings.Contains(adminFragment.Body.String(), `role="tablist"`) || !strings.Contains(adminFragment.Body.String(), `role="tabpanel"`) || !strings.Contains(adminFragment.Body.String(), `id="board-columns"`) || !strings.Contains(adminFragment.Body.String(), `hx-swap-oob="outerHTML"`) {
+		t.Fatal("after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
 	}
 	facilitatorBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{facilitator})
 	if strings.Contains(facilitatorBoard.Body.String(), "Создать следующее ретро") || strings.Contains(facilitatorBoard.Body.String(), "href=\"/retrospectives/new?after=") {
@@ -530,7 +534,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	}
 
 	// Simulate a process restart: persistent quota must still reject a fourth card.
-	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, testCookieSecret, h.now)
+	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(h.now))
 	h.retros = restarted
 	h.handler, err = webadapter.NewHandler(h.teams, h.logins, restarted, h.events, testCookieSecret, "http://example.test")
 	if err != nil {
@@ -904,7 +908,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if !hasBoardColumnCount(visible.Body.String(), domain.ID(kudosColumn), 4) || strings.Contains(visible.Body.String(), `class="board-count"`) {
 		t.Fatal("revealed kudos column heading should include the bare total count")
 	}
-	groupMatches := regexp.MustCompile(`(?s)<article class="kudos-recipient">.*?<h3>(.*?)</h3>.*?<span class="recipient-kudos-count">(.*?)</span>.*?<div class="kudos-messages">(.*?)</div>.*?</article>`).FindAllStringSubmatch(visible.Body.String(), -1)
+	groupMatches := regexp.MustCompile(`(?s)<article class="kudos-recipient">.*?<h3>(.*?)</h3>.*?<span class="recipient-kudos-count">(.*?)</span>.*?<ul class="kudos-messages">(.*?)</ul>.*?</article>`).FindAllStringSubmatch(visible.Body.String(), -1)
 	if len(groupMatches) != 3 || strings.Contains(visible.Body.String(), "Dave Example") {
 		t.Fatalf("revealed board should have one grouped card per recipient with kudos: %s", visible.Body.String())
 	}
@@ -992,7 +996,7 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
-	if !strings.Contains(page.Body.String(), "href=\"/retrospectives/"+older+"#kudos-entry\"") {
+	if !strings.Contains(page.Body.String(), "href=\"/retrospectives/"+older+"#tab-kudos\"") {
 		t.Fatalf("current retro card did not link to the earliest collecting retro's kudos form: %s", page.Body.String())
 	}
 	if !strings.Contains(page.Body.String(), `class="current-retro-actions"`) || strings.Contains(page.Body.String(), `class="kudos-nav-action`) {
