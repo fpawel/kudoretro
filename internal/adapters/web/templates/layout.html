@@ -8,17 +8,26 @@
       <meta name="csrf-token" content="{{.CSRFMeta}}">
     {{end}}
     <title>{{.Title}}</title>
+    <script>
+      try {
+        const theme = localStorage.getItem("kudoretro-theme");
+        if (theme === "light" || theme === "dark") {
+          document.documentElement.dataset.theme = theme;
+        }
+      } catch (_) {}
+    </script>
     <link rel="stylesheet" href="/static/pico.min.css">
     <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/theme.js" defer></script>
     {{if .WithHTMX}}
       <script src="/static/htmx.min.js"></script>
       <script src="/static/htmx-ext-sse.js"></script>
     {{end}}
   </head>
   <body{{if .Auth}} class="auth-page"{{end}}>
-    {{if not .Auth}}
-      <header class="site-header">
-        <nav class="container site-nav-bar" aria-label="Основная навигация">
+    <header class="site-header">
+      <nav class="container site-nav-bar" aria-label="Основная навигация">
+        {{if not .Auth}}
           <ul class="site-brand">
             <li><a href="/retrospectives" class="brand">KudoRetro</a></li>
             {{if .TeamName}}
@@ -42,25 +51,54 @@
                 </li>
               {{end}}
             </ul>
-            <ul class="site-user-nav">
-              <li>
-                {{if eq .Role "participant"}}
-                  <a class="site-user-name" href="/profile">{{.UserName}}</a>
-                {{else}}
-                  <span class="site-user-name">Администратор</span>
-                {{end}}
-              </li>
-              <li>
-                <form method="post" action="/logout">
-                  <input type="hidden" name="csrf" value="{{.CSRF}}">
-                  <button class="nav-logout-link" type="submit">Выйти</button>
-                </form>
-              </li>
-            </ul>
           {{end}}
-        </nav>
-      </header>
-    {{end}}
+        {{end}}
+        <ul class="site-user-nav{{if .Auth}} site-user-nav--auth{{end}}">
+          <li>
+            <button
+              class="theme-toggle"
+              type="button"
+              data-theme-toggle
+              aria-label="Переключить тему"
+              title="Переключить тему"
+            >
+              <svg
+                class="theme-icon theme-icon--sun"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path>
+              </svg>
+              <svg
+                class="theme-icon theme-icon--moon"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M20.2 15.5A8.5 8.5 0 0 1 8.5 3.8 8.5 8.5 0 1 0 20.2 15.5Z"></path>
+              </svg>
+            </button>
+          </li>
+          {{if .Role}}
+            <li>
+              {{if eq .Role "participant"}}
+                <a class="site-user-name" href="/profile" title="{{.UserName}}">{{.UserName}}</a>
+              {{else}}
+                <span class="site-user-name">Администратор</span>
+              {{end}}
+            </li>
+            <li>
+              <form method="post" action="/logout">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <button class="nav-logout-link" type="submit">Выйти</button>
+              </form>
+            </li>
+          {{end}}
+        </ul>
+      </nav>
+    </header>
     {{if or .Messages .IssuedURL}}
       <section class="container page-messages" aria-label="Уведомления">
         {{range .Messages}}

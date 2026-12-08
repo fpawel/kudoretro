@@ -9,9 +9,14 @@
     hx-swap="none"
   >
     <header class="board-heading">
-      <div>
-        <h1>{{.Data.Board.Retro.Title}}</h1>
-        <p class="facilitator-label">Ведущий: {{.Data.FacilitatorName}}</p>
+      <div class="board-heading-main">
+        <div class="board-title-row">
+          <h1>{{.Data.Board.Retro.Title}}</h1>
+          <small class="retro-facilitator">
+            <span class="retro-facilitator-separator" aria-hidden="true">·</span>
+            <span>Ведёт {{.Data.FacilitatorName}}</span>
+          </small>
+        </div>
         {{template "retro-phase-steps" .Data}}
       </div>
       {{template "retro-board-action" .Data}}
