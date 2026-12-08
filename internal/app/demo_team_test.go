@@ -207,7 +207,9 @@ func TestDemoTeamCreatesMembersAndWorkingOneTimeLinks(t *testing.T) {
 	avatars := NewAvatarService(teams, repository)
 	result, err := NewDemoTeamService(teams, logins, avatars, retros).Create(context.Background(), "Demo team", memberCount, "https://retro.example.test")
 	require.NoError(t, err, "create demo team")
-	require.False(t, result.Password == "" || len(result.Members) != memberCount || len(retros.retrospectives) != 3, "demo team result has password, expected members, and three retrospectives")
+	require.NotEmpty(t, result.Password, "demo team result has password, expected members, and three retrospectives")
+	require.Len(t, result.Members, memberCount, "demo team result has password, expected members, and three retrospectives")
+	require.Len(t, retros.retrospectives, 3, "demo team result has password, expected members, and three retrospectives")
 	seenNames := make(map[string]bool)
 	seenEmails := make(map[string]bool)
 	for index, memberLogin := range result.Members {
