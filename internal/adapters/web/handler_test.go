@@ -104,7 +104,7 @@ func TestHandlerServesLandingAndLoginPages(t *testing.T) {
 	}
 }
 
-func TestHeaderUsesPicoDropdownForBothRoles(t *testing.T) {
+func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	participant, _ := participantSession(t, h, h.team.ID, h.member.ID)
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
@@ -121,8 +121,6 @@ func TestHeaderUsesPicoDropdownForBothRoles(t *testing.T) {
 			response := serve(t, h.handler, http.MethodGet, test.path, "", []*http.Cookie{test.cookie})
 			body := response.Body.String()
 			for _, expected := range []string{
-				`<details class="dropdown user-menu">`,
-				`<ul dir="rtl">`,
 				`<form method="post" action="/logout">`,
 				`class="nav-logout-link" type="submit">Выйти</button>`,
 				`name="csrf"`,
@@ -131,8 +129,14 @@ func TestHeaderUsesPicoDropdownForBothRoles(t *testing.T) {
 					t.Errorf("header is missing %q", expected)
 				}
 			}
-			if test.name == "participant" && strings.Contains(body, `class="kudos-nav-action`) {
-				t.Error("kudos action should not appear in the site header")
+			if strings.Contains(body, `details class="dropdown user-menu"`) {
+				t.Error("user dropdown should not appear in the site header")
+			}
+			if test.name == "participant" && !strings.Contains(body, `class="site-user-name" href="/profile"`) {
+				t.Error("participant name should link to the profile")
+			}
+			if test.name == "admin" && !strings.Contains(body, `<span class="site-user-name">Администратор</span>`) {
+				t.Error("admin name should be plain text")
 			}
 		})
 	}
@@ -628,7 +632,7 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 		defer clockMu.Unlock()
 		clockNow = clockNow.Add(d)
 	}
-	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events, testCookieSecret, now)
+	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events, testCookieSecret, app.NewCreationRateLimiter(now))
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()

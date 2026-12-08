@@ -188,6 +188,15 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 		"boardColumn": func(data boardPageData, column domain.RetroColumn) boardColumnTemplateData {
 			return boardColumnTemplateData{Data: data, Column: column}
 		},
+		"tabKey": func(column domain.RetroColumn) string {
+			if column.Kind == domain.ColumnKudos {
+				return "kudos"
+			}
+			return string(column.ID)
+		},
+		"isFirstBoardColumn": func(columns []domain.RetroColumn, id domain.ID) bool {
+			return len(columns) > 0 && columns[0].ID == id
+		},
 		"boardCount": boardColumnCount,
 		"boardTotalCount": func(data boardPageData) int {
 			total := 0

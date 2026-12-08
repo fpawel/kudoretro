@@ -1,0 +1,54 @@
+(() => {
+  const tabs = () => [...document.querySelectorAll("#board-tab-list [role='tab']")];
+
+  const selectTab = (tab, focus = false) => {
+    if (!tab) return;
+    const allTabs = tabs();
+    for (const candidate of allTabs) {
+      const selected = candidate === tab;
+      candidate.setAttribute("aria-selected", String(selected));
+      candidate.tabIndex = selected ? 0 : -1;
+      const panel = document.getElementById(candidate.getAttribute("aria-controls"));
+      if (panel) panel.hidden = !selected;
+    }
+    if (focus) tab.focus();
+  };
+
+  const syncFromHash = (focusKudos = false) => {
+    const allTabs = tabs();
+    const requested = window.location.hash.slice(1);
+    const tab = allTabs.find((candidate) => candidate.dataset.tabHash === requested) || allTabs[0];
+    selectTab(tab);
+    if (focusKudos && requested === "tab-kudos") {
+      document.getElementById("kudos-entry")?.focus();
+    }
+  };
+
+  document.addEventListener("click", (event) => {
+    const tab = event.target.closest("#board-tab-list [role='tab']");
+    if (!tab) return;
+    window.location.hash = tab.dataset.tabHash;
+    selectTab(tab, true);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    const current = event.target.closest("#board-tab-list [role='tab']");
+    if (!current) return;
+    const allTabs = tabs();
+    const index = allTabs.indexOf(current);
+    let next = -1;
+    if (event.key === "ArrowRight") next = (index + 1) % allTabs.length;
+    if (event.key === "ArrowLeft") next = (index - 1 + allTabs.length) % allTabs.length;
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = allTabs.length - 1;
+    if (next < 0) return;
+    event.preventDefault();
+    const tab = allTabs[next];
+    window.location.hash = tab.dataset.tabHash;
+    selectTab(tab, true);
+  });
+
+  window.addEventListener("hashchange", () => syncFromHash(true));
+  document.addEventListener("htmx:oobAfterSwap", () => syncFromHash());
+  document.addEventListener("DOMContentLoaded", () => syncFromHash(true));
+})();

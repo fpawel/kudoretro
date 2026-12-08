@@ -2,7 +2,6 @@
 {{$column := .Column}}
 {{$data := .Data}}
 <article class="board-column {{if eq $column.Kind "kudos"}}board-column--kudos{{end}}">
-  {{template "board-column-heading" .}}
   {{template "board-column-live" .}}
   {{template "column-inputs" .}}
 </article>

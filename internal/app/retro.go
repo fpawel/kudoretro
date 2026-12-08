@@ -8,8 +8,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math/big"
+	mathrand "math/rand"
+	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/fpawel/kudoretro/internal/domain"
@@ -49,11 +52,11 @@ type RetroService struct {
 	teams      *TeamService
 	events     BoardEventPublisher
 	cookieKey  []byte
-	rateLimit  *creationRateLimiter
+	rateLimit  EntryCreationLimiter
 }
 
-func NewRetroService(repository RetroRepository, teams *TeamService, events BoardEventPublisher, cookieSecret string, now func() time.Time) *RetroService {
-	return &RetroService{repository: repository, teams: teams, events: events, cookieKey: []byte(cookieSecret), rateLimit: newCreationRateLimiter(now)}
+func NewRetroService(repository RetroRepository, teams *TeamService, events BoardEventPublisher, cookieSecret string, rateLimit EntryCreationLimiter) *RetroService {
+	return &RetroService{repository: repository, teams: teams, events: events, cookieKey: []byte(cookieSecret), rateLimit: rateLimit}
 }
 
 func (s *RetroService) Create(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID) (domain.Retrospective, error) {
@@ -90,11 +93,14 @@ func (s *RetroService) AuthorizeTeam(ctx context.Context, teamID, retroID domain
 }
 
 func (s *RetroService) AddCard(ctx context.Context, memberID, retroID, columnID domain.ID, body string) (domain.Card, error) {
-	body = strings.TrimSpace(body)
-	if body == "" || utf8.RuneCountInString(body) > 2000 {
+	body = normalizeEntryText(body)
+	if body == "" {
+		return domain.Card{}, ErrEmptyText
+	}
+	if utf8.RuneCountInString(body) > 2000 {
 		return domain.Card{}, ErrInvalidCard
 	}
-	commitRate, err := s.rateLimit.reserve(retroID, memberID)
+	commitRate, err := s.rateLimit.Reserve(retroID, memberID)
 	if err != nil {
 		return domain.Card{}, err
 	}
@@ -126,8 +132,11 @@ func (s *RetroService) OwnCards(ctx context.Context, teamID, retroID, memberID d
 }
 
 func (s *RetroService) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, body string) error {
-	body = strings.TrimSpace(body)
-	if body == "" || utf8.RuneCountInString(body) > 2000 {
+	body = normalizeEntryText(body)
+	if body == "" {
+		return ErrEmptyText
+	}
+	if utf8.RuneCountInString(body) > 2000 {
 		return ErrInvalidCard
 	}
 	if err := s.repository.UpdateOwnedCard(ctx, memberID, retroID, cardID, s.entryOwnerTag(retroID, memberID, cardID), body); err != nil {
@@ -146,11 +155,14 @@ func (s *RetroService) DeleteOwnedCard(ctx context.Context, memberID, retroID, c
 }
 
 func (s *RetroService) AddKudos(ctx context.Context, memberID, retroID, columnID, recipientID domain.ID, message string) (domain.Kudos, error) {
-	message = strings.TrimSpace(message)
-	if message == "" || utf8.RuneCountInString(message) > 500 || memberID == recipientID {
+	message = normalizeEntryText(message)
+	if message == "" {
+		return domain.Kudos{}, ErrEmptyText
+	}
+	if utf8.RuneCountInString(message) > 500 || memberID == recipientID {
 		return domain.Kudos{}, ErrInvalidRetro
 	}
-	commitRate, err := s.rateLimit.reserve(retroID, memberID)
+	commitRate, err := s.rateLimit.Reserve(retroID, memberID)
 	if err != nil {
 		return domain.Kudos{}, err
 	}
@@ -182,8 +194,11 @@ func (s *RetroService) OwnKudos(ctx context.Context, teamID, retroID, memberID d
 }
 
 func (s *RetroService) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, recipientID domain.ID, message string) error {
-	message = strings.TrimSpace(message)
-	if message == "" || utf8.RuneCountInString(message) > 500 || memberID == recipientID {
+	message = normalizeEntryText(message)
+	if message == "" {
+		return ErrEmptyText
+	}
+	if utf8.RuneCountInString(message) > 500 || memberID == recipientID {
 		return ErrNotFound
 	}
 	keyForRecipient := func(id domain.ID) string { return s.kudosPairKey(retroID, memberID, id) }
@@ -192,6 +207,26 @@ func (s *RetroService) UpdateOwnedKudos(ctx context.Context, memberID, retroID, 
 	}
 	s.events.PublishBoardChanged(ctx, retroID)
 	return nil
+}
+
+func normalizeEntryText(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	lines := strings.Split(text, "\n")
+	cleaned := make([]string, 0, len(lines))
+	previousBlank := false
+	for _, line := range lines {
+		line = strings.TrimRightFunc(line, unicode.IsSpace)
+		blank := strings.TrimSpace(line) == ""
+		if blank {
+			if previousBlank {
+				continue
+			}
+			line = ""
+		}
+		cleaned = append(cleaned, line)
+		previousBlank = blank
+	}
+	return strings.TrimSpace(strings.Join(cleaned, "\n"))
 }
 
 func (s *RetroService) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID) error {
@@ -204,10 +239,25 @@ func (s *RetroService) DeleteOwnedKudos(ctx context.Context, memberID, retroID, 
 }
 
 func (s *RetroService) Reveal(ctx context.Context, teamID, retroID domain.ID) error {
-	if err := s.repository.RevealCards(ctx, teamID, retroID, shuffleIDs); err != nil {
+	return s.reveal(ctx, teamID, retroID, shuffleIDs)
+}
+
+func (s *RetroService) RevealWithSeed(ctx context.Context, teamID, retroID domain.ID, seed int64, stableOrder map[domain.ID]string) error {
+	random := mathrand.New(mathrand.NewSource(seed))
+	return s.reveal(ctx, teamID, retroID, func(ids []domain.ID) error {
+		sort.SliceStable(ids, func(left, right int) bool {
+			return stableOrder[ids[left]] < stableOrder[ids[right]]
+		})
+		random.Shuffle(len(ids), func(left, right int) { ids[left], ids[right] = ids[right], ids[left] })
+		return nil
+	})
+}
+
+func (s *RetroService) reveal(ctx context.Context, teamID, retroID domain.ID, shuffle func([]domain.ID) error) error {
+	if err := s.repository.RevealCards(ctx, teamID, retroID, shuffle); err != nil {
 		return fmt.Errorf("reveal retrospective cards: %w", err)
 	}
-	s.rateLimit.clearRetro(retroID)
+	s.rateLimit.ClearRetro(retroID)
 	s.events.PublishBoardChanged(ctx, retroID)
 	return nil
 }

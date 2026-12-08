@@ -2,6 +2,7 @@
   {{template "layout-start" .}}
   <div
     id="retro-live"
+    data-role="{{.Data.Role}}"
     hx-ext="sse"
     sse-connect="/retrospectives/{{.Data.Board.Retro.ID}}/events"
     hx-get="/retrospectives/{{.Data.Board.Retro.ID}}/fragment"
@@ -19,5 +20,6 @@
     {{template "collection-summary" .Data}}
     {{template "board-columns" .Data}}
   </div>
+  <script src="/static/board-tabs.js" defer></script>
   {{template "layout-end" .}}
 {{end}}

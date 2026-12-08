@@ -1,16 +1,55 @@
 {{define "board-columns"}}
-{{$adminCollect := and (eq .Role "admin") (eq .Board.Retro.Phase "collect")}}
 <section
-  class="board-columns"
+  class="board-tabs"
   id="board-columns"
   aria-label="Колонки ретроспективы"
-  {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
-  {{if $adminCollect}}hidden{{end}}
 >
-  {{if not $adminCollect}}
-    {{range .Board.Columns}}
-      {{template "board-column" (boardColumn $ .)}}
+  <div
+    class="board-tab-list"
+    id="board-tab-list"
+    role="tablist"
+    aria-label="Колонки ретроспективы"
+  >
+    {{range $index, $column := .Board.Columns}}
+      {{template "board-tab" (boardColumn $ $column)}}
     {{end}}
+  </div>
+  {{range $index, $column := .Board.Columns}}
+    {{template "board-tab-panel" (boardColumn $ $column)}}
   {{end}}
+</section>
+{{end}}
+
+{{define "board-tab"}}
+{{$column := .Column}}
+{{$data := .Data}}
+{{$count := boardCount $data $column}}
+<button
+  class="board-tab"
+  id="tab-{{tabKey $column}}"
+  type="button"
+  role="tab"
+  aria-controls="panel-{{tabKey $column}}"
+  aria-selected="{{isFirstBoardColumn $data.Board.Columns $column.ID}}"
+  tabindex="{{if isFirstBoardColumn $data.Board.Columns $column.ID}}0{{else}}-1{{end}}"
+  data-tab-hash="tab-{{tabKey $column}}"
+  data-column-id="{{$column.ID}}"
+  {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
+>
+  {{$column.Title}}
+  <span class="board-tab-count" {{if eq $count 0}}hidden{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
+</button>
+{{end}}
+
+{{define "board-tab-panel"}}
+{{$column := .Column}}
+<section
+  class="board-tab-panel"
+  id="panel-{{tabKey $column}}"
+  role="tabpanel"
+  aria-labelledby="tab-{{tabKey $column}}"
+  {{if not (isFirstBoardColumn .Data.Board.Columns $column.ID)}}hidden{{end}}
+>
+  {{template "board-column" .}}
 </section>
 {{end}}

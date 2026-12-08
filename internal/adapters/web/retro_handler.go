@@ -49,6 +49,7 @@ type boardPageData struct {
 	KudosRecipient       domain.ID
 	KudosRecipientsNoted map[domain.ID]bool
 	KudosEditDrafts      map[domain.ID]kudosEditDraft
+	CardEditDrafts       map[domain.ID]cardEditDraft
 	OwnCards             []domain.Card
 	OwnKudos             []domain.Kudos
 	Members              []app.Member
@@ -79,6 +80,11 @@ type kudosEditDraft struct {
 	Present     bool
 	RecipientID domain.ID
 	Message     string
+}
+
+type cardEditDraft struct {
+	Present bool
+	Body    string
 }
 
 func pageLanguage(r *http.Request) string {
@@ -191,6 +197,12 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 	}
 	afterID := domain.ID(r.URL.Query().Get("after"))
 	data := retrospectivesPageData{TeamName: sess.TeamName, Role: sess.Role, Language: pageLanguage(r), CSRF: sess.CSRF, New: true, AfterID: afterID}
+	retrospectives, err := h.retros.List(r.Context(), sess.TeamID)
+	if err != nil {
+		h.internalError(w, r, "Failed to load retrospectives for title suggestion", err)
+		return
+	}
+	data.TitleDraft = app.SuggestedRetroTitle(retrospectives)
 	if sess.Role == "participant" {
 		if afterID == "" {
 			http.NotFound(w, r)
@@ -398,6 +410,9 @@ func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess 
 		message = "В ретро достигнут общий лимит записей."
 	case errors.Is(cause, app.ErrKudosRecipientAlreadyNoted):
 		message = "Вы уже отправили kudos этому участнику в этом ретро."
+	case errors.Is(cause, app.ErrEmptyText):
+		status = http.StatusBadRequest
+		message = "Пустой текст нельзя сохранить."
 	default:
 		return false
 	}
@@ -444,6 +459,10 @@ func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 	recipientID, message := domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message")
 	err := h.retros.UpdateOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID, recipientID, message)
 	if err != nil {
+		if errors.Is(err, app.ErrEmptyText) {
+			h.renderEmptyEntryError(w, r, sess, retroID, "", kudosID, recipientID, message)
+			return
+		}
 		if errors.Is(err, app.ErrKudosRecipientAlreadyNoted) {
 			h.renderKudosEditConflict(w, r, sess, retroID, kudosID, recipientID, message)
 			return
@@ -494,10 +513,35 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.retros.UpdateOwnedCard(r.Context(), sess.MemberID, retroID, cardID, r.FormValue("body")); err != nil {
+		if errors.Is(err, app.ErrEmptyText) {
+			h.renderEmptyEntryError(w, r, sess, retroID, cardID, "", "", r.FormValue("body"))
+			return
+		}
 		h.entryMutationError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+}
+
+func (h *Handler) renderEmptyEntryError(w http.ResponseWriter, r *http.Request, sess session, retroID, cardID, kudosID, recipientID domain.ID, text string) {
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		h.internalError(w, r, "Failed to reload board after empty entry", err)
+		return
+	}
+	data, err := h.boardData(r, sess, board)
+	if err != nil {
+		h.internalError(w, r, "Failed to render board after empty entry", err)
+		return
+	}
+	data.Messages = []string{"Пустой текст нельзя сохранить."}
+	if cardID != "" {
+		data.CardEditDrafts[cardID] = cardEditDraft{Present: true, Body: text}
+	}
+	if kudosID != "" {
+		data.KudosEditDrafts[kudosID] = kudosEditDraft{Present: true, RecipientID: recipientID, Message: text}
+	}
+	h.renderStatus(r.Context(), w, "retro_board.html", data, http.StatusBadRequest)
 }
 
 func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -548,7 +592,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft)}
+	data := boardPageData{Board: board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if sess.Role == "participant" {
 		member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
 		if err != nil {
