@@ -28,11 +28,13 @@
               <th scope="row">{{.DisplayName}}</th>
               <td>—</td>
               <td>
-                <a
-                  class="secondary outline roster-action"
-                  role="button"
-                  href="/admin/members/{{.ID}}/restore"
-                >Восстановить</a>
+                <div class="compact-actions">
+                  <a
+                    class="secondary outline"
+                    role="button"
+                    href="/admin/members/{{.ID}}/restore"
+                  >Восстановить</a>
+                </div>
               </td>
             </tr>
           {{end}}

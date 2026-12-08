@@ -8,7 +8,7 @@
       {{.Data.Member.DisplayName}} потеряет доступ к KudoRetro.
       Его email будет удалён из ростера.
     </p>
-    <div class="inline-actions">
+    <div class="form-actions">
       <form method="post" action="/admin/members/{{.Data.Member.ID}}/archive">
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
         <button class="secondary outline" type="submit">

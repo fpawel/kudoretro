@@ -30,6 +30,29 @@ type EmailChangeResult struct {
 	NewEmail string
 }
 
+type ProfileUpdateResult struct {
+	NameChanged          bool
+	EmailChangeRequested bool
+}
+
+type ProfileValidationError struct {
+	DisplayName error
+	Email       error
+}
+
+func (e *ProfileValidationError) Error() string { return "profile contains invalid fields" }
+
+func (e *ProfileValidationError) Unwrap() []error {
+	var errs []error
+	if e.DisplayName != nil {
+		errs = append(errs, e.DisplayName)
+	}
+	if e.Email != nil {
+		errs = append(errs, e.Email)
+	}
+	return errs
+}
+
 type ProfileRepository interface {
 	CreateEmailChangeRequest(context.Context, EmailChangeRequest) error
 	PendingEmailChange(context.Context, domain.ID, domain.ID, time.Time) (EmailChangeRequest, error)
@@ -66,26 +89,86 @@ func (s *ProfileService) RequestEmailChange(ctx context.Context, teamID, memberI
 	}
 	now := time.Now().UTC()
 	newEmail = NormalizeEmail(newEmail)
+	if err := s.validateEmailChange(ctx, member, newEmail, baseURL, true); err != nil {
+		return err
+	}
+	return s.createEmailChange(ctx, member, newEmail, baseURL, now)
+}
+
+func (s *ProfileService) UpdateProfile(ctx context.Context, teamID, memberID domain.ID, displayName, email, baseURL string) (ProfileUpdateResult, error) {
+	member, err := s.teams.ValidateMemberSession(ctx, teamID, memberID)
+	if err != nil {
+		return ProfileUpdateResult{}, err
+	}
+	displayName = strings.TrimSpace(displayName)
+	var nameErr error
+	if displayName == "" || len([]rune(displayName)) > 100 {
+		nameErr = ErrInvalidDisplayName
+	} else if err := s.teams.ensureDisplayNameAvailable(ctx, teamID, memberID, displayName); err != nil {
+		nameErr = err
+	}
+	result := ProfileUpdateResult{NameChanged: displayName != member.DisplayName}
+	newEmail := member.Email
+	var emailErr error
+	if s.EmailChangeEnabled() {
+		newEmail = NormalizeEmail(email)
+		if newEmail != member.Email {
+			emailErr = s.validateEmailChange(ctx, member, newEmail, baseURL, false)
+		}
+	}
+	if nameErr != nil || emailErr != nil {
+		return ProfileUpdateResult{}, &ProfileValidationError{DisplayName: nameErr, Email: emailErr}
+	}
+	if !result.NameChanged && newEmail == member.Email {
+		return result, nil
+	}
+	if newEmail != member.Email && !s.limiter.Allow(memberID, time.Now().UTC()) {
+		return ProfileUpdateResult{}, ErrRateLimited
+	}
+	if result.NameChanged {
+		if err := s.teams.UpdateMemberName(ctx, teamID, memberID, displayName); err != nil {
+			return ProfileUpdateResult{}, err
+		}
+	}
+	if newEmail != member.Email {
+		if err := s.createEmailChange(ctx, member, newEmail, baseURL, time.Now().UTC()); err != nil {
+			return ProfileUpdateResult{}, err
+		}
+		result.EmailChangeRequested = true
+	}
+	return result, nil
+}
+
+func (s *ProfileService) validateEmailChange(ctx context.Context, member Member, newEmail, baseURL string, countAttempt bool) error {
+	if !s.EmailChangeEnabled() {
+		return ErrEmailChangeDisabled
+	}
 	if !ValidEmail(newEmail) {
 		return ErrInvalidEmail
 	}
 	if newEmail == member.Email {
 		return ErrEmailUnchanged
 	}
-	if exists, err := s.teams.MemberEmailExists(ctx, teamID, newEmail); err != nil {
+	exists, err := s.teams.MemberEmailExists(ctx, member.TeamID, newEmail)
+	if err != nil {
 		return fmt.Errorf("check requested email availability: %w", err)
-	} else if exists {
+	}
+	if exists {
 		return ErrDuplicateEmail
 	}
 	if strings.TrimSpace(baseURL) == "" {
 		return ErrBaseURLRequired
 	}
-	if !s.limiter.Allow(memberID, now) {
+	if countAttempt && !s.limiter.Allow(member.ID, time.Now().UTC()) {
 		return ErrRateLimited
 	}
+	return nil
+}
+
+func (s *ProfileService) createEmailChange(ctx context.Context, member Member, newEmail, baseURL string, now time.Time) error {
 	token := randomToken()
 	request := EmailChangeRequest{
-		ID: domain.NewID(), TeamID: teamID, MemberID: memberID,
+		ID: domain.NewID(), TeamID: member.TeamID, MemberID: member.ID,
 		NewEmail: newEmail, TokenHash: hashToken(token),
 		ExpiresAt: now.Add(EmailChangeRequestLifetime), CreatedAt: now,
 	}

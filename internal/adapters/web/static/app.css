@@ -128,12 +128,6 @@ input[readonly] {
   margin: 0;
 }
 
-.roster-action {
-  box-sizing: border-box;
-  display: inline-flex;
-  width: auto;
-}
-
 .issued-link {
   border-inline-start: 0.35rem solid var(--pico-primary);
 }
@@ -567,16 +561,6 @@ input[readonly] {
   white-space: pre-wrap;
 }
 
-.owned-form-actions button,
-.owned-form-actions a {
-  width: auto;
-  margin: 0;
-  padding: 0.45rem 0.75rem;
-  font-size: 0.875rem;
-  line-height: 1.2;
-  text-decoration: none;
-}
-
 .owned-empty {
   margin: 0.75rem 0;
   color: var(--pico-muted-color);
@@ -722,7 +706,8 @@ button.nav-logout-link:hover {
 }
 
 .form-card {
-  max-width: 48rem;
+	width: min(100%, 26.25rem);
+	margin-inline: auto;
 }
 
 .form-card form {
@@ -733,16 +718,9 @@ button.nav-logout-link:hover {
   width: auto;
 }
 
-.profile-forms {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 1rem;
-}
-
-.profile-forms > article {
-  min-width: 0;
-  margin: 0;
+.profile-card {
+	width: min(100%, 26.25rem);
+	margin-inline: auto;
 }
 
 .section-title {
@@ -1259,45 +1237,94 @@ button.nav-logout-link:hover {
   margin: 0;
 }
 
-.inline-actions {
+.form-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+	margin-top: 1rem;
 }
 
-.inline-actions > form {
+.form-actions > form {
   display: flex;
   margin: 0;
 }
 
-.roster-action,
-.inline-actions :is(button, a[role="button"]) {
+.form-actions :is(button, a[role="button"]) {
   box-sizing: border-box;
   display: inline-flex;
   width: auto;
-  min-height: 2.5rem;
-  height: 2.5rem;
+	min-height: 2.75rem;
+	height: 2.75rem;
   align-items: center;
   justify-content: center;
   margin: 0;
-  padding: 0.5rem 0.4rem;
+	padding: 0.65rem 1rem;
   border-width: 1px;
-  font-size: 0.875rem;
-  line-height: 1.25;
+	font-size: 1rem;
+	line-height: 1.5;
   text-align: center;
   text-decoration: none;
 }
 
-.roster-actions,
-.inline-actions {
+.compact-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4rem;
+}
+
+.compact-actions > form {
+	display: flex;
+	margin: 0;
+}
+
+.compact-actions :is(button, a[role="button"]),
+.compact-action {
+	box-sizing: border-box;
+	display: inline-flex;
+	width: auto;
+	min-height: 2.5rem;
+	height: 2.5rem;
+	align-items: center;
+	justify-content: center;
+	margin: 0;
+	padding: 0.5rem 0.4rem;
+	border-width: 1px;
+	font-size: 0.875rem;
+	line-height: 1.25;
+	text-align: center;
+	text-decoration: none;
+}
+
+.roster-actions {
   align-items: center;
 }
 
-.roster-actions form,
-.inline-actions > form {
+.roster-actions form {
   display: flex;
   margin: 0;
+}
+
+.field-error {
+	display: block;
+	margin-top: -0.5rem;
+	margin-bottom: 0.75rem;
+	color: var(--pico-del-color);
+}
+
+.pending-email {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+}
+
+.pending-email button {
+	flex: 0 0 auto;
+}
+
+.landing-card > h1 {
+	margin-top: 0;
 }
 
 .visually-hidden {
@@ -1335,7 +1362,7 @@ button.nav-logout-link:hover {
   font-size: 0.85rem;
 }
 
-.auth-page .login-card button {
+.auth-page .login-card .form-actions button {
   width: 100%;
 }
 
@@ -1393,10 +1420,6 @@ button.nav-logout-link:hover {
     flex-direction: column;
   }
 
-  .profile-forms {
-    grid-template-columns: 1fr;
-  }
-
   .board-title-row {
     align-items: flex-start;
     flex-direction: column;
@@ -1413,6 +1436,23 @@ button.nav-logout-link:hover {
   .form-card > a[role="button"] {
     width: 100%;
   }
+
+	.form-actions {
+		align-items: stretch;
+		flex-direction: column;
+	}
+
+	.form-actions :is(button, a[role="button"]) {
+		width: 100%;
+	}
+
+	.form-actions > form {
+		width: 100%;
+	}
+
+	.pending-email {
+		align-items: flex-start;
+	}
 
   .current-retro-actions {
     align-items: stretch;

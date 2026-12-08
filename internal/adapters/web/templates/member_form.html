@@ -21,7 +21,11 @@
         maxlength="100"
         required
         autocomplete="name"
+        {{if .Data.NameError}}aria-invalid="true" aria-describedby="member-name-error"{{end}}
       >
+      {{if .Data.NameError}}
+        <small id="member-name-error" class="field-error">{{.Data.NameError}}</small>
+      {{end}}
       <label for="member-email">Email</label>
       <input
         id="member-email"
@@ -30,13 +34,17 @@
         value="{{.Data.Email}}"
         required
         autocomplete="email"
+        {{if .Data.EmailError}}aria-invalid="true" aria-describedby="member-email-error"{{end}}
       >
+      {{if .Data.EmailError}}
+        <small id="member-email-error" class="field-error">{{.Data.EmailError}}</small>
+      {{end}}
       {{if .Data.Restore}}
         <small>Участник вернётся в активный ростер с указанным email.</small>
       {{else}}
         <small>При смене email неиспользованные ссылки входа перестанут работать.</small>
       {{end}}
-      <div class="inline-actions">
+      <div class="form-actions">
         {{if .Data.Restore}}
           <button class="primary" type="submit">Восстановить</button>
         {{else}}

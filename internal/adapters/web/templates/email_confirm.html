@@ -14,7 +14,7 @@
       <form method="post" action="/profile/email/confirm/{{.Data.Token}}">
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
         <input type="hidden" name="token" value="{{.Data.Token}}">
-        <div class="inline-actions">
+        <div class="form-actions">
           <button class="primary" type="submit">Подтвердить</button>
         </div>
       </form>

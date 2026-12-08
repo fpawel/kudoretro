@@ -10,22 +10,34 @@
       required
       maxlength="160"
       value="{{.TitleDraft}}"
+      {{if .TitleError}}aria-invalid="true" aria-describedby="retro-title-error"{{end}}
     >
+    {{if .TitleError}}
+      <small id="retro-title-error" class="field-error">{{.TitleError}}</small>
+    {{end}}
     {{if eq .Role "participant"}}
       <label>Ведущий</label>
       <input value="{{.FacilitatorName}}" disabled>
       <input type="hidden" name="facilitator_member_id" value="{{.FacilitatorID}}">
     {{else}}
       <label for="facilitator">Ведущий</label>
-      <select id="facilitator" name="facilitator_member_id" required>
+      <select
+        id="facilitator"
+        name="facilitator_member_id"
+        required
+        {{if $.FacilitatorError}}aria-invalid="true" aria-describedby="facilitator-error"{{end}}
+      >
         {{range .Members}}
           <option value="{{.ID}}" {{if eq .ID $.FacilitatorID}}selected{{end}}>
             {{.DisplayName}}
           </option>
         {{end}}
       </select>
+      {{if .FacilitatorError}}
+        <small id="facilitator-error" class="field-error">{{.FacilitatorError}}</small>
+      {{end}}
     {{end}}
-    <div class="inline-actions">
+    <div class="form-actions">
       <button class="primary" type="submit">Создать</button>
       <a class="secondary outline" role="button" href="/retrospectives">Отмена</a>
     </div>
