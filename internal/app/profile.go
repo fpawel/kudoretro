@@ -1,0 +1,152 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fpawel/kudoretro/internal/domain"
+)
+
+const EmailChangeRequestLifetime = 24 * time.Hour
+
+type EmailChangeRequest struct {
+	ID        domain.ID
+	TeamID    domain.ID
+	MemberID  domain.ID
+	NewEmail  string
+	TokenHash string
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+type EmailChangeResult struct {
+	Member   Member
+	OldEmail string
+	NewEmail string
+}
+
+type ProfileRepository interface {
+	CreateEmailChangeRequest(context.Context, EmailChangeRequest) error
+	PendingEmailChange(context.Context, domain.ID, domain.ID, time.Time) (EmailChangeRequest, error)
+	EmailChangeByToken(context.Context, string, time.Time) (EmailChangeRequest, error)
+	ConfirmEmailChange(context.Context, string, time.Time) (EmailChangeResult, error)
+	CancelEmailChange(context.Context, domain.ID, domain.ID) error
+}
+
+type ProfileService struct {
+	teams      *TeamService
+	repository ProfileRepository
+	emails     *LoginService
+	limiter    *EmailChangeRateLimiter
+}
+
+func NewProfileService(teams *TeamService, repository ProfileRepository, emails *LoginService, limiter *EmailChangeRateLimiter) *ProfileService {
+	return &ProfileService{teams: teams, repository: repository, emails: emails, limiter: limiter}
+}
+
+func (s *ProfileService) EmailChangeEnabled() bool {
+	return s.emails.EmailEnabled()
+}
+
+func (s *ProfileService) RequestEmailChange(ctx context.Context, teamID, memberID domain.ID, newEmail, baseURL string) error {
+	member, err := s.teams.ValidateMemberSession(ctx, teamID, memberID)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	if !s.limiter.Allow(memberID, now) {
+		return ErrRateLimited
+	}
+	newEmail = NormalizeEmail(newEmail)
+	if !ValidEmail(newEmail) {
+		return ErrInvalidEmail
+	}
+	if newEmail == member.Email {
+		return ErrEmailUnchanged
+	}
+	if exists, err := s.teams.MemberEmailExists(ctx, teamID, newEmail); err != nil {
+		return fmt.Errorf("check requested email availability: %w", err)
+	} else if exists {
+		return ErrDuplicateEmail
+	}
+	if strings.TrimSpace(baseURL) == "" {
+		return ErrBaseURLRequired
+	}
+	token := randomToken()
+	request := EmailChangeRequest{
+		ID: domain.NewID(), TeamID: teamID, MemberID: memberID,
+		NewEmail: newEmail, TokenHash: hashToken(token),
+		ExpiresAt: now.Add(EmailChangeRequestLifetime), CreatedAt: now,
+	}
+	if err := s.repository.CreateEmailChangeRequest(ctx, request); err != nil {
+		if errors.Is(err, ErrDuplicateEmail) {
+			return ErrDuplicateEmail
+		}
+		return fmt.Errorf("create email change request: %w", err)
+	}
+	link := strings.TrimRight(baseURL, "/") + "/profile/email/confirm/" + token
+	return s.emails.EnqueueEmailChangeConfirmation(ctx, member.ID, newEmail, link)
+}
+
+func (s *ProfileService) PendingEmailChange(ctx context.Context, teamID, memberID domain.ID) (EmailChangeRequest, error) {
+	return s.repository.PendingEmailChange(ctx, teamID, memberID, time.Now().UTC())
+}
+
+func (s *ProfileService) EmailChangeByToken(ctx context.Context, token string) (EmailChangeRequest, error) {
+	if token == "" {
+		return EmailChangeRequest{}, ErrNotFound
+	}
+	return s.repository.EmailChangeByToken(ctx, hashToken(token), time.Now().UTC())
+}
+
+func (s *ProfileService) ConfirmEmailChange(ctx context.Context, token string) (EmailChangeResult, error) {
+	if token == "" {
+		return EmailChangeResult{}, ErrNotFound
+	}
+	result, err := s.repository.ConfirmEmailChange(ctx, hashToken(token), time.Now().UTC())
+	if err != nil {
+		return EmailChangeResult{}, err
+	}
+	if err := s.emails.EnqueueEmailChangedNotification(ctx, result.Member.ID, result.OldEmail, result.NewEmail); err != nil {
+		return EmailChangeResult{}, fmt.Errorf("queue email change notification: %w", err)
+	}
+	return result, nil
+}
+
+func (s *ProfileService) CancelEmailChange(ctx context.Context, teamID, memberID domain.ID) error {
+	if _, err := s.teams.ValidateMemberSession(ctx, teamID, memberID); err != nil {
+		return err
+	}
+	return s.repository.CancelEmailChange(ctx, teamID, memberID)
+}
+
+type EmailChangeRateLimiter struct {
+	mu       sync.Mutex
+	attempts map[domain.ID][]time.Time
+}
+
+func NewEmailChangeRateLimiter() *EmailChangeRateLimiter {
+	return &EmailChangeRateLimiter{attempts: make(map[domain.ID][]time.Time)}
+}
+
+func (l *EmailChangeRateLimiter) Allow(memberID domain.ID, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	cutoff := now.Add(-time.Hour)
+	attempts := l.attempts[memberID][:0]
+	for _, attempt := range l.attempts[memberID] {
+		if attempt.After(cutoff) {
+			attempts = append(attempts, attempt)
+		}
+	}
+	if len(attempts) > 0 && now.Sub(attempts[len(attempts)-1]) < time.Minute || len(attempts) >= 5 {
+		l.attempts[memberID] = attempts
+		return false
+	}
+	l.attempts[memberID] = append(attempts, now)
+	return true
+}

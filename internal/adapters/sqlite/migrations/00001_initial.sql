@@ -32,6 +32,20 @@ CREATE TABLE login_tokens (
 
 CREATE INDEX login_tokens_by_member ON login_tokens (member_id, used_at, expires_at);
 
+CREATE TABLE email_change_requests (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    new_email TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (member_id),
+    FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
+CREATE INDEX email_change_requests_by_expiry ON email_change_requests (expires_at);
+
 CREATE TABLE retrospectives (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,
@@ -166,6 +180,7 @@ CREATE INDEX action_items_by_team_status
 DROP TABLE action_items;
 DROP TABLE kudos_pair;
 DROP TABLE kudos;
+DROP TABLE email_change_requests;
 DROP TABLE login_tokens;
 DROP TABLE votes;
 DROP TABLE theme_cards;

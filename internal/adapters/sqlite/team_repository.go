@@ -18,7 +18,8 @@ type TeamRepository struct {
 }
 
 var (
-	_ app.TeamRepository = (*TeamRepository)(nil)
+	_ app.TeamRepository    = (*TeamRepository)(nil)
+	_ app.ProfileRepository = (*TeamRepository)(nil)
 )
 
 func NewTeamRepository(db *sql.DB) *TeamRepository {
@@ -159,9 +160,21 @@ func (r *TeamRepository) UpdateMember(ctx context.Context, teamID, memberID doma
 		if _, err := tx.ExecContext(ctx, `DELETE FROM login_tokens WHERE member_id = ? AND used_at IS NULL`, memberID); err != nil {
 			return fmt.Errorf("invalidate member login tokens after email change: %w", err)
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM email_change_requests WHERE member_id = ?`, memberID); err != nil {
+			return fmt.Errorf("delete pending email changes after administrator update: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit member update: %w", err)
+	}
+	return nil
+}
+
+func (r *TeamRepository) UpdateMemberName(ctx context.Context, teamID, memberID domain.ID, displayName string) error {
+	result, err := r.db.ExecContext(ctx, `UPDATE team_members SET display_name = ?
+		WHERE team_id = ? AND id = ? AND archived_at IS NULL`, displayName, teamID, memberID)
+	if err := requireOneRow(result, err); err != nil {
+		return err
 	}
 	return nil
 }
@@ -182,6 +195,9 @@ func (r *TeamRepository) RestoreMember(ctx context.Context, teamID, memberID dom
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM login_tokens WHERE member_id = ? AND used_at IS NULL`, memberID); err != nil {
 		return fmt.Errorf("invalidate restored member login tokens: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_change_requests WHERE member_id = ?`, memberID); err != nil {
+		return fmt.Errorf("delete pending email changes for restored member: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit member restore: %w", err)
@@ -208,6 +224,9 @@ func (r *TeamRepository) ArchiveMember(ctx context.Context, teamID, memberID dom
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE login_tokens SET used_at = ? WHERE member_id = ? AND used_at IS NULL`, archived, memberID); err != nil {
 		return fmt.Errorf("invalidate member login tokens: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_change_requests WHERE member_id = ?`, memberID); err != nil {
+		return fmt.Errorf("delete pending email changes for archived member: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit member archive: %w", err)
@@ -282,6 +301,156 @@ func (r *TeamRepository) ConsumeLoginToken(ctx context.Context, tokenHash string
 		return app.Member{}, fmt.Errorf("commit token consumption: %w", err)
 	}
 	return member, nil
+}
+
+func (r *TeamRepository) CreateEmailChangeRequest(ctx context.Context, request app.EmailChangeRequest) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin email change request: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	createdAt := formatTime(request.CreatedAt)
+	var active bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM team_members WHERE team_id = ? AND id = ? AND archived_at IS NULL AND email IS NOT NULL
+	)`, request.TeamID, request.MemberID).Scan(&active); err != nil {
+		return fmt.Errorf("check active member for email change: %w", err)
+	}
+	if !active {
+		return app.ErrNotFound
+	}
+	var occupied bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM team_members WHERE team_id = ? AND email = ? AND archived_at IS NULL AND id <> ?
+	)`, request.TeamID, request.NewEmail, request.MemberID).Scan(&occupied); err != nil {
+		return fmt.Errorf("check email change address availability: %w", err)
+	}
+	if occupied {
+		return app.ErrDuplicateEmail
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_change_requests WHERE expires_at <= ?`, createdAt); err != nil {
+		return fmt.Errorf("delete expired email change requests: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_change_requests WHERE team_id = ? AND member_id = ?`, request.TeamID, request.MemberID); err != nil {
+		return fmt.Errorf("replace previous email change request: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO email_change_requests
+		(id, team_id, member_id, new_email, token_hash, expires_at, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, request.ID, request.TeamID, request.MemberID, request.NewEmail,
+		request.TokenHash, formatTime(request.ExpiresAt), createdAt)
+	if err != nil {
+		return fmt.Errorf("insert email change request: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit email change request: %w", err)
+	}
+	return nil
+}
+
+func (r *TeamRepository) PendingEmailChange(ctx context.Context, teamID, memberID domain.ID, now time.Time) (app.EmailChangeRequest, error) {
+	return r.loadEmailChangeRequest(ctx, `WHERE requests.team_id = ? AND requests.member_id = ? AND requests.expires_at > ?`,
+		teamID, memberID, formatTime(now))
+}
+
+func (r *TeamRepository) EmailChangeByToken(ctx context.Context, tokenHash string, now time.Time) (app.EmailChangeRequest, error) {
+	return r.loadEmailChangeRequest(ctx, `WHERE requests.token_hash = ? AND requests.expires_at > ?`, tokenHash, formatTime(now))
+}
+
+func (r *TeamRepository) loadEmailChangeRequest(ctx context.Context, condition string, args ...any) (app.EmailChangeRequest, error) {
+	var request app.EmailChangeRequest
+	var expiresAt, createdAt string
+	query := `SELECT requests.id, requests.team_id, requests.member_id, requests.new_email,
+		requests.token_hash, requests.expires_at, requests.created_at
+		FROM email_change_requests AS requests
+		JOIN team_members AS members ON members.team_id = requests.team_id AND members.id = requests.member_id
+		` + condition + ` AND members.archived_at IS NULL AND members.email IS NOT NULL`
+	err := r.db.QueryRowContext(ctx, query, args...).Scan(&request.ID, &request.TeamID, &request.MemberID,
+		&request.NewEmail, &request.TokenHash, &expiresAt, &createdAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.EmailChangeRequest{}, app.ErrNotFound
+	}
+	if err != nil {
+		return app.EmailChangeRequest{}, fmt.Errorf("query pending email change: %w", err)
+	}
+	request.ExpiresAt, err = time.Parse(time.RFC3339Nano, expiresAt)
+	if err != nil {
+		return app.EmailChangeRequest{}, fmt.Errorf("parse email change expiration: %w", err)
+	}
+	request.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
+	if err != nil {
+		return app.EmailChangeRequest{}, fmt.Errorf("parse email change creation time: %w", err)
+	}
+	return request, nil
+}
+
+func (r *TeamRepository) ConfirmEmailChange(ctx context.Context, tokenHash string, confirmedAt time.Time) (app.EmailChangeResult, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("begin email confirmation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var request app.EmailChangeRequest
+	var expiresAt string
+	err = tx.QueryRowContext(ctx, `SELECT requests.team_id, requests.member_id, requests.new_email, requests.expires_at
+		FROM email_change_requests AS requests
+		JOIN team_members AS members ON members.team_id = requests.team_id AND members.id = requests.member_id
+		WHERE requests.token_hash = ? AND requests.expires_at > ?
+		AND members.archived_at IS NULL AND members.email IS NOT NULL`, tokenHash, formatTime(confirmedAt)).
+		Scan(&request.TeamID, &request.MemberID, &request.NewEmail, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.EmailChangeResult{}, app.ErrNotFound
+	}
+	if err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("load email change confirmation: %w", err)
+	}
+	var occupied bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM team_members WHERE team_id = ? AND id <> ? AND email = ? AND archived_at IS NULL
+	)`, request.TeamID, request.MemberID, request.NewEmail).Scan(&occupied); err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("check confirmed email availability: %w", err)
+	}
+	if occupied {
+		return app.EmailChangeResult{}, app.ErrDuplicateEmail
+	}
+	var oldEmail string
+	if err := tx.QueryRowContext(ctx, `SELECT email FROM team_members WHERE team_id = ? AND id = ? AND archived_at IS NULL`, request.TeamID, request.MemberID).Scan(&oldEmail); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return app.EmailChangeResult{}, app.ErrNotFound
+		}
+		return app.EmailChangeResult{}, fmt.Errorf("load current member email: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE team_members SET email = ? WHERE team_id = ? AND id = ? AND archived_at IS NULL`, request.NewEmail, request.TeamID, request.MemberID)
+	if isDuplicateMemberEmail(err) {
+		return app.EmailChangeResult{}, app.ErrDuplicateEmail
+	}
+	if err := requireOneRow(result, err); err != nil {
+		return app.EmailChangeResult{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM email_change_requests WHERE team_id = ? AND member_id = ?`, request.TeamID, request.MemberID); err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("delete confirmed email change requests: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM login_tokens WHERE member_id = ? AND used_at IS NULL`, request.MemberID); err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("invalidate login tokens after email confirmation: %w", err)
+	}
+	var member app.Member
+	err = tx.QueryRowContext(ctx, `SELECT id, team_id, display_name, email, COALESCE(avatar_color, ''), position
+		FROM team_members WHERE team_id = ? AND id = ?`, request.TeamID, request.MemberID).
+		Scan(&member.ID, &member.TeamID, &member.DisplayName, &member.Email, &member.AvatarColor, &member.Position)
+	if err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("load member after email confirmation: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("commit email confirmation: %w", err)
+	}
+	return app.EmailChangeResult{Member: member, OldEmail: oldEmail, NewEmail: request.NewEmail}, nil
+}
+
+func (r *TeamRepository) CancelEmailChange(ctx context.Context, teamID, memberID domain.ID) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM email_change_requests WHERE team_id = ? AND member_id = ?`, teamID, memberID)
+	if err != nil {
+		return fmt.Errorf("cancel email change request: %w", err)
+	}
+	return nil
 }
 
 func requireOneRow(result sql.Result, err error) error {

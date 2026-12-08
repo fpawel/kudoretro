@@ -539,7 +539,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	// Simulate a process restart: persistent quota must still reject a fourth card.
 	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(h.now))
 	h.retros = restarted
-	h.handler, err = webadapter.NewHandler(h.teams, h.logins, restarted, h.events, testCookieSecret, "http://example.test")
+	h.handler, err = webadapter.NewHandler(h.teams, h.logins, h.profiles, restarted, h.events, testCookieSecret, "http://example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1125,7 +1125,7 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 			if result.status != http.StatusOK || !strings.Contains(result.contentType, "text/event-stream") {
 				t.Fatalf("SSE response = %d, content type %q", result.status, result.contentType)
 			}
-			if result.data != "data: refresh" || strings.Contains(result.data, "Скрытый текст SSE") || strings.Contains(result.data, string(recipient.ID)) {
+			if result.data != "data: refresh" || strings.Contains(result.data, "Скрытый текст SSE") || strings.Contains(result.data, string(recipient.ID)) || strings.Contains(result.data, "@example.com") {
 				t.Fatalf("SSE exposed kudos data: %q", result.data)
 			}
 			return

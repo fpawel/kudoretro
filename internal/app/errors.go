@@ -17,7 +17,9 @@ var (
 	ErrCreationRate               = errors.New("entry creation rate limited")
 	ErrKudosRecipientAlreadyNoted = errors.New("kudos recipient was already noted by participant")
 	ErrInvalidDisplayName         = errors.New("display name must contain between 1 and 100 characters")
+	ErrDisplayNameTaken           = errors.New("display name already exists in team")
 	ErrInvalidEmail               = errors.New("valid email is required")
+	ErrEmailUnchanged             = errors.New("new email matches current email")
 
 	errInvalidTeamName       = errors.New("team name must contain between 1 and 100 characters")
 	errEmailDeliveryDisabled = errors.New("email delivery is disabled")

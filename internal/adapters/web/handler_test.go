@@ -20,12 +20,15 @@ import (
 	sseadapter "github.com/fpawel/kudoretro/internal/adapters/sse"
 	webadapter "github.com/fpawel/kudoretro/internal/adapters/web"
 	"github.com/fpawel/kudoretro/internal/app"
+	"github.com/fpawel/kudoretro/internal/domain"
 )
 
 type mailCall struct {
+	Kind      string
 	Recipient string
 	Link      string
 	Language  string
+	NewEmail  string
 }
 
 type fakeMailer struct {
@@ -47,12 +50,42 @@ func (m *blockingMailer) SendLoginLink(context.Context, string, string, string) 
 	<-m.release
 	return nil
 }
+func (m *blockingMailer) SendEmailChangeConfirmation(context.Context, string, string) error {
+	m.entered <- struct{}{}
+	<-m.release
+	return nil
+}
+func (m *blockingMailer) SendEmailChangedNotification(context.Context, string, string) error {
+	m.entered <- struct{}{}
+	<-m.release
+	return nil
+}
 
 func (m *fakeMailer) Enabled() bool { return m.enabled }
 
 func (m *fakeMailer) SendLoginLink(_ context.Context, recipient, link, language string) error {
 	m.mu.Lock()
-	m.calls = append(m.calls, mailCall{Recipient: recipient, Link: link, Language: language})
+	m.calls = append(m.calls, mailCall{Kind: "login", Recipient: recipient, Link: link, Language: language})
+	m.mu.Unlock()
+	if m.callCh != nil {
+		m.callCh <- struct{}{}
+	}
+	return nil
+}
+
+func (m *fakeMailer) SendEmailChangeConfirmation(_ context.Context, recipient, link string) error {
+	m.mu.Lock()
+	m.calls = append(m.calls, mailCall{Kind: "email-change-confirmation", Recipient: recipient, Link: link})
+	m.mu.Unlock()
+	if m.callCh != nil {
+		m.callCh <- struct{}{}
+	}
+	return nil
+}
+
+func (m *fakeMailer) SendEmailChangedNotification(_ context.Context, recipient, newEmail string) error {
+	m.mu.Lock()
+	m.calls = append(m.calls, mailCall{Kind: "email-changed-notification", Recipient: recipient, NewEmail: newEmail})
 	m.mu.Unlock()
 	if m.callCh != nil {
 		m.callCh <- struct{}{}
@@ -149,6 +182,166 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProfileIsParticipantOnlyAndEmailFormRequiresSMTP(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	participant, _ := participantSession(t, h, h.team.ID, h.member.ID)
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	page := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{participant})
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Профиль") || !strings.Contains(page.Body.String(), `value="Alice"`) || !strings.Contains(page.Body.String(), "Текущий email: alice@example.com") {
+		t.Fatalf("participant profile = %d: %s", page.Code, page.Body.String())
+	}
+	if strings.Contains(page.Body.String(), `action="/profile/email"`) || !strings.Contains(page.Body.String(), "Email меняет администратор команды") {
+		t.Fatal("email form should be hidden when SMTP is disabled")
+	}
+	if response := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{admin}); response.Code != http.StatusNotFound {
+		t.Fatalf("admin profile status = %d, want 404", response.Code)
+	}
+	if response := serve(t, h.handler, http.MethodPost, "/profile/name", url.Values{"display_name": {"Alice"}}.Encode(), []*http.Cookie{participant}); response.Code != http.StatusForbidden {
+		t.Fatalf("profile name POST without CSRF status = %d, want 403", response.Code)
+	}
+	if response := serve(t, h.handler, http.MethodPost, "/profile/email/cancel", "", []*http.Cookie{participant}); response.Code != http.StatusForbidden {
+		t.Fatalf("profile email cancel without CSRF status = %d, want 403", response.Code)
+	}
+}
+
+func TestProfileNameUpdateValidatesAndKeepsDraftOnError(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	update := func(name string) *httptest.ResponseRecorder {
+		return serve(t, h.handler, http.MethodPost, "/profile/name", url.Values{"csrf": {csrf}, "display_name": {name}}.Encode(), []*http.Cookie{participant})
+	}
+	if response := update("  Алиса Смирнова  "); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Имя сохранено") {
+		t.Fatalf("valid profile name update = %d: %s", response.Code, response.Body.String())
+	}
+	if response := update(" bOB example "); response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "Такое имя уже есть в команде") || !strings.Contains(response.Body.String(), `value=" bOB example "`) {
+		t.Fatalf("duplicate profile name response = %d: %s", response.Code, response.Body.String())
+	}
+	if response := update(" "); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Имя должно содержать") || !strings.Contains(response.Body.String(), `value=" "`) {
+		t.Fatalf("invalid profile name response = %d: %s", response.Code, response.Body.String())
+	}
+	board, err := h.retros.Create(context.Background(), h.team.ID, "Name check", h.member.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _ := participantSession(t, h, h.team.ID, bob.ID)
+	response := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(board.ID), "", []*http.Cookie{other})
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Алиса Смирнова") || strings.Contains(response.Body.String(), "Alice") {
+		t.Fatalf("updated profile name was not used on the board: %d %s", response.Code, response.Body.String())
+	}
+	fragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(board.ID)+"/fragment", "", []*http.Cookie{other})
+	for _, page := range []*httptest.ResponseRecorder{response, fragment} {
+		if strings.Contains(page.Body.String(), "alice@example.com") || strings.Contains(page.Body.String(), "bob@example.com") {
+			t.Fatalf("participant email appeared on a board page or fragment: %s", page.Body.String())
+		}
+	}
+}
+
+func TestProfileEmailChangeRequiresCSRFAndConfirmationPOST(t *testing.T) {
+	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 8)}
+	h := newHarness(t, mailer)
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	participant, csrf := participantSession(t, h, h.team.ID, h.member.ID)
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	oldLink, err := h.logins.CreateManualLoginLink(context.Background(), h.team.ID, h.member.ID, "http://example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldToken := tokenFromLink(t, oldLink)
+	if response := serve(t, h.handler, http.MethodPost, "/profile/email", url.Values{"email": {"new@example.com"}}.Encode(), []*http.Cookie{participant}); response.Code != http.StatusForbidden {
+		t.Fatalf("email request without CSRF status = %d, want 403", response.Code)
+	}
+	form := url.Values{"csrf": {csrf}, "email": {" NEW@EXAMPLE.COM "}}
+	response := serve(t, h.handler, http.MethodPost, "/profile/email", form.Encode(), []*http.Cookie{participant})
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Ждёт подтверждения: new@example.com") {
+		t.Fatalf("request profile email change = %d: %s", response.Code, response.Body.String())
+	}
+	calls := mailer.waitCalls(t, 1)
+	confirmation := calls[0]
+	if confirmation.Kind != "email-change-confirmation" || confirmation.Recipient != "new@example.com" || !strings.HasPrefix(confirmation.Link, "http://example.test/profile/email/confirm/") {
+		t.Fatalf("confirmation mail = %+v", confirmation)
+	}
+	token := tokenFromLink(t, confirmation.Link)
+	var tokenHash, savedEmail string
+	if err := h.db.QueryRow(`SELECT token_hash, new_email FROM email_change_requests WHERE member_id = ?`, h.member.ID).Scan(&tokenHash, &savedEmail); err != nil {
+		t.Fatal(err)
+	}
+	if tokenHash == token || savedEmail != "new@example.com" {
+		t.Fatalf("stored confirmation token or email = %q, %q", tokenHash, savedEmail)
+	}
+	confirmPath := "/profile/email/confirm/" + token
+	confirmPage := serve(t, h.handler, http.MethodGet, confirmPath, "", nil)
+	if confirmPage.Code != http.StatusOK || !strings.Contains(confirmPage.Body.String(), "Подтвердить новый email?") || !strings.Contains(confirmPage.Body.String(), "new@example.com") {
+		t.Fatalf("GET email confirmation = %d: %s", confirmPage.Code, confirmPage.Body.String())
+	}
+	var currentEmail string
+	if err := h.db.QueryRow(`SELECT email FROM team_members WHERE id = ?`, h.member.ID).Scan(&currentEmail); err != nil || currentEmail != "alice@example.com" {
+		t.Fatalf("GET confirmation changed email to %q, err=%v", currentEmail, err)
+	}
+	csrfCookie := findCookie(t, confirmPage, "kudoretro_email_confirm_csrf")
+	confirmCSRF := csrfValueFrom(t, confirmPage.Body.String())
+	confirmForm := url.Values{"csrf": {confirmCSRF}, "token": {token}}
+	if failed := serve(t, h.handler, http.MethodPost, confirmPath, confirmForm.Encode(), nil); failed.Code != http.StatusForbidden {
+		t.Fatalf("confirmation POST without CSRF cookie = %d, want 403", failed.Code)
+	}
+	confirmed := serve(t, h.handler, http.MethodPost, confirmPath, confirmForm.Encode(), []*http.Cookie{csrfCookie, participant})
+	if confirmed.Code != http.StatusSeeOther || confirmed.Header().Get("Location") != "/profile?message=email-changed" {
+		t.Fatalf("confirm profile email = %d %q", confirmed.Code, confirmed.Header().Get("Location"))
+	}
+	if err := h.db.QueryRow(`SELECT email FROM team_members WHERE id = ?`, h.member.ID).Scan(&currentEmail); err != nil || currentEmail != "new@example.com" {
+		t.Fatalf("confirmed email = %q, err=%v", currentEmail, err)
+	}
+	var requests, unusedLoginTokens int
+	if err := h.db.QueryRow(`SELECT count(*) FROM email_change_requests WHERE member_id = ?`, h.member.ID).Scan(&requests); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.db.QueryRow(`SELECT count(*) FROM login_tokens WHERE member_id = ? AND used_at IS NULL`, h.member.ID).Scan(&unusedLoginTokens); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 0 || unusedLoginTokens != 0 {
+		t.Fatalf("requests=%d unused login tokens=%d after confirmation", requests, unusedLoginTokens)
+	}
+	if response := postLoginConsume(t, h.handler, oldToken); response.Code != http.StatusNotFound {
+		t.Fatalf("pre-change login link status = %d, want 404", response.Code)
+	}
+	profile := serve(t, h.handler, http.MethodGet, "/profile?message=email-changed", "", []*http.Cookie{participant})
+	if !strings.Contains(profile.Body.String(), "Текущий email: new@example.com") || !strings.Contains(profile.Body.String(), "Email изменён") {
+		t.Fatalf("updated profile page = %d: %s", profile.Code, profile.Body.String())
+	}
+	notifications := mailer.waitCalls(t, 2)
+	if notifications[1].Kind != "email-changed-notification" || notifications[1].Recipient != "alice@example.com" || notifications[1].NewEmail != "new@example.com" {
+		t.Fatalf("old email notification = %+v", notifications[1])
+	}
+	if err := h.logins.RequestEmailLogin(context.Background(), h.team.Name, "new@example.com", "192.0.2.11", "http://example.test", "ru"); err != nil {
+		t.Fatal(err)
+	}
+	loginCalls := mailer.waitCalls(t, 3)
+	newLogin := loginCalls[2]
+	if newLogin.Kind != "login" || newLogin.Recipient != "new@example.com" {
+		t.Fatalf("login at new email = %+v", newLogin)
+	}
+	newLoginToken := tokenFromLink(t, newLogin.Link)
+	if response := postLoginConsume(t, h.handler, newLoginToken); response.Code != http.StatusSeeOther {
+		t.Fatalf("new email login token status = %d", response.Code)
+	}
+	if page := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{mustParticipantCookie(t, h, bob.ID)}); strings.Contains(page.Body.String(), "new@example.com") || strings.Contains(page.Body.String(), "alice@example.com") {
+		t.Fatalf("another participant can see a profile email: %s", page.Body.String())
+	}
+	_ = admin
+}
+
+func mustParticipantCookie(t *testing.T, h harness, memberID domain.ID) *http.Cookie {
+	t.Helper()
+	cookie, _ := participantSession(t, h, h.team.ID, memberID)
+	return cookie
 }
 
 func TestEmailLoginRateLimitIsGeneric(t *testing.T) {
@@ -589,6 +782,7 @@ type harness struct {
 	db       *sql.DB
 	teams    *app.TeamService
 	logins   *app.LoginService
+	profiles *app.ProfileService
 	retros   *app.RetroService
 	events   *sseadapter.Hub
 	team     app.Team
@@ -621,6 +815,7 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 		t.Fatalf("create member: %v", err)
 	}
 	logins := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
+	profiles := app.NewProfileService(teams, repository, logins, app.NewEmailChangeRateLimiter())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
@@ -649,11 +844,11 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 			t.Errorf("shutdown SSE hub: %v", err)
 		}
 	})
-	handler, err := webadapter.NewHandler(teams, logins, retros, events, testCookieSecret, "http://example.test")
+	handler, err := webadapter.NewHandler(teams, logins, profiles, retros, events, testCookieSecret, "http://example.test")
 	if err != nil {
 		t.Fatalf("NewHandler() error = %v", err)
 	}
-	return harness{db: db, teams: teams, logins: logins, retros: retros, events: events, team: team, password: password, member: member, handler: handler, advance: advance, now: now}
+	return harness{db: db, teams: teams, logins: logins, profiles: profiles, retros: retros, events: events, team: team, password: password, member: member, handler: handler, advance: advance, now: now}
 }
 
 func requestEmailLogin(t *testing.T, handler http.Handler, team, email, language string) *httptest.ResponseRecorder {
