@@ -10,7 +10,7 @@
   >
     <input type="hidden" name="csrf" value="{{$data.CSRF}}">
     <input type="hidden" name="column_id" value="{{$column.ID}}">
-    {{template "kudos-recipient-tiles" (recipientTileData $data $data.KudosRecipient "kudos-entry" $data.KudosRecipientError false)}}
+    {{template "kudos-recipient-select" (recipientSelectData $data $data.KudosRecipient "kudos-entry" $data.KudosRecipientError false)}}
     <label for="kudos-message">За что</label>
     <textarea
       id="kudos-message"

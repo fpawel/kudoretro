@@ -1,0 +1,75 @@
+{{define "kudos-recipient-select"}}
+{{$data := .Data}}
+{{$fieldID := .FieldID}}
+<div id="{{$fieldID}}" class="recipient-select-control">
+  <label for="{{$fieldID}}-select">Кому</label>
+  <select
+    id="{{$fieldID}}-select"
+    name="recipient_member_id"
+    data-recipient-select
+    required
+    aria-invalid="{{if .Error}}true{{else}}false{{end}}"
+    {{if .Error}}aria-describedby="{{$fieldID}}-error"{{end}}
+  >
+    <option value="" disabled {{if not .Selected}}selected{{end}}>Выберите, кого отметить</option>
+    {{range $data.Members}}
+      {{$member := .}}
+      {{$avatar := avatar $member "sm" ""}}
+      {{$noted := index $data.KudosRecipientsNoted $member.ID}}
+      {{$disabled := and $noted (or (ne $member.ID $.Selected) (not $.AllowSelectedNoted))}}
+      <option
+        value="{{$member.ID}}"
+        data-name="{{$member.DisplayName}}"
+        data-avatar-url="{{$avatar.URL}}"
+        data-avatar-initials="{{$avatar.Initials}}"
+        data-avatar-color="{{$avatar.Color}}"
+        {{if eq $member.ID $.Selected}}selected{{end}}
+        {{if $disabled}}disabled{{end}}
+      >{{$member.DisplayName}}{{if $disabled}} (уже отмечен){{end}}</option>
+    {{end}}
+  </select>
+  <div class="recipient-combobox" data-recipient-combobox hidden>
+    <button
+      id="{{$fieldID}}-trigger"
+      class="recipient-combobox-trigger"
+      type="button"
+      role="combobox"
+      aria-label="Кому"
+      aria-haspopup="listbox"
+      aria-autocomplete="list"
+      aria-expanded="false"
+      aria-controls="{{$fieldID}}-listbox"
+      data-recipient-trigger
+    >
+      <span data-recipient-selected-avatar></span>
+      <span id="{{$fieldID}}-selected-name" class="recipient-placeholder" data-recipient-selected-name>Выберите, кого отметить</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="m6 9 6 6 6-6" />
+      </svg>
+    </button>
+    <div class="recipient-listbox-popup" data-recipient-popup hidden>
+      <label for="{{$fieldID}}-search">Найти по имени</label>
+      <input
+        id="{{$fieldID}}-search"
+        type="search"
+        role="searchbox"
+        autocomplete="off"
+        data-recipient-search
+      >
+      <div
+        id="{{$fieldID}}-listbox"
+        class="recipient-listbox"
+        role="listbox"
+        aria-label="Участники"
+        data-recipient-listbox
+      ></div>
+      <p class="recipient-listbox-empty" data-recipient-empty hidden>Ничего не найдено</p>
+    </div>
+  </div>
+  {{if .Error}}
+    <small id="{{$fieldID}}-error" class="recipient-select-error" role="alert">{{.Error}}</small>
+  {{else}}
+    <small id="{{$fieldID}}-error" class="recipient-select-error" role="alert" hidden></small>
+  {{end}}
+</div>
+{{end}}

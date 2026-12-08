@@ -10,10 +10,7 @@
       action="/retrospectives/{{$data.Board.Retro.ID}}/kudos/{{$kudos.ID}}/edit"
     >
       <input type="hidden" name="csrf" value="{{$data.CSRF}}">
-      {{template "kudos-recipient-tiles" (recipientTileData $data (editRecipient $draft $kudos.RecipientMemberID) (printf "kudos-recipient-%s" $kudos.ID) $draft.RecipientError true)}}
-      {{if $draft.RecipientError}}
-        <small class="owned-entry-error" role="alert">{{$draft.RecipientError}}</small>
-      {{end}}
+      {{template "kudos-recipient-select" (recipientSelectData $data (editRecipient $draft $kudos.RecipientMemberID) (printf "kudos-recipient-%s" $kudos.ID) $draft.RecipientError true)}}
       <label class="visually-hidden" for="kudos-message-{{$kudos.ID}}">Текст kudos</label>
       <textarea
         id="kudos-message-{{$kudos.ID}}"

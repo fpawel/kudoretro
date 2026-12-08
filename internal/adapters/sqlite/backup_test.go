@@ -32,7 +32,8 @@ func TestBackupCreatesOpenableCopyAndRemovesTemporaryFiles(t *testing.T) {
 	backups, err := listBackups(backupDir)
 	require.NoError(t, err, "list backups")
 	require.Len(t, backups, 1)
-	assert.True(t, strings.HasPrefix(backups[0].name, "kudoretro-") && strings.HasSuffix(backups[0].name, ".db"), "backup filename should use kudoretro-YYYYMMDD-HHMMSS.db")
+	assert.True(t, strings.HasPrefix(backups[0].name, "kudoretro-"), "backup filename should use kudoretro-YYYYMMDD-HHMMSS.db")
+	assert.True(t, strings.HasSuffix(backups[0].name, ".db"), "backup filename should use kudoretro-YYYYMMDD-HHMMSS.db")
 	backupDB, err := Open(ctx, filepath.Join(backupDir, backups[0].name))
 	require.NoError(t, err, "open backup")
 	defer func() {

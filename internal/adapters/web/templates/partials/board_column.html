@@ -1,7 +1,9 @@
 {{define "board-column"}}
 {{$column := .Column}}
 {{$data := .Data}}
-<article class="board-column {{if eq $column.Kind "kudos"}}board-column--kudos{{end}}">
+<article
+  class="board-column{{if eq $column.Kind "kudos"}} board-column--kudos{{else if eq $column.Position 0}} board-column--positive{{else if eq $column.Position 1}} board-column--improve{{end}}"
+>
   {{template "board-column-live" .}}
   {{template "column-inputs" .}}
 </article>

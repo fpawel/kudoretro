@@ -119,7 +119,7 @@ func (h *Handler) deleteOwnAvatar(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, "Failed to delete member avatar", err)
 		return
 	}
-	http.Redirect(w, r, "/profile?message=avatar-deleted", http.StatusSeeOther)
+	redirectAfterHTMX(w, r, "/profile?message=avatar-deleted")
 }
 
 func (h *Handler) deleteMemberAvatar(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +148,7 @@ func (h *Handler) deleteMemberAvatar(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, "Failed to delete member avatar", err)
 		return
 	}
-	http.Redirect(w, r, "/admin/members/"+string(memberID)+"/edit?message=avatar-deleted", http.StatusSeeOther) //nolint:gosec // Редирект остаётся внутри сервиса и строится из ID маршрута.
+	redirectAfterHTMX(w, r, "/admin/members/"+string(memberID)+"/edit?message=avatar-deleted") //nolint:gosec // Редирект остаётся внутри сервиса и строится из ID маршрута.
 }
 
 func (h *Handler) avatarImage(w http.ResponseWriter, r *http.Request) {

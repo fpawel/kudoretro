@@ -132,11 +132,14 @@ func TestHandlerServesLandingAndLoginPages(t *testing.T) {
 	assert.Contains(t, loginBody, `name="email"`)
 	assert.Equal(t, 1, strings.Count(loginBody, `data-theme-toggle`))
 	assert.Contains(t, loginBody, `/static/theme.js`)
+	assert.Contains(t, loginBody, `/static/copy-link.js`)
 	assert.NotContains(t, loginBody, `class="site-brand"`)
 	require.LessOrEqual(t, strings.Index(loginBody, `localStorage.getItem("kudoretro-theme")`), strings.Index(loginBody, `/static/pico.min.css`), "saved theme should be applied before stylesheets load")
 	themeScript := serve(t, h.handler, http.MethodGet, "/static/theme.js", "", nil)
 	assert.Equal(t, http.StatusOK, themeScript.Code)
 	assert.Contains(t, themeScript.Body.String(), `localStorage.setItem(storageKey, theme)`)
+	copyLinkScript := serve(t, h.handler, http.MethodGet, "/static/copy-link.js", "", nil)
+	assert.Equal(t, http.StatusOK, copyLinkScript.Code)
 	disabled := newHarness(t, &fakeMailer{})
 	disabledLogin := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/login", http.NoBody)
 	disabledLogin.Header.Set("Accept-Language", "en")
@@ -171,8 +174,13 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 				assert.Contains(t, body, expected)
 			}
 			assert.NotContains(t, body, `details class="dropdown user-menu"`, "user dropdown should not appear in the site header")
-			assert.False(t, test.name == "participant" && (!strings.Contains(body, `class="site-user-name" href="/profile" title="Alice"`) || !strings.Contains(body, "Alice</a>")), "participant name should link to the profile")
-			assert.False(t, test.name == "admin" && !strings.Contains(body, `<span class="site-user-name">Администратор</span>`), "admin name should be plain text")
+			if test.name == "participant" {
+				assert.Contains(t, body, `class="site-user-name" href="/profile" title="Alice"`, "participant name should link to the profile")
+				assert.Contains(t, body, "Alice</a>", "participant name should link to the profile")
+			}
+			if test.name == "admin" {
+				assert.Contains(t, body, `<span class="site-user-name">Администратор</span>`, "admin name should be plain text")
+			}
 		})
 	}
 }
@@ -186,13 +194,23 @@ func TestProfileIsParticipantOnlyAndEmailFormRequiresSMTP(t *testing.T) {
 	assert.Contains(t, page.Body.String(), "Профиль")
 	assert.Contains(t, page.Body.String(), `value="Alice"`)
 	assert.Contains(t, page.Body.String(), `value="alice@example.com"`)
-	require.False(t, strings.Contains(page.Body.String(), `action="/profile/email"`) || !strings.Contains(page.Body.String(), "Email меняет администратор команды") || !strings.Contains(page.Body.String(), `action="/profile"`) || !strings.Contains(page.Body.String(), `readonly`) || strings.Count(page.Body.String(), `<form method="post" action="/profile"`) != 1, "email form should be hidden when SMTP is disabled")
+	assert.Contains(t, page.Body.String(), `class="profile-avatar-picker"`)
+	assert.Contains(t, page.Body.String(), `for="profile-avatar-file"`)
+	assert.Contains(t, page.Body.String(), `class="member-avatar member-avatar--md"`)
+	assert.Contains(t, page.Body.String(), `<script src="/static/htmx.min.js"></script>`)
+	assert.NotContains(t, page.Body.String(), `aria-label="Удалить фото"`)
+	assert.Contains(t, page.Body.String(), `id="profile-avatar-save" class="primary" type="submit">Загрузить фото</button>`)
+	require.NotContains(t, page.Body.String(), `action="/profile/email"`, "email form should be hidden when SMTP is disabled")
+	require.Contains(t, page.Body.String(), "Email меняет администратор команды", "email form should be hidden when SMTP is disabled")
+	require.Contains(t, page.Body.String(), `action="/profile"`, "email form should be hidden when SMTP is disabled")
+	require.Contains(t, page.Body.String(), `readonly`, "email form should be hidden when SMTP is disabled")
+	require.Equal(t, 1, strings.Count(page.Body.String(), `<form method="post" action="/profile"`), "email form should be hidden when SMTP is disabled")
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{admin}).Code)
 	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, "/profile", url.Values{"display_name": {"Alice"}}.Encode(), []*http.Cookie{participant}).Code)
 	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, "/profile/email/cancel", "", []*http.Cookie{participant}).Code)
 	for _, oldRoute := range []string{"/profile/name", "/profile/email"} {
 		response := serve(t, h.handler, http.MethodPost, oldRoute, "", []*http.Cookie{participant})
-		assert.True(t, response.Code == http.StatusMethodNotAllowed || response.Code == http.StatusNotFound, "removed profile route %s status = %d", oldRoute, response.Code)
+		assert.Contains(t, []int{http.StatusMethodNotAllowed, http.StatusNotFound}, response.Code, "removed profile route %s status = %d", oldRoute, response.Code)
 	}
 }
 
@@ -562,7 +580,8 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT group_concat(email, ',') FROM (SELECT email FROM team_members WHERE team_id = ? ORDER BY email)`, h.team.ID).Scan(&emails), "read normalized emails")
 	assert.Equal(t, "alice@example.com,bob@example.com,carol@example.com", emails)
 	assert.Contains(t, response.Body.String(), "alice@example.com", "admin roster does not show member email")
-	assert.False(t, !strings.Contains(response.Body.String(), "Ссылка входа") || !strings.Contains(response.Body.String(), "Архивировать"), "manual login link action is missing when email is enabled")
+	assert.Contains(t, response.Body.String(), "Ссылка входа", "manual login link action is missing when email is enabled")
+	assert.Contains(t, response.Body.String(), "Архивировать", "manual login link action is missing when email is enabled")
 
 	var memberID string
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM team_members WHERE team_id = ? AND email = 'carol@example.com'`, h.team.ID).Scan(&memberID), "find member id")
@@ -573,6 +592,9 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	manualForm := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}}
 	manual := serve(t, h.handler, http.MethodPost, "/admin/members/"+memberID+"/login-link", manualForm.Encode(), []*http.Cookie{adminCookie})
 	link := adminLinkFromBody(t, manual.Body.String())
+	assert.Contains(t, manual.Body.String(), `aria-live="polite"`)
+	assert.Contains(t, manual.Body.String(), `data-copy-link`)
+	assert.NotContains(t, manual.Body.String(), `onclick=`)
 	token := tokenFromLink(t, link)
 	assert.Equal(t, http.StatusSeeOther, postLoginConsume(t, h.handler, token).Code)
 }
@@ -867,6 +889,11 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, response.Code, "avatar upload: %s", response.Body.String())
 	require.Equal(t, "/profile?message=avatar-updated", response.Header().Get("Location"))
 	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{participant})
+	assert.Contains(t, profile.Body.String(), `aria-label="Удалить фото"`)
+	assert.Contains(t, profile.Body.String(), `title="Удалить фото"`)
+	assert.Contains(t, profile.Body.String(), `hx-confirm="Удалить фото?"`)
+	assert.Contains(t, profile.Body.String(), `class="profile-avatar-picker"`)
+	assert.Contains(t, profile.Body.String(), `for="profile-avatar-file"`)
 	match := regexp.MustCompile(`/avatars/([^"?]+\.jpg)\?v=(\d+)`).FindStringSubmatch(profile.Body.String())
 	require.Len(t, match, 3, "profile renders versioned avatar URL")
 	avatarPath := "/avatars/" + match[1] + "?v=" + match[2]
@@ -891,10 +918,21 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 	assert.Equal(t, http.StatusSeeOther, adminDelete.Code, "administrator avatar deletion: %s", adminDelete.Body.String())
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", []*http.Cookie{participant}).Code)
 	assert.Equal(t, http.StatusSeeOther, upload(participant, csrf).Code, "second avatar upload")
+	deleteOwnHTMX := serveWithHeaders(t, h.handler, http.MethodPost, "/profile/avatar/delete", url.Values{"csrf": {csrf}}.Encode(), []*http.Cookie{participant}, http.Header{"HX-Request": {"true"}})
+	assert.Equal(t, http.StatusNoContent, deleteOwnHTMX.Code)
+	assert.Equal(t, "/profile?message=avatar-deleted", deleteOwnHTMX.Header().Get("HX-Redirect"))
+	assert.Empty(t, deleteOwnHTMX.Body.String())
+	assert.Empty(t, deleteOwnHTMX.Header().Get("Location"))
+	deletedProfile := serve(t, h.handler, http.MethodGet, "/profile?message=avatar-deleted", "", []*http.Cookie{participant})
+	assert.Contains(t, deletedProfile.Body.String(), "Фото удалено")
+	assert.Contains(t, deletedProfile.Body.String(), `class="member-avatar member-avatar--md"`)
+	assert.NotContains(t, deletedProfile.Body.String(), "/avatars/")
+	assert.NotContains(t, deletedProfile.Body.String(), `aria-label="Удалить фото"`)
+	assert.Equal(t, http.StatusSeeOther, upload(participant, csrf).Code, "third avatar upload")
 	deleteOwn := serve(t, h.handler, http.MethodPost, "/profile/avatar/delete", url.Values{"csrf": {csrf}}.Encode(), []*http.Cookie{participant})
 	assert.Equal(t, http.StatusSeeOther, deleteOwn.Code)
 	assert.Equal(t, "/profile?message=avatar-deleted", deleteOwn.Header().Get("Location"))
-	assert.Equal(t, http.StatusSeeOther, upload(participant, csrf).Code, "third avatar upload")
+	assert.Equal(t, http.StatusSeeOther, upload(participant, csrf).Code, "fourth avatar upload")
 	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID))
 	var avatarCount int
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM member_avatars WHERE team_id=? AND member_id=?`, h.team.ID, h.member.ID).Scan(&avatarCount))

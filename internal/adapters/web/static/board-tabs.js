@@ -23,7 +23,8 @@
       allTabs[0];
     selectTab(tab);
     if (focusKudos && requested === "tab-kudos") {
-      const recipient = document.querySelector("#kudos-entry input[type='radio']:not(:disabled)");
+      const recipient = document.querySelector("#kudos-entry [data-recipient-trigger]") ||
+        document.querySelector("#kudos-entry select[name='recipient_member_id']");
       (recipient || document.getElementById("kudos-entry"))?.focus({ preventScroll: true });
     }
   };
@@ -32,7 +33,7 @@
     const tab = event.target.closest("#board-tab-list [role='tab']");
     if (!tab) return;
     window.history.replaceState(null, "", `#${tab.dataset.tabHash}`);
-    selectTab(tab, true);
+    selectTab(tab);
   });
 
   document.addEventListener("keydown", (event) => {
@@ -52,7 +53,15 @@
     selectTab(tab, true);
   });
 
-  window.addEventListener("hashchange", () => syncFromHash(true));
+  window.addEventListener("hashchange", () => syncFromHash());
   document.addEventListener("htmx:oobAfterSwap", () => syncFromHash());
-  document.addEventListener("DOMContentLoaded", () => syncFromHash(true));
+  document.addEventListener("DOMContentLoaded", () => {
+    const url = new URL(window.location.href);
+    const focusKudos = url.hash === "#tab-kudos" && url.searchParams.get("focus") === "kudos";
+    syncFromHash(focusKudos);
+    if (focusKudos) {
+      url.searchParams.delete("focus");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  });
 })();

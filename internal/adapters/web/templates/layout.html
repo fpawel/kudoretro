@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="/static/pico.min.css">
     <link rel="stylesheet" href="/static/app.css">
     <script src="/static/theme.js" defer></script>
+    <script src="/static/copy-link.js" defer></script>
     {{if .WithHTMX}}
       <script src="/static/htmx.min.js"></script>
       <script src="/static/htmx-ext-sse.js"></script>
@@ -111,12 +112,13 @@
           <article class="feedback feedback--success issued-link">
             <p>Одноразовая ссылка входа. Скопируйте её и передайте участнику.</p>
             <label for="issued-login-url">Ссылка входа</label>
-            <input id="issued-login-url" readonly value="{{.IssuedURL}}">
+            <input id="issued-login-url" readonly value="{{.IssuedURL}}" data-copy-link-field>
             <button
               type="button"
               class="secondary outline"
-              onclick="navigator.clipboard.writeText(document.getElementById('issued-login-url').value)"
+              data-copy-link
             >Скопировать</button>
+            <small data-copy-link-status aria-live="polite"></small>
           </article>
         {{end}}
       </section>

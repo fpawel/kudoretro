@@ -33,7 +33,8 @@ func TestLoginMessageHasRussianAndEnglishTextAndHTMLWithoutTracking(t *testing.T
 		_, err = mail.ParseDate(parsed.Header.Get("Date"))
 		require.NoError(t, err, "parse email Date header")
 		gotMessageID := parsed.Header.Get("Message-ID")
-		assert.True(t, strings.HasPrefix(gotMessageID, "<") && strings.HasSuffix(gotMessageID, "@example.com>"), "Message-ID should use example.com")
+		assert.True(t, strings.HasPrefix(gotMessageID, "<"), "Message-ID should use example.com")
+		assert.True(t, strings.HasSuffix(gotMessageID, "@example.com>"), "Message-ID should use example.com")
 		reader := multipart.NewReader(parsed.Body, params["boundary"])
 		partCount := 0
 		for {
