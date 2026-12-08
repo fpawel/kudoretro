@@ -823,7 +823,7 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 		require.NoError(t, err)
 	}
 	page := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
-	require.Contains(t, page.Body.String(), "href=\"/retrospectives/"+older+"#tab-kudos\"", "current retro card did not link to the earliest collecting retro's kudos form: %s", page.Body.String())
+	require.Contains(t, page.Body.String(), "href=\"/retrospectives/"+older+"?focus=kudos#tab-kudos\"", "current retro card did not link to the earliest collecting retro's kudos form: %s", page.Body.String())
 	require.False(t, !strings.Contains(page.Body.String(), `class="current-retro-actions"`) || strings.Contains(page.Body.String(), `class="kudos-nav-action`), "current retro card should contain the kudos action and the header should not")
 	board := serve(t, h.handler, http.MethodGet, "/retrospectives/"+older, "", []*http.Cookie{participant})
 	require.Regexp(t, `(?s)<fieldset\s+id="kudos-entry"[^>]*>.*?name="recipient_member_id"`, board.Body.String(), "current retro kudos link should target the recipient field")

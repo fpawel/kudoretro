@@ -8,16 +8,23 @@
       </div>
       <form method="post" action="/profile/avatar" enctype="multipart/form-data">
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-        <label for="profile-avatar-file" class="visually-hidden">Фото профиля</label>
         <input
           id="profile-avatar-file"
           name="avatar"
           type="file"
           accept="image/jpeg,image/png,image/webp,image/*"
+          aria-label="Фото профиля"
           aria-invalid="{{if .Data.AvatarError}}true{{else}}false{{end}}"
           {{if .Data.AvatarError}}aria-describedby="profile-avatar-error"{{end}}
           required
         >
+        <label
+          id="profile-avatar-choose"
+          class="secondary outline avatar-file-trigger"
+          role="button"
+          for="profile-avatar-file"
+          hidden
+        >Выбрать фото</label>
         {{if .Data.AvatarError}}
           <small id="profile-avatar-error" class="field-error" role="alert">{{.Data.AvatarError}}</small>
         {{end}}

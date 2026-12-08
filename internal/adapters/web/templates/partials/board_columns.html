@@ -39,7 +39,20 @@
   data-column-id="{{$column.ID}}"
   {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  {{$column.Title}}
+  {{if eq $column.Kind "kudos"}}
+    <svg class="board-tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="m12 2 2.8 6 6.7.8-4.9 4.7 1.3 6.6-5.9-3.3-5.9 3.3 1.3-6.6-4.9-4.7 6.7-.8L12 2Z" />
+    </svg>
+  {{else if eq $column.Position 0}}
+    <svg class="board-tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M7 10v11H3V10h4Zm2 0 5-7 1.8 1.2-.8 4.8h5.5a2 2 0 0 1 1.9 2.6l-2.1 7a2 2 0 0 1-1.9 1.4H9a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z" />
+    </svg>
+  {{else}}
+    <svg class="board-tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M9 21h6m-5-4h4m-2-15a7 7 0 0 0-4 12.7c.5.4 1 1.1 1 1.8h6c0-.7.5-1.4 1-1.8A7 7 0 0 0 12 2Z" />
+    </svg>
+  {{end}}
+  <span>{{$column.Title}}</span>
   <span class="board-tab-count" {{if eq $count 0}}hidden{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
 </button>
 {{end}}
