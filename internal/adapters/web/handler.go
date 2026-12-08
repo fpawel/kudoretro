@@ -1197,7 +1197,7 @@ func makePageView(name string, data any, status int) pageView {
 		}
 	case profilePageData:
 		view.Title, view.TeamName, view.Role, view.CSRF = "Профиль · KudoRetro", page.TeamName, "participant", page.CSRF
-		view.CSRFMeta = page.CSRF
+		view.CSRFMeta, view.WithHTMX = page.CSRF, true
 		view.UserName = page.Member.DisplayName
 		view.UserAvatar = page.Member
 		for _, message := range page.Messages {

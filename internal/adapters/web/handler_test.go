@@ -197,6 +197,7 @@ func TestProfileIsParticipantOnlyAndEmailFormRequiresSMTP(t *testing.T) {
 	assert.Contains(t, page.Body.String(), `class="profile-avatar-picker"`)
 	assert.Contains(t, page.Body.String(), `for="profile-avatar-file"`)
 	assert.Contains(t, page.Body.String(), `class="member-avatar member-avatar--md"`)
+	assert.Contains(t, page.Body.String(), `<script src="/static/htmx.min.js"></script>`)
 	assert.NotContains(t, page.Body.String(), `aria-label="Удалить фото"`)
 	assert.Contains(t, page.Body.String(), `id="profile-avatar-save" class="primary" type="submit">Загрузить фото</button>`)
 	require.NotContains(t, page.Body.String(), `action="/profile/email"`, "email form should be hidden when SMTP is disabled")
