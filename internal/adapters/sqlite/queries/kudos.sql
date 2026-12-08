@@ -1,0 +1,89 @@
+-- name: ListRevealedKudos :many
+SELECT k.id, k.retro_id, k.column_id, k.recipient_member_id, m.display_name,
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS recipient_color, k.message, k.position
+FROM kudos k JOIN team_members m ON m.team_id = sqlc.arg(team_id) AND m.id = k.recipient_member_id
+WHERE k.retro_id = sqlc.arg(retro_id) ORDER BY k.position, k.id;
+
+-- name: KudosCollectionAllowed :one
+SELECT EXISTS(
+    SELECT 1 FROM retrospectives r JOIN retro_columns c ON c.retro_id = r.id
+    JOIN team_members sender ON sender.team_id = r.team_id AND sender.id = sqlc.arg(sender_id) AND sender.archived_at IS NULL
+    JOIN team_members recipient ON recipient.team_id = r.team_id AND recipient.id = sqlc.arg(recipient_id) AND recipient.archived_at IS NULL
+    WHERE r.id = sqlc.arg(retro_id) AND r.phase = 'collect' AND c.id = sqlc.arg(column_id)
+      AND c.kind = 'kudos' AND sender.id <> recipient.id
+);
+
+-- name: CountKudosForRetro :one
+SELECT count(*) FROM kudos WHERE retro_id = sqlc.arg(retro_id);
+
+-- name: InsertKudos :exec
+INSERT INTO kudos (id, team_id, retro_id, column_id, recipient_member_id, message, owner_tag)
+SELECT sqlc.arg(id), r.team_id, sqlc.arg(retro_id), sqlc.arg(column_id), sqlc.arg(recipient_id),
+       sqlc.arg(message), sqlc.arg(owner_tag)
+FROM retrospectives r WHERE r.id = sqlc.arg(retro_id);
+
+-- name: ListKudosOwnerTags :many
+SELECT k.id, CAST(COALESCE(k.owner_tag, '') AS TEXT) AS owner_tag
+FROM kudos k JOIN retrospectives r ON r.id = k.retro_id
+WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id) AND r.phase = 'collect'
+ORDER BY k.id;
+
+-- name: ListOwnedKudos :many
+SELECT k.id, k.retro_id, k.column_id, k.recipient_member_id, m.display_name,
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS recipient_color, k.message, k.position
+FROM kudos k JOIN retrospectives r ON r.id = k.retro_id
+JOIN team_members m ON m.id = k.recipient_member_id AND m.team_id = r.team_id
+WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id) AND r.phase = 'collect'
+  AND k.id IN (sqlc.slice('ids'))
+ORDER BY k.id;
+
+-- name: FindOwnedKudosForUpdate :one
+SELECT k.recipient_member_id FROM kudos k JOIN retrospectives r ON r.id = k.retro_id
+JOIN retro_columns c ON c.retro_id = r.id AND c.id = k.column_id AND c.kind = 'kudos'
+JOIN team_members sender ON sender.team_id = r.team_id AND sender.id = sqlc.arg(member_id) AND sender.archived_at IS NULL
+WHERE r.id = sqlc.arg(retro_id) AND r.phase = 'collect' AND k.id = sqlc.arg(kudos_id)
+  AND k.owner_tag = sqlc.arg(owner_tag);
+
+-- name: UpdateOwnedKudos :execrows
+UPDATE kudos SET recipient_member_id = sqlc.arg(recipient_id), message = sqlc.arg(message)
+WHERE kudos.retro_id = sqlc.arg(retro_id) AND kudos.id = sqlc.arg(kudos_id) AND kudos.owner_tag = sqlc.arg(owner_tag)
+  AND recipient_member_id = sqlc.arg(old_recipient_id)
+  AND EXISTS (
+    SELECT 1 FROM retrospectives r
+    JOIN retro_columns c ON c.retro_id = r.id AND c.id = kudos.column_id AND c.kind = 'kudos'
+    JOIN team_members m ON m.team_id = r.team_id AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL
+    JOIN team_members recipient ON recipient.team_id = r.team_id AND recipient.id = sqlc.arg(recipient_id)
+      AND recipient.archived_at IS NULL
+    WHERE r.id = kudos.retro_id AND r.phase = 'collect' AND m.id <> recipient.id
+  );
+
+-- name: DeleteOwnedKudos :one
+DELETE FROM kudos
+WHERE kudos.retro_id = sqlc.arg(retro_id) AND kudos.id = sqlc.arg(kudos_id) AND kudos.owner_tag = sqlc.arg(owner_tag)
+  AND EXISTS (
+    SELECT 1 FROM retrospectives r JOIN team_members m ON m.team_id = r.team_id
+    WHERE r.id = kudos.retro_id AND r.phase = 'collect'
+      AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL
+  )
+RETURNING column_id, recipient_member_id;
+
+-- name: InsertKudosPair :execrows
+INSERT INTO kudos_pair (retro_id, pair_key)
+VALUES (sqlc.arg(retro_id), sqlc.arg(pair_key))
+ON CONFLICT (retro_id, pair_key) DO NOTHING;
+
+-- name: DeleteKudosPair :execrows
+DELETE FROM kudos_pair WHERE retro_id = sqlc.arg(retro_id) AND pair_key = sqlc.arg(pair_key);
+
+-- name: ListKudosIDsForReveal :many
+SELECT id FROM kudos WHERE retro_id = sqlc.arg(retro_id) ORDER BY id;
+
+-- name: SetRevealedKudosPosition :exec
+UPDATE kudos SET position = sqlc.arg(position)
+WHERE retro_id = sqlc.arg(retro_id) AND id = sqlc.arg(kudos_id);
+
+-- name: ClearKudosOwnerTags :exec
+UPDATE kudos SET owner_tag = NULL WHERE retro_id = sqlc.arg(retro_id);
+
+-- name: ClearKudosPairs :exec
+DELETE FROM kudos_pair WHERE retro_id = sqlc.arg(retro_id);

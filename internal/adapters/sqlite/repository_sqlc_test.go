@@ -1,0 +1,168 @@
+package sqlite
+
+import (
+	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fpawel/kudoretro/internal/app"
+	"github.com/fpawel/kudoretro/internal/domain"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestRepositoriesKeepDomainSQLInQueriesFiles(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	require.NoError(t, err, "read sqlite package")
+	fileSet := token.NewFileSet()
+	var violations []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		if name == "sqlite.go" || name == "backup.go" {
+			continue
+		}
+		file, err := parser.ParseFile(fileSet, filepath.Clean(name), nil, parser.AllErrors)
+		require.NoError(t, err, "parse %s", name)
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			selector, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch selector.Sel.Name {
+			case "ExecContext", "QueryContext", "QueryRowContext":
+				violations = append(violations, name+":"+token.NewFileSet().Position(call.Pos()).String())
+			}
+			return true
+		})
+	}
+	assert.Empty(t, violations, "database calls with raw SQL must stay in sqlite.go, backup.go, or sqlcgen")
+}
+
+func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
+	setupCtx := context.Background()
+	db, err := Open(setupCtx, filepath.Join(t.TempDir(), "transactions.db"))
+	require.NoError(t, err, "open sqlite database")
+	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, Migrate(setupCtx, db), "migrate sqlite database")
+
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	_, err = db.ExecContext(setupCtx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES (?, ?, ?, ?)`,
+		"team", "Team", "hash", formatTime(now))
+	require.NoError(t, err, "insert team fixture")
+	for position, member := range []struct {
+		id, name, email string
+		archived        bool
+	}{
+		{id: "facilitator", name: "Facilitator", email: "facilitator@example.com"},
+		{id: "sender", name: "Sender", email: "sender@example.com"},
+		{id: "recipient", name: "Recipient", email: "recipient@example.com"},
+		{id: "recipient-2", name: "Recipient Two", email: "recipient-2@example.com"},
+		{id: "archived", name: "Archived", archived: true},
+		{id: "to-archive", name: "To Archive", email: "to-archive@example.com"},
+	} {
+		var archivedAt any
+		var email any = member.email
+		if member.archived {
+			archivedAt, email = formatTime(now), nil
+		}
+		_, err = db.ExecContext(setupCtx, `INSERT INTO team_members (id, team_id, display_name, email, position, archived_at) VALUES (?, 'team', ?, ?, ?, ?)`,
+			member.id, member.name, email, position, archivedAt)
+		require.NoError(t, err, "insert member fixture %s", member.id)
+	}
+
+	teamRepository := NewTeamRepository(db)
+	retroRepository := NewRetroRepository(db)
+	withTimeout := func(operation string, run func(context.Context) error) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, run(ctx), "%s should complete before its context deadline", operation)
+		assert.NoError(t, ctx.Err(), "%s should not consume the full timeout", operation)
+	}
+
+	retroID := domain.ID("retro")
+	cardColumnID, kudosColumnID := domain.ID("cards"), domain.ID("kudos-column")
+	withTimeout("create retrospective", func(ctx context.Context) error {
+		return retroRepository.CreateRetrospective(ctx, &domain.Retrospective{
+			ID: retroID, TeamID: "team", Title: "Retro", Phase: domain.PhaseCollect,
+			FacilitatorMemberID: "facilitator", CreatedAt: now,
+		}, []domain.RetroColumn{
+			{ID: cardColumnID, RetroID: retroID, Title: "Cards", Kind: domain.ColumnRegular, Position: 0},
+			{ID: kudosColumnID, RetroID: retroID, Title: "Kudos", Kind: domain.ColumnKudos, Position: 1},
+		})
+	})
+	withTimeout("create card", func(ctx context.Context) error {
+		return retroRepository.CreateCard(ctx, "sender", "quota-card", &domain.Card{
+			ID: "card-delete", RetroID: retroID, ColumnID: cardColumnID, Body: "Delete me", OwnerTag: "card-owner",
+		})
+	})
+	withTimeout("delete owned card", func(ctx context.Context) error {
+		return retroRepository.DeleteOwnedCard(ctx, "sender", retroID, "card-delete", "quota-card", "card-owner")
+	})
+	withTimeout("create revealed card", func(ctx context.Context) error {
+		return retroRepository.CreateCard(ctx, "sender", "quota-card", &domain.Card{
+			ID: "card-retain", RetroID: retroID, ColumnID: cardColumnID, Body: "Keep me", OwnerTag: "card-owner-2",
+		})
+	})
+	withTimeout("create kudos", func(ctx context.Context) error {
+		return retroRepository.CreateKudos(ctx, "sender", "quota-kudos", "pair-recipient", &domain.Kudos{
+			ID: "kudos", RetroID: retroID, ColumnID: kudosColumnID, RecipientMemberID: "recipient",
+			Message: "Thanks", OwnerTag: "kudos-owner",
+		})
+	})
+	withTimeout("update owned kudos", func(ctx context.Context) error {
+		return retroRepository.UpdateOwnedKudos(ctx, "sender", retroID, "kudos", "kudos-owner", func(memberID domain.ID) string {
+			return "pair-" + string(memberID)
+		}, "recipient-2", "Thanks for the review")
+	})
+	withTimeout("delete owned kudos", func(ctx context.Context) error {
+		return retroRepository.DeleteOwnedKudos(ctx, "sender", retroID, "kudos", "quota-kudos", "kudos-owner", func(memberID domain.ID) string {
+			return "pair-" + string(memberID)
+		})
+	})
+	withTimeout("reveal retrospective", func(ctx context.Context) error {
+		return retroRepository.RevealCards(ctx, "team", retroID, func(_ []domain.ID) error { return nil })
+	})
+	withTimeout("update member", func(ctx context.Context) error {
+		return teamRepository.UpdateMember(ctx, "team", "sender", "Sender Updated", "sender-updated@example.com")
+	})
+	withTimeout("restore member", func(ctx context.Context) error {
+		return teamRepository.RestoreMember(ctx, "team", "archived", "Restored", "restored@example.com")
+	})
+	withTimeout("archive member", func(ctx context.Context) error {
+		return teamRepository.ArchiveMember(ctx, "team", "to-archive", now)
+	})
+	withTimeout("save avatar", func(ctx context.Context) error {
+		return teamRepository.SaveAvatar(ctx, "team", "sender", []byte("avatar"), now)
+	})
+	withTimeout("create login token", func(ctx context.Context) error {
+		return teamRepository.CreateLoginToken(ctx, "sender", "login-token-hash", now.Add(time.Hour))
+	})
+	withTimeout("consume login token", func(ctx context.Context) error {
+		_, err := teamRepository.ConsumeLoginToken(ctx, "login-token-hash", now.Add(time.Minute))
+		return err
+	})
+	withTimeout("create email change request", func(ctx context.Context) error {
+		return teamRepository.CreateEmailChangeRequest(ctx, &app.EmailChangeRequest{
+			ID: "email-request", TeamID: "team", MemberID: "sender", NewEmail: "sender-final@example.com",
+			TokenHash: "email-token", CreatedAt: now, ExpiresAt: now.Add(time.Hour),
+		})
+	})
+	withTimeout("confirm email change", func(ctx context.Context) error {
+		_, err := teamRepository.ConfirmEmailChange(ctx, "email-token", now.Add(time.Minute))
+		return err
+	})
+}
