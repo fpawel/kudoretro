@@ -113,6 +113,9 @@ func (r *demoTestRepository) CreateMember(_ context.Context, member Member) erro
 func (*demoTestRepository) UpdateMember(context.Context, domain.ID, domain.ID, string, string) error {
 	return nil
 }
+func (*demoTestRepository) UpdateMemberName(context.Context, domain.ID, domain.ID, string) error {
+	return nil
+}
 func (*demoTestRepository) RestoreMember(context.Context, domain.ID, domain.ID, string, string) error {
 	return nil
 }
@@ -154,6 +157,14 @@ type demoTestMailer struct {
 
 func (*demoTestMailer) Enabled() bool { return true }
 func (m *demoTestMailer) SendLoginLink(context.Context, string, string, string) error {
+	m.sent.Add(1)
+	return nil
+}
+func (m *demoTestMailer) SendEmailChangeConfirmation(context.Context, string, string) error {
+	m.sent.Add(1)
+	return nil
+}
+func (m *demoTestMailer) SendEmailChangedNotification(context.Context, string, string) error {
 	m.sent.Add(1)
 	return nil
 }

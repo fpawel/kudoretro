@@ -183,6 +183,7 @@ func run() error {
 		}
 	}
 	loginService := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
+	profileService := app.NewProfileService(teamService, repository, loginService, app.NewEmailChangeRateLimiter())
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -199,7 +200,7 @@ func run() error {
 			slog.ErrorContext(shutdownCtx, "Failed to stop retrospective event streams", "reason", err)
 		}
 	}()
-	handler, err := webadapter.NewHandler(teamService, loginService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
+	handler, err := webadapter.NewHandler(teamService, loginService, profileService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
 	if err != nil {
 		return fmt.Errorf("create HTTP handler: %w", err)
 	}

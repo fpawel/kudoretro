@@ -1,0 +1,59 @@
+{{define "profile.html"}}
+  {{template "layout-start" .}}
+  {{template "page-heading" (heading "Профиль" "" "")}}
+  <section class="profile-forms">
+    <article>
+      <h2>Имя</h2>
+      <form method="post" action="/profile/name">
+        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+        <label for="profile-name">Имя</label>
+        <input
+          id="profile-name"
+          name="display_name"
+          value="{{if .Data.HasNameDraft}}{{.Data.NameDraft}}{{else}}{{.Data.Member.DisplayName}}{{end}}"
+          maxlength="100"
+          required
+          autocomplete="name"
+        >
+        <div class="inline-actions">
+          <button class="primary" type="submit">Сохранить</button>
+        </div>
+      </form>
+    </article>
+    <article>
+      <h2>Email</h2>
+      <p class="service-note">Текущий email: {{.Data.Member.Email}}</p>
+      {{if .Data.EmailEnabled}}
+        <form method="post" action="/profile/email">
+          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+          <label for="profile-email">Новый email</label>
+          <input
+            id="profile-email"
+            name="email"
+            type="email"
+            value="{{if .Data.HasEmailDraft}}{{.Data.EmailDraft}}{{end}}"
+            autocomplete="email"
+            required
+          >
+          <div class="inline-actions">
+            <button class="primary" type="submit">Сохранить</button>
+          </div>
+        </form>
+        {{if .Data.PendingEmail}}
+          <p class="service-note">
+            Ждёт подтверждения: {{.Data.PendingEmail}}. Ссылка отправлена на этот адрес.
+          </p>
+          <form method="post" action="/profile/email/cancel">
+            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+            <div class="inline-actions">
+              <button class="secondary outline" type="submit">Отменить</button>
+            </div>
+          </form>
+        {{end}}
+      {{else}}
+        <p class="service-note">Email меняет администратор команды</p>
+      {{end}}
+    </article>
+  </section>
+  {{template "layout-end" .}}
+{{end}}

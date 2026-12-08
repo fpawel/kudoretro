@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fpawel/kudoretro/internal/app"
 )
@@ -99,6 +100,57 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 	}
 	if journalMode != "wal" {
 		t.Fatalf("journal_mode = %q, want %q", journalMode, "wal")
+	}
+}
+
+func TestMemberEmailChangesAndArchiveDeletePendingRequests(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "profile.db"))
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("Migrate() error = %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES ('team', 'Team', 'hash', ?)`, "2026-01-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES ('member', 'team', 'Member', 'member@example.com', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	repository := NewTeamRepository(db)
+	request := app.EmailChangeRequest{
+		ID: "request", TeamID: "team", MemberID: "member", NewEmail: "new@example.com",
+		TokenHash: "hash-one", ExpiresAt: time.Now().Add(time.Hour), CreatedAt: time.Now(),
+	}
+	if err := repository.CreateEmailChangeRequest(ctx, request); err != nil {
+		t.Fatalf("CreateEmailChangeRequest() error = %v", err)
+	}
+	request.ID, request.TokenHash = "replacement", "hash-replacement"
+	if err := repository.CreateEmailChangeRequest(ctx, request); err != nil {
+		t.Fatalf("CreateEmailChangeRequest() replacement error = %v", err)
+	}
+	var tokenHash string
+	if err := db.QueryRowContext(ctx, `SELECT token_hash FROM email_change_requests WHERE member_id = 'member'`).Scan(&tokenHash); err != nil || tokenHash != "hash-replacement" {
+		t.Fatalf("replacement token hash = %q, err=%v", tokenHash, err)
+	}
+	if err := repository.UpdateMember(ctx, "team", "member", "Member", "updated@example.com"); err != nil {
+		t.Fatalf("UpdateMember() error = %v", err)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM email_change_requests WHERE member_id = 'member'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("pending requests after admin email edit = %d, err=%v", count, err)
+	}
+	request.ID, request.TokenHash = "request-two", "hash-two"
+	if err := repository.CreateEmailChangeRequest(ctx, request); err != nil {
+		t.Fatalf("CreateEmailChangeRequest() after edit error = %v", err)
+	}
+	if err := repository.ArchiveMember(ctx, "team", "member", time.Now()); err != nil {
+		t.Fatalf("ArchiveMember() error = %v", err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM email_change_requests WHERE member_id = 'member'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("pending requests after archive = %d, err=%v", count, err)
 	}
 }
 

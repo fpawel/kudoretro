@@ -24,6 +24,12 @@ import (
 const passwordIterations = 600_000
 const LoginTokenLifetime = 15 * time.Minute
 
+const (
+	emailJobLogin               = "login"
+	emailJobChangeConfirmation  = "email-change-confirmation"
+	emailJobChangedNotification = "email-changed-notification"
+)
+
 type Team struct {
 	ID                domain.ID
 	Name              string
@@ -50,6 +56,7 @@ type TeamRepository interface {
 	MemberEmailExists(context.Context, domain.ID, string) (bool, error)
 	CreateMember(context.Context, Member) error
 	UpdateMember(context.Context, domain.ID, domain.ID, string, string) error
+	UpdateMemberName(context.Context, domain.ID, domain.ID, string) error
 	RestoreMember(context.Context, domain.ID, domain.ID, string, string) error
 	ArchiveMember(context.Context, domain.ID, domain.ID, time.Time) error
 	FindActiveMember(context.Context, domain.ID, domain.ID) (Member, error)
@@ -137,6 +144,9 @@ func (s *TeamService) AddMember(ctx context.Context, teamID domain.ID, displayNa
 	if err != nil {
 		return Member{}, err
 	}
+	if err := s.ensureDisplayNameAvailable(ctx, teamID, domain.ID(""), displayName); err != nil {
+		return Member{}, err
+	}
 	exists, err := s.repository.MemberEmailExists(ctx, teamID, email)
 	if err != nil {
 		return Member{}, fmt.Errorf("check duplicate member email: %w", err)
@@ -163,6 +173,9 @@ func (s *TeamService) UpdateMember(ctx context.Context, teamID, memberID domain.
 	if err != nil {
 		return err
 	}
+	if err := s.ensureDisplayNameAvailable(ctx, teamID, memberID, displayName); err != nil {
+		return err
+	}
 	if err := s.repository.UpdateMember(ctx, teamID, memberID, displayName, email); err != nil {
 		return fmt.Errorf("update team member: %w", err)
 	}
@@ -174,8 +187,42 @@ func (s *TeamService) RestoreMember(ctx context.Context, teamID, memberID domain
 	if err != nil {
 		return err
 	}
+	if err := s.ensureDisplayNameAvailable(ctx, teamID, memberID, displayName); err != nil {
+		return err
+	}
 	if err := s.repository.RestoreMember(ctx, teamID, memberID, displayName, email); err != nil {
 		return fmt.Errorf("restore team member: %w", err)
+	}
+	return nil
+}
+
+func (s *TeamService) UpdateMemberName(ctx context.Context, teamID, memberID domain.ID, displayName string) error {
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" || utf8.RuneCountInString(displayName) > 100 {
+		return ErrInvalidDisplayName
+	}
+	if err := s.ensureDisplayNameAvailable(ctx, teamID, memberID, displayName); err != nil {
+		return err
+	}
+	if err := s.repository.UpdateMemberName(ctx, teamID, memberID, displayName); err != nil {
+		return fmt.Errorf("update team member name: %w", err)
+	}
+	return nil
+}
+
+func (s *TeamService) MemberEmailExists(ctx context.Context, teamID domain.ID, email string) (bool, error) {
+	return s.repository.MemberEmailExists(ctx, teamID, NormalizeEmail(email))
+}
+
+func (s *TeamService) ensureDisplayNameAvailable(ctx context.Context, teamID, exceptID domain.ID, displayName string) error {
+	members, err := s.repository.ListMembers(ctx, teamID)
+	if err != nil {
+		return fmt.Errorf("check duplicate member name: %w", err)
+	}
+	for _, member := range members {
+		if member.ID != exceptID && member.ArchivedAt == nil && strings.EqualFold(strings.TrimSpace(member.DisplayName), displayName) {
+			return ErrDisplayNameTaken
+		}
 	}
 	return nil
 }
@@ -199,6 +246,8 @@ func (s *TeamService) ValidateMemberSession(ctx context.Context, teamID, memberI
 type LoginMailer interface {
 	Enabled() bool
 	SendLoginLink(context.Context, string, string, string) error
+	SendEmailChangeConfirmation(context.Context, string, string) error
+	SendEmailChangedNotification(context.Context, string, string) error
 }
 
 type DisabledMailer struct{}
@@ -206,6 +255,14 @@ type DisabledMailer struct{}
 func (DisabledMailer) Enabled() bool { return false }
 
 func (DisabledMailer) SendLoginLink(context.Context, string, string, string) error {
+	return errEmailDeliveryDisabled
+}
+
+func (DisabledMailer) SendEmailChangeConfirmation(context.Context, string, string) error {
+	return errEmailDeliveryDisabled
+}
+
+func (DisabledMailer) SendEmailChangedNotification(context.Context, string, string) error {
 	return errEmailDeliveryDisabled
 }
 
@@ -220,10 +277,14 @@ type LoginService struct {
 }
 
 type loginRequest struct {
+	kind     string
+	memberID domain.ID
 	teamName string
 	email    string
 	language string
 	baseURL  string
+	link     string
+	newEmail string
 }
 
 func NewLoginService(repository TeamRepository, mailer LoginMailer, limiter *LoginRateLimiter) *LoginService {
@@ -251,10 +312,47 @@ func (s *LoginService) RequestEmailLogin(ctx context.Context, teamName, email, i
 	return s.enqueue(ctx, loginRequest{teamName: strings.TrimSpace(teamName), email: email, language: language, baseURL: baseURL})
 }
 
+func (s *LoginService) EnqueueEmailChangeConfirmation(ctx context.Context, memberID domain.ID, email, link string) error {
+	return s.enqueue(ctx, loginRequest{kind: emailJobChangeConfirmation, memberID: memberID, email: email, link: link})
+}
+
+func (s *LoginService) EnqueueEmailChangedNotification(ctx context.Context, memberID domain.ID, oldEmail, newEmail string) error {
+	return s.enqueueRequired(ctx, loginRequest{kind: emailJobChangedNotification, memberID: memberID, email: oldEmail, newEmail: newEmail})
+}
+
 func (s *LoginService) runWorker() {
 	defer close(s.done)
 	for request := range s.queue {
-		s.deliverEmailLoginLink(request)
+		s.deliverEmail(request)
+	}
+}
+
+func (s *LoginService) deliverEmail(request loginRequest) {
+	if request.kind == emailJobChangeConfirmation {
+		s.deliverEmailChangeConfirmation(request)
+		return
+	}
+	if request.kind == emailJobChangedNotification {
+		s.deliverEmailChangedNotification(request)
+		return
+	}
+	s.deliverEmailLoginLink(request)
+}
+
+func (s *LoginService) deliverEmailChangeConfirmation(request loginRequest) {
+	ctx := context.Background()
+	if err := s.mailer.SendEmailChangeConfirmation(ctx, request.email, request.link); err != nil {
+		reason := redactRecipient(err.Error(), request.email)
+		slog.ErrorContext(ctx, "Failed to send email change confirmation", "member_id", request.memberID, "reason", reason)
+	}
+}
+
+func (s *LoginService) deliverEmailChangedNotification(request loginRequest) {
+	ctx := context.Background()
+	if err := s.mailer.SendEmailChangedNotification(ctx, request.email, request.newEmail); err != nil {
+		reason := redactRecipient(err.Error(), request.email)
+		reason = redactRecipient(reason, request.newEmail)
+		slog.ErrorContext(ctx, "Failed to send email change notification", "member_id", request.memberID, "reason", reason)
 	}
 }
 
@@ -301,6 +399,21 @@ func (s *LoginService) enqueue(ctx context.Context, request loginRequest) error 
 		slog.WarnContext(ctx, "Login email queue is full")
 	}
 	return nil
+}
+
+func (s *LoginService) enqueueRequired(ctx context.Context, request loginRequest) error {
+	s.queueMu.Lock()
+	defer s.queueMu.Unlock()
+	if s.stopped {
+		return errLoginEmailQueueUnavailable
+	}
+	select {
+	case s.queue <- request:
+		return nil
+	default:
+		slog.WarnContext(ctx, "Login email queue is full")
+		return errLoginEmailQueueUnavailable
+	}
 }
 
 func (s *LoginService) Shutdown(ctx context.Context) error {

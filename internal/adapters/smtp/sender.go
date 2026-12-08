@@ -86,6 +86,41 @@ func isLocalSMTPHost(host string) bool {
 func (*Sender) Enabled() bool { return true }
 
 func (s *Sender) SendLoginLink(ctx context.Context, recipient, link, language string) error {
+	message, err := loginMessage(s.from, recipient, link, language)
+	if err != nil {
+		return err
+	}
+	return s.sendMessage(ctx, recipient, message)
+}
+
+func (s *Sender) SendEmailChangeConfirmation(ctx context.Context, recipient, link string) error {
+	message, err := emailChangeConfirmationMessage(s.from, recipient, link)
+	if err != nil {
+		return err
+	}
+	return s.sendMessage(ctx, recipient, message)
+}
+
+func emailChangeConfirmationMessage(from mail.Address, recipient, link string) ([]byte, error) {
+	return emailMessage(from, recipient, "Подтвердите новый email в KudoRetro",
+		"Подтвердите новый email в KudoRetro, открыв ссылку в течение 24 часов:\n\n"+link+"\n\nЕсли вы не запрашивали смену email, проигнорируйте это письмо.",
+		`<p>Подтвердите новый email в KudoRetro в течение 24 часов:</p><p><a href="`+html.EscapeString(link)+`">Подтвердить email</a></p><p>Если кнопка не работает, откройте ссылку:</p><p>`+html.EscapeString(link)+`</p><p>Если вы не запрашивали смену email, проигнорируйте это письмо.</p>`)
+}
+
+func (s *Sender) SendEmailChangedNotification(ctx context.Context, recipient, newEmail string) error {
+	message, err := emailChangedNotificationMessage(s.from, recipient, newEmail)
+	if err != nil {
+		return err
+	}
+	return s.sendMessage(ctx, recipient, message)
+}
+
+func emailChangedNotificationMessage(from mail.Address, recipient, newEmail string) ([]byte, error) {
+	body := "Email вашего профиля в KudoRetro изменён на " + newEmail + ". Если это были не вы, обратитесь к администратору команды."
+	return emailMessage(from, recipient, "Email вашего профиля в KudoRetro изменён", body, `<p>`+html.EscapeString(body)+`</p>`)
+}
+
+func (s *Sender) sendMessage(ctx context.Context, recipient string, message []byte) error {
 	dialer := net.Dialer{Timeout: 10 * time.Second}
 	connection, err := dialer.DialContext(ctx, "tcp", s.address)
 	if err != nil {
@@ -129,10 +164,6 @@ func (s *Sender) SendLoginLink(ctx context.Context, recipient, link, language st
 			return fmt.Errorf("authenticate with SMTP server: %w", err)
 		}
 	}
-	message, err := loginMessage(s.from, recipient, link, language)
-	if err != nil {
-		return err
-	}
 	if err := client.Mail(s.from.Address); err != nil {
 		return fmt.Errorf("set SMTP sender: %w", err)
 	}
@@ -169,12 +200,16 @@ func loginMessage(from mail.Address, recipient, link, language string) ([]byte, 
 	if strings.EqualFold(language, "ru") {
 		subject = "Вход в KudoRetro"
 		textBody = "Чтобы войти в KudoRetro, откройте ссылку в течение 15 минут:\n\n" + link + "\n\nЕсли вы не запрашивали вход, проигнорируйте это письмо."
-		htmlBody = `<p>Чтобы войти в KudoRetro, откройте ссылку в течение 15 минут:</p><p><a href="` + html.EscapeString(link) + `">Войти в KudoRetro</a></p><p>Если вы не запрашивали вход, проигнорируйте это письмо.</p>`
+		htmlBody = `<p>Чтобы войти в KudoRetro, откройте ссылку в течение 15 минут:</p><p><a href="` + html.EscapeString(link) + `">Войти в KudoRetro</a></p><p>Если кнопка не работает, откройте ссылку:</p><p>` + html.EscapeString(link) + `</p><p>Если вы не запрашивали вход, проигнорируйте это письмо.</p>`
 	} else {
 		subject = "Sign in to KudoRetro"
 		textBody = "To sign in to KudoRetro, open this link within 15 minutes:\n\n" + link + "\n\nIf you did not request this link, you can ignore this email."
-		htmlBody = `<p>To sign in to KudoRetro, open this link within 15 minutes:</p><p><a href="` + html.EscapeString(link) + `">Sign in to KudoRetro</a></p><p>If you did not request this link, you can ignore this email.</p>`
+		htmlBody = `<p>To sign in to KudoRetro, open this link within 15 minutes:</p><p><a href="` + html.EscapeString(link) + `">Sign in to KudoRetro</a></p><p>If the button does not work, open this link:</p><p>` + html.EscapeString(link) + `</p><p>If you did not request this link, you can ignore this email.</p>`
 	}
+	return emailMessage(from, recipient, subject, textBody, htmlBody)
+}
+
+func emailMessage(from mail.Address, recipient, subject, textBody, htmlBody string) ([]byte, error) {
 	boundary := "kudoretro-alternative-message"
 	fromAt := strings.LastIndex(from.Address, "@")
 	if fromAt < 1 || fromAt == len(from.Address)-1 {

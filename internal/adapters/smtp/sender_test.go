@@ -65,6 +65,55 @@ func TestLoginMessageHasRussianAndEnglishTextAndHTMLWithoutTracking(t *testing.T
 	}
 }
 
+func TestEmailChangeMessagesContainConfirmationLinkAndNotification(t *testing.T) {
+	from := mail.Address{Name: "KudoRetro", Address: "no-reply@example.com"}
+	link := "https://retro.example.com/profile/email/confirm/secret-token"
+	confirmation, err := emailChangeConfirmationMessage(from, "new@example.com", link)
+	if err != nil {
+		t.Fatalf("emailChangeConfirmationMessage: %v", err)
+	}
+	confirmationText := decodeMessageParts(t, confirmation)
+	if !strings.Contains(confirmationText, "Подтвердите новый email в KudoRetro") || !strings.Contains(confirmationText, link) || !strings.Contains(confirmationText, `href="`+link+`"`) {
+		t.Fatalf("email confirmation message is missing the subject, link, or action: %s", confirmationText)
+	}
+	notification, err := emailChangedNotificationMessage(from, "old@example.com", "new@example.com")
+	if err != nil {
+		t.Fatalf("emailChangedNotificationMessage: %v", err)
+	}
+	if got := decodeMessageParts(t, notification); !strings.Contains(got, "Email вашего профиля в KudoRetro изменён на new@example.com") || !strings.Contains(got, "обратитесь к администратору команды") {
+		t.Fatalf("email change notification is incomplete: %s", got)
+	}
+}
+
+func decodeMessageParts(t *testing.T, message []byte) string {
+	t.Helper()
+	parsed, err := mail.ReadMessage(strings.NewReader(string(message)))
+	if err != nil {
+		t.Fatalf("parse MIME message: %v", err)
+	}
+	_, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
+	if err != nil {
+		t.Fatalf("parse MIME content type: %v", err)
+	}
+	reader := multipart.NewReader(parsed.Body, params["boundary"])
+	var result strings.Builder
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatalf("read MIME part: %v", err)
+		}
+		body, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, part))
+		if err != nil {
+			t.Fatalf("decode MIME part: %v", err)
+		}
+		result.Write(body)
+	}
+	return result.String()
+}
+
 func TestSMTPHelloDomainUsesBaseURLHostOrFromDomainForLocalHosts(t *testing.T) {
 	for _, test := range []struct{ baseURL, want string }{{"https://retro.example.com:8443", "retro.example.com"}, {"http://localhost:8080", "example.com"}, {"http://127.0.0.1:8080", "example.com"}, {"http://[::1]:8080", "example.com"}} {
 		got, err := smtpHelloDomain(test.baseURL, "no-reply@example.com")

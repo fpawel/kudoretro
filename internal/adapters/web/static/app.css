@@ -733,6 +733,18 @@ button.nav-logout-link:hover {
   width: auto;
 }
 
+.profile-forms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.profile-forms > article {
+  min-width: 0;
+  margin: 0;
+}
+
 .section-title {
   margin-block: 1.5rem 0.75rem;
   font-size: 1.2rem;
@@ -1379,6 +1391,10 @@ button.nav-logout-link:hover {
   .current-retro {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .profile-forms {
+    grid-template-columns: 1fr;
   }
 
   .board-title-row {

@@ -34,6 +34,7 @@ var (
 )
 
 const sessionCookieName = "kudoretro_session"
+const emailConfirmCSRFCookieName = "kudoretro_email_confirm_csrf"
 const adminSessionLifetime = 30 * 24 * time.Hour
 const participantSessionLifetime = 90 * 24 * time.Hour
 const loginFormLifetime = 10 * time.Minute
@@ -41,6 +42,7 @@ const loginFormLifetime = 10 * time.Minute
 type Handler struct {
 	teams        *app.TeamService
 	logins       *app.LoginService
+	profiles     *app.ProfileService
 	retros       *app.RetroService
 	events       *sseadapter.Hub
 	page         *template.Template
@@ -86,6 +88,32 @@ type memberFormPageData struct {
 	CSRF        string
 	Restore     bool
 	Messages    []string
+}
+
+type profileNotice struct {
+	Text    string
+	IsError bool
+}
+
+type profilePageData struct {
+	TeamName      string
+	Member        app.Member
+	NameDraft     string
+	HasNameDraft  bool
+	EmailDraft    string
+	HasEmailDraft bool
+	CSRF          string
+	EmailEnabled  bool
+	PendingEmail  string
+	Messages      []profileNotice
+}
+
+type emailConfirmPageData struct {
+	Email   string
+	Token   string
+	CSRF    string
+	Invalid bool
+	Taken   bool
 }
 
 type loginPageData struct {
@@ -144,7 +172,7 @@ type phasePresentation struct {
 	Class string
 }
 
-func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
+func NewHandler(teams *app.TeamService, logins *app.LoginService, profiles *app.ProfileService, retros *app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	page, err := template.New("pages").Funcs(template.FuncMap{
 		"phase":     presentPhase,
 		"phaseStep": phaseStepClass,
@@ -241,7 +269,7 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 		return nil, err
 	}
 	handler := &Handler{
-		teams: teams, logins: logins, retros: retros, events: events, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
+		teams: teams, logins: logins, profiles: profiles, retros: retros, events: events, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
 		secureCookie: strings.HasPrefix(strings.ToLower(baseURL), "https://"),
 	}
 	mux := http.NewServeMux()
@@ -254,6 +282,12 @@ func NewHandler(teams *app.TeamService, logins *app.LoginService, retros *app.Re
 	mux.HandleFunc("GET /admin/login", handler.adminLoginPage)
 	mux.HandleFunc("POST /admin/login", handler.adminLogin)
 	mux.HandleFunc("POST /logout", handler.logout)
+	mux.HandleFunc("GET /profile", handler.profilePage)
+	mux.HandleFunc("POST /profile/name", handler.updateProfileName)
+	mux.HandleFunc("POST /profile/email", handler.requestProfileEmailChange)
+	mux.HandleFunc("POST /profile/email/cancel", handler.cancelProfileEmailChange)
+	mux.HandleFunc("GET /profile/email/confirm/{token}", handler.confirmProfileEmailPage)
+	mux.HandleFunc("POST /profile/email/confirm/{token}", handler.confirmProfileEmail)
 	mux.HandleFunc("GET /admin", handler.adminRoster)
 	mux.HandleFunc("GET /admin/members", handler.adminRoster)
 	mux.HandleFunc("GET /admin/members/new", handler.newMemberPage)
@@ -340,6 +374,270 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	h.clearSessionCookie(w)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
+	sess, member, ok := h.authorizeProfile(w, r)
+	if !ok {
+		return
+	}
+	var messages []profileNotice
+	switch r.URL.Query().Get("message") {
+	case "name-saved":
+		messages = append(messages, profileNotice{Text: "Имя сохранено"})
+	case "email-change-requested":
+		messages = append(messages, profileNotice{Text: "Ссылка отправлена на новый адрес"})
+	case "email-change-cancelled":
+		messages = append(messages, profileNotice{Text: "Запрос смены email отменён"})
+	case "email-changed":
+		messages = append(messages, profileNotice{Text: "Email изменён"})
+	}
+	h.renderProfile(w, r, sess, member, "", false, "", false, messages, http.StatusOK)
+}
+
+func (h *Handler) updateProfileName(w http.ResponseWriter, r *http.Request) {
+	sess, _, ok := h.authorizeProfilePost(w, r)
+	if !ok {
+		return
+	}
+	draft := r.FormValue("display_name")
+	err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, sess.MemberID, draft)
+	if err != nil {
+		status, message := profileNameError(err)
+		if status == http.StatusInternalServerError {
+			h.internalError(w, r, "Failed to update profile name", err)
+			return
+		}
+		if status == http.StatusNotFound {
+			http.NotFound(w, r)
+			return
+		}
+		member, memberErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
+		if memberErr != nil {
+			h.internalError(w, r, "Failed to load profile after name validation", memberErr)
+			return
+		}
+		h.renderProfile(w, r, sess, member, draft, true, "", false, []profileNotice{{Text: message, IsError: true}}, status)
+		return
+	}
+	http.Redirect(w, r, "/profile?message=name-saved", http.StatusSeeOther)
+}
+
+func profileNameError(err error) (int, string) {
+	switch {
+	case errors.Is(err, app.ErrInvalidDisplayName):
+		return http.StatusBadRequest, "Имя должно содержать от 1 до 100 символов"
+	case errors.Is(err, app.ErrDisplayNameTaken):
+		return http.StatusConflict, "Такое имя уже есть в команде"
+	case errors.Is(err, app.ErrNotFound):
+		return http.StatusNotFound, ""
+	default:
+		return http.StatusInternalServerError, ""
+	}
+}
+
+func (h *Handler) requestProfileEmailChange(w http.ResponseWriter, r *http.Request) {
+	sess, member, ok := h.authorizeProfilePost(w, r)
+	if !ok {
+		return
+	}
+	if !h.profiles.EmailChangeEnabled() {
+		http.NotFound(w, r)
+		return
+	}
+	draft := r.FormValue("email")
+	err := h.profiles.RequestEmailChange(r.Context(), sess.TeamID, sess.MemberID, draft, h.baseURL)
+	if err != nil {
+		status, message := profileEmailError(err)
+		if status == http.StatusInternalServerError {
+			h.internalError(w, r, "Failed to request profile email change", err)
+			return
+		}
+		if status == http.StatusNotFound {
+			http.NotFound(w, r)
+			return
+		}
+		h.renderProfile(w, r, sess, member, "", false, draft, true, []profileNotice{{Text: message, IsError: true}}, status)
+		return
+	}
+	http.Redirect(w, r, "/profile?message=email-change-requested", http.StatusSeeOther)
+}
+
+func profileEmailError(err error) (int, string) {
+	switch {
+	case errors.Is(err, app.ErrInvalidEmail):
+		return http.StatusBadRequest, "Укажите корректный email"
+	case errors.Is(err, app.ErrEmailUnchanged):
+		return http.StatusBadRequest, "Новый email совпадает с текущим"
+	case errors.Is(err, app.ErrDuplicateEmail):
+		return http.StatusConflict, "Этот email уже используется в команде"
+	case errors.Is(err, app.ErrRateLimited):
+		return http.StatusTooManyRequests, "Слишком много попыток, попробуйте позже"
+	case errors.Is(err, app.ErrNotFound):
+		return http.StatusNotFound, ""
+	default:
+		return http.StatusInternalServerError, ""
+	}
+}
+
+func (h *Handler) cancelProfileEmailChange(w http.ResponseWriter, r *http.Request) {
+	sess, _, ok := h.authorizeProfilePost(w, r)
+	if !ok {
+		return
+	}
+	if err := h.profiles.CancelEmailChange(r.Context(), sess.TeamID, sess.MemberID); err != nil {
+		if errors.Is(err, app.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		h.internalError(w, r, "Failed to cancel profile email change", err)
+		return
+	}
+	http.Redirect(w, r, "/profile?message=email-change-cancelled", http.StatusSeeOther)
+}
+
+func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, sess session, member app.Member, nameDraft string, hasNameDraft bool, emailDraft string, hasEmailDraft bool, messages []profileNotice, status int) {
+	data := profilePageData{
+		TeamName: sess.TeamName, Member: member, NameDraft: nameDraft, HasNameDraft: hasNameDraft,
+		EmailDraft: emailDraft, HasEmailDraft: hasEmailDraft,
+		CSRF: sess.CSRF, EmailEnabled: h.profiles.EmailChangeEnabled(), Messages: messages,
+	}
+	if data.EmailEnabled {
+		pending, err := h.profiles.PendingEmailChange(r.Context(), sess.TeamID, sess.MemberID)
+		if err != nil && !errors.Is(err, app.ErrNotFound) {
+			h.internalError(w, r, "Failed to load pending profile email change", err)
+			return
+		}
+		data.PendingEmail = pending.NewEmail
+	}
+	h.renderStatus(r.Context(), w, "profile.html", data, status)
+}
+
+func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, app.Member{}, false
+	}
+	sess, err := h.verifySession(cookie.Value)
+	if err != nil || sess.Expires <= time.Now().Unix() {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, app.Member{}, false
+	}
+	if sess.Role == "admin" {
+		http.NotFound(w, r)
+		return session{}, app.Member{}, false
+	}
+	if sess.Role != "participant" {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, app.Member{}, false
+	}
+	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
+	if err != nil {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, app.Member{}, false
+	}
+	return sess, member, true
+}
+
+func (h *Handler) authorizeProfilePost(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
+	sess, member, ok := h.authorizeProfile(w, r)
+	if !ok {
+		return session{}, app.Member{}, false
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return session{}, app.Member{}, false
+	}
+	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return session{}, app.Member{}, false
+	}
+	return sess, member, true
+}
+
+func (h *Handler) confirmProfileEmailPage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	request, err := h.profiles.EmailChangeByToken(r.Context(), r.PathValue("token"))
+	if errors.Is(err, app.ErrNotFound) {
+		h.render(r.Context(), w, "email_confirm.html", emailConfirmPageData{Invalid: true})
+		return
+	}
+	if err != nil {
+		h.profileConfirmationError(w, r, err)
+		return
+	}
+	csrf := randomCSRF()
+	h.setEmailConfirmCSRFCookie(w, r, csrf)
+	h.render(r.Context(), w, "email_confirm.html", emailConfirmPageData{Email: request.NewEmail, Token: r.PathValue("token"), CSRF: csrf})
+}
+
+func (h *Handler) confirmProfileEmail(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if err := r.ParseForm(); err != nil {
+		h.clearEmailConfirmCSRFCookie(w)
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	cookie, err := r.Cookie(emailConfirmCSRFCookieName)
+	if err != nil || r.FormValue("token") != r.PathValue("token") || !hmac.Equal([]byte(cookie.Value), []byte(r.FormValue("csrf"))) {
+		h.clearEmailConfirmCSRFCookie(w)
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	h.clearEmailConfirmCSRFCookie(w)
+	_, err = h.profiles.ConfirmEmailChange(r.Context(), r.FormValue("token"))
+	if errors.Is(err, app.ErrNotFound) {
+		h.render(r.Context(), w, "email_confirm.html", emailConfirmPageData{Invalid: true})
+		return
+	}
+	if errors.Is(err, app.ErrDuplicateEmail) {
+		h.renderStatus(r.Context(), w, "email_confirm.html", emailConfirmPageData{Taken: true}, http.StatusConflict)
+		return
+	}
+	if err != nil {
+		h.profileConfirmationError(w, r, err)
+		return
+	}
+	if h.activeParticipantSession(r) {
+		http.Redirect(w, r, "/profile?message=email-changed", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/login?message=email-changed", http.StatusSeeOther)
+}
+
+func (h *Handler) activeParticipantSession(r *http.Request) bool {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		return false
+	}
+	sess, err := h.verifySession(cookie.Value)
+	if err != nil || sess.Role != "participant" || sess.Expires <= time.Now().Unix() {
+		return false
+	}
+	_, err = h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
+	return err == nil
+}
+
+func (h *Handler) profileConfirmationError(w http.ResponseWriter, r *http.Request, err error) {
+	slog.ErrorContext(r.Context(), "Failed to confirm profile email", "path", "/profile/email/confirm/{token}", "reason", err)
+	http.Error(w, "Internal server error", http.StatusInternalServerError)
+}
+
+func (h *Handler) setEmailConfirmCSRFCookie(w http.ResponseWriter, r *http.Request, csrf string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: emailConfirmCSRFCookieName, Value: csrf, Path: "/profile/email/confirm",
+		HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteStrictMode,
+		MaxAge: int(loginFormLifetime.Seconds()),
+	})
+}
+
+func (h *Handler) clearEmailConfirmCSRFCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: emailConfirmCSRFCookieName, Value: "", Path: "/profile/email/confirm", MaxAge: -1, HttpOnly: true, Secure: h.secureCookie, SameSite: http.SameSiteStrictMode})
 }
 
 func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
@@ -432,6 +730,9 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 		case errors.Is(err, app.ErrDuplicateEmail):
 			data.Messages = []string{"Этот email уже используется в команде"}
 			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
+		case errors.Is(err, app.ErrDisplayNameTaken):
+			data.Messages = []string{"Такое имя уже есть в команде"}
+			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
 		case errors.Is(err, app.ErrInvalidDisplayName):
 			data.Messages = []string{"Имя должно содержать от 1 до 100 символов"}
 			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
@@ -472,6 +773,8 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 		if _, err := h.teams.AddMember(r.Context(), sess.TeamID, name, email); err != nil {
 			if errors.Is(err, app.ErrDuplicateEmail) {
 				messages = append(messages, rosterLineError(lineNumber+1, "email уже есть в ростере"))
+			} else if errors.Is(err, app.ErrDisplayNameTaken) {
+				messages = append(messages, rosterLineError(lineNumber+1, "такое имя уже есть в команде"))
 			} else {
 				messages = append(messages, rosterLineError(lineNumber+1, "проверьте имя и email"))
 			}
@@ -537,11 +840,22 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
 	language := languageFromAcceptLanguage(r.Header.Get("Accept-Language"))
 	message := ""
+	if r.URL.Query().Get("message") == "email-changed" {
+		message = "Email изменён. Теперь войдите с новым адресом."
+	}
 	if !h.logins.EmailEnabled() {
 		if language == "ru" {
-			message = "Вход по email отключён. Попросите администратора создать одноразовую ссылку."
+			disabledMessage := "Вход по email отключён. Попросите администратора создать одноразовую ссылку."
+			if message != "" {
+				message += " "
+			}
+			message += disabledMessage
 		} else {
-			message = "Email sign-in is disabled. Ask an administrator to create a one-time link."
+			disabledMessage := "Email sign-in is disabled. Ask an administrator to create a one-time link."
+			if message != "" {
+				message += " "
+			}
+			message += disabledMessage
 		}
 	}
 	h.renderLogin(r.Context(), w, language, message)
@@ -782,6 +1096,15 @@ func makePageView(name string, data any, status int) pageView {
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
+	case profilePageData:
+		view.Title, view.TeamName, view.Role, view.CSRF = "Профиль · KudoRetro", page.TeamName, "participant", page.CSRF
+		view.CSRFMeta = page.CSRF
+		view.UserName = page.Member.DisplayName
+		for _, message := range page.Messages {
+			addMessage(message.Text, message.IsError)
+		}
+	case emailConfirmPageData:
+		view.Title, view.Auth = "Подтверждение email · KudoRetro", true
 	case map[string]string:
 		switch name {
 		case "admin_login.html":
