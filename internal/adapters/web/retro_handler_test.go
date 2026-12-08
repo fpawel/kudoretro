@@ -184,10 +184,10 @@ func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
 	}.Encode(), aliceBrowserB); response.Code != http.StatusSeeOther || !strings.HasSuffix(response.Header().Get("Location"), "#tab-kudos") {
 		require.FailNowf(t, "Alice edits own kudos from another browser: %d %s", "", response.Code, response.Body.String())
 	}
-	if response := serve(t, h.handler, http.MethodPost, path+"/cards/"+aliceCardID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), aliceBrowserB); response.Code != http.StatusSeeOther {
+	if response := serve(t, h.handler, http.MethodPost, path+"/cards/"+aliceCardID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), aliceBrowserB); response.Code != http.StatusSeeOther || response.Header().Get("Location") != path+"#tab-"+string(cardColumn) {
 		require.FailNowf(t, "Alice deletes own card from another browser: %d %s", "", response.Code, response.Body.String())
 	}
-	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), aliceBrowserB); response.Code != http.StatusSeeOther {
+	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), aliceBrowserB); response.Code != http.StatusSeeOther || response.Header().Get("Location") != path+"#tab-kudos" {
 		require.FailNowf(t, "Alice deletes own kudos from another browser: %d %s", "", response.Code, response.Body.String())
 	}
 }
@@ -309,13 +309,9 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if err := h.db.QueryRow(`SELECT id FROM cards WHERE retro_id=? AND body=?`, retroID, "Карточка для удаления").Scan(&thirdID); err != nil {
 		require.NoError(t, err)
 	}
-	deleted := serve(t, h.handler, http.MethodPost, boardPath+"/cards/"+thirdID+"/delete", url.Values{"csrf": {participantCSRF}}.Encode(), ownCookies)
-	if deleted.Code != http.StatusSeeOther {
-		require.FailNowf(t, "delete card response = %d: %s", "", deleted.Code, deleted.Body.String())
-	}
-	if !strings.HasSuffix(deleted.Header().Get("Location"), "#tab-"+columnID) {
-		require.FailNowf(t, "delete card Location = %q, want column tab", "", deleted.Header().Get("Location"))
-	}
+	deleted := serveWithHeaders(t, h.handler, http.MethodPost, boardPath+"/cards/"+thirdID+"/delete", url.Values{"csrf": {participantCSRF}}.Encode(), ownCookies, http.Header{"HX-Request": {"true"}})
+	require.Equal(t, http.StatusNoContent, deleted.Code)
+	require.Equal(t, boardPath+"#tab-"+columnID, deleted.Header().Get("HX-Redirect"))
 	var storedOwnerTag string
 	if err := h.db.QueryRow(`SELECT owner_tag FROM cards WHERE retro_id = ? AND body = ?`, retroID, body).Scan(&storedOwnerTag); err != nil {
 		require.FailNowf(t, "read card owner tag: %v", "", err)
@@ -334,8 +330,8 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 		require.FailNowf(t, "edit card Location = %q, want column tab", "", response.Header().Get("Location"))
 	}
 	revealForm := url.Values{"csrf": {adminCSRF}}
-	revealed := serve(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", revealForm.Encode(), []*http.Cookie{adminCookie})
-	if revealed.Code != http.StatusSeeOther {
+	revealed := serveWithHeaders(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", revealForm.Encode(), []*http.Cookie{adminCookie}, http.Header{"HX-Request": {"true"}})
+	if revealed.Code != http.StatusNoContent || revealed.Header().Get("HX-Redirect") != boardPath {
 		require.FailNowf(t, "reveal response = %d: %s", "", revealed.Code, revealed.Body.String())
 	}
 	assertNoEditTokenCookie(t, revealed)
@@ -919,10 +915,9 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if response := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {bobCSRF}}.Encode(), []*http.Cookie{bobCookie}); response.Code != http.StatusNotFound {
 		require.FailNowf(t, "delete with foreign participant session status %d", "", response.Code)
 	}
-	deleted := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie})
-	if deleted.Code != http.StatusSeeOther || !strings.HasSuffix(deleted.Header().Get("Location"), "#tab-kudos") {
-		require.FailNowf(t, "delete own kudos: %d", "", deleted.Code)
-	}
+	deleted := serveWithHeaders(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie}, http.Header{"HX-Request": {"true"}})
+	require.Equal(t, http.StatusNoContent, deleted.Code)
+	require.Equal(t, path+"#tab-kudos", deleted.Header().Get("HX-Redirect"))
 	h.advance(app.CreationInterval)
 	finalKudos := postKudos(aliceCookie, aliceCSRF, bob.ID, "Ещё спасибо Бобу")
 	if finalKudos.Code != http.StatusSeeOther {

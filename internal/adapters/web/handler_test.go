@@ -950,11 +950,20 @@ func loginAdmin(t *testing.T, handler http.Handler, team, password string) *http
 }
 
 func serve(t *testing.T, handler http.Handler, method, target, body string, cookies []*http.Cookie) *httptest.ResponseRecorder {
+	return serveWithHeaders(t, handler, method, target, body, cookies, nil)
+}
+
+func serveWithHeaders(t *testing.T, handler http.Handler, method, target, body string, cookies []*http.Cookie, headers http.Header) *httptest.ResponseRecorder {
 	t.Helper()
 	request := httptest.NewRequest(method, target, strings.NewReader(body))
 	request.RemoteAddr = "192.0.2.10:12345"
 	if body != "" {
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for name, values := range headers {
+		for _, value := range values {
+			request.Header.Add(name, value)
+		}
 	}
 	for _, cookie := range cookies {
 		request.AddCookie(cookie)

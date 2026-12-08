@@ -76,6 +76,8 @@
         <form
           method="post"
           action="/retrospectives/{{$data.Board.Retro.ID}}/kudos/{{$kudos.ID}}/delete"
+          hx-post="/retrospectives/{{$data.Board.Retro.ID}}/kudos/{{$kudos.ID}}/delete"
+          hx-confirm="Удалить kudos?"
         >
           <input type="hidden" name="csrf" value="{{$data.CSRF}}">
           <button
@@ -83,7 +85,6 @@
             type="submit"
             aria-label="Удалить kudos"
             title="Удалить kudos"
-            hx-confirm="Удалить kudos?"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z" />

@@ -353,7 +353,7 @@ func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+	redirectAfterHTMX(w, r, "/retrospectives/"+string(retroID))
 }
 
 func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
@@ -461,6 +461,15 @@ func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess 
 
 func boardMutationLocation(retroID domain.ID, tabKey string) string {
 	return "/retrospectives/" + string(retroID) + "#tab-" + tabKey
+}
+
+func redirectAfterHTMX(w http.ResponseWriter, r *http.Request, location string) {
+	if r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("HX-Redirect", location)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
 func selectBoardTabByColumnID(data *boardPageData, columnID domain.ID) {
@@ -577,7 +586,7 @@ func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 		h.entryMutationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, boardMutationLocation(retroID, boardTabKey(domain.RetroColumn{ID: columnID, Kind: domain.ColumnKudos})), http.StatusSeeOther)
+	redirectAfterHTMX(w, r, boardMutationLocation(retroID, boardTabKey(domain.RetroColumn{ID: columnID, Kind: domain.ColumnKudos})))
 }
 
 func (h *Handler) renderKudosEditConflict(w http.ResponseWriter, r *http.Request, sess session, retroID, kudosID, recipientID domain.ID, message string) {
@@ -617,7 +626,7 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 		h.entryMutationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, boardMutationLocation(retroID, boardTabKey(domain.RetroColumn{ID: columnID, Kind: domain.ColumnKudos})), http.StatusSeeOther)
+	redirectAfterHTMX(w, r, boardMutationLocation(retroID, boardTabKey(domain.RetroColumn{ID: columnID, Kind: domain.ColumnKudos})))
 }
 
 func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -639,7 +648,7 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 		h.entryMutationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, boardMutationLocation(retroID, string(columnID)), http.StatusSeeOther)
+	redirectAfterHTMX(w, r, boardMutationLocation(retroID, string(columnID)))
 }
 
 func (h *Handler) renderEmptyEntryError(w http.ResponseWriter, r *http.Request, sess session, retroID, cardID, kudosID, columnID, recipientID domain.ID, text string) {
@@ -682,7 +691,7 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 		h.entryMutationError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, boardMutationLocation(retroID, string(columnID)), http.StatusSeeOther)
+	redirectAfterHTMX(w, r, boardMutationLocation(retroID, string(columnID)))
 }
 
 func (h *Handler) renderBoard(ctx context.Context, w http.ResponseWriter, data boardPageData) {

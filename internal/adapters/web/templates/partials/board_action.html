@@ -8,6 +8,7 @@
     <form
       method="post"
       action="/admin/retrospectives/{{.Board.Retro.ID}}/reveal"
+      hx-post="/admin/retrospectives/{{.Board.Retro.ID}}/reveal"
       hx-confirm="Завершить сбор и раскрыть карточки?"
     >
       <input type="hidden" name="csrf" value="{{.CSRF}}">
