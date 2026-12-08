@@ -1141,7 +1141,7 @@ button.nav-logout-link:hover {
 
   .site-user-nav {
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-end;
   }
 
   .page-heading,
