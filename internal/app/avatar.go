@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	_ "image/gif"
 	"image/jpeg"
@@ -132,21 +131,8 @@ func cropAndResizeRegion(src image.Image, crop AvatarCrop, orientation, size int
 	}
 	region = orientedRegionToSource(region, width, height, orientation).Add(bounds.Min)
 	resized := image.NewRGBA(image.Rect(0, 0, size, size))
-	xdraw.CatmullRom.Scale(resized, resized.Bounds(), rgbaImageView{Image: src}, region, xdraw.Over, nil)
+	xdraw.CatmullRom.Scale(resized, resized.Bounds(), src, region, xdraw.Over, nil)
 	return resized, nil
-}
-
-// rgbaImageView даёт масштабированию те же 8-битные цвета, что и промежуточный RGBA при полной ориентации.
-type rgbaImageView struct {
-	image.Image
-}
-
-func (rgbaImageView) ColorModel() color.Model {
-	return color.RGBAModel
-}
-
-func (src rgbaImageView) At(x, y int) color.Color {
-	return color.RGBAModel.Convert(src.Image.At(x, y))
 }
 
 func cropBounds(width, height int, crop AvatarCrop) (image.Rectangle, error) {

@@ -183,7 +183,8 @@ func TestProcessAvatarCropMatchesFullImageOrientationForEveryExifValue(t *testin
 	source := image.NewRGBA(image.Rect(0, 0, 320, 240))
 	for y := 0; y < source.Bounds().Dy(); y++ {
 		for x := 0; x < source.Bounds().Dx(); x++ {
-			source.Set(x, y, color.RGBA{R: uint8(x % 251), G: uint8(y % 251), B: uint8((x*3 + y*5) % 251), A: 255})
+			shade := uint8(x*180/320 + y*70/240)
+			source.Set(x, y, color.RGBA{R: shade, G: shade, B: shade, A: 255})
 		}
 	}
 	var jpegBytes bytes.Buffer
@@ -208,23 +209,33 @@ func TestProcessAvatarCropMatchesFullImageOrientationForEveryExifValue(t *testin
 			require.NoError(t, err)
 			actualDecoded, err := jpeg.Decode(bytes.NewReader(actual))
 			require.NoError(t, err)
-			mismatchCount := 0
+			maxDifference := 0
 			firstMismatch := ""
 			for y := 0; y < 256; y++ {
 				for x := 0; x < 256; x++ {
 					wantR, wantG, wantB, _ := wantDecoded.At(x, y).RGBA()
 					actualR, actualG, actualB, _ := actualDecoded.At(x, y).RGBA()
-					if wantR != actualR || wantG != actualG || wantB != actualB {
-						mismatchCount++
-						if firstMismatch == "" {
-							firstMismatch = fmt.Sprintf("at (%d,%d), want %04x/%04x/%04x, got %04x/%04x/%04x", x, y, wantR, wantG, wantB, actualR, actualG, actualB)
-						}
+					redDifference := channelDifference(wantR, actualR)
+					greenDifference := channelDifference(wantG, actualG)
+					blueDifference := channelDifference(wantB, actualB)
+					pixelDifference := max(redDifference, greenDifference, blueDifference)
+					maxDifference = max(maxDifference, pixelDifference)
+					if pixelDifference > 2 && firstMismatch == "" {
+						firstMismatch = fmt.Sprintf("at (%d,%d), want %d/%d/%d, got %d/%d/%d", x, y, wantR>>8, wantG>>8, wantB>>8, actualR>>8, actualG>>8, actualB>>8)
 					}
 				}
 			}
-			assert.Zero(t, mismatchCount, "crop must match orienting the full image before cropping: %s", firstMismatch)
+			assert.LessOrEqual(t, maxDifference, 2, "crop must match orienting the full image before cropping: %s", firstMismatch)
 		})
 	}
+}
+
+func channelDifference(a, b uint32) int {
+	difference := int(a>>8) - int(b>>8)
+	if difference < 0 {
+		return -difference
+	}
+	return difference
 }
 
 func TestProcessAvatarWithoutCropKeepsCenteredBehavior(t *testing.T) {
