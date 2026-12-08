@@ -55,7 +55,7 @@ type TeamRepository interface {
 	UpdateAdminPassword(context.Context, domain.ID, string) error
 	ListMembers(context.Context, domain.ID) ([]Member, error)
 	MemberEmailExists(context.Context, domain.ID, string) (bool, error)
-	CreateMember(context.Context, Member) error
+	CreateMember(context.Context, *Member) error
 	UpdateMember(context.Context, domain.ID, domain.ID, string, string) error
 	UpdateMemberName(context.Context, domain.ID, domain.ID, string) error
 	RestoreMember(context.Context, domain.ID, domain.ID, string, string) error
@@ -123,7 +123,7 @@ func AdminPasswordFingerprint(encoded string) string {
 func (s TeamService) AuthenticateAdmin(ctx context.Context, teamName, password string) (Team, error) {
 	team, err := s.repository.FindTeamByName(ctx, strings.TrimSpace(teamName))
 	if err != nil {
-		return Team{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return Team{}, err
 	}
 	if !verifyPassword(team.AdminPasswordHash, password) {
 		return Team{}, ErrNotFound
@@ -132,11 +132,11 @@ func (s TeamService) AuthenticateAdmin(ctx context.Context, teamName, password s
 }
 
 func (s TeamService) FindTeamByID(ctx context.Context, teamID domain.ID) (Team, error) {
-	return s.repository.FindTeamByID(ctx, teamID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.FindTeamByID(ctx, teamID)
 }
 
 func (s TeamService) ListMembers(ctx context.Context, teamID domain.ID) ([]Member, error) {
-	return s.repository.ListMembers(ctx, teamID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.ListMembers(ctx, teamID)
 }
 
 func (s TeamService) AddMember(ctx context.Context, teamID domain.ID, displayName, email string) (Member, error) {
@@ -156,7 +156,7 @@ func (s TeamService) AddMember(ctx context.Context, teamID domain.ID, displayNam
 		return Member{}, ErrDuplicateEmail
 	}
 	member := Member{ID: domain.NewID(), TeamID: teamID, DisplayName: displayName, Email: email}
-	if err := s.repository.CreateMember(ctx, member); err != nil {
+	if err := s.repository.CreateMember(ctx, &member); err != nil {
 		return Member{}, fmt.Errorf("add team member: %w", err)
 	}
 	return member, nil
@@ -212,7 +212,7 @@ func (s TeamService) UpdateMemberName(ctx context.Context, teamID, memberID doma
 }
 
 func (s TeamService) MemberEmailExists(ctx context.Context, teamID domain.ID, email string) (bool, error) {
-	return s.repository.MemberEmailExists(ctx, teamID, NormalizeEmail(email)) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.MemberEmailExists(ctx, teamID, NormalizeEmail(email))
 }
 
 func (s TeamService) ensureDisplayNameAvailable(ctx context.Context, teamID, exceptID domain.ID, displayName string) error {
@@ -241,7 +241,7 @@ func validateMemberDetails(displayName, email string) (normalizedName, normalize
 }
 
 func (s TeamService) ValidateMemberSession(ctx context.Context, teamID, memberID domain.ID) (Member, error) {
-	return s.repository.FindActiveMember(ctx, teamID, memberID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.FindActiveMember(ctx, teamID, memberID)
 }
 
 type LoginMailer interface {
@@ -301,7 +301,7 @@ func (s *LoginService) EmailEnabled() bool { return s.mailer.Enabled() }
 
 func (s *LoginService) RequestEmailLogin(ctx context.Context, teamName, email, ip, baseURL, language string) error {
 	if err := ctx.Err(); err != nil {
-		return err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return fmt.Errorf("check login request context: %w", err)
 	}
 	email = NormalizeEmail(email)
 	if !s.limiter.Allow(hashToken(email), ip, time.Now()) {
@@ -428,7 +428,7 @@ func (s *LoginService) Shutdown(ctx context.Context) error {
 	case <-s.done:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err() //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return fmt.Errorf("wait for login worker shutdown: %w", ctx.Err())
 	}
 }
 
@@ -449,7 +449,7 @@ func redactRecipient(message, recipient string) string {
 func (s *LoginService) CreateManualLoginLink(ctx context.Context, teamID, memberID domain.ID, baseURL string) (string, error) {
 	member, err := s.repository.FindActiveMember(ctx, teamID, memberID)
 	if err != nil {
-		return "", err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return "", err
 	}
 	token := randomToken()
 	if err := s.repository.CreateLoginToken(ctx, member.ID, hashToken(token), time.Now().Add(LoginTokenLifetime).UTC()); err != nil {
@@ -462,7 +462,7 @@ func (s *LoginService) ConsumeLoginToken(ctx context.Context, token string) (Mem
 	if token == "" {
 		return Member{}, ErrNotFound
 	}
-	return s.repository.ConsumeLoginToken(ctx, hashToken(token), time.Now().UTC()) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.ConsumeLoginToken(ctx, hashToken(token), time.Now().UTC())
 }
 
 type LoginRateLimiter struct {

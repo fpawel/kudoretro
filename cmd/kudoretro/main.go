@@ -59,7 +59,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		members = flags.Int("members", 10, "number of demo participants")
 	}
 	if err := flags.Parse(args[2:]); err != nil {
-		return err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return fmt.Errorf("parse team command flags: %w", err)
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("%w %s --name <name>", errUnexpectedArguments, command)
@@ -84,7 +84,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	if command == "create" {
 		team, password, operationErr := service.CreateTeam(ctx, *name)
 		if operationErr != nil {
-			return operationErr //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+			return operationErr
 		}
 		if _, operationErr := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", team.Name, password); operationErr != nil {
 			return fmt.Errorf("print administrator password: %w", operationErr)
@@ -107,7 +107,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		avatarService := app.NewAvatarService(service, teamRepository)
 		result, operationErr := app.NewDemoTeamService(service, logins, avatarService, retroService).Create(ctx, *name, *members, demoConfig.BaseURL)
 		if operationErr != nil {
-			return operationErr //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+			return operationErr
 		}
 		if _, shadowErr112 := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", result.Team.Name, result.Password); shadowErr112 != nil {
 			return fmt.Errorf("print demo team credentials: %w", shadowErr112)
@@ -121,7 +121,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	}
 	password, err := service.ResetAdminPassword(ctx, *name)
 	if err != nil {
-		return err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return err
 	}
 	if _, err := fmt.Fprintf(os.Stdout, "Administrator password (shown once): %s\n", password); err != nil {
 		return fmt.Errorf("print administrator password: %w", err)
@@ -139,7 +139,7 @@ func run() error {
 	defer stop()
 	lock, err := sqlite.AcquireDatabaseLock(cfg.DatabasePath)
 	if err != nil {
-		return err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+		return err
 	}
 	defer func() {
 		if operationErr := lock.Close(); operationErr != nil {

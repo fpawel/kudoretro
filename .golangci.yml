@@ -47,6 +47,14 @@ linters:
     errcheck:
       check-type-assertions: true
       check-blank: true
+      exclude-functions:
+        - (*database/sql.Tx).Rollback
+        - (*database/sql.Rows).Close
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/fpawel/kudoretro/**
+      ignore-interface-regexps:
+        - ^github\.com/fpawel/kudoretro/.*$
     govet:
       enable:
         - shadow

@@ -118,7 +118,7 @@ func (worker *BackupWorker) createBackup(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("get SQLite connection for backup: %w", err)
 	}
-	query := "VACUUM INTO '" + strings.ReplaceAll(temporaryPath, "'", "''") + "'" //nolint:gosec // Запрос строит только placeholders, значения передаются отдельно.
+	query := "VACUUM INTO '" + strings.ReplaceAll(temporaryPath, "'", "''") + "'" //nolint:gosec // Апострофы в пути экранируются перед вставкой в литерал VACUUM INTO.
 	_, vacuumErr := connection.ExecContext(ctx, query)
 	closeErr := connection.Close()
 	if vacuumErr != nil {

@@ -98,7 +98,7 @@ func NewDemoTeamService(teams TeamService, logins *LoginService, avatars AvatarS
 	return DemoTeamService{teams: teams, logins: logins, avatars: avatars, retros: retros}
 }
 
-func demoAvatarPNG(index int) []byte {
+func demoAvatarPNG(index int) ([]byte, error) {
 	random := mathrand.New(mathrand.NewSource(demoRandomSeed + int64(index))) //nolint:gosec // Фиксированный seed нужен для воспроизводимого демо, не для секретов.
 	backgrounds := []color.RGBA{{112, 177, 220, 255}, {133, 190, 160, 255}, {227, 174, 133, 255}, {177, 157, 213, 255}, {231, 205, 121, 255}, {108, 183, 180, 255}, {224, 143, 157, 255}, {150, 174, 218, 255}, {211, 171, 209, 255}}
 	skins := []color.RGBA{{245, 204, 165, 255}, {225, 172, 127, 255}, {199, 137, 96, 255}, {163, 106, 76, 255}, {246, 218, 187, 255}}
@@ -166,9 +166,9 @@ func demoAvatarPNG(index int) []byte {
 	}
 	var output bytes.Buffer
 	if err := png.Encode(&output, canvas); err != nil {
-		return nil
+		return nil, fmt.Errorf("encode demo avatar PNG: %w", err)
 	}
-	return output.Bytes()
+	return output.Bytes(), nil
 }
 
 func drawEllipse(dst *image.RGBA, cx, cy, rx, ry int, fill color.Color) {
@@ -219,7 +219,11 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 		result.Members = append(result.Members, DemoMemberLogin{Name: member.DisplayName, URL: link})
 		members = append(members, member)
 		if (index+1)%5 != 0 {
-			if err := s.avatars.Upload(ctx, team.ID, member.ID, bytes.NewReader(demoAvatarPNG(index))); err != nil {
+			avatar, avatarErr := demoAvatarPNG(index)
+			if avatarErr != nil {
+				return DemoTeamResult{}, fmt.Errorf("create demo avatar for member %d: %w", index+1, avatarErr)
+			}
+			if err := s.avatars.Upload(ctx, team.ID, member.ID, bytes.NewReader(avatar)); err != nil {
 				return DemoTeamResult{}, fmt.Errorf("create demo avatar for member %d: %w", index+1, err)
 			}
 		}
@@ -252,7 +256,7 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 			}
 		}
 		if index < 2 {
-			stableOrder, err := s.seedPastRetro(ctx, teamID, retro.ID, regularColumns, kudosColumn, members, random)
+			stableOrder, err := s.seedPastRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random)
 			if err != nil {
 				return fmt.Errorf("fill %s: %w", title, err)
 			}
@@ -268,7 +272,7 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 	return nil
 }
 
-func (s DemoTeamService) seedPastRetro(ctx context.Context, _, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand) (map[domain.ID]string, error) {
+func (s DemoTeamService) seedPastRetro(ctx context.Context, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand) (map[domain.ID]string, error) {
 	stableOrder := make(map[domain.ID]string)
 	textIndex := 0
 	for _, column := range columns {

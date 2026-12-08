@@ -54,7 +54,7 @@ func (e *ProfileValidationError) Unwrap() []error {
 }
 
 type ProfileRepository interface {
-	CreateEmailChangeRequest(context.Context, EmailChangeRequest) error
+	CreateEmailChangeRequest(context.Context, *EmailChangeRequest) error
 	PendingEmailChange(context.Context, domain.ID, domain.ID, time.Time) (EmailChangeRequest, error)
 	EmailChangeByToken(context.Context, string, time.Time) (EmailChangeRequest, error)
 	ConfirmEmailChange(context.Context, string, time.Time) (EmailChangeResult, error)
@@ -172,25 +172,25 @@ func (s ProfileService) createEmailChange(ctx context.Context, member *Member, n
 		NewEmail: newEmail, TokenHash: hashToken(token),
 		ExpiresAt: now.Add(EmailChangeRequestLifetime), CreatedAt: now,
 	}
-	if err := s.repository.CreateEmailChangeRequest(ctx, request); err != nil {
+	if err := s.repository.CreateEmailChangeRequest(ctx, &request); err != nil {
 		if errors.Is(err, ErrDuplicateEmail) {
 			return ErrDuplicateEmail
 		}
 		return fmt.Errorf("create email change request: %w", err)
 	}
 	link := strings.TrimRight(baseURL, "/") + "/profile/email/confirm/" + token
-	return s.emails.EnqueueEmailChangeConfirmation(ctx, member.ID, newEmail, link) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.emails.EnqueueEmailChangeConfirmation(ctx, member.ID, newEmail, link)
 }
 
 func (s ProfileService) PendingEmailChange(ctx context.Context, teamID, memberID domain.ID) (EmailChangeRequest, error) {
-	return s.repository.PendingEmailChange(ctx, teamID, memberID, time.Now().UTC()) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.PendingEmailChange(ctx, teamID, memberID, time.Now().UTC())
 }
 
 func (s ProfileService) EmailChangeByToken(ctx context.Context, token string) (EmailChangeRequest, error) {
 	if token == "" {
 		return EmailChangeRequest{}, ErrNotFound
 	}
-	return s.repository.EmailChangeByToken(ctx, hashToken(token), time.Now().UTC()) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.EmailChangeByToken(ctx, hashToken(token), time.Now().UTC())
 }
 
 func (s ProfileService) ConfirmEmailChange(ctx context.Context, token string) (EmailChangeResult, error) {
@@ -199,7 +199,7 @@ func (s ProfileService) ConfirmEmailChange(ctx context.Context, token string) (E
 	}
 	result, err := s.repository.ConfirmEmailChange(ctx, hashToken(token), time.Now().UTC())
 	if err != nil {
-		return EmailChangeResult{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return EmailChangeResult{}, err
 	}
 	if err := s.emails.EnqueueEmailChangedNotification(ctx, result.Member.ID, result.OldEmail, result.NewEmail); err != nil {
 		slog.ErrorContext(ctx, "Failed to queue email change notification", "member_id", result.Member.ID, "reason", err)
@@ -211,7 +211,7 @@ func (s ProfileService) CancelEmailChange(ctx context.Context, teamID, memberID 
 	if _, err := s.teams.ValidateMemberSession(ctx, teamID, memberID); err != nil {
 		return err
 	}
-	return s.repository.CancelEmailChange(ctx, teamID, memberID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.CancelEmailChange(ctx, teamID, memberID)
 }
 
 type EmailChangeRateLimiter struct {

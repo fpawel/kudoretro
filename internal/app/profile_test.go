@@ -107,11 +107,10 @@ func (r *profileTestRepository) MemberEmailExists(_ context.Context, teamID doma
 	return false, nil
 }
 
-//nolint:gocritic // Сохраняет сигнатуру тестовой реализации ProfileRepository.
-func (r *profileTestRepository) CreateMember(_ context.Context, member Member) error {
+func (r *profileTestRepository) CreateMember(_ context.Context, member *Member) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.members[member.ID] = member
+	r.members[member.ID] = *member
 	return nil
 }
 
@@ -193,8 +192,7 @@ func (r *profileTestRepository) FindTeamByName(_ context.Context, name string) (
 	return r.team, nil
 }
 
-//nolint:gocritic // Сохраняет сигнатуру тестовой реализации ProfileRepository.
-func (r *profileTestRepository) CreateEmailChangeRequest(_ context.Context, request EmailChangeRequest) error {
+func (r *profileTestRepository) CreateEmailChangeRequest(_ context.Context, request *EmailChangeRequest) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for memberID, current := range r.requests {
@@ -206,7 +204,7 @@ func (r *profileTestRepository) CreateEmailChangeRequest(_ context.Context, requ
 	if !ok || member.TeamID != request.TeamID || member.ArchivedAt != nil {
 		return ErrNotFound
 	}
-	r.requests[request.MemberID] = &request
+	r.requests[request.MemberID] = request
 	return nil
 }
 
@@ -307,9 +305,7 @@ func TestProfileEmailChangeRequestValidationAndReplacement(t *testing.T) {
 	for index := 0; index < 5; index++ {
 		assert.True(t, limiter.Allow("member", base.Add(time.Duration(index)*61*time.Second)), "rate limiter should allow request %d of 5", index+1)
 	}
-	if limiter.Allow("member", base.Add(5*61*time.Second)) {
-		require.FailNow(t, "rate limiter allowed a sixth request within one hour")
-	}
+	require.False(t, limiter.Allow("member", base.Add(5*61*time.Second)), "rate limiter allowed a sixth request within one hour")
 	// Повторный запрос с тем же участником после паузы заменяет предыдущую ссылку.
 	profiles.limiter.attempts[member.ID] = []time.Time{time.Now().Add(-61 * time.Second)}
 	require.NoError(t, profiles.RequestEmailChange(ctx, member.TeamID, member.ID, "second@example.com", "https://retro.example.com"), "replace pending email change")

@@ -30,7 +30,7 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 
 	rows, err := h.db.QueryContext(context.Background(), `SELECT id, title, phase FROM retrospectives WHERE team_id=? ORDER BY title`, result.Team.ID)
 	require.NoError(t, err)
-	defer rows.Close() //nolint:sqlclosecheck // Тест дочитывает строки, а defer закрывает их при любом завершении.
+	defer rows.Close()
 	type retroState struct {
 		id    string
 		title string
@@ -83,22 +83,17 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 		assert.Zero(t, pairs, "%s reveal cleanup pairs", past.title)
 		columnRows, queryErr := h.db.QueryContext(context.Background(), `SELECT rc.id, count(c.id) FROM retro_columns rc LEFT JOIN cards c ON c.retro_id=rc.retro_id AND c.column_id=rc.id WHERE rc.retro_id=? AND rc.kind='regular' GROUP BY rc.id`, past.id)
 		require.NoError(t, queryErr)
-		for columnRows.Next() {
-			var columnID string
-			var cardCount int
-			if shadowErr101 := columnRows.Scan(&columnID, &cardCount); shadowErr101 != nil {
-				require.NoError(t, shadowErr101)
+		func() {
+			defer columnRows.Close()
+			for columnRows.Next() {
+				var columnID string
+				var cardCount int
+				require.NoError(t, columnRows.Scan(&columnID, &cardCount))
+				assert.GreaterOrEqual(t, cardCount, 5, "%s column %s card count", past.title, columnID)
+				assert.LessOrEqual(t, cardCount, 12, "%s column %s card count", past.title, columnID)
 			}
-			assert.GreaterOrEqual(t, cardCount, 5, "%s column %s card count", past.title, columnID)
-			assert.LessOrEqual(t, cardCount, 12, "%s column %s card count", past.title, columnID)
-		}
-		if shadowErr108 := columnRows.Err(); shadowErr108 != nil {
-			require.NoError(t, shadowErr108)
-		}
-		//nolint:sqlclosecheck // Результат закрывается сразу после чтения, до следующей итерации.
-		if closeErr := columnRows.Close(); closeErr != nil {
-			require.NoError(t, closeErr)
-		}
+			require.NoError(t, columnRows.Err())
+		}()
 	}
 
 	progress, err := retros.CollectionProgress(context.Background(), domain.ID(seeded[2].id))

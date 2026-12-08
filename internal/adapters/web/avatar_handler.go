@@ -17,20 +17,22 @@ const maxAvatarRequestBytes = 25 << 20
 
 func (h *Handler) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxAvatarRequestBytes)
-	if err := r.ParseMultipartForm(maxAvatarRequestBytes); err != nil { //nolint:gosec // Перед multipart-разбором тело ограничено http.MaxBytesReader.
-		sess, member, ok := h.authorizeProfile(w, r)
-		if !ok {
-			return
-		}
-		if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
-			http.Error(w, "Forbidden", http.StatusForbidden)
-			return
-		}
-		h.renderAvatarError(w, r, &sess, &member, "Не удалось прочитать изображение")
+	parseErr := r.ParseMultipartForm(maxAvatarRequestBytes) //nolint:gosec // MaxBytesReader выше ограничивает всё тело запроса.
+	sess, member, ok := h.authorizeProfile(w, r)
+	if !ok {
 		return
 	}
-	sess, member, ok := h.authorizeProfilePost(w, r)
-	if !ok {
+	if parseErr != nil {
+		message := "Не удалось прочитать изображение"
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(parseErr, &maxBytesErr) {
+			message = "Файл слишком большой"
+		}
+		h.renderAvatarError(w, r, &sess, &member, message)
+		return
+	}
+	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
 	file, _, err := r.FormFile("avatar")

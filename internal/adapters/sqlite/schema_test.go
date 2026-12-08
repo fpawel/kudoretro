@@ -30,17 +30,15 @@ func TestConsolidatedSchemaMatchesMigrationChain(t *testing.T) {
 	require.NoError(t, err, "read migration schema")
 	fromSchema, err := readNormalizedSchema(ctx, schemaDB)
 	require.NoError(t, err, "read consolidated schema")
-	if diff := cmp.Diff(fromMigrations, fromSchema); diff != "" {
-		require.FailNowf(t, "schema mismatch (-migration chain +schema.sql)", "%s", diff)
-	}
+	diff := cmp.Diff(fromMigrations, fromSchema)
+	require.Empty(t, diff, "schema mismatch (-migration chain +schema.sql)")
 
 	migrationVersions, err := readMigrationVersions(ctx, migrationDB)
 	require.NoError(t, err, "read migration-chain Goose versions")
 	schemaVersions, err := readMigrationVersions(ctx, schemaDB)
 	require.NoError(t, err, "read bootstrap Goose versions")
-	if diff := cmp.Diff(migrationVersions, schemaVersions); diff != "" {
-		require.FailNowf(t, "Goose versions differ (-migration chain +schema.sql), ignoring timestamps", "%s", diff)
-	}
+	diff = cmp.Diff(migrationVersions, schemaVersions)
+	require.Empty(t, diff, "Goose versions differ (-migration chain +schema.sql), ignoring timestamps")
 }
 
 func TestSchemaBootstrapMarksMigrationsAndIsIdempotent(t *testing.T) {
@@ -60,9 +58,8 @@ func TestSchemaBootstrapMarksMigrationsAndIsIdempotent(t *testing.T) {
 	require.NoError(t, Migrate(ctx, db), "restart migration")
 	after, err := readMigrationVersions(ctx, db)
 	require.NoError(t, err, "read migration versions after restart")
-	if diff := cmp.Diff(before, after); diff != "" {
-		require.FailNowf(t, "restart changed Goose migration state (-before +after)", "%s", diff)
-	}
+	diff := cmp.Diff(before, after)
+	require.Empty(t, diff, "restart changed Goose migration state (-before +after)")
 }
 
 func TestSchemaComparatorIgnoresColumnDDLOrder(t *testing.T) {
@@ -89,9 +86,8 @@ func TestSchemaComparatorIgnoresColumnDDLOrder(t *testing.T) {
 	require.NoError(t, err, "read altered schema")
 	declaredSchema, err := readNormalizedSchema(ctx, declared)
 	require.NoError(t, err, "read declared schema")
-	if diff := cmp.Diff(alteredSchema, declaredSchema); diff != "" {
-		require.FailNowf(t, "equivalent schemas differ (-ALTER TABLE +inline column)", "%s", diff)
-	}
+	diff := cmp.Diff(alteredSchema, declaredSchema)
+	require.Empty(t, diff, "equivalent schemas differ (-ALTER TABLE +inline column)")
 }
 
 func TestSchemaComparatorIgnoresAutoIndexNames(t *testing.T) {
@@ -107,9 +103,8 @@ func TestSchemaComparatorIgnoresAutoIndexNames(t *testing.T) {
 	require.NoError(t, err, "read first schema")
 	secondSchema, err := readNormalizedSchema(ctx, second)
 	require.NoError(t, err, "read second schema")
-	if diff := cmp.Diff(firstSchema, secondSchema); diff != "" {
-		require.FailNowf(t, "equivalent auto-index schemas differ (-first +second)", "%s", diff)
-	}
+	diff := cmp.Diff(firstSchema, secondSchema)
+	require.Empty(t, diff, "equivalent auto-index schemas differ (-first +second)")
 }
 
 func TestSchemaComparatorDetectsDifferentChecks(t *testing.T) {
@@ -127,9 +122,7 @@ func TestSchemaComparatorDetectsDifferentChecks(t *testing.T) {
 	secondSchema, err := readNormalizedSchema(ctx, second)
 	require.NoError(t, err, "read second schema")
 	diff := cmp.Diff(firstSchema, secondSchema)
-	if diff == "" {
-		require.FailNow(t, "schemas with different CHECK expressions compared equal")
-	}
+	require.NotEmpty(t, diff, "schemas with different CHECK expressions compared equal")
 	assert.Contains(t, diff, "bad")
 	assert.Contains(t, diff, "worse")
 }

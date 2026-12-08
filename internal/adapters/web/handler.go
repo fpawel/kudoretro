@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -297,7 +298,7 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 		},
 	}).ParseFS(templateFiles, "templates/*.html", "templates/partials/*.html")
 	if err != nil {
-		return nil, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return nil, fmt.Errorf("parse web templates: %w", err)
 	}
 	handler := &Handler{
 		teams: teams, logins: logins, profiles: profiles, avatars: avatars, retros: retros, events: events, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
@@ -306,7 +307,7 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 	mux := http.NewServeMux()
 	staticFiles, err := fs.Sub(templateFiles, "static")
 	if err != nil {
-		return nil, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return nil, fmt.Errorf("open embedded static files: %w", err)
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFiles))))
 	mux.HandleFunc("GET /{$}", handler.landing)
@@ -589,7 +590,7 @@ func (h *Handler) profileDraftData(r *http.Request, sess *session, member *app.M
 	if data.EmailEnabled {
 		pending, err := h.profiles.PendingEmailChange(r.Context(), sess.TeamID, sess.MemberID)
 		if err != nil && !errors.Is(err, app.ErrNotFound) {
-			return profilePageData{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+			return profilePageData{}, err
 		}
 		data.PendingEmail = pending.NewEmail
 	}
@@ -940,7 +941,9 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	language := supportedLanguage(r.FormValue("language"))
-	_ = h.logins.RequestEmailLogin(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL, language) //nolint:errcheck // Ответ намеренно одинаков для неизвестного адреса, лимита и переполненной очереди.
+	if err := h.logins.RequestEmailLogin(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL, language); err != nil {
+		slog.WarnContext(r.Context(), "Failed to queue login email", "reason", err)
+	}
 	h.renderLogin(r.Context(), w, language, genericLoginMessage(language))
 }
 

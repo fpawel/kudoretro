@@ -55,7 +55,7 @@ func (s AvatarService) Upload(ctx context.Context, teamID, memberID domain.ID, s
 }
 
 func (s AvatarService) Get(ctx context.Context, teamID, memberID domain.ID) (Avatar, error) {
-	return s.repository.FindAvatar(ctx, teamID, memberID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.FindAvatar(ctx, teamID, memberID)
 }
 
 func (s AvatarService) Delete(ctx context.Context, teamID, memberID domain.ID) error {
@@ -90,10 +90,7 @@ func ProcessAvatar(source io.Reader) ([]byte, error) {
 	if decodedFormat != format {
 		return nil, ErrAvatarUnreadable
 	}
-	if format == "jpeg" {
-		decoded = orientImage(decoded, jpegOrientation(data))
-	}
-	imageData := cropAndResize(decoded, 256)
+	imageData := orientImage(cropAndResize(decoded, 256), jpegOrientation(data))
 	var output bytes.Buffer
 	if err := jpeg.Encode(&output, imageData, &jpeg.Options{Quality: 85}); err != nil {
 		return nil, fmt.Errorf("encode avatar JPEG: %w", err)

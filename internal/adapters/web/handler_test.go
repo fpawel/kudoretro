@@ -102,14 +102,7 @@ func (m *fakeMailer) SendEmailChangedNotification(_ context.Context, recipient, 
 
 func (m *fakeMailer) waitCalls(t *testing.T, count int) []mailCall {
 	t.Helper()
-	deadline := time.After(3 * time.Second)
-	for len(m.snapshotCalls()) < count {
-		select {
-		case <-m.callCh:
-		case <-deadline:
-			require.FailNowf(t, "fake mailer call count mismatch", "got %d calls, want %d", len(m.snapshotCalls()), count)
-		}
-	}
+	require.Eventually(t, func() bool { return len(m.snapshotCalls()) >= count }, 3*time.Second, time.Millisecond, "fake mailer call count: got %d, want %d", len(m.snapshotCalls()), count)
 	return m.snapshotCalls()
 }
 
@@ -140,9 +133,7 @@ func TestHandlerServesLandingAndLoginPages(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(loginBody, `data-theme-toggle`))
 	assert.Contains(t, loginBody, `/static/theme.js`)
 	assert.NotContains(t, loginBody, `class="site-brand"`)
-	if strings.Index(loginBody, `localStorage.getItem("kudoretro-theme")`) > strings.Index(loginBody, `/static/pico.min.css`) {
-		require.FailNow(t, "saved theme should be applied before stylesheets load")
-	}
+	require.LessOrEqual(t, strings.Index(loginBody, `localStorage.getItem("kudoretro-theme")`), strings.Index(loginBody, `/static/pico.min.css`), "saved theme should be applied before stylesheets load")
 	themeScript := serve(t, h.handler, http.MethodGet, "/static/theme.js", "", nil)
 	assert.Equal(t, http.StatusOK, themeScript.Code)
 	assert.Contains(t, themeScript.Body.String(), `localStorage.setItem(storageKey, theme)`)
@@ -179,15 +170,9 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 			} {
 				assert.Contains(t, body, expected)
 			}
-			if strings.Contains(body, `details class="dropdown user-menu"`) {
-				assert.Fail(t, "user dropdown should not appear in the site header")
-			}
-			if test.name == "participant" && (!strings.Contains(body, `class="site-user-name" href="/profile" title="Alice"`) || !strings.Contains(body, "Alice</a>")) {
-				assert.Fail(t, "participant name should link to the profile")
-			}
-			if test.name == "admin" && !strings.Contains(body, `<span class="site-user-name">Администратор</span>`) {
-				assert.Fail(t, "admin name should be plain text")
-			}
+			assert.NotContains(t, body, `details class="dropdown user-menu"`, "user dropdown should not appear in the site header")
+			assert.False(t, test.name == "participant" && (!strings.Contains(body, `class="site-user-name" href="/profile" title="Alice"`) || !strings.Contains(body, "Alice</a>")), "participant name should link to the profile")
+			assert.False(t, test.name == "admin" && !strings.Contains(body, `<span class="site-user-name">Администратор</span>`), "admin name should be plain text")
 		})
 	}
 }
@@ -201,9 +186,7 @@ func TestProfileIsParticipantOnlyAndEmailFormRequiresSMTP(t *testing.T) {
 	assert.Contains(t, page.Body.String(), "Профиль")
 	assert.Contains(t, page.Body.String(), `value="Alice"`)
 	assert.Contains(t, page.Body.String(), `value="alice@example.com"`)
-	if strings.Contains(page.Body.String(), `action="/profile/email"`) || !strings.Contains(page.Body.String(), "Email меняет администратор команды") || !strings.Contains(page.Body.String(), `action="/profile"`) || !strings.Contains(page.Body.String(), `readonly`) || strings.Count(page.Body.String(), `<form method="post" action="/profile"`) != 1 {
-		require.FailNow(t, "email form should be hidden when SMTP is disabled")
-	}
+	require.False(t, strings.Contains(page.Body.String(), `action="/profile/email"`) || !strings.Contains(page.Body.String(), "Email меняет администратор команды") || !strings.Contains(page.Body.String(), `action="/profile"`) || !strings.Contains(page.Body.String(), `readonly`) || strings.Count(page.Body.String(), `<form method="post" action="/profile"`) != 1, "email form should be hidden when SMTP is disabled")
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{admin}).Code)
 	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, "/profile", url.Values{"display_name": {"Alice"}}.Encode(), []*http.Cookie{participant}).Code)
 	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, "/profile/email/cancel", "", []*http.Cookie{participant}).Code)
@@ -488,9 +471,7 @@ func TestEmailLoginResponseIsGenericAndTokenIsSingleUse(t *testing.T) {
 	assert.Equal(t, http.StatusOK, known.Code)
 	assert.Equal(t, http.StatusOK, unknown.Code)
 	assert.Equal(t, known.Body.String(), unknown.Body.String())
-	if !strings.Contains(known.Body.String(), "Если адрес есть в команде, письмо отправлено.") {
-		require.FailNow(t, "generic Russian sign-in response was not shown")
-	}
+	require.Contains(t, known.Body.String(), "Если адрес есть в команде, письмо отправлено.", "generic Russian sign-in response was not shown")
 	calls := mailer.waitCalls(t, 1)
 	call := calls[0]
 	assert.Equal(t, "alice@example.com", call.Recipient)
@@ -499,9 +480,7 @@ func TestEmailLoginResponseIsGenericAndTokenIsSingleUse(t *testing.T) {
 	hash := sha256.Sum256([]byte(token))
 	var storedHash string
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT token_hash FROM login_tokens WHERE member_id = ?`, h.member.ID).Scan(&storedHash), "read stored token hash")
-	if storedHash != hex.EncodeToString(hash[:]) {
-		require.FailNow(t, "login token was not stored only as its SHA-256 hash")
-	}
+	require.Equal(t, hex.EncodeToString(hash[:]), storedHash, "login token was not stored only as its SHA-256 hash")
 	var expiresAt string
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT expires_at FROM login_tokens WHERE token_hash = ?`, storedHash).Scan(&expiresAt), "read token expiry")
 	expires, err := time.Parse(time.RFC3339Nano, expiresAt)
@@ -515,9 +494,7 @@ func TestEmailLoginResponseIsGenericAndTokenIsSingleUse(t *testing.T) {
 	assert.Contains(t, consumed.Body.String(), `method="post"`)
 	var beforeUse sql.NullString
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT used_at FROM login_tokens WHERE token_hash = ?`, storedHash).Scan(&beforeUse), "read used_at after GET")
-	if beforeUse.Valid {
-		require.FailNow(t, "GET consumed login token")
-	}
+	require.False(t, beforeUse.Valid, "GET consumed login token")
 	consumed = postLoginConsume(t, h.handler, token)
 	assert.Equal(t, http.StatusSeeOther, consumed.Code)
 	assert.Equal(t, "/team", consumed.Header().Get("Location"))
@@ -530,9 +507,7 @@ func TestEmailLoginResponseIsGenericAndTokenIsSingleUse(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, postLoginConsume(t, h.handler, token).Code)
 	var usedAt sql.NullString
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT used_at FROM login_tokens WHERE token_hash = ?`, storedHash).Scan(&usedAt), "read used_at")
-	if !usedAt.Valid {
-		assert.Fail(t, "consumed token was not marked used")
-	}
+	assert.True(t, usedAt.Valid, "consumed token was not marked used")
 }
 
 func TestExpiredAndArchivedLoginTokensAreRejected(t *testing.T) {
@@ -566,14 +541,10 @@ func TestExpiredAndArchivedLoginTokensAreRejected(t *testing.T) {
 		var archived sql.NullString
 		require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT email, archived_at FROM team_members WHERE id = ?`, h.member.ID).Scan(&email, &archived), "read archived member")
 		assert.False(t, email.Valid)
-		if !archived.Valid {
-			assert.Fail(t, "archived member lost its archive timestamp")
-		}
+		assert.True(t, archived.Valid, "archived member lost its archive timestamp")
 		var usedAt sql.NullString
 		require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT used_at FROM login_tokens WHERE member_id = ?`, h.member.ID).Scan(&usedAt), "read archived token")
-		if !usedAt.Valid {
-			assert.Fail(t, "archiving member did not invalidate the unused token")
-		}
+		assert.True(t, usedAt.Valid, "archiving member did not invalidate the unused token")
 	})
 }
 
@@ -591,12 +562,8 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	var emails string
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT group_concat(email, ',') FROM (SELECT email FROM team_members WHERE team_id = ? ORDER BY email)`, h.team.ID).Scan(&emails), "read normalized emails")
 	assert.Equal(t, "alice@example.com,bob@example.com,carol@example.com", emails)
-	if !strings.Contains(response.Body.String(), "alice@example.com") {
-		assert.Fail(t, "admin roster does not show member email")
-	}
-	if !strings.Contains(response.Body.String(), "Ссылка входа") || !strings.Contains(response.Body.String(), "Архивировать") {
-		assert.Fail(t, "manual login link action is missing when email is enabled")
-	}
+	assert.Contains(t, response.Body.String(), "alice@example.com", "admin roster does not show member email")
+	assert.False(t, !strings.Contains(response.Body.String(), "Ссылка входа") || !strings.Contains(response.Body.String(), "Архивировать"), "manual login link action is missing when email is enabled")
 
 	var memberID string
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM team_members WHERE team_id = ? AND email = 'carol@example.com'`, h.team.ID).Scan(&memberID), "find member id")
@@ -677,9 +644,7 @@ func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
 	assert.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Body.String(), "Восстановить участника")
 	roster := serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{admin})
-	if !strings.Contains(roster.Body.String(), `href="/admin/members/`+string(h.member.ID)+`/restore"`) {
-		require.FailNow(t, "archived roster row does not offer a restore action")
-	}
+	require.Contains(t, roster.Body.String(), `href="/admin/members/`+string(h.member.ID)+`/restore"`, "archived roster row does not offer a restore action")
 	conflict := url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "display_name": {"Alice Restored"}, "email": {bob.Email},
 	}
@@ -793,9 +758,7 @@ func requestEmailLogin(t *testing.T, handler http.Handler, team, email, language
 	handler.ServeHTTP(loginPageResponse, loginPage)
 	require.Equal(t, http.StatusOK, loginPageResponse.Code, "login page")
 	match := regexp.MustCompile(`name="language" value="([^"]+)"`).FindStringSubmatch(loginPageResponse.Body.String())
-	if len(match) != 2 {
-		require.FailNow(t, "language field not found on login page")
-	}
+	require.Len(t, match, 2, "language field not found on login page")
 	form := url.Values{"team": {team}, "email": {email}, "language": {match[1]}}
 	return serve(t, handler, http.MethodPost, "/login", form.Encode(), nil)
 }
@@ -861,9 +824,7 @@ func csrfFrom(t *testing.T, handler http.Handler, cookie *http.Cookie) string {
 func csrfValueFrom(t *testing.T, body string) string {
 	t.Helper()
 	match := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(body)
-	if len(match) != 2 {
-		require.FailNow(t, "CSRF token not found in form")
-	}
+	require.Len(t, match, 2, "CSRF token not found in form")
 	return match[1]
 }
 
@@ -939,6 +900,26 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 	var avatarCount int
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM member_avatars WHERE team_id=? AND member_id=?`, h.team.ID, h.member.ID).Scan(&avatarCount))
 	assert.Zero(t, avatarCount)
+}
+
+func TestAvatarUploadTooLargeBodyRendersFieldError(t *testing.T) {
+	h := newHarness(t, &fakeMailer{})
+	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("avatar", "large.jpg")
+	require.NoError(t, err)
+	_, err = part.Write(bytes.Repeat([]byte("x"), (25<<20)+1))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/profile/avatar", &body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	request.AddCookie(participant)
+	response := httptest.NewRecorder()
+	h.handler.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusBadRequest, response.Code)
+	assert.Contains(t, response.Body.String(), "Файл слишком большой")
+	assert.Contains(t, response.Body.String(), `id="profile-avatar-error"`)
 }
 
 func testPNG(t *testing.T) []byte {

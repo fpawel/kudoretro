@@ -30,7 +30,10 @@ func NewTeamRepository(db *sql.DB) TeamRepository {
 func (r TeamRepository) CreateTeam(ctx context.Context, team app.Team) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at)
 		VALUES (?, ?, ?, ?)`, team.ID, team.Name, team.AdminPasswordHash, formatTime(team.CreatedAt))
-	return err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+	if err != nil {
+		return fmt.Errorf("insert team: %w", err)
+	}
+	return nil
 }
 
 func (r TeamRepository) FindTeamByName(ctx context.Context, name string) (app.Team, error) {
@@ -131,8 +134,7 @@ func (r TeamRepository) MemberEmailExists(ctx context.Context, teamID domain.ID,
 	return exists, nil
 }
 
-//nolint:gocritic // Сигнатура задана app.TeamRepository; доменный интерфейс принимает значение.
-func (r TeamRepository) CreateMember(ctx context.Context, member app.Member) error {
+func (r TeamRepository) CreateMember(ctx context.Context, member *app.Member) error {
 	_, err := r.db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position)
 		SELECT ?, ?, ?, ?, COALESCE(MAX(position), -1) + 1 FROM team_members WHERE team_id = ?`,
 		member.ID, member.TeamID, member.DisplayName, member.Email, member.TeamID)
@@ -150,7 +152,7 @@ func (r TeamRepository) UpdateMember(ctx context.Context, teamID, memberID domai
 	if err != nil {
 		return fmt.Errorf("begin member update: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback нужен для очистки транзакции при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	var currentEmail string
 	err = tx.QueryRowContext(ctx, `SELECT email FROM team_members WHERE team_id = ? AND id = ? AND archived_at IS NULL`, teamID, memberID).Scan(&currentEmail)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -195,7 +197,7 @@ func (r TeamRepository) RestoreMember(ctx context.Context, teamID, memberID doma
 	if err != nil {
 		return fmt.Errorf("begin member restore: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback нужен для очистки транзакции при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	result, err := tx.ExecContext(ctx, `UPDATE team_members SET display_name = ?, email = ?, archived_at = NULL
 		WHERE team_id = ? AND id = ? AND archived_at IS NOT NULL`, displayName, email, teamID, memberID)
 	if isDuplicateMemberEmail(err) {
@@ -226,7 +228,7 @@ func (r TeamRepository) ArchiveMember(ctx context.Context, teamID, memberID doma
 	if err != nil {
 		return fmt.Errorf("begin archive transaction: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback очищает транзакцию при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	archived := formatTime(archivedAt)
 	result, err := tx.ExecContext(ctx, `UPDATE team_members SET email = NULL, archived_at = ?
 		WHERE team_id = ? AND id = ? AND archived_at IS NULL`, archived, teamID, memberID)
@@ -303,7 +305,7 @@ func (r TeamRepository) SaveAvatar(ctx context.Context, teamID, memberID domain.
 	if err != nil {
 		return fmt.Errorf("begin member avatar transaction: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback очищает транзакцию при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	var previous string
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(a.updated_at, '') FROM team_members m
 		LEFT JOIN member_avatars a ON a.team_id=m.team_id AND a.member_id=m.id
@@ -372,7 +374,7 @@ func (r TeamRepository) ConsumeLoginToken(ctx context.Context, tokenHash string,
 	if err != nil {
 		return app.Member{}, fmt.Errorf("begin token consumption: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback очищает транзакцию при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	consumed := formatTime(consumedAt)
 	result, err := tx.ExecContext(ctx, `UPDATE login_tokens SET used_at = ?
 		WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
@@ -399,13 +401,12 @@ func (r TeamRepository) ConsumeLoginToken(ctx context.Context, tokenHash string,
 	return member, nil
 }
 
-//nolint:gocritic // Сигнатура задана app.ProfileRepository; доменный интерфейс принимает значение.
-func (r TeamRepository) CreateEmailChangeRequest(ctx context.Context, request app.EmailChangeRequest) error {
+func (r TeamRepository) CreateEmailChangeRequest(ctx context.Context, request *app.EmailChangeRequest) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin email change request: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback очищает транзакцию при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	createdAt := formatTime(request.CreatedAt)
 	var active bool
 	if operationErr := tx.QueryRowContext(ctx, `SELECT EXISTS (
@@ -485,7 +486,7 @@ func (r TeamRepository) ConfirmEmailChange(ctx context.Context, tokenHash string
 	if err != nil {
 		return app.EmailChangeResult{}, fmt.Errorf("begin email confirmation: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback очищает транзакцию при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	var request app.EmailChangeRequest
 	var expiresAt string
 	err = tx.QueryRowContext(ctx, `SELECT requests.team_id, requests.member_id, requests.new_email, requests.expires_at

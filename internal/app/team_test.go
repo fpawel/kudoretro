@@ -36,9 +36,8 @@ func (r *memberNameTestRepository) MemberEmailExists(_ context.Context, teamID d
 	return false, nil
 }
 
-//nolint:gocritic // Сохраняет сигнатуру тестовой реализации TeamRepository.
-func (r *memberNameTestRepository) CreateMember(_ context.Context, member Member) error {
-	r.members = append(r.members, member)
+func (r *memberNameTestRepository) CreateMember(_ context.Context, member *Member) error {
+	r.members = append(r.members, *member)
 	return nil
 }
 
@@ -117,7 +116,7 @@ func (*loginTestRepository) ListMembers(context.Context, domain.ID) ([]Member, e
 func (*loginTestRepository) MemberEmailExists(context.Context, domain.ID, string) (bool, error) {
 	return false, nil
 }
-func (*loginTestRepository) CreateMember(context.Context, Member) error { return nil }
+func (*loginTestRepository) CreateMember(context.Context, *Member) error { return nil }
 func (*loginTestRepository) UpdateMember(context.Context, domain.ID, domain.ID, string, string) error {
 	return nil
 }

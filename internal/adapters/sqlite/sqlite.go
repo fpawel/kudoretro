@@ -137,12 +137,12 @@ func isPristineDatabase(ctx context.Context, db *sql.DB) (bool, error) {
 		SELECT 1 FROM sqlite_master
 		WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'
 	)`).Scan(&hasUserTables); err != nil {
-		return false, err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+		return false, fmt.Errorf("check user tables: %w", err)
 	}
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'goose_db_version'
 	)`).Scan(&hasVersionTable); err != nil {
-		return false, err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+		return false, fmt.Errorf("check goose version table: %w", err)
 	}
 	return !hasUserTables && !hasVersionTable, nil
 }
@@ -158,7 +158,7 @@ func initializeFromSchema(ctx context.Context, db *sql.DB, provider *goose.Provi
 		return fmt.Errorf("begin schema transaction: %w", err)
 	}
 	defer func() {
-		_ = tx.Rollback() //nolint:errcheck // Откат нужен для очистки транзакции при раннем выходе.
+		_ = tx.Rollback()
 	}()
 
 	if _, operationErr := tx.ExecContext(ctx, string(schema)); operationErr != nil {

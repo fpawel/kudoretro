@@ -24,17 +24,17 @@ type CollectionProgress struct {
 }
 
 type RetroRepository interface {
-	CreateRetrospective(context.Context, domain.Retrospective, []domain.RetroColumn) error
+	CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error
 	ListRetrospectives(context.Context, domain.ID) ([]domain.Retrospective, error)
 	GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
 	EnsureTeamRetrospective(context.Context, domain.ID, domain.ID) error
-	CreateCard(context.Context, domain.ID, string, domain.Card) error
+	CreateCard(context.Context, domain.ID, string, *domain.Card) error
 	ListCardOwnerTags(context.Context, domain.ID, domain.ID) ([]domain.EntryOwnerTag, error)
 	ListOwnedCards(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Card, error)
 	UpdateOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error
 	DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error
 	RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error
-	CreateKudos(context.Context, domain.ID, string, string, domain.Kudos) error
+	CreateKudos(context.Context, domain.ID, string, string, *domain.Kudos) error
 	ListKudosOwnerTags(context.Context, domain.ID, domain.ID) ([]domain.EntryOwnerTag, error)
 	ListOwnedKudos(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Kudos, error)
 	UpdateOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, func(domain.ID) string, string, string) error
@@ -74,22 +74,22 @@ func (s RetroService) Create(ctx context.Context, teamID domain.ID, title string
 		{ID: domain.NewID(), RetroID: retro.ID, Title: "Что можно улучшить?", Kind: domain.ColumnRegular, Position: 1},
 		{ID: domain.NewID(), RetroID: retro.ID, Title: "Kudos", Kind: domain.ColumnKudos, Position: 2},
 	}
-	if err := s.repository.CreateRetrospective(ctx, retro, columns); err != nil {
+	if err := s.repository.CreateRetrospective(ctx, &retro, columns); err != nil {
 		return domain.Retrospective{}, fmt.Errorf("create retrospective: %w", err)
 	}
 	return retro, nil
 }
 
 func (s RetroService) List(ctx context.Context, teamID domain.ID) ([]domain.Retrospective, error) {
-	return s.repository.ListRetrospectives(ctx, teamID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.ListRetrospectives(ctx, teamID)
 }
 
 func (s RetroService) Board(ctx context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
-	return s.repository.GetRetroBoard(ctx, teamID, retroID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.GetRetroBoard(ctx, teamID, retroID)
 }
 
 func (s RetroService) AuthorizeTeam(ctx context.Context, teamID, retroID domain.ID) error {
-	return s.repository.EnsureTeamRetrospective(ctx, teamID, retroID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.EnsureTeamRetrospective(ctx, teamID, retroID)
 }
 
 func (s RetroService) AddCard(ctx context.Context, memberID, retroID, columnID domain.ID, body string) (domain.Card, error) {
@@ -102,7 +102,7 @@ func (s RetroService) AddCard(ctx context.Context, memberID, retroID, columnID d
 	}
 	commitRate, err := s.rateLimit.Reserve(retroID, memberID)
 	if err != nil {
-		return domain.Card{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return domain.Card{}, err
 	}
 	committed := false
 	defer func() {
@@ -112,7 +112,7 @@ func (s RetroService) AddCard(ctx context.Context, memberID, retroID, columnID d
 	}()
 	card := domain.Card{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, Body: body}
 	card.OwnerTag = s.entryOwnerTag(retroID, memberID, card.ID)
-	if err := s.repository.CreateCard(ctx, memberID, s.quotaOwnerKey(retroID, memberID), card); err != nil {
+	if err := s.repository.CreateCard(ctx, memberID, s.quotaOwnerKey(retroID, memberID), &card); err != nil {
 		return domain.Card{}, fmt.Errorf("create card: %w", err)
 	}
 	commitRate(true)
@@ -125,10 +125,10 @@ func (s RetroService) AddCard(ctx context.Context, memberID, retroID, columnID d
 func (s RetroService) OwnCards(ctx context.Context, teamID, retroID, memberID domain.ID) ([]domain.Card, error) {
 	tags, err := s.repository.ListCardOwnerTags(ctx, teamID, retroID)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return nil, err
 	}
 	ids := matchingOwnerIDs(tags, retroID, memberID, s.entryOwnerTag)
-	return s.repository.ListOwnedCards(ctx, teamID, retroID, ids) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.ListOwnedCards(ctx, teamID, retroID, ids)
 }
 
 func (s RetroService) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, body string) error {
@@ -140,7 +140,7 @@ func (s RetroService) UpdateOwnedCard(ctx context.Context, memberID, retroID, ca
 		return ErrInvalidCard
 	}
 	if err := s.repository.UpdateOwnedCard(ctx, memberID, retroID, cardID, s.entryOwnerTag(retroID, memberID, cardID), body); err != nil {
-		return err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return err
 	}
 	s.publish(ctx, retroID)
 	return nil
@@ -148,7 +148,7 @@ func (s RetroService) UpdateOwnedCard(ctx context.Context, memberID, retroID, ca
 
 func (s RetroService) DeleteOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID) error {
 	if err := s.repository.DeleteOwnedCard(ctx, memberID, retroID, cardID, s.quotaOwnerKey(retroID, memberID), s.entryOwnerTag(retroID, memberID, cardID)); err != nil {
-		return err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return err
 	}
 	s.publish(ctx, retroID)
 	return nil
@@ -164,7 +164,7 @@ func (s RetroService) AddKudos(ctx context.Context, memberID, retroID, columnID,
 	}
 	commitRate, err := s.rateLimit.Reserve(retroID, memberID)
 	if err != nil {
-		return domain.Kudos{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return domain.Kudos{}, err
 	}
 	committed := false
 	defer func() {
@@ -174,7 +174,7 @@ func (s RetroService) AddKudos(ctx context.Context, memberID, retroID, columnID,
 	}()
 	kudos := domain.Kudos{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, RecipientMemberID: recipientID, Message: message}
 	kudos.OwnerTag = s.entryOwnerTag(retroID, memberID, kudos.ID)
-	if err := s.repository.CreateKudos(ctx, memberID, s.quotaOwnerKey(retroID, memberID), s.kudosPairKey(retroID, memberID, recipientID), kudos); err != nil {
+	if err := s.repository.CreateKudos(ctx, memberID, s.quotaOwnerKey(retroID, memberID), s.kudosPairKey(retroID, memberID, recipientID), &kudos); err != nil {
 		return domain.Kudos{}, fmt.Errorf("create kudos: %w", err)
 	}
 	commitRate(true)
@@ -187,10 +187,10 @@ func (s RetroService) AddKudos(ctx context.Context, memberID, retroID, columnID,
 func (s RetroService) OwnKudos(ctx context.Context, teamID, retroID, memberID domain.ID) ([]domain.Kudos, error) {
 	tags, err := s.repository.ListKudosOwnerTags(ctx, teamID, retroID)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return nil, err
 	}
 	ids := matchingOwnerIDs(tags, retroID, memberID, s.entryOwnerTag)
-	return s.repository.ListOwnedKudos(ctx, teamID, retroID, ids) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.ListOwnedKudos(ctx, teamID, retroID, ids)
 }
 
 func (s RetroService) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID, recipientID domain.ID, message string) error {
@@ -203,7 +203,7 @@ func (s RetroService) UpdateOwnedKudos(ctx context.Context, memberID, retroID, k
 	}
 	keyForRecipient := func(id domain.ID) string { return s.kudosPairKey(retroID, memberID, id) }
 	if err := s.repository.UpdateOwnedKudos(ctx, memberID, retroID, kudosID, s.entryOwnerTag(retroID, memberID, kudosID), keyForRecipient, string(recipientID), message); err != nil {
-		return err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return err
 	}
 	s.publish(ctx, retroID)
 	return nil
@@ -232,7 +232,7 @@ func normalizeEntryText(text string) string {
 func (s RetroService) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID) error {
 	keyForRecipient := func(id domain.ID) string { return s.kudosPairKey(retroID, memberID, id) }
 	if err := s.repository.DeleteOwnedKudos(ctx, memberID, retroID, kudosID, s.quotaOwnerKey(retroID, memberID), s.entryOwnerTag(retroID, memberID, kudosID), keyForRecipient); err != nil {
-		return err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return err
 	}
 	s.publish(ctx, retroID)
 	return nil
@@ -263,11 +263,11 @@ func (s RetroService) reveal(ctx context.Context, teamID, retroID domain.ID, shu
 }
 
 func (s RetroService) QuotaUsage(ctx context.Context, retroID, memberID domain.ID) (map[domain.ID]int, error) {
-	return s.repository.QuotaUsage(ctx, retroID, s.quotaOwnerKey(retroID, memberID)) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.QuotaUsage(ctx, retroID, s.quotaOwnerKey(retroID, memberID))
 }
 
 func (s RetroService) CollectionProgress(ctx context.Context, retroID domain.ID) (CollectionProgress, error) {
-	return s.repository.CollectionProgress(ctx, retroID) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	return s.repository.CollectionProgress(ctx, retroID)
 }
 
 func (s RetroService) quotaOwnerKey(retroID, memberID domain.ID) string {

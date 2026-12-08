@@ -15,7 +15,7 @@ type textTestRepository struct {
 	kudosText string
 }
 
-func (*textTestRepository) CreateRetrospective(context.Context, domain.Retrospective, []domain.RetroColumn) error {
+func (*textTestRepository) CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error {
 	return nil
 }
 func (*textTestRepository) ListRetrospectives(context.Context, domain.ID) ([]domain.Retrospective, error) {
@@ -28,8 +28,7 @@ func (*textTestRepository) EnsureTeamRetrospective(context.Context, domain.ID, d
 	return nil
 }
 
-//nolint:gocritic // Сохраняет сигнатуру тестовой реализации RetroRepository.
-func (r *textTestRepository) CreateCard(_ context.Context, _ domain.ID, _ string, card domain.Card) error {
+func (r *textTestRepository) CreateCard(_ context.Context, _ domain.ID, _ string, card *domain.Card) error {
 	r.cardBody = card.Body
 	return nil
 }
@@ -50,8 +49,7 @@ func (*textTestRepository) RevealCards(context.Context, domain.ID, domain.ID, fu
 	return nil
 }
 
-//nolint:gocritic // Сохраняет сигнатуру тестовой реализации RetroRepository.
-func (r *textTestRepository) CreateKudos(_ context.Context, _ domain.ID, _, _ string, kudos domain.Kudos) error {
+func (r *textTestRepository) CreateKudos(_ context.Context, _ domain.ID, _, _ string, kudos *domain.Kudos) error {
 	r.kudosText = kudos.Message
 	return nil
 }

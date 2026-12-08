@@ -10,9 +10,7 @@ func TestNewIDReturnsUniqueNonEmptyIDs(t *testing.T) {
 	seen := make(map[ID]struct{}, 100)
 	for range 100 {
 		id := NewID()
-		if id == "" {
-			require.FailNow(t, "NewID() returned an empty ID")
-		}
+		require.NotEmpty(t, id, "NewID() returned an empty ID")
 		require.NotContains(t, seen, id)
 		seen[id] = struct{}{}
 	}

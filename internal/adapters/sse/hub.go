@@ -2,6 +2,7 @@ package sse
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -77,12 +78,23 @@ func (p heartbeatProvider) Subscribe(ctx context.Context, sub gosse.Subscription
 	err := p.provider.Subscribe(ctx, sub)
 	close(stop)
 	<-done
-	return err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	if err != nil {
+		return fmt.Errorf("subscribe SSE client: %w", err)
+	}
+	return nil
 }
 func (p heartbeatProvider) Publish(m *gosse.Message, topics []string) error {
-	return p.provider.Publish(m, topics) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	if err := p.provider.Publish(m, topics); err != nil {
+		return fmt.Errorf("publish SSE message: %w", err)
+	}
+	return nil
 }
-func (p heartbeatProvider) Shutdown(ctx context.Context) error { return p.provider.Shutdown(ctx) } //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+func (p heartbeatProvider) Shutdown(ctx context.Context) error {
+	if err := p.provider.Shutdown(ctx); err != nil {
+		return fmt.Errorf("shutdown SSE provider: %w", err)
+	}
+	return nil
+}
 
 type lockedWriter struct {
 	gosse.MessageWriter
@@ -92,12 +104,18 @@ type lockedWriter struct {
 func (w *lockedWriter) Send(m *gosse.Message) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.MessageWriter.Send(m) //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	if err := w.MessageWriter.Send(m); err != nil {
+		return fmt.Errorf("send SSE message: %w", err)
+	}
+	return nil
 }
 func (w *lockedWriter) Flush() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.MessageWriter.Flush() //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+	if err := w.MessageWriter.Flush(); err != nil {
+		return fmt.Errorf("flush SSE message: %w", err)
+	}
+	return nil
 }
 
 func (h *Hub) Shutdown(ctx context.Context) error {

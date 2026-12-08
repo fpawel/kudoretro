@@ -631,7 +631,7 @@ func entryMutationError(w http.ResponseWriter, r *http.Request, err error) {
 func (h *Handler) ownedCardColumn(r *http.Request, sess *session, retroID, cardID domain.ID) (domain.ID, error) {
 	cards, err := h.retros.OwnCards(r.Context(), sess.TeamID, retroID, sess.MemberID)
 	if err != nil {
-		return "", err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return "", err
 	}
 	for _, card := range cards {
 		if card.ID == cardID {
@@ -644,7 +644,7 @@ func (h *Handler) ownedCardColumn(r *http.Request, sess *session, retroID, cardI
 func (h *Handler) ownedKudosColumn(r *http.Request, sess *session, retroID, kudosID domain.ID) (domain.ID, error) {
 	items, err := h.retros.OwnKudos(r.Context(), sess.TeamID, retroID, sess.MemberID)
 	if err != nil {
-		return "", err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return "", err
 	}
 	for index := range items {
 		kudos := &items[index]
@@ -853,14 +853,14 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	if sess.Role == "participant" {
 		member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
 		if err != nil {
-			return boardPageData{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+			return boardPageData{}, err
 		}
 		data.UserName = member.DisplayName
 		data.UserAvatar = member
 	}
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
-		return boardPageData{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+		return boardPageData{}, err
 	}
 	for _, member := range members {
 		if member.ID == board.Retro.FacilitatorMemberID {
@@ -880,7 +880,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	if data.CanManage && board.Retro.Phase == domain.PhaseCollect {
 		data.CollectionProgress, err = h.retros.CollectionProgress(r.Context(), board.Retro.ID)
 		if err != nil {
-			return boardPageData{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+			return boardPageData{}, err
 		}
 	}
 	for _, c := range board.Cards {
@@ -901,7 +901,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	if board.Retro.Phase == domain.PhaseCollect && sess.Role == "participant" {
 		usage, err := h.retros.QuotaUsage(r.Context(), board.Retro.ID, sess.MemberID)
 		if err != nil {
-			return boardPageData{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+			return boardPageData{}, err
 		}
 		for _, column := range board.Columns {
 			switch column.Kind {
@@ -922,11 +922,11 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 		data.OwnCards, err = h.retros.OwnCards(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID)
 		if err != nil {
-			return boardPageData{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+			return boardPageData{}, err
 		}
 		data.OwnKudos, err = h.retros.OwnKudos(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID)
 		if err != nil {
-			return boardPageData{}, err //nolint:wrapcheck // Передаём ошибку вызывающему слою без потери её типа.
+			return boardPageData{}, err
 		}
 		for index := range data.OwnKudos {
 			kudos := &data.OwnKudos[index]

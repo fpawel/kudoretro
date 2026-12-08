@@ -128,9 +128,8 @@ func (r *demoTestRepository) MemberEmailExists(_ context.Context, teamID domain.
 	return false, nil
 }
 
-//nolint:gocritic // Сохраняет сигнатуру тестовой реализации TeamRepository.
-func (r *demoTestRepository) CreateMember(_ context.Context, member Member) error {
-	r.members[member.ID] = member
+func (r *demoTestRepository) CreateMember(_ context.Context, member *Member) error {
+	r.members[member.ID] = *member
 	return nil
 }
 func (*demoTestRepository) UpdateMember(context.Context, domain.ID, domain.ID, string, string) error {
@@ -208,9 +207,7 @@ func TestDemoTeamCreatesMembersAndWorkingOneTimeLinks(t *testing.T) {
 	avatars := NewAvatarService(teams, repository)
 	result, err := NewDemoTeamService(teams, logins, avatars, retros).Create(context.Background(), "Demo team", memberCount, "https://retro.example.test")
 	require.NoError(t, err, "create demo team")
-	if result.Password == "" || len(result.Members) != memberCount || len(retros.retrospectives) != 3 {
-		require.FailNow(t, "demo team result has password, expected members, and three retrospectives")
-	}
+	require.False(t, result.Password == "" || len(result.Members) != memberCount || len(retros.retrospectives) != 3, "demo team result has password, expected members, and three retrospectives")
 	seenNames := make(map[string]bool)
 	seenEmails := make(map[string]bool)
 	for index, memberLogin := range result.Members {
@@ -241,9 +238,7 @@ func TestDemoTeamCreatesMembersAndWorkingOneTimeLinks(t *testing.T) {
 		assert.Equal(t, "jpeg", format)
 		assert.Equal(t, 256, config.Width)
 		assert.Equal(t, 256, config.Height)
-		if uniqueAvatars[string(avatar.Image)] {
-			require.FailNow(t, "demo participants have duplicate avatar images")
-		}
+		require.False(t, uniqueAvatars[string(avatar.Image)], "demo participants have duplicate avatar images")
 		uniqueAvatars[string(avatar.Image)] = true
 	}
 

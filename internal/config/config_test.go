@@ -22,12 +22,8 @@ func TestLoadReadsEnvironmentAndDefaults(t *testing.T) {
 	require.NoError(t, err, "configuration must load")
 	assert.Equal(t, "127.0.0.1:9000", cfg.HTTPAddr)
 	assert.Equal(t, "./data/test.db", cfg.DatabasePath)
-	if cfg.CookieSecret != "01234567890123456789012345678901" {
-		assert.Fail(t, "CookieSecret was not loaded")
-	}
-	if cfg.BaseURL != "https://retro.example.test" {
-		assert.Fail(t, "trailing slash should be removed from BASE_URL")
-	}
+	assert.Equal(t, "01234567890123456789012345678901", cfg.CookieSecret, "CookieSecret was not loaded")
+	assert.Equal(t, "https://retro.example.test", cfg.BaseURL, "trailing slash should be removed from BASE_URL")
 }
 
 func TestLoadReadsSMTPConfiguration(t *testing.T) {

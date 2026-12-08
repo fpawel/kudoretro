@@ -67,7 +67,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 	var foreignKeys int
 	require.NoError(t, db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&foreignKeys), "read foreign_keys pragma")
 	assert.Equal(t, 1, foreignKeys)
-	err = NewTeamRepository(db).CreateMember(ctx, app.Member{
+	err = NewTeamRepository(db).CreateMember(ctx, &app.Member{
 		ID: "duplicate-member", TeamID: "team-a", DisplayName: "Duplicate", Email: "member-team-a@example.com",
 	})
 	require.ErrorIs(t, err, app.ErrDuplicateEmail)
@@ -94,9 +94,9 @@ func TestMemberEmailChangesAndArchiveDeletePendingRequests(t *testing.T) {
 		ID: "request", TeamID: "team", MemberID: "member", NewEmail: "new@example.com",
 		TokenHash: "hash-one", ExpiresAt: time.Now().Add(time.Hour), CreatedAt: time.Now(),
 	}
-	require.NoError(t, repository.CreateEmailChangeRequest(ctx, request), "create email change request")
+	require.NoError(t, repository.CreateEmailChangeRequest(ctx, &request), "create email change request")
 	request.ID, request.TokenHash = "replacement", "hash-replacement"
-	require.NoError(t, repository.CreateEmailChangeRequest(ctx, request), "replace email change request")
+	require.NoError(t, repository.CreateEmailChangeRequest(ctx, &request), "replace email change request")
 	var tokenHash string
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT token_hash FROM email_change_requests WHERE member_id = 'member'`).Scan(&tokenHash))
 	assert.Equal(t, "hash-replacement", tokenHash)
@@ -105,7 +105,7 @@ func TestMemberEmailChangesAndArchiveDeletePendingRequests(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM email_change_requests WHERE member_id = 'member'`).Scan(&count))
 	assert.Zero(t, count)
 	request.ID, request.TokenHash = "request-two", "hash-two"
-	require.NoError(t, repository.CreateEmailChangeRequest(ctx, request), "create pending email change")
+	require.NoError(t, repository.CreateEmailChangeRequest(ctx, &request), "create pending email change")
 	require.NoError(t, repository.ArchiveMember(ctx, "team", "member", time.Now()), "archive member")
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM email_change_requests WHERE member_id = 'member'`).Scan(&count))
 	assert.Zero(t, count)

@@ -25,13 +25,12 @@ func NewRetroRepository(db *sql.DB) RetroRepository {
 	return RetroRepository{db: db}
 }
 
-//nolint:gocritic // Сигнатура задана app.RetroRepository; доменный интерфейс принимает значение.
-func (r RetroRepository) CreateRetrospective(ctx context.Context, retro domain.Retrospective, columns []domain.RetroColumn) error {
+func (r RetroRepository) CreateRetrospective(ctx context.Context, retro *domain.Retrospective, columns []domain.RetroColumn) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin retrospective creation: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback после commit возвращает sql.ErrTxDone и нужен только для очистки ранних выходов.
+	defer func() { _ = tx.Rollback() }()
 	result, err := tx.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
 		SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM team_members WHERE team_id = ? AND id = ? AND archived_at IS NULL)`,
 		retro.ID, retro.TeamID, retro.Title, retro.Phase, retro.FacilitatorMemberID, formatTime(retro.CreatedAt), retro.TeamID, retro.FacilitatorMemberID)
@@ -88,10 +87,11 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 	if err != nil {
 		return domain.RetroBoard{}, fmt.Errorf("query retrospective columns: %w", err)
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var column domain.RetroColumn
 		if operationErr := rows.Scan(&column.ID, &column.RetroID, &column.Title, &column.Kind, &column.Position); operationErr != nil {
-			_ = rows.Close() //nolint:sqlclosecheck // Освобождаем курсор сразу при ошибке чтения.
+			_ = rows.Close()
 			return domain.RetroBoard{}, fmt.Errorf("scan retrospective column: %w", operationErr)
 		}
 		board.Columns = append(board.Columns, column)
@@ -107,11 +107,12 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 	if err != nil {
 		return domain.RetroBoard{}, fmt.Errorf("count retrospective cards: %w", err)
 	}
+	defer countRows.Close()
 	for countRows.Next() {
 		var columnID domain.ID
 		var count int
 		if operationErr := countRows.Scan(&columnID, &count); operationErr != nil {
-			_ = countRows.Close() //nolint:sqlclosecheck // Освобождаем курсор сразу при ошибке чтения.
+			_ = countRows.Close()
 			return domain.RetroBoard{}, fmt.Errorf("scan retrospective card count: %w", operationErr)
 		}
 		board.CardCounts[columnID] = count
@@ -156,11 +157,12 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 	if err != nil {
 		return domain.RetroBoard{}, fmt.Errorf("query revealed retrospective kudos: %w", err)
 	}
+	defer kudosRows.Close()
 	for kudosRows.Next() {
 		var item domain.Kudos
 		var position sql.NullInt64
 		if err := kudosRows.Scan(&item.ID, &item.RetroID, &item.ColumnID, &item.RecipientMemberID, &item.RecipientName, &item.RecipientColor, &item.Message, &position); err != nil {
-			_ = kudosRows.Close() //nolint:sqlclosecheck // Освобождаем курсор сразу при ошибке чтения.
+			_ = kudosRows.Close()
 			return domain.RetroBoard{}, fmt.Errorf("scan retrospective kudos: %w", err)
 		}
 		if position.Valid {
@@ -189,13 +191,12 @@ func (r RetroRepository) EnsureTeamRetrospective(ctx context.Context, teamID, re
 	return nil
 }
 
-//nolint:gocritic // Сигнатура задана app.RetroRepository; доменный интерфейс принимает значение.
-func (r RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, ownerKey string, card domain.Card) error {
+func (r RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, ownerKey string, card *domain.Card) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin card creation: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback после commit возвращает sql.ErrTxDone и нужен только для очистки ранних выходов.
+	defer func() { _ = tx.Rollback() }()
 	var allowed bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM retrospectives r JOIN retro_columns c ON c.retro_id = r.id
@@ -239,11 +240,14 @@ func (r RetroRepository) ListCardOwnerTags(ctx context.Context, teamID, retroID 
 	for rows.Next() {
 		var entry domain.EntryOwnerTag
 		if err := rows.Scan(&entry.ID, &entry.OwnerTag); err != nil {
-			return nil, err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+			return nil, fmt.Errorf("scan card owner tag: %w", err)
 		}
 		entries = append(entries, entry)
 	}
-	return entries, rows.Err() //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate card owner tags: %w", err)
+	}
+	return entries, nil
 }
 
 func (r RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID domain.ID, ids []domain.ID) ([]domain.Card, error) {
@@ -267,7 +271,7 @@ func (r RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID dom
 		var c domain.Card
 		var position sql.NullInt64
 		if err := rows.Scan(&c.ID, &c.RetroID, &c.ColumnID, &c.Body, &position); err != nil {
-			return nil, err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+			return nil, fmt.Errorf("scan owned card: %w", err)
 		}
 		if position.Valid {
 			p := int(position.Int64)
@@ -275,7 +279,10 @@ func (r RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID dom
 		}
 		cards = append(cards, c)
 	}
-	return cards, rows.Err() //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate owned cards: %w", err)
+	}
+	return cards, nil
 }
 
 func (r RetroRepository) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, ownerTag, body string) error {
@@ -296,7 +303,7 @@ func (r RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID,
 	if err != nil {
 		return fmt.Errorf("begin owned card deletion: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback после commit возвращает sql.ErrTxDone и нужен только для очистки ранних выходов.
+	defer func() { _ = tx.Rollback() }()
 	var columnID domain.ID
 	err = tx.QueryRowContext(ctx, `DELETE FROM cards WHERE retro_id = ? AND id = ? AND owner_tag = ?
 		AND EXISTS (SELECT 1 FROM retrospectives r JOIN team_members m ON m.team_id = r.team_id
@@ -317,13 +324,12 @@ func (r RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID,
 	return nil
 }
 
-//nolint:gocritic // Сигнатура задана app.RetroRepository; доменный интерфейс принимает значение.
-func (r RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, ownerKey, pairKey string, item domain.Kudos) error {
+func (r RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, ownerKey, pairKey string, item *domain.Kudos) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin kudos creation: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback нужен для очистки транзакции при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	var allowed bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(
 		SELECT 1 FROM retrospectives r JOIN retro_columns c ON c.retro_id = r.id
@@ -371,11 +377,14 @@ func (r RetroRepository) ListKudosOwnerTags(ctx context.Context, teamID, retroID
 	for rows.Next() {
 		var entry domain.EntryOwnerTag
 		if err := rows.Scan(&entry.ID, &entry.OwnerTag); err != nil {
-			return nil, err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+			return nil, fmt.Errorf("scan kudos owner tag: %w", err)
 		}
 		entries = append(entries, entry)
 	}
-	return entries, rows.Err() //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate kudos owner tags: %w", err)
+	}
+	return entries, nil
 }
 
 func (r RetroRepository) ListOwnedKudos(ctx context.Context, teamID, retroID domain.ID, ids []domain.ID) (items []domain.Kudos, returnErr error) {
@@ -387,7 +396,7 @@ func (r RetroRepository) ListOwnedKudos(ctx context.Context, teamID, retroID dom
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := r.db.QueryContext(ctx, `SELECT k.id,k.retro_id,k.column_id,k.recipient_member_id,m.display_name,COALESCE(m.avatar_color,''),k.message,k.position FROM kudos k JOIN retrospectives r ON r.id=k.retro_id JOIN team_members m ON m.id=k.recipient_member_id AND m.team_id=r.team_id WHERE r.team_id=? AND r.id=? AND r.phase='collect' AND k.id IN (`+marks+`) ORDER BY k.id`, args...) //nolint:gosec // Запрос строит только placeholders, значения передаются отдельно.
+	rows, err := r.db.QueryContext(ctx, `SELECT k.id,k.retro_id,k.column_id,k.recipient_member_id,m.display_name,COALESCE(m.avatar_color,''),k.message,k.position FROM kudos k JOIN retrospectives r ON r.id=k.retro_id JOIN team_members m ON m.id=k.recipient_member_id AND m.team_id=r.team_id WHERE r.team_id=? AND r.id=? AND r.phase='collect' AND k.id IN (`+marks+`) ORDER BY k.id`, args...) //nolint:gosec // SQL содержит только динамическое число placeholders; все значения передаются аргументами.
 	if err != nil {
 		return nil, fmt.Errorf("query owned retrospective kudos: %w", err)
 	}
@@ -418,7 +427,7 @@ func (r RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroID
 	if err != nil {
 		return fmt.Errorf("begin owned kudos update: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback нужен для очистки транзакции при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	var oldRecipientID domain.ID
 	err = tx.QueryRowContext(ctx, `SELECT k.recipient_member_id FROM kudos k JOIN retrospectives r ON r.id=k.retro_id
 		JOIN retro_columns c ON c.retro_id=r.id AND c.id=k.column_id AND c.kind='kudos'
@@ -455,7 +464,7 @@ func (r RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroID
 	if err != nil {
 		return fmt.Errorf("begin owned kudos deletion: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback нужен для очистки транзакции при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	var columnID domain.ID
 	var recipientID domain.ID
 	err = tx.QueryRowContext(ctx, `DELETE FROM kudos WHERE retro_id=? AND id=? AND owner_tag=? AND EXISTS(SELECT 1 FROM retrospectives r JOIN team_members m ON m.team_id=r.team_id WHERE r.id=kudos.retro_id AND r.phase='collect' AND m.id=? AND m.archived_at IS NULL) RETURNING column_id, recipient_member_id`, retroID, kudosID, ownerTag, memberID).Scan(&columnID, &recipientID)
@@ -571,7 +580,7 @@ func (r RetroRepository) RevealCards(ctx context.Context, teamID, retroID domain
 	if err != nil {
 		return fmt.Errorf("begin card reveal: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }() //nolint:errcheck // Rollback нужен для очистки транзакции при раннем выходе.
+	defer func() { _ = tx.Rollback() }()
 	result, err := tx.ExecContext(ctx, `UPDATE retrospectives SET phase = phase WHERE team_id = ? AND id = ? AND phase = 'collect'`, teamID, retroID)
 	if operationErr := requireOneRow(result, err); operationErr != nil {
 		return operationErr
@@ -580,11 +589,12 @@ func (r RetroRepository) RevealCards(ctx context.Context, teamID, retroID domain
 	if err != nil {
 		return fmt.Errorf("query cards for reveal validation: %w", err)
 	}
+	defer rows.Close()
 	var ids []domain.ID
 	for rows.Next() {
 		var id domain.ID
 		if operationErr := rows.Scan(&id); operationErr != nil {
-			_ = rows.Close() //nolint:sqlclosecheck // Освобождаем курсор сразу при ошибке чтения.
+			_ = rows.Close()
 			return fmt.Errorf("scan reveal card ID: %w", operationErr)
 		}
 		ids = append(ids, id)
@@ -608,11 +618,12 @@ func (r RetroRepository) RevealCards(ctx context.Context, teamID, retroID domain
 	if err != nil {
 		return fmt.Errorf("query kudos for reveal: %w", err)
 	}
+	defer kudosRows.Close()
 	var kudosIDs []domain.ID
 	for kudosRows.Next() {
 		var id domain.ID
 		if shadowErr614 := kudosRows.Scan(&id); shadowErr614 != nil {
-			_ = kudosRows.Close() //nolint:sqlclosecheck // Освобождаем курсор сразу при ошибке чтения.
+			_ = kudosRows.Close()
 			return fmt.Errorf("scan kudos ID for reveal: %w", shadowErr614)
 		}
 		kudosIDs = append(kudosIDs, id)
@@ -662,7 +673,7 @@ func scanRetrospective(row rowScanner) (domain.Retrospective, error) {
 	var retro domain.Retrospective
 	var createdAt string
 	if err := row.Scan(&retro.ID, &retro.TeamID, &retro.Title, &retro.Phase, &retro.FacilitatorMemberID, &createdAt); err != nil {
-		return domain.Retrospective{}, err //nolint:wrapcheck // Ошибка передаётся выше без изменения её семантики.
+		return domain.Retrospective{}, fmt.Errorf("scan retrospective: %w", err)
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, createdAt)
 	if err != nil {
