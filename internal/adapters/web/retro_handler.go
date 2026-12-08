@@ -24,7 +24,6 @@ type retrospectivesPageData struct {
 	Members          []app.Member
 	CSRF             string
 	Messages         []string
-	KudosURL         string
 	New              bool
 	TitleDraft       string
 	FacilitatorID    domain.ID
@@ -54,7 +53,6 @@ type boardPageData struct {
 	OwnKudos             []domain.Kudos
 	Members              []app.Member
 	KudosGroups          map[domain.ID][]kudosRecipientGroup
-	KudosURL             string
 	FacilitatorName      string
 	CSRF                 string
 	CanManage            bool
@@ -131,16 +129,14 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 		h.internalError(w, r, "Failed to handle request", err)
 		return
 	}
-	kudosURL := ""
 	var current *domain.Retrospective
 	for i := len(retros) - 1; i >= 0; i-- {
 		if retros[i].Phase == domain.PhaseCollect {
 			current = &retros[i]
-			kudosURL = "/retrospectives/" + string(retros[i].ID) + "#kudos-entry"
 			break
 		}
 	}
-	data := retrospectivesPageData{TeamName: sess.TeamName, Role: sess.Role, Language: pageLanguage(r), Retros: retros, CurrentRetro: current, CSRF: sess.CSRF, KudosURL: kudosURL}
+	data := retrospectivesPageData{TeamName: sess.TeamName, Role: sess.Role, Language: pageLanguage(r), Retros: retros, CurrentRetro: current, CSRF: sess.CSRF}
 	if sess.Role == "admin" {
 		data.UserName = "Администратор"
 		members, listErr := h.teams.ListMembers(r.Context(), sess.TeamID)
@@ -559,16 +555,6 @@ func (h *Handler) boardData(r *http.Request, sess session, board domain.RetroBoa
 			return boardPageData{}, err
 		}
 		data.UserName = member.DisplayName
-		retros, err := h.retros.List(r.Context(), sess.TeamID)
-		if err != nil {
-			return boardPageData{}, err
-		}
-		for i := len(retros) - 1; i >= 0; i-- {
-			if retros[i].Phase == domain.PhaseCollect {
-				data.KudosURL = "/retrospectives/" + string(retros[i].ID) + "#kudos-entry"
-				break
-			}
-		}
 	}
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {

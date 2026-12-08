@@ -3,7 +3,10 @@
 {{$column := .Column}}
 {{if or $data.KudosAvailable $data.KudosDraft}}
   <form
+    id="kudos-entry"
     class="column-entry"
+    tabindex="-1"
+    aria-label="Отправить kudos"
     method="post"
     action="/retrospectives/{{$data.Board.Retro.ID}}/kudos"
   >
@@ -45,6 +48,11 @@
     <small>Можно ещё {{$data.KudosRemaining}}</small>
   </form>
 {{else}}
-  <p class="limit-note">Лимит kudos исчерпан</p>
+  <p
+    id="kudos-entry"
+    class="limit-note"
+    tabindex="-1"
+    aria-label="Лимит kudos исчерпан"
+  >Лимит kudos исчерпан</p>
 {{end}}
 {{end}}

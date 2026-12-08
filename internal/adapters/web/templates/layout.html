@@ -43,25 +43,6 @@
               {{end}}
             </ul>
             <ul class="site-user-nav">
-              {{if eq .Role "participant"}}
-                <li>
-                  {{if .KudosURL}}
-                    <a
-                      href="{{.KudosURL}}"
-                      class="secondary outline kudos-nav-action"
-                    >Отправить kudos</a>
-                  {{else}}
-                    <a
-                      class="secondary outline kudos-nav-action kudos-nav-action--disabled"
-                      title="Ретро ещё не создано"
-                      aria-disabled="true"
-                      tabindex="0"
-                    >
-                      Отправить kudos
-                    </a>
-                  {{end}}
-                </li>
-              {{end}}
               <li>
                 <details class="dropdown user-menu">
                   <summary>

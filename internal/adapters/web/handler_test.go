@@ -131,6 +131,9 @@ func TestHeaderUsesPicoDropdownForBothRoles(t *testing.T) {
 					t.Errorf("header is missing %q", expected)
 				}
 			}
+			if test.name == "participant" && strings.Contains(body, `class="kudos-nav-action`) {
+				t.Error("kudos action should not appear in the site header")
+			}
 		})
 	}
 }
