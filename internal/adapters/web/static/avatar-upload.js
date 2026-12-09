@@ -160,5 +160,4 @@ document.addEventListener("DOMContentLoaded", () => {
     zoom = Number(scaleInput.value);
     updateCrop();
   });
-  window.addEventListener("resize", () => { if (!panel.hidden && naturalWidth) updateCrop(); });
 });
