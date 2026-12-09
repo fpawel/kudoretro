@@ -1397,7 +1397,7 @@ button.nav-logout-link:hover {
 .board-column-live[data-column-kind="regular"]:not([data-phase="collect"]) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
-  align-items: start;
+  align-items: stretch;
   gap: 0.5rem;
 }
 
@@ -1517,14 +1517,13 @@ button.nav-logout-link:hover {
 .board-theme-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
-  align-items: start;
+  align-items: stretch;
   align-content: start;
   gap: 0.5rem;
 }
 
 .board-theme-cards .board-card {
   position: relative;
-  align-self: start;
   margin: 0;
   padding: 0.65rem 0.75rem;
   border: 0;
