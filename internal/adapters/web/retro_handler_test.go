@@ -276,10 +276,11 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusSeeOther, done.Code)
 	managerAfterDone := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
-	assert.Contains(t, managerAfterDone.Body.String(), "Ещё не закончили:")
+	assert.Contains(t, managerAfterDone.Body.String(), "Кто ещё не закончил (1)")
 	assert.Contains(t, managerAfterDone.Body.String(), "Bob Voter")
+	assert.Contains(t, managerAfterDone.Body.String(), `class="member-avatar member-avatar--sm"`)
 	bobBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{bobCookie})
-	assert.NotContains(t, bobBoard.Body.String(), "Ещё не закончили:")
+	assert.NotContains(t, bobBoard.Body.String(), "Кто ещё не закончил")
 	assert.Contains(t, bobBoard.Body.String(), "Закончили: 1 из 2")
 	continueVoting := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/continue",
 		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})

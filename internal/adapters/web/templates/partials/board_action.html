@@ -1,6 +1,9 @@
 {{define "retro-board-action"}}
 <div
-  class="board-heading-action"
+  class="board-heading-action{{if or
+    (and .CanManage (or (eq .Board.Retro.Phase "collect") (eq .Board.Retro.Phase "grouping") (eq .Board.Retro.Phase "voting")))
+    (and .CanVote (eq .Board.Retro.Phase "voting"))
+  }} board-heading-action--active{{end}}"
   id="retro-board-action"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
@@ -45,9 +48,17 @@
       <p>Закончили: {{.VotingDoneCount}} из {{.VotingParticipants}}</p>
       {{if .CanManage}}
         {{if .VotingNotDone}}
-          <small>Ещё не закончили:
-            {{range $index, $member := .VotingNotDone}}{{if $index}}, {{end}}{{$member.DisplayName}}{{end}}
-          </small>
+          <details class="voting-not-done">
+            <summary>Кто ещё не закончил ({{len .VotingNotDone}})</summary>
+            <ul class="voting-not-done-list" {{if gt (len .VotingNotDone) 8}}data-scroll="true"{{end}}>
+              {{range $member := .VotingNotDone}}
+                <li>
+                  {{template "member-avatar" (avatar $member "sm" "")}}
+                  <span>{{$member.DisplayName}}</span>
+                </li>
+              {{end}}
+            </ul>
+          </details>
         {{end}}
       {{end}}
       {{if .CanVote}}

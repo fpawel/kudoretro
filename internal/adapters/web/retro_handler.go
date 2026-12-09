@@ -1184,6 +1184,14 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		data.KudosVoteRemaining = max(0, status.KudosBudget-status.KudosUsed)
 		data.VotingDoneCount, data.VotingParticipants = status.Done, status.Participants
 		data.VotingNotDone = status.NotDoneMembers
+		for memberIndex := range data.VotingNotDone {
+			for teamMemberIndex := range members {
+				if data.VotingNotDone[memberIndex].ID == members[teamMemberIndex].ID {
+					data.VotingNotDone[memberIndex] = members[teamMemberIndex]
+					break
+				}
+			}
+		}
 		data.VotingDone = status.IsDone
 	}
 	for columnID, groups := range data.KudosGroups {

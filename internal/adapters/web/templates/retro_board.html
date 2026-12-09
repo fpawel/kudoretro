@@ -18,8 +18,8 @@
             {{template "member-avatar" (avatar .Data.Facilitator "sm" "")}}
             <span>{{.Data.FacilitatorName}}</span>
           </small>
+          {{template "retro-phase-steps" .Data}}
         </div>
-        {{template "retro-phase-steps" .Data}}
       </div>
       {{template "retro-board-action" .Data}}
     </header>
