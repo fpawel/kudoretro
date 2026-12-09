@@ -136,33 +136,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	db, err := sqlite.Open(ctx, cfg.DatabasePath)
-	if err != nil {
+	defer func() {
 		if operationErr := lock.Close(); operationErr != nil {
 			slog.ErrorContext(ctx, "Failed to release database lock", "reason", operationErr)
 		}
+	}()
+	db, err := sqlite.Open(ctx, cfg.DatabasePath)
+	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	resourcesClosed := false
-	closeResources := func() error {
-		if resourcesClosed {
-			return nil
-		}
-		resourcesClosed = true
-		var closeErrors []error
-		if operationErr := db.Close(); operationErr != nil {
-			closeErrors = append(closeErrors, fmt.Errorf("close database: %w", operationErr))
-		}
-		if operationErr := lock.Close(); operationErr != nil {
-			closeErrors = append(closeErrors, fmt.Errorf("release database lock: %w", operationErr))
-		}
-		return errors.Join(closeErrors...)
-	}
 	defer func() {
-		if !resourcesClosed {
-			if operationErr := closeResources(); operationErr != nil {
-				slog.ErrorContext(ctx, "Failed to close database resources", "reason", operationErr)
-			}
+		if operationErr := db.Close(); operationErr != nil {
+			slog.ErrorContext(ctx, "Failed to close database", "reason", operationErr)
 		}
 	}()
 	if operationErr := sqlite.VerifyIntegrity(ctx, db); operationErr != nil {
@@ -198,9 +183,17 @@ func run() error {
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
+	httpShutdownDone := make(chan struct{})
+	stopHTTPServer := func(shutdownCtx context.Context) error {
+		defer close(httpShutdownDone)
+		if shutdownErr := server.Shutdown(shutdownCtx); shutdownErr != nil {
+			return fmt.Errorf("shut down HTTP server: %w", shutdownErr)
+		}
+		return nil
+	}
 	group := lifecycle.NewGroup(10 * time.Second)
 	group.RegisterComponent(backupWorker)
-	group.RegisterComponent(loginService)
+	group.RegisterComponent(loginServiceComponent(loginService, httpShutdownDone))
 	group.RegisterComponent(events)
 	group.RegisterComponent(lifecycle.NewComponent("http_server", func(componentCtx context.Context) error {
 		slog.InfoContext(componentCtx, "HTTP server started", "addr", cfg.HTTPAddr)
@@ -209,20 +202,39 @@ func run() error {
 			return nil
 		}
 		return fmt.Errorf("serve HTTP: %w", serveErr)
-	}, server.Shutdown))
-	return runLifecycleGroup(ctx, group, closeResources)
+	}, stopHTTPServer))
+	if groupErr := group.Run(ctx); errors.Is(groupErr, lifecycle.ErrInterrupted) {
+		return nil
+	} else if groupErr != nil {
+		return fmt.Errorf("run application components: %w", groupErr)
+	}
+	return nil
 }
 
-func runLifecycleGroup(ctx context.Context, group *lifecycle.Group, closeResources func() error) error {
-	groupErr := group.Run(ctx)
-	if errors.Is(groupErr, lifecycle.ErrInterrupted) {
-		groupErr = nil
+func loginServiceComponent(service *app.LoginService, httpShutdownDone <-chan struct{}) lifecycle.Component {
+	return lifecycle.NewComponent(service.Name(), service.Run, func(ctx context.Context) error {
+		if err := waitForHTTPServerShutdown(ctx, httpShutdownDone); err != nil {
+			return err
+		}
+		return service.Stop(ctx)
+	})
+}
+
+func waitForHTTPServerShutdown(ctx context.Context, shutdownDone <-chan struct{}) error {
+	select {
+	case <-shutdownDone:
+		return nil
+	default:
 	}
-	if groupErr != nil {
-		groupErr = fmt.Errorf("run application components: %w", groupErr)
+	select {
+	case <-shutdownDone:
+		return nil
+	case <-ctx.Done():
+		select {
+		case <-shutdownDone:
+			return nil
+		default:
+			return fmt.Errorf("wait for HTTP server shutdown before stopping login queue: %w", ctx.Err())
+		}
 	}
-	if err := closeResources(); err != nil {
-		return errors.Join(groupErr, fmt.Errorf("close application resources: %w", err))
-	}
-	return groupErr
 }

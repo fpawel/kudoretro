@@ -69,10 +69,11 @@ func (worker *BackupWorker) Run(ctx context.Context) error {
 	if worker.interval <= 0 || worker.now == nil || worker.db == nil {
 		return errBackupWorkerInvalidConfig
 	}
-	if err := os.MkdirAll(worker.dir, 0o750); err == nil {
-		if cleanupErr := removeTemporaryBackups(worker.dir); cleanupErr != nil {
-			slog.WarnContext(ctx, "Failed to remove stale SQLite backup files", "reason", cleanupErr)
-		}
+	if err := os.MkdirAll(worker.dir, 0o750); err != nil {
+		return fmt.Errorf("create SQLite backup directory: %w", err)
+	}
+	if cleanupErr := removeTemporaryBackups(worker.dir); cleanupErr != nil {
+		slog.WarnContext(ctx, "Failed to remove stale SQLite backup files", "reason", cleanupErr)
 	}
 	worker.runBackupIfDue(workerCtx)
 	ticker := time.NewTicker(worker.interval)

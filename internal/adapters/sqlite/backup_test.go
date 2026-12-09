@@ -201,6 +201,21 @@ func TestBackupWorkerStopWaitsForCurrentBackup(t *testing.T) {
 	require.NoError(t, <-runDone, "Run should stop cleanly")
 }
 
+func TestBackupWorkerRunFailsWhenBackupDirectoryCannotBeCreated(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	database, err := Open(ctx, filepath.Join(t.TempDir(), "source.db"))
+	require.NoError(t, err, "Open database")
+	defer func() { assert.NoError(t, database.Close(), "close database") }()
+	backupParent := filepath.Join(t.TempDir(), "not-a-directory")
+	require.NoError(t, os.WriteFile(backupParent, []byte("file"), 0o600), "create blocking file")
+	worker := NewBackupWorker(database, filepath.Join(backupParent, "backups"), time.Hour, time.Now)
+
+	err = worker.Run(ctx)
+	require.ErrorContains(t, err, "create SQLite backup directory")
+	require.NoError(t, worker.Stop(ctx), "Stop failed worker")
+}
+
 func runBackupWorker(ctx context.Context, t *testing.T, worker *BackupWorker) <-chan error {
 	t.Helper()
 	done := make(chan error, 1)

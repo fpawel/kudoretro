@@ -2,64 +2,81 @@ package main
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/lifecycle"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestRunLifecycleGroupStopsComponentsBeforeClosingDatabase(t *testing.T) {
+type shutdownTestMailer struct {
+	calls chan string
+}
+
+func (*shutdownTestMailer) Enabled() bool { return true }
+
+func (*shutdownTestMailer) SendLoginLink(context.Context, string, string, string) error { return nil }
+
+func (mailer *shutdownTestMailer) SendEmailChangeConfirmation(_ context.Context, email, _ string) error {
+	mailer.calls <- email
+	return nil
+}
+
+func (*shutdownTestMailer) SendEmailChangedNotification(context.Context, string, string) error {
+	return nil
+}
+
+func TestLoginQueueDrainsAfterHTTPShutdown(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	var mu sync.Mutex
-	var events []string
-	appendEvent := func(event string) {
-		mu.Lock()
-		defer mu.Unlock()
-		events = append(events, event)
-	}
-	names := []string{"http_server", "sqlite_backup", "login_worker", "sse_hub"}
-	started := make(chan string, len(names))
-	group := lifecycle.NewGroup(time.Second)
-	for _, name := range names {
-		componentName := name
-		group.RegisterComponent(lifecycle.NewComponent(componentName, func(ctx context.Context) error {
-			started <- componentName
-			<-ctx.Done()
-			return nil
-		}, func(context.Context) error {
-			appendEvent(componentName + " stopped")
-			return nil
-		}))
-	}
-	done := make(chan error, 1)
-	go func() {
-		done <- runLifecycleGroup(ctx, group, func() error {
-			appendEvent("database closed")
-			return nil
-		})
-	}()
-
-	for range names {
-		select {
-		case <-started:
-		case <-time.After(time.Second):
-			require.FailNow(t, "lifecycle component did not start")
-		}
-	}
+	mailer := &shutdownTestMailer{calls: make(chan string, 1)}
+	loginService := app.NewLoginService(nil, mailer, app.NewLoginRateLimiter())
+	httpShutdownDone := make(chan struct{})
+	shutdownStarted := make(chan struct{})
+	releaseShutdown := make(chan struct{})
+	group := lifecycle.NewGroup(2 * time.Second)
+	group.RegisterComponent(loginServiceComponent(loginService, httpShutdownDone))
+	group.RegisterComponent(lifecycle.NewComponent("http_server", func(ctx context.Context) error {
+		<-ctx.Done()
+		return nil
+	}, func(context.Context) error {
+		close(shutdownStarted)
+		<-releaseShutdown
+		close(httpShutdownDone)
+		return nil
+	}))
+	runDone := make(chan error, 1)
+	go func() { runDone <- group.Run(ctx) }()
 	cancel()
-	require.NoError(t, <-done, "cancelled lifecycle group should stop normally")
+	select {
+	case <-shutdownStarted:
+	case <-time.After(time.Second):
+		require.FailNow(t, "HTTP shutdown did not start")
+	}
+	require.NoError(t, loginService.EnqueueEmailChangeConfirmation(context.Background(), "member-id", "alice@example.com", "https://example.test/confirm"))
+	select {
+	case email := <-mailer.calls:
+		assert.Fail(t, "email was delivered before HTTP shutdown completed", email)
+	default:
+	}
+	close(releaseShutdown)
+	require.ErrorIs(t, <-runDone, lifecycle.ErrInterrupted)
+	select {
+	case email := <-mailer.calls:
+		assert.Equal(t, "alice@example.com", email)
+	case <-time.After(time.Second):
+		require.FailNow(t, "queued email was lost during HTTP shutdown")
+	}
+}
 
-	mu.Lock()
-	defer mu.Unlock()
-	require.Len(t, events, len(names)+1)
-	assert.ElementsMatch(t, []string{
-		"http_server stopped", "sqlite_backup stopped", "login_worker stopped", "sse_hub stopped",
-	}, events[:len(names)])
-	assert.Equal(t, "database closed", events[len(events)-1])
+func TestWaitForHTTPServerShutdownHonorsContext(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := waitForHTTPServerShutdown(ctx, make(chan struct{}))
+	assert.ErrorIs(t, err, context.Canceled)
 }
