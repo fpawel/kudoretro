@@ -1394,15 +1394,121 @@ button.nav-logout-link:hover {
   overflow: hidden;
 }
 
-.board-column-live:has(> .board-card) {
+.board-column-live[data-column-kind="regular"]:not([data-phase="collect"]) {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
   align-items: start;
   gap: 0.5rem;
 }
 
-.board-column-live:has(> .board-card) > .board-card {
+.board-column-live[data-column-kind="regular"]:not([data-phase="collect"]) > :is(.board-card, .board-theme) {
   margin-block-end: 0;
+}
+
+.board-theme {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-inline-start: 3px solid var(--retro-column-accent);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  box-shadow: none;
+}
+
+.board-theme-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.board-theme-drag-handle {
+  display: grid;
+  width: 1.5rem;
+  height: 2.5rem;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--pico-muted-color);
+  cursor: grab;
+}
+
+.board-theme-drag-handle:active {
+  cursor: grabbing;
+}
+
+.board-theme-drag-handle svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: currentColor;
+}
+
+.board-theme-title-form {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.board-theme-title-form input {
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding-block: 0.45rem;
+}
+
+.board-theme-title-form button {
+  width: auto;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.board-theme-title-readonly {
+  min-width: 0;
+  flex: 1;
+  padding-block: 0.45rem;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.board-theme-title-readonly--untitled {
+  color: var(--pico-muted-color);
+  font-weight: 400;
+}
+
+.board-theme-cards {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.board-theme-cards .board-card {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+}
+
+.group-card-actions {
+  justify-content: end;
+  margin-top: 0.4rem;
+}
+
+.group-card-actions button {
+  margin-bottom: 0;
+}
+
+.board-group-dragging {
+  opacity: 0.55;
+}
+
+.board-group-drop-target {
+  outline: 3px solid var(--pico-primary);
+  outline-offset: 2px;
 }
 
 .board-column-live:not(:has(> *)) {

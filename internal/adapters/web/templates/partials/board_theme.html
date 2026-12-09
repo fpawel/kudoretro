@@ -1,0 +1,60 @@
+{{define "board-theme"}}
+{{$data := .Data}}
+{{$theme := .Theme}}
+<article
+  class="board-theme"
+  {{if $data.CanGroup}}
+    data-group-drop="theme"
+    data-group-id="{{$theme.ID}}"
+    data-column-id="{{$theme.ColumnID}}"
+  {{end}}
+>
+  <header class="board-theme-heading">
+    {{if $data.CanGroup}}
+      <span
+        class="board-theme-drag-handle"
+        draggable="true"
+        data-group-drag="theme"
+        data-group-id="{{$theme.ID}}"
+        data-column-id="{{$theme.ColumnID}}"
+        title="Перетащить группу"
+        aria-label="Перетащить группу"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M8 5h.01M8 12h.01M8 19h.01M16 5h.01M16 12h.01M16 19h.01" />
+        </svg>
+      </span>
+      <form
+        class="board-theme-title-form"
+        method="post"
+        action="/retrospectives/{{$data.Board.Retro.ID}}/groups/{{$theme.ID}}/title"
+        hx-post="/retrospectives/{{$data.Board.Retro.ID}}/groups/{{$theme.ID}}/title"
+        hx-swap="none"
+      >
+        <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+        <input
+          class="board-theme-title"
+          type="text"
+          name="title"
+          value="{{$theme.Title}}"
+          placeholder="Без названия"
+          maxlength="100"
+          aria-label="Название группы"
+          data-group-title
+          data-theme-id="{{$theme.ID}}"
+        >
+        <button class="secondary outline" type="submit">Сохранить</button>
+      </form>
+    {{else if $theme.Title}}
+      <span class="board-theme-title-readonly">{{$theme.Title}}</span>
+    {{else}}
+      <span class="board-theme-title-readonly board-theme-title-readonly--untitled">Без названия</span>
+    {{end}}
+  </header>
+  <div class="board-theme-cards">
+    {{range $theme.Cards}}
+      {{template "board-card" (boardCard $data . $theme.ID)}}
+    {{end}}
+  </div>
+</article>
+{{end}}

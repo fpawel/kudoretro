@@ -47,6 +47,15 @@ type EntryOwnerTag struct {
 	OwnerTag string
 }
 
+type Theme struct {
+	ID       ID
+	RetroID  ID
+	ColumnID ID
+	Title    string
+	Position int
+	Cards    []Card
+}
+
 type Kudos struct {
 	ID                ID
 	RetroID           ID
@@ -63,6 +72,7 @@ type RetroBoard struct {
 	Retro      Retrospective
 	Columns    []RetroColumn
 	Cards      []Card
+	Themes     []Theme
 	CardCounts map[ID]int
 	Kudos      []Kudos
 	KudosCount int

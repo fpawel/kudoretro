@@ -98,6 +98,8 @@ type DemoRetroService interface {
 	AddCard(context.Context, domain.ID, domain.ID, domain.ID, string) (domain.Card, error)
 	AddKudos(context.Context, domain.ID, domain.ID, domain.ID, domain.ID, string) (domain.Kudos, error)
 	RevealWithSeed(context.Context, domain.ID, domain.ID, int64, map[domain.ID]string) error
+	Group(context.Context, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error
+	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 }
 
 func NewDemoTeamService(teams TeamService, logins *LoginService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
@@ -269,10 +271,58 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 			if err := s.retros.RevealWithSeed(ctx, teamID, retro.ID, demoRandomSeed+int64(index), stableOrder); err != nil {
 				return fmt.Errorf("reveal %s: %w", title, err)
 			}
+			if index == 0 && len(regularColumns) > 0 {
+				if err := s.seedGrouping(ctx, teamID, retro.ID, regularColumns[0].ID); err != nil {
+					return fmt.Errorf("group cards in %s: %w", title, err)
+				}
+			}
 			continue
 		}
 		if err := s.seedCurrentRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random); err != nil {
 			return fmt.Errorf("fill current retro: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s DemoTeamService) seedGrouping(ctx context.Context, teamID, retroID, columnID domain.ID) error {
+	board, err := s.retros.Board(ctx, teamID, retroID)
+	if err != nil {
+		return fmt.Errorf("load cards for grouping demo: %w", err)
+	}
+	cards := make([]domain.Card, 0, len(board.Cards))
+	for _, card := range board.Cards {
+		if card.ColumnID == columnID {
+			cards = append(cards, card)
+		}
+	}
+	for index := 0; index+1 < len(cards) && index < 6; index += 2 {
+		if err := s.retros.Group(ctx, teamID, retroID,
+			GroupingEntry{Kind: GroupingCard, ID: cards[index].ID},
+			GroupingEntry{Kind: GroupingCard, ID: cards[index+1].ID},
+		); err != nil {
+			return fmt.Errorf("create demo group: %w", err)
+		}
+		if index == 0 {
+			groupedBoard, err := s.retros.Board(ctx, teamID, retroID)
+			if err != nil {
+				return fmt.Errorf("find demo group for title: %w", err)
+			}
+			var groupID domain.ID
+			for _, theme := range groupedBoard.Themes {
+				for _, card := range theme.Cards {
+					if card.ID == cards[index].ID {
+						groupID = theme.ID
+						break
+					}
+				}
+			}
+			if groupID == "" {
+				return ErrNotFound
+			}
+			if err := s.retros.UpdateGroupTitle(ctx, teamID, retroID, groupID, "Упростили релизный процесс"); err != nil {
+				return fmt.Errorf("name demo group: %w", err)
+			}
 		}
 	}
 	return nil
@@ -283,7 +333,7 @@ func (s DemoTeamService) seedPastRetro(ctx context.Context, retroID domain.ID, c
 	textIndex := 0
 	for _, column := range columns {
 		order := random.Perm(len(members))
-		count := min(8, len(order))
+		count := min(10, len(order))
 		for _, memberIndex := range order[:count] {
 			member := members[memberIndex]
 			body := demoCardTexts[textIndex%len(demoCardTexts)]

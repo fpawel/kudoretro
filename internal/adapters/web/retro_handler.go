@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -43,6 +44,7 @@ type boardPageData struct {
 	SelectedTab          string
 	EditEntryID          domain.ID
 	CardGroups           map[domain.ID][]domain.Card
+	ColumnItems          map[domain.ID][]boardColumnItem
 	ColumnTitles         map[domain.ID]string
 	CardRemaining        map[domain.ID]int
 	KudosRemaining       int
@@ -65,10 +67,29 @@ type boardPageData struct {
 	CSRF                 string
 	CanManage            bool
 	CanAddCards          bool
+	CanGroup             bool
 	Role                 string
 	UserName             string
 	UserAvatar           app.Member
 	OOB                  bool
+}
+
+type boardColumnItem struct {
+	IsTheme  bool
+	Card     domain.Card
+	Theme    domain.Theme
+	Position int
+}
+
+type boardCardTemplateData struct {
+	Data    boardPageData
+	Card    domain.Card
+	ThemeID domain.ID
+}
+
+type boardThemeTemplateData struct {
+	Data  boardPageData
+	Theme domain.Theme
 }
 
 type boardColumnTemplateData struct {
@@ -814,6 +835,80 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *Handler) groupRetroEntries(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	if sess.Role != "participant" {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	source := app.GroupingEntry{Kind: app.GroupingEntryKind(r.FormValue("source_kind")), ID: domain.ID(r.FormValue("source_id"))}
+	target := app.GroupingEntry{Kind: app.GroupingEntryKind(r.FormValue("target_kind")), ID: domain.ID(r.FormValue("target_id"))}
+	if err := h.retros.Group(r.Context(), sess.TeamID, retroID, source, target); err != nil {
+		groupingMutationError(w, r, "Failed to group retrospective cards", err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) removeCardFromGroup(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	if sess.Role != "participant" {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	if err := h.retros.RemoveCardFromGroup(r.Context(), sess.TeamID, retroID, domain.ID(r.PathValue("theme_id")), domain.ID(r.PathValue("card_id"))); err != nil {
+		groupingMutationError(w, r, "Failed to remove retrospective card from group", err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) updateGroupTitle(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	if sess.Role != "participant" {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	if err := h.retros.UpdateGroupTitle(r.Context(), sess.TeamID, retroID, domain.ID(r.PathValue("theme_id")), r.FormValue("title")); err != nil {
+		groupingMutationError(w, r, "Failed to update retrospective group title", err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func groupingMutationError(w http.ResponseWriter, r *http.Request, message string, err error) {
+	switch {
+	case errors.Is(err, app.ErrNotFound):
+		http.NotFound(w, r)
+	case errors.Is(err, app.ErrGroupingUnavailable):
+		http.Error(w, "Grouping is not available", http.StatusConflict)
+	case errors.Is(err, app.ErrInvalidGrouping), errors.Is(err, app.ErrInvalidGroupTitle):
+		http.Error(w, "Invalid grouping request", http.StatusBadRequest)
+	default:
+		internalError(w, r, message, err)
+	}
+}
+
+func respondToGroupingMutation(w http.ResponseWriter, r *http.Request, retroID domain.ID) {
+	if r.Header.Get("HX-Request") == "true" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther) //nolint:gosec // Редирект строится из ID маршрута текущего ретро.
+}
+
 func (h *Handler) renderBoard(ctx context.Context, w http.ResponseWriter, data *boardPageData) {
 	data.CardGroups = make(map[domain.ID][]domain.Card)
 	for _, card := range data.Board.Cards {
@@ -845,7 +940,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CardGroups: map[domain.ID][]domain.Card{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -883,6 +978,38 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	}
 	for _, c := range board.Cards {
 		data.CardGroups[c.ColumnID] = append(data.CardGroups[c.ColumnID], c)
+	}
+	groupedCards := make(map[domain.ID]bool)
+	for _, theme := range board.Themes {
+		data.ColumnItems[theme.ColumnID] = append(data.ColumnItems[theme.ColumnID], boardColumnItem{IsTheme: true, Theme: theme, Position: theme.Position})
+		for _, card := range theme.Cards {
+			groupedCards[card.ID] = true
+		}
+	}
+	for _, card := range board.Cards {
+		if !groupedCards[card.ID] {
+			position := 0
+			if card.Position != nil {
+				position = *card.Position
+			}
+			data.ColumnItems[card.ColumnID] = append(data.ColumnItems[card.ColumnID], boardColumnItem{Card: card, Position: position})
+		}
+	}
+	for columnID := range data.ColumnItems {
+		sort.Slice(data.ColumnItems[columnID], func(left, right int) bool {
+			first, second := data.ColumnItems[columnID][left], data.ColumnItems[columnID][right]
+			if first.Position != second.Position {
+				return first.Position < second.Position
+			}
+			firstID, secondID := first.Card.ID, second.Card.ID
+			if first.IsTheme {
+				firstID = first.Theme.ID
+			}
+			if second.IsTheme {
+				secondID = second.Theme.ID
+			}
+			return firstID < secondID
+		})
 	}
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
 	for columnID, groups := range data.KudosGroups {

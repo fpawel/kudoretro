@@ -23,6 +23,18 @@ type CollectionProgress struct {
 	Participants int
 }
 
+type GroupingEntryKind string
+
+const (
+	GroupingCard  GroupingEntryKind = "card"
+	GroupingTheme GroupingEntryKind = "theme"
+)
+
+type GroupingEntry struct {
+	Kind GroupingEntryKind
+	ID   domain.ID
+}
+
 type RetroRepository interface {
 	CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error
 	ListRetrospectives(context.Context, domain.ID) ([]domain.Retrospective, error)
@@ -41,6 +53,9 @@ type RetroRepository interface {
 	DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, func(domain.ID) string) error
 	QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error)
 	CollectionProgress(context.Context, domain.ID) (CollectionProgress, error)
+	GroupEntries(context.Context, domain.ID, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error
+	RemoveCardFromGroup(context.Context, domain.ID, domain.ID, domain.ID, domain.ID) error
+	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 }
 
 type BoardEventPublisher interface {
@@ -272,6 +287,45 @@ func (s RetroService) QuotaUsage(ctx context.Context, retroID, memberID domain.I
 
 func (s RetroService) CollectionProgress(ctx context.Context, retroID domain.ID) (CollectionProgress, error) {
 	return s.repository.CollectionProgress(ctx, retroID)
+}
+
+func (s RetroService) Group(ctx context.Context, teamID, retroID domain.ID, source, target GroupingEntry) error {
+	if !validGroupingEntry(source) || !validGroupingEntry(target) || source == target || (source.Kind == GroupingTheme && target.Kind == GroupingCard) {
+		return ErrInvalidGrouping
+	}
+	groupID := domain.NewID()
+	if err := s.repository.GroupEntries(ctx, teamID, retroID, groupID, source, target); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) RemoveCardFromGroup(ctx context.Context, teamID, retroID, themeID, cardID domain.ID) error {
+	if themeID == "" || cardID == "" {
+		return ErrInvalidGrouping
+	}
+	if err := s.repository.RemoveCardFromGroup(ctx, teamID, retroID, themeID, cardID); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) UpdateGroupTitle(ctx context.Context, teamID, retroID, themeID domain.ID, title string) error {
+	title = strings.TrimSpace(title)
+	if utf8.RuneCountInString(title) > 100 {
+		return ErrInvalidGroupTitle
+	}
+	if err := s.repository.UpdateGroupTitle(ctx, teamID, retroID, themeID, title); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func validGroupingEntry(entry GroupingEntry) bool {
+	return entry.ID != "" && (entry.Kind == GroupingCard || entry.Kind == GroupingTheme)
 }
 
 func (s RetroService) quotaOwnerKey(retroID, memberID domain.ID) string {

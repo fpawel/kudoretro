@@ -262,6 +262,12 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 		"ownedKudos": func(data boardPageData, kudos domain.Kudos) ownedKudosTemplateData {
 			return ownedKudosTemplateData{Data: data, Kudos: kudos}
 		},
+		"boardCard": func(data boardPageData, card domain.Card, themeID domain.ID) boardCardTemplateData {
+			return boardCardTemplateData{Data: data, Card: card, ThemeID: themeID}
+		},
+		"boardTheme": func(data boardPageData, theme domain.Theme) boardThemeTemplateData {
+			return boardThemeTemplateData{Data: data, Theme: theme}
+		},
 		"recipientSelectData": func(data boardPageData, selected domain.ID, fieldID, fieldError string, allowSelectedNoted bool) recipientSelectTemplateData {
 			return recipientSelectTemplateData{Data: data, Selected: selected, FieldID: fieldID, Error: fieldError, AllowSelectedNoted: allowSelectedNoted}
 		},
@@ -353,6 +359,9 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 	mux.HandleFunc("POST /retrospectives/{id}/kudos", handler.addRetroKudos)
 	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/edit", handler.editRetroKudos)
 	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/delete", handler.deleteRetroKudos)
+	mux.HandleFunc("POST /retrospectives/{id}/group", handler.groupRetroEntries)
+	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/title", handler.updateGroupTitle)
+	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/cards/{card_id}/remove", handler.removeCardFromGroup)
 	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
 	return mux, nil
 }
