@@ -1407,10 +1407,12 @@ button.nav-logout-link:hover {
 
 .board-theme {
   display: grid;
+  grid-column: 1 / -1;
   align-content: start;
-  gap: 0.5rem;
+  gap: 0.35rem;
+  align-self: start;
   margin: 0;
-  padding: 0.75rem;
+  padding: 0.65rem 0.75rem;
   border: 1px solid var(--pico-muted-border-color);
   border-inline-start: 3px solid var(--retro-column-accent);
   border-radius: var(--pico-border-radius);
@@ -1421,7 +1423,8 @@ button.nav-logout-link:hover {
 .board-theme-heading {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.35rem;
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
@@ -1430,12 +1433,13 @@ button.nav-logout-link:hover {
 
 .board-theme-drag-handle {
   display: grid;
-  width: 1.5rem;
-  height: 2.5rem;
+  width: 1.25rem;
+  height: 1.25rem;
   flex: 0 0 auto;
   place-items: center;
   color: var(--pico-muted-color);
   cursor: grab;
+  user-select: none;
 }
 
 .board-theme-drag-handle:active {
@@ -1443,8 +1447,8 @@ button.nav-logout-link:hover {
 }
 
 .board-theme-drag-handle svg {
-  width: 1.2rem;
-  height: 1.2rem;
+  width: 1.1rem;
+  height: 1.1rem;
   fill: currentColor;
 }
 
@@ -1453,21 +1457,48 @@ button.nav-logout-link:hover {
   min-width: 0;
   flex: 1;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0;
   margin: 0;
 }
 
 .board-theme-title-form input {
   min-width: 0;
-  height: auto;
+  height: 2rem;
   margin: 0;
-  padding-block: 0.45rem;
+  padding: 0.2rem 0.45rem;
+  line-height: 1.5;
 }
 
-.board-theme-title-form button {
-  width: auto;
+.board-theme-title-save {
+  display: none;
+  width: 2rem;
+  height: 2rem;
   flex: 0 0 auto;
+  place-items: center;
   margin: 0;
+  padding: 0.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--pico-primary);
+  box-shadow: none;
+}
+
+.board-theme-title[data-dirty="true"] + .board-theme-title-save {
+  display: grid;
+}
+
+.board-theme-title-save:hover {
+  background: var(--pico-primary-focus);
+}
+
+.board-theme-title-save svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.5;
 }
 
 .board-theme-title-readonly {
@@ -1485,21 +1516,66 @@ button.nav-logout-link:hover {
 
 .board-theme-cards {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  align-items: start;
+  align-content: start;
   gap: 0.5rem;
 }
 
 .board-theme-cards .board-card {
+  position: relative;
+  align-self: start;
   margin: 0;
   padding: 0.65rem 0.75rem;
+  border: 0;
+  background: var(--retro-entry-surface);
+  box-shadow: none;
+}
+
+.board-card--draggable {
+  cursor: grab;
+}
+
+.board-card--draggable:active {
+  cursor: grabbing;
+}
+
+.board-theme-cards .board-card--grouped {
+  border-inline-start: 0;
+}
+
+.board-card--grouped > p {
+  padding-inline-end: 1.5rem;
 }
 
 .group-card-actions {
-  justify-content: end;
-  margin-top: 0.4rem;
+  position: absolute;
+  inset-block-start: 0.2rem;
+  inset-inline-end: 0.2rem;
+  z-index: 1;
+  justify-content: center;
+  margin: 0;
+  opacity: 0;
+}
+
+.board-card:hover .group-card-actions,
+.board-card:focus-within .group-card-actions {
+  opacity: 1;
 }
 
 .group-card-actions button {
-  margin-bottom: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0.35rem;
+}
+
+.group-card-actions svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2;
 }
 
 .board-group-dragging {
