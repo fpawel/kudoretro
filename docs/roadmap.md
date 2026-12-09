@@ -10,10 +10,11 @@ Stages 1–4: application foundation; teams, roster, and sign-in; blind collecti
 
 Participant profiles: participants can change their name and request an email change with a 24-hour confirmation link when SMTP is enabled. Administrators can edit roster names and email addresses.
 
-## Next: Stage 5, Grouping and voting
+Stage 5, Grouping: participants can group cards by dragging cards within a column, edit group titles, and remove cards. Kudos stay outside manual grouping.
+
+## Next: Stage 5, Voting
 
 - Support the phases Collection, Grouping, Voting, Discussion, and Results. The facilitator or an administrator can skip Grouping and start Voting directly after revealing the board.
-- Let participants group cards by dragging one card onto another card in the same column. A group has an editable title, and cards can be removed from a group. Kudos do not take part in manual grouping.
 - Choose the card and group vote budget when Voting starts. Suggest about one third of the available items (themes plus ungrouped cards), clamped to 1–5. The facilitator can choose a budget from 1 to 10. Keep `votes_per_participant` `NULL` until Voting starts.
 - Participants can cast several votes for the same card or group and withdraw votes during Voting. Hide totals from everyone until Voting ends; each participant sees only their own votes.
 - Add a reversible “I’m done” action. Participants see only the completion count. The facilitator sees the count and names of participants who have not finished.

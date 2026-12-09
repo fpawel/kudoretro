@@ -111,10 +111,12 @@ CREATE TABLE entry_quota (
 CREATE TABLE themes (
     id TEXT PRIMARY KEY,
     retro_id TEXT NOT NULL,
-    title TEXT NOT NULL,
+    column_id TEXT NOT NULL,
+    title TEXT NOT NULL CHECK (length(title) <= 100),
     position INTEGER NOT NULL,
     UNIQUE (retro_id, id),
-    FOREIGN KEY (retro_id) REFERENCES retrospectives (id)
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id),
+    FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
 ) WITHOUT ROWID;
 
 CREATE TABLE theme_cards (
@@ -123,7 +125,7 @@ CREATE TABLE theme_cards (
     theme_id TEXT NOT NULL,
     PRIMARY KEY (retro_id, card_id),
     FOREIGN KEY (retro_id, card_id) REFERENCES cards (retro_id, id),
-    FOREIGN KEY (retro_id, theme_id) REFERENCES themes (retro_id, id)
+    FOREIGN KEY (retro_id, theme_id) REFERENCES themes (retro_id, id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
 CREATE TABLE votes (

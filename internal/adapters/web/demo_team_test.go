@@ -51,6 +51,17 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 	require.Len(t, seeded, 3)
 	assert.Equal(t, []string{"Спринт 1", "Спринт 2", "Спринт 3"}, []string{seeded[0].title, seeded[1].title, seeded[2].title})
 	assert.Equal(t, []string{string(domain.PhaseGrouping), string(domain.PhaseGrouping), string(domain.PhaseCollect)}, []string{seeded[0].phase, seeded[1].phase, seeded[2].phase})
+	groupingBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[0].id))
+	require.NoError(t, err, "load demo grouping board")
+	require.Len(t, groupingBoard.Themes, 3, "demo grouping retro should contain three groups")
+	var namedGroups int
+	for _, theme := range groupingBoard.Themes {
+		assert.GreaterOrEqual(t, len(theme.Cards), 2, "demo group must contain multiple cards")
+		if theme.Title != "" {
+			namedGroups++
+		}
+	}
+	assert.Equal(t, 1, namedGroups, "one demo group should have a title while the rest use the placeholder")
 
 	for _, past := range seeded[:2] {
 		var regularColumns, totalKudos, recipientCount, maxRecipientKudos int

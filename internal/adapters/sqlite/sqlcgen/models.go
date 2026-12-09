@@ -112,6 +112,7 @@ type TeamMember struct {
 type Theme struct {
 	ID       string
 	RetroID  string
+	ColumnID string
 	Title    string
 	Position int64
 }

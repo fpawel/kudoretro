@@ -123,6 +123,27 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 		item := kudos[i]
 		board.Kudos = append(board.Kudos, mapKudos(item.ID, item.RetroID, item.ColumnID, item.RecipientMemberID, item.DisplayName, item.RecipientColor, item.Message, item.Position))
 	}
+	themes, err := q.ListThemes(ctx, string(retroID))
+	if err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("query retrospective groups: %w", err)
+	}
+	themeIndexes := make(map[string]int, len(themes))
+	for _, theme := range themes {
+		themeIndexes[theme.ID] = len(board.Themes)
+		board.Themes = append(board.Themes, domain.Theme{
+			ID: domain.ID(theme.ID), RetroID: domain.ID(theme.RetroID), ColumnID: domain.ID(theme.ColumnID),
+			Title: theme.Title, Position: int(theme.Position),
+		})
+	}
+	themeCards, err := q.ListThemeCards(ctx, string(retroID))
+	if err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("query retrospective group cards: %w", err)
+	}
+	for _, item := range themeCards {
+		if index, ok := themeIndexes[item.ThemeID]; ok {
+			board.Themes[index].Cards = append(board.Themes[index].Cards, mapCard(item.ID, item.RetroID, item.ColumnID, item.Body, item.Position))
+		}
+	}
 	return board, nil
 }
 
@@ -512,6 +533,279 @@ func (r RetroRepository) RevealCards(ctx context.Context, teamID, retroID domain
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit card reveal: %w", err)
+	}
+	return nil
+}
+
+func (r RetroRepository) GroupEntries(ctx context.Context, teamID, retroID, newThemeID domain.ID, source, target app.GroupingEntry) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin card grouping: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	if phaseErr := requireGroupingPhase(ctx, q, teamID, retroID); phaseErr != nil {
+		return phaseErr
+	}
+
+	var oldThemeIDs []domain.ID
+	switch {
+	case source.Kind == app.GroupingCard && target.Kind == app.GroupingCard:
+		cards, err := groupingCards(ctx, q, teamID, retroID, source.ID, target.ID)
+		if err != nil {
+			return err
+		}
+		first, second := cards[source.ID], cards[target.ID]
+		if first.ColumnID != second.ColumnID || (first.ThemeID != "" && first.ThemeID == second.ThemeID) {
+			return app.ErrInvalidGrouping
+		}
+		if second.ThemeID == "" {
+			if err := q.InsertTheme(ctx, sqlcgen.InsertThemeParams{
+				ID: string(newThemeID), RetroID: string(retroID), ColumnID: string(first.ColumnID), Position: int64(min(first.Position, second.Position)),
+			}); err != nil {
+				return fmt.Errorf("create retrospective group: %w", err)
+			}
+			if err := q.InsertThemeCard(ctx, sqlcgen.InsertThemeCardParams{RetroID: string(retroID), CardID: string(target.ID), ThemeID: string(newThemeID)}); err != nil {
+				return fmt.Errorf("add target card to group: %w", err)
+			}
+			if err := moveCardToTheme(ctx, q, retroID, source.ID, first.ThemeID, newThemeID); err != nil {
+				return err
+			}
+			if first.ThemeID != "" {
+				oldThemeIDs = append(oldThemeIDs, first.ThemeID)
+			}
+		} else {
+			if err := moveCardToTheme(ctx, q, retroID, source.ID, first.ThemeID, second.ThemeID); err != nil {
+				return err
+			}
+			if first.ThemeID != "" {
+				oldThemeIDs = append(oldThemeIDs, first.ThemeID)
+			}
+			if err := updateThemePosition(ctx, q, retroID, second.ThemeID); err != nil {
+				return err
+			}
+		}
+	case source.Kind == app.GroupingCard && target.Kind == app.GroupingTheme:
+		cards, err := groupingCards(ctx, q, teamID, retroID, source.ID)
+		if err != nil {
+			return err
+		}
+		card := cards[source.ID]
+		theme, err := groupingTheme(ctx, q, teamID, retroID, target.ID)
+		if err != nil {
+			return err
+		}
+		if card.ColumnID != theme.ColumnID || card.ThemeID == target.ID {
+			return app.ErrInvalidGrouping
+		}
+		if err := moveCardToTheme(ctx, q, retroID, source.ID, card.ThemeID, target.ID); err != nil {
+			return err
+		}
+		if card.ThemeID != "" {
+			oldThemeIDs = append(oldThemeIDs, card.ThemeID)
+		}
+		if err := updateThemePosition(ctx, q, retroID, target.ID); err != nil {
+			return err
+		}
+	case source.Kind == app.GroupingTheme && target.Kind == app.GroupingTheme:
+		sourceTheme, err := groupingTheme(ctx, q, teamID, retroID, source.ID)
+		if err != nil {
+			return fmt.Errorf("load source group for merge: %w", err)
+		}
+		targetTheme, err := groupingTheme(ctx, q, teamID, retroID, target.ID)
+		if err != nil {
+			return fmt.Errorf("load target group for merge: %w", err)
+		}
+		if sourceTheme.ColumnID != targetTheme.ColumnID {
+			return app.ErrInvalidGrouping
+		}
+		moved, err := q.MoveThemeCards(ctx, sqlcgen.MoveThemeCardsParams{RetroID: string(retroID), TargetThemeID: string(target.ID), SourceThemeID: string(source.ID)})
+		if err != nil {
+			return fmt.Errorf("move cards while merging groups: %w", err)
+		}
+		if moved == 0 {
+			return app.ErrNotFound
+		}
+		if err := deleteTheme(ctx, q, retroID, source.ID); err != nil {
+			return err
+		}
+		if err := updateThemePosition(ctx, q, retroID, target.ID); err != nil {
+			return err
+		}
+	default:
+		return app.ErrInvalidGrouping
+	}
+
+	for _, themeID := range oldThemeIDs {
+		if err := cleanupTheme(ctx, q, retroID, themeID); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit card grouping: %w", err)
+	}
+	return nil
+}
+
+func (r RetroRepository) RemoveCardFromGroup(ctx context.Context, teamID, retroID, themeID, cardID domain.ID) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin card removal from group: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	if phaseErr := requireGroupingPhase(ctx, q, teamID, retroID); phaseErr != nil {
+		return phaseErr
+	}
+	cards, err := groupingCards(ctx, q, teamID, retroID, cardID)
+	if err != nil {
+		return err
+	}
+	card := cards[cardID]
+	if card.ThemeID != themeID {
+		return app.ErrNotFound
+	}
+	deleted, err := q.DeleteThemeCard(ctx, sqlcgen.DeleteThemeCardParams{RetroID: string(retroID), CardID: string(cardID)})
+	if operationErr := requireAffectedRow(deleted, err); errors.Is(operationErr, app.ErrNotFound) {
+		return app.ErrNotFound
+	} else if operationErr != nil {
+		return fmt.Errorf("remove card from group: %w", operationErr)
+	}
+	if err := cleanupTheme(ctx, q, retroID, themeID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit card removal from group: %w", err)
+	}
+	return nil
+}
+
+func (r RetroRepository) UpdateGroupTitle(ctx context.Context, teamID, retroID, themeID domain.ID, title string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin group title update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	if phaseErr := requireGroupingPhase(ctx, q, teamID, retroID); phaseErr != nil {
+		return phaseErr
+	}
+	if _, groupErr := groupingTheme(ctx, q, teamID, retroID, themeID); groupErr != nil {
+		return groupErr
+	}
+	updated, err := q.UpdateThemeTitle(ctx, sqlcgen.UpdateThemeTitleParams{RetroID: string(retroID), ThemeID: string(themeID), Title: title})
+	if operationErr := requireAffectedRow(updated, err); errors.Is(operationErr, app.ErrNotFound) {
+		return app.ErrNotFound
+	} else if operationErr != nil {
+		return fmt.Errorf("update group title: %w", operationErr)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit group title update: %w", err)
+	}
+	return nil
+}
+
+type groupingCardState struct {
+	ColumnID domain.ID
+	ThemeID  domain.ID
+	Position int
+}
+
+func requireGroupingPhase(ctx context.Context, q *sqlcgen.Queries, teamID, retroID domain.ID) error {
+	phase, err := q.GetGroupingRetroPhase(ctx, sqlcgen.GetGroupingRetroPhaseParams{TeamID: string(teamID), RetroID: string(retroID)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read retrospective phase for grouping: %w", err)
+	}
+	if domain.RetroPhase(phase) != domain.PhaseGrouping {
+		return app.ErrGroupingUnavailable
+	}
+	return nil
+}
+
+func groupingCards(ctx context.Context, q *sqlcgen.Queries, teamID, retroID domain.ID, ids ...domain.ID) (map[domain.ID]groupingCardState, error) {
+	if len(ids) == 0 {
+		return nil, app.ErrInvalidGrouping
+	}
+	cardIDs := make([]string, len(ids))
+	for index, id := range ids {
+		cardIDs[index] = string(id)
+	}
+	rows, err := q.GetGroupingCards(ctx, sqlcgen.GetGroupingCardsParams{TeamID: string(teamID), RetroID: string(retroID), CardIds: cardIDs})
+	if err != nil {
+		return nil, fmt.Errorf("load cards for grouping: %w", err)
+	}
+	if len(rows) != len(ids) {
+		return nil, app.ErrNotFound
+	}
+	result := make(map[domain.ID]groupingCardState, len(rows))
+	for _, row := range rows {
+		position := 0
+		if row.Position.Valid {
+			position = int(row.Position.Int64)
+		}
+		result[domain.ID(row.CardID)] = groupingCardState{ColumnID: domain.ID(row.ColumnID), ThemeID: domain.ID(row.ThemeID), Position: position}
+	}
+	return result, nil
+}
+
+func groupingTheme(ctx context.Context, q *sqlcgen.Queries, teamID, retroID, themeID domain.ID) (domain.Theme, error) {
+	row, err := q.GetGroupingTheme(ctx, sqlcgen.GetGroupingThemeParams{TeamID: string(teamID), RetroID: string(retroID), ThemeID: string(themeID)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Theme{}, app.ErrNotFound
+	}
+	if err != nil {
+		return domain.Theme{}, fmt.Errorf("load group for grouping: %w", err)
+	}
+	return domain.Theme{ID: domain.ID(row.ID), ColumnID: domain.ID(row.ColumnID), Position: int(row.Position)}, nil
+}
+
+func moveCardToTheme(ctx context.Context, q *sqlcgen.Queries, retroID, cardID, sourceThemeID, targetThemeID domain.ID) error {
+	if sourceThemeID == "" {
+		if err := q.InsertThemeCard(ctx, sqlcgen.InsertThemeCardParams{RetroID: string(retroID), CardID: string(cardID), ThemeID: string(targetThemeID)}); err != nil {
+			return fmt.Errorf("add card to group: %w", err)
+		}
+		return nil
+	}
+	if sourceThemeID == targetThemeID {
+		return app.ErrInvalidGrouping
+	}
+	updated, err := q.MoveThemeCard(ctx, sqlcgen.MoveThemeCardParams{RetroID: string(retroID), CardID: string(cardID), ThemeID: string(targetThemeID)})
+	if operationErr := requireAffectedRow(updated, err); operationErr != nil {
+		return fmt.Errorf("move card between groups: %w", operationErr)
+	}
+	return nil
+}
+
+func cleanupTheme(ctx context.Context, q *sqlcgen.Queries, retroID, themeID domain.ID) error {
+	cardIDs, err := q.ListThemeCardIDs(ctx, sqlcgen.ListThemeCardIDsParams{RetroID: string(retroID), ThemeID: string(themeID)})
+	if err != nil {
+		return fmt.Errorf("inspect group after card move: %w", err)
+	}
+	if len(cardIDs) <= 1 {
+		if len(cardIDs) == 1 {
+			if _, err := q.DeleteThemeCard(ctx, sqlcgen.DeleteThemeCardParams{RetroID: string(retroID), CardID: cardIDs[0]}); err != nil {
+				return fmt.Errorf("remove final card from group: %w", err)
+			}
+		}
+		return deleteTheme(ctx, q, retroID, themeID)
+	}
+	return updateThemePosition(ctx, q, retroID, themeID)
+}
+
+func deleteTheme(ctx context.Context, q *sqlcgen.Queries, retroID, themeID domain.ID) error {
+	deleted, err := q.DeleteTheme(ctx, sqlcgen.DeleteThemeParams{RetroID: string(retroID), ThemeID: string(themeID)})
+	if operationErr := requireAffectedRow(deleted, err); operationErr != nil {
+		return fmt.Errorf("delete empty retrospective group: %w", operationErr)
+	}
+	return nil
+}
+
+func updateThemePosition(ctx context.Context, q *sqlcgen.Queries, retroID, themeID domain.ID) error {
+	if err := q.UpdateThemePosition(ctx, sqlcgen.UpdateThemePositionParams{RetroID: string(retroID), ThemeID: string(themeID)}); err != nil {
+		return fmt.Errorf("update group position: %w", err)
 	}
 	return nil
 }

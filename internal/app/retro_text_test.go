@@ -72,6 +72,15 @@ func (*textTestRepository) QuotaUsage(context.Context, domain.ID, string) (map[d
 func (*textTestRepository) CollectionProgress(context.Context, domain.ID) (CollectionProgress, error) {
 	return CollectionProgress{}, nil
 }
+func (*textTestRepository) GroupEntries(context.Context, domain.ID, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error {
+	return nil
+}
+func (*textTestRepository) RemoveCardFromGroup(context.Context, domain.ID, domain.ID, domain.ID, domain.ID) error {
+	return nil
+}
+func (*textTestRepository) UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error {
+	return nil
+}
 
 type textTestEvents struct{}
 

@@ -6,16 +6,29 @@
   class="board-column-live"
   id="board-column-live-{{$column.ID}}"
   data-phase="{{$data.Board.Retro.Phase}}"
+  data-column-kind="{{$column.Kind}}"
   {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
 
   {{if eq $data.Board.Retro.Phase "collect"}}
     {{if eq $count 0}}<p class="board-closed">Пока ничего нет</p>{{end}}
   {{else if eq $column.Kind "regular"}}
-    {{range index $data.CardGroups $column.ID}}
-      {{template "board-card" .}}
+    {{if eq $data.Board.Retro.Phase "grouping"}}
+      {{range index $data.ColumnItems $column.ID}}
+        {{if .IsTheme}}
+          {{template "board-theme" (boardTheme $data .Theme)}}
+        {{else}}
+          {{template "board-card" (boardCard $data .Card "")}}
+        {{end}}
+      {{else}}
+        <p>В эту колонку ничего не написали</p>
+      {{end}}
     {{else}}
-      <p>В эту колонку ничего не написали</p>
+      {{range index $data.CardGroups $column.ID}}
+        {{template "board-card" (boardCard $data . "")}}
+      {{else}}
+        <p>В эту колонку ничего не написали</p>
+      {{end}}
     {{end}}
   {{else}}
     {{if index $data.KudosGroups $column.ID}}

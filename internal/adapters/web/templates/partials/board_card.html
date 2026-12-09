@@ -1,5 +1,39 @@
 {{define "board-card"}}
-<div class="board-card">
-  <p>{{.Body}}</p>
+{{$data := .Data}}
+{{$card := .Card}}
+<div
+  class="board-card"
+  {{if $data.CanGroup}}
+    data-group-drop="card"
+    data-group-id="{{$card.ID}}"
+    data-column-id="{{$card.ColumnID}}"
+    {{if not .ThemeID}}
+      draggable="true"
+      data-group-drag="card"
+    {{end}}
+  {{end}}
+>
+  <p>{{$card.Body}}</p>
+  {{if and $data.CanGroup .ThemeID}}
+    <form
+      class="compact-actions group-card-actions"
+      method="post"
+      action="/retrospectives/{{$data.Board.Retro.ID}}/groups/{{.ThemeID}}/cards/{{$card.ID}}/remove"
+      hx-post="/retrospectives/{{$data.Board.Retro.ID}}/groups/{{.ThemeID}}/cards/{{$card.ID}}/remove"
+      hx-swap="none"
+    >
+      <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+      <button
+        class="owned-icon-button"
+        type="submit"
+        aria-label="Убрать карточку из группы"
+        title="Убрать карточку из группы"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M5 12h14M12 5l7 7-7 7" />
+        </svg>
+      </button>
+    </form>
+  {{end}}
 </div>
 {{end}}

@@ -362,6 +362,7 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.Contains(t, facilitatorBoard.Body.String(), "Написали участников: 0 из 2", "facilitator should see the collapsed collection table above their board columns")
 	require.NotContains(t, ordinaryBoard.Body.String(), `id="collection-summary"`, "ordinary participants should see the columns without the facilitator summary")
 	require.Contains(t, ordinaryBoard.Body.String(), `id="board-columns"`, "ordinary participants should see the columns without the facilitator summary")
+	require.Contains(t, ordinaryBoard.Body.String(), `id="grouping-submit-form"`, "participant grouping form should be ready for an SSE transition after reveal")
 	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{admin})
 	require.Contains(t, adminBoard.Body.String(), `id="collection-summary"`, "administrator should see the collection summary without rendered board tabs or panels")
 	require.Contains(t, adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.", "administrator should see the collection summary without rendered board tabs or panels")
@@ -373,6 +374,7 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.NotContains(t, adminBoard.Body.String(), `role="tablist"`, "administrator should see the collection summary without rendered board tabs or panels")
 	require.NotContains(t, adminBoard.Body.String(), `role="tabpanel"`, "administrator should see the collection summary without rendered board tabs or panels")
 	require.NotContains(t, adminBoard.Body.String(), `data-role="admin"`, "administrator should see the collection summary without rendered board tabs or panels")
+	require.NotContains(t, adminBoard.Body.String(), `id="grouping-submit-form"`, "administrator without a participant session should not render grouping controls")
 	adminFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
 	require.Contains(t, adminFragment.Body.String(), `id="collection-summary-stats"`, "admin collection fragment should update the summary without rendering tabs or panels")
 	require.Contains(t, adminFragment.Body.String(), `hx-swap-oob="outerHTML"`, "admin collection fragment should update the summary without rendering tabs or panels")
@@ -422,6 +424,98 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 		res := serve(t, h.handler, http.MethodPost, "/retrospectives/"+id+"/next", url.Values{"csrf": {test.csrf}}.Encode(), []*http.Cookie{test.cookie})
 		assert.Equal(t, http.StatusNotFound, res.Code, "legacy next-retro route status %d, want 404", res.Code)
 	}
+}
+
+func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
+	require.NoError(t, err, "create second participant")
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
+		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Grouping controls"}, "facilitator_member_id": {string(h.member.ID)},
+	}.Encode(), []*http.Cookie{admin})
+	require.Equal(t, http.StatusSeeOther, created.Code, "create retro: %d %s", created.Code, created.Body.String())
+	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+	path := "/retrospectives/" + retroID
+	var columnID string
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM retro_columns WHERE retro_id=? AND kind='regular' ORDER BY position LIMIT 1`, retroID).Scan(&columnID), "find regular column")
+	alice, aliceCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	bobCookie, bobCSRF := participantSession(t, &h, h.team.ID, bob.ID)
+	for _, item := range []struct {
+		csrf   string
+		cookie *http.Cookie
+		body   string
+	}{{aliceCSRF, alice, "First grouped card"}, {bobCSRF, bobCookie, "Second grouped card"}} {
+		response := serve(t, h.handler, http.MethodPost, path+"/cards", url.Values{
+			"csrf": {item.csrf}, "column_id": {columnID}, "body": {item.body},
+		}.Encode(), []*http.Cookie{item.cookie})
+		require.Equal(t, http.StatusSeeOther, response.Code, "add card %q: %d %s", item.body, response.Code, response.Body.String())
+	}
+	collectionBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
+	require.Contains(t, collectionBoard.Body.String(), `id="grouping-submit-form"`, "collect-phase board should be ready to enable grouping after the SSE phase transition")
+	require.NotContains(t, collectionBoard.Body.String(), `data-group-drag=`, "grouping must not be enabled before reveal")
+	var firstID, secondID string
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM cards WHERE retro_id=? AND body='First grouped card'`, retroID).Scan(&firstID), "find first card")
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM cards WHERE retro_id=? AND body='Second grouped card'`, retroID).Scan(&secondID), "find second card")
+	err = h.retros.Reveal(context.Background(), h.team.ID, domain.ID(retroID))
+	require.NoError(t, err, "reveal retro")
+	revealedFragment := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
+	require.Contains(t, revealedFragment.Body.String(), `data-group-drag="card"`, "grouping controls should appear in the OOB fragment after reveal")
+	require.Contains(t, revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`, "grouping board should update through the shared OOB fragment")
+
+	groupForm := url.Values{
+		"csrf": {bobCSRF}, "source_kind": {"card"}, "source_id": {firstID}, "target_kind": {"card"}, "target_id": {secondID},
+	}.Encode()
+	grouped := serveWithHeaders(t, h.handler, http.MethodPost, path+"/group", groupForm, []*http.Cookie{bobCookie}, http.Header{"HX-Request": {"true"}})
+	require.Equal(t, http.StatusNoContent, grouped.Code, "participant grouping response: %d %s", grouped.Code, grouped.Body.String())
+	var themeID string
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT theme_id FROM theme_cards WHERE retro_id=? AND card_id=?`, retroID, firstID).Scan(&themeID), "find created group")
+	adminGroup := serve(t, h.handler, http.MethodPost, path+"/group", url.Values{
+		"csrf": {csrfFrom(t, h.handler, admin)}, "source_kind": {"card"}, "source_id": {firstID}, "target_kind": {"card"}, "target_id": {secondID},
+	}.Encode(), []*http.Cookie{admin})
+	assert.Equal(t, http.StatusForbidden, adminGroup.Code, "admin without participant session must not group entries")
+
+	board := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
+	require.Equal(t, http.StatusOK, board.Code, "load board from second participant")
+	assert.Contains(t, board.Body.String(), `data-group-drop="theme"`, "group should be a drop target for the second participant")
+	assert.Contains(t, board.Body.String(), "First grouped card", "group should show its first card")
+	assert.Contains(t, board.Body.String(), "Second grouped card", "group should show its second card")
+	fragment := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
+	assert.Contains(t, fragment.Body.String(), `id="board-column-live-`+columnID+`"`, "group changes should be rendered by the shared board fragment")
+
+	updateTitle := serve(t, h.handler, http.MethodPost, path+"/groups/"+themeID+"/title", url.Values{"csrf": {aliceCSRF}, "title": {"  Delivery  "}}.Encode(), []*http.Cookie{alice})
+	require.Equal(t, http.StatusSeeOther, updateTitle.Code, "update title: %d %s", updateTitle.Code, updateTitle.Body.String())
+	board = serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{alice})
+	assert.Contains(t, board.Body.String(), `value="Delivery"`, "group title should be trimmed and displayed")
+	assert.Contains(t, board.Body.String(), `placeholder="Без названия"`, "untitled groups should have a readable placeholder")
+
+	otherTeam, _ := createTeam(t, h.teams, "Other Grouping Team")
+	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other", "other@example.com")
+	require.NoError(t, err, "create other-team member")
+	otherCookie, otherCSRF := participantSession(t, &h, otherTeam.ID, otherMember.ID)
+	foreign := serve(t, h.handler, http.MethodPost, path+"/groups/"+themeID+"/title", url.Values{
+		"csrf": {otherCSRF}, "title": {"Foreign"},
+	}.Encode(), []*http.Cookie{otherCookie})
+	assert.Equal(t, http.StatusNotFound, foreign.Code, "another team must not update this group's title")
+
+	removed := serve(t, h.handler, http.MethodPost, path+"/groups/"+themeID+"/cards/"+firstID+"/remove", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{alice})
+	require.Equal(t, http.StatusSeeOther, removed.Code, "remove grouped card: %d %s", removed.Code, removed.Body.String())
+	board = serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
+	assert.NotContains(t, board.Body.String(), `data-group-drop="theme"`, "a one-card group should collapse into a standalone card")
+	assert.Contains(t, board.Body.String(), "First grouped card", "removed card should be standalone after singleton cleanup")
+	assert.Contains(t, board.Body.String(), "Second grouped card", "remaining card should be standalone after singleton cleanup")
+
+	collectCreated := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
+		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Still collecting"}, "facilitator_member_id": {string(h.member.ID)},
+	}.Encode(), []*http.Cookie{admin})
+	require.Equal(t, http.StatusSeeOther, collectCreated.Code, "create collection-phase retro")
+	collectID := strings.TrimPrefix(collectCreated.Header().Get("Location"), "/retrospectives/")
+	collectForm := url.Values{
+		"csrf": {aliceCSRF}, "source_kind": {"card"}, "source_id": {firstID}, "target_kind": {"card"}, "target_id": {secondID},
+	}.Encode()
+	denied := serve(t, h.handler, http.MethodPost, "/retrospectives/"+collectID+"/group", collectForm, []*http.Cookie{alice})
+	assert.Equal(t, http.StatusConflict, denied.Code, "collection phase must reject grouping")
 }
 
 func TestCollectionProgressExcludesParticipantsAfterDeletingLastEntry(t *testing.T) {
