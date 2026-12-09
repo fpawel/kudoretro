@@ -14,6 +14,7 @@ import (
 )
 
 func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	retros := app.NewRetroService(
 		sqlite.NewRetroRepository(h.db),

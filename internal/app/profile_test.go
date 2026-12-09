@@ -73,7 +73,7 @@ func newProfileTestServices(t *testing.T) (*profileTestRepository, *LoginService
 		tokens:   make(map[string]profileTestLoginToken),
 	}
 	mailer := &profileTestMailer{calls: make(chan profileTestMail, 32)}
-	teams := NewTeamService(repository)
+	teams := newTestTeamService(repository)
 	logins := NewLoginService(repository, mailer, NewLoginRateLimiter())
 	profiles := NewProfileService(teams, repository, logins, NewEmailChangeRateLimiter())
 	t.Cleanup(func() {
@@ -274,6 +274,7 @@ func (r *profileTestRepository) CancelEmailChange(_ context.Context, teamID, mem
 }
 
 func TestProfileEmailChangeRequestValidationAndReplacement(t *testing.T) {
+	t.Parallel()
 	repository, _, profiles, mailer, member := newProfileTestServices(t)
 	ctx := context.Background()
 	require.NoError(t, profiles.RequestEmailChange(ctx, member.TeamID, member.ID, " NEW@EXAMPLE.COM ", "https://retro.example.com"), "request email change")
@@ -287,7 +288,7 @@ func TestProfileEmailChangeRequestValidationAndReplacement(t *testing.T) {
 	assert.Equal(t, "new@example.com", firstRequest.NewEmail)
 	assert.NotEqual(t, firstToken, firstRequest.TokenHash)
 	assert.Equal(t, EmailChangeRequestLifetime, firstRequest.ExpiresAt.Sub(firstRequest.CreatedAt))
-	other, err := NewTeamService(repository).AddMember(ctx, member.TeamID, "Иван Петров", "taken@example.com")
+	other, err := newTestTeamService(repository).AddMember(ctx, member.TeamID, "Иван Петров", "taken@example.com")
 	require.NoError(t, err, "add another member")
 	requestErr := profiles.RequestEmailChange(ctx, member.TeamID, other.ID, "anna@example.com", "https://retro.example.com")
 	require.ErrorIs(t, requestErr, ErrDuplicateEmail)
@@ -319,9 +320,10 @@ func TestProfileEmailChangeRequestValidationAndReplacement(t *testing.T) {
 }
 
 func TestUpdateProfileValidatesFieldsBeforeSavingAndUpdatesBoth(t *testing.T) {
+	t.Parallel()
 	repository, _, profiles, mailer, member := newProfileTestServices(t)
 	ctx := context.Background()
-	if _, err := NewTeamService(repository).AddMember(ctx, member.TeamID, "Other Person", "taken@example.com"); err != nil {
+	if _, err := newTestTeamService(repository).AddMember(ctx, member.TeamID, "Other Person", "taken@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	_, err := profiles.UpdateProfile(ctx, member.TeamID, member.ID, " ", "taken@example.com", "https://retro.example.com")
@@ -357,6 +359,7 @@ func TestUpdateProfileValidatesFieldsBeforeSavingAndUpdatesBoth(t *testing.T) {
 }
 
 func TestProfileEmailChangeSucceedsWhenNotificationQueueIsUnavailable(t *testing.T) {
+	t.Parallel()
 	repository, _, profiles, mailer, member := newProfileTestServices(t)
 	ctx := context.Background()
 	require.NoError(t, profiles.RequestEmailChange(ctx, member.TeamID, member.ID, "new@example.com", "https://retro.example.com"), "request email change")
@@ -372,6 +375,7 @@ func TestProfileEmailChangeSucceedsWhenNotificationQueueIsUnavailable(t *testing
 }
 
 func TestProfileEmailChangeConfirmationAndLoginTokenInvalidation(t *testing.T) {
+	t.Parallel()
 	repository, logins, profiles, mailer, member := newProfileTestServices(t)
 	ctx := context.Background()
 	oldLink, err := logins.CreateManualLoginLink(ctx, member.TeamID, member.ID, "https://retro.example.com")
@@ -402,6 +406,7 @@ func TestProfileEmailChangeConfirmationAndLoginTokenInvalidation(t *testing.T) {
 }
 
 func TestProfileEmailChangeRejectsExpiredTakenAndArchivedRequests(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name string
 		act  func(*testing.T, *profileTestRepository, ProfileService, Member, string)
@@ -423,6 +428,7 @@ func TestProfileEmailChangeRejectsExpiredTakenAndArchivedRequests(t *testing.T) 
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			repository, _, profiles, mailer, member := newProfileTestServices(t)
 			require.NoError(t, profiles.RequestEmailChange(context.Background(), member.TeamID, member.ID, "new@example.com", "https://retro.example.com"), "request email change")
 			mail := <-mailer.calls

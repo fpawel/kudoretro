@@ -15,6 +15,7 @@ import (
 )
 
 func TestLoginMessageHasRussianAndEnglishTextAndHTMLWithoutTracking(t *testing.T) {
+	t.Parallel()
 	from := mail.Address{Name: "KudoRetro", Address: "no-reply@example.com"}
 	for _, test := range []struct {
 		language string
@@ -56,6 +57,7 @@ func TestLoginMessageHasRussianAndEnglishTextAndHTMLWithoutTracking(t *testing.T
 }
 
 func TestEmailChangeMessagesContainConfirmationLinkAndNotification(t *testing.T) {
+	t.Parallel()
 	from := mail.Address{Name: "KudoRetro", Address: "no-reply@example.com"}
 	link := "https://retro.example.com/profile/email/confirm/secret-token"
 	confirmation, err := emailChangeConfirmationMessage(from, "new@example.com", link)
@@ -93,6 +95,7 @@ func decodeMessageParts(t *testing.T, message []byte) string {
 }
 
 func TestSMTPHelloDomainUsesBaseURLHostOrFromDomainForLocalHosts(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ baseURL, want string }{{"https://retro.example.com:8443", "retro.example.com"}, {"http://localhost:8080", "example.com"}, {"http://127.0.0.1:8080", "example.com"}, {"http://[::1]:8080", "example.com"}} {
 		got, err := smtpHelloDomain(test.baseURL, "no-reply@example.com")
 		require.NoError(t, err)

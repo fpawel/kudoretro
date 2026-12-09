@@ -1,0 +1,15 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    schema: "internal/adapters/sqlite/schema/schema.sql"
+    queries: "internal/adapters/sqlite/queries/"
+    gen:
+      go:
+        package: "sqlcgen"
+        out: "internal/adapters/sqlite/sqlcgen"
+        sql_package: "database/sql"
+        emit_json_tags: false
+        emit_interface: false
+        emit_prepared_queries: false
+        emit_pointers_for_null_types: false
+        emit_empty_slices: true

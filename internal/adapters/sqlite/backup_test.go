@@ -16,6 +16,7 @@ import (
 )
 
 func TestBackupCreatesOpenableCopyAndRemovesTemporaryFiles(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	databasePath := filepath.Join(t.TempDir(), "source.db")
 	db, err := Open(ctx, databasePath)
@@ -50,6 +51,7 @@ func TestBackupCreatesOpenableCopyAndRemovesTemporaryFiles(t *testing.T) {
 }
 
 func TestBackupRotationKeepsFourteenFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := time.Now().UTC()
 	for index := 0; index < backupCopies; index++ {
@@ -72,6 +74,7 @@ func TestBackupRotationKeepsFourteenFiles(t *testing.T) {
 }
 
 func TestBackupCheckRunsHourlyAndCreatesAfterTwentyFourHours(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, time.Hour, backupCheckInterval)
 	ctx := context.Background()
 	startedAt := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
@@ -104,6 +107,7 @@ func TestBackupCheckRunsHourlyAndCreatesAfterTwentyFourHours(t *testing.T) {
 }
 
 func TestIntegrityCheckRejectsCorruptDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "corrupt.db")
 	db, err := sql.Open("sqlite", path)
@@ -124,7 +128,8 @@ func TestIntegrityCheckRejectsCorruptDatabase(t *testing.T) {
 	require.ErrorIs(t, VerifyIntegrity(ctx, db), ErrIntegrityCheckFailed)
 }
 
-func TestDatabaseLockHelper(_ *testing.T) {
+func TestDatabaseLockHelper(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUDORETRO_LOCK_HELPER") != "1" {
 		return
 	}
@@ -139,6 +144,7 @@ func TestDatabaseLockHelper(_ *testing.T) {
 }
 
 func TestDatabaseLockRejectsSecondProcess(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "database.db")
 	lock, err := AcquireDatabaseLock(path)
 	require.NoError(t, err, "database lock should be acquired")

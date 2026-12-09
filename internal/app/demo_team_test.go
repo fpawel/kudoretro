@@ -192,8 +192,9 @@ func (m *demoTestMailer) SendEmailChangedNotification(context.Context, string, s
 }
 
 func TestDemoTeamCreatesMembersAndWorkingOneTimeLinks(t *testing.T) {
+	t.Parallel()
 	repository := newDemoTestRepository()
-	teams := NewTeamService(repository)
+	teams := newTestTeamService(repository)
 	mailer := &demoTestMailer{}
 	logins := NewLoginService(repository, mailer, NewLoginRateLimiter())
 	retros := &demoTestRetros{}

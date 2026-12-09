@@ -10,6 +10,7 @@ import (
 )
 
 func TestCardCountLabelPluralForms(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		count int
 		want  string
@@ -27,12 +28,14 @@ func TestCardCountLabelPluralForms(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.want, func(t *testing.T) {
+			t.Parallel()
 			assert.Equal(t, test.want, cardCountLabel(test.count, "ru"), "cardCountLabel(%d, ru)", test.count)
 		})
 	}
 }
 
 func TestKudosCountLabelKeepsKudosUnchanged(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		count int
 		want  string
@@ -42,6 +45,7 @@ func TestKudosCountLabelKeepsKudosUnchanged(t *testing.T) {
 }
 
 func TestKudosCountLabelEnglish(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "1 kudos", kudosCountLabel(1, "en"))
 	assert.Equal(t, "3 kudos", kudosCountLabel(3, "en"))
 }
@@ -55,11 +59,13 @@ func TestFormatDateUsesConfiguredTimezone(t *testing.T) {
 }
 
 func TestCardCountLabelEnglish(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "1 card", cardCountLabel(1, "en"))
 	assert.Equal(t, "2 cards", cardCountLabel(2, "en"))
 }
 
 func TestPresentPhaseLocalizesSharedBadge(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		phase    domain.RetroPhase
 		language string

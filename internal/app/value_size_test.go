@@ -10,7 +10,9 @@ import (
 )
 
 func TestImmutableServicesAndRepositoriesFitByValue(t *testing.T) {
+	t.Parallel()
 	const maxValueSize = 80
+	require.Less(t, unsafe.Sizeof(app.PBKDF2PasswordHasher{}), uintptr(maxValueSize))
 	require.Less(t, unsafe.Sizeof(app.TeamService{}), uintptr(maxValueSize))
 	require.Less(t, unsafe.Sizeof(app.RetroService{}), uintptr(maxValueSize))
 	require.Less(t, unsafe.Sizeof(app.ProfileService{}), uintptr(maxValueSize))

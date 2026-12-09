@@ -40,10 +40,21 @@ linters:
     - wastedassign
     - whitespace
     - grouper
+    - depguard
+    - paralleltest
   settings:
     grouper:
       var-require-single-var: true
       var-require-grouping: true
+    depguard:
+      rules:
+        sqlite-sqlcgen-only-in-adapter:
+          files:
+            - "$all"
+            - "!**/internal/adapters/sqlite/**"
+          deny:
+            - pkg: github.com/fpawel/kudoretro/internal/adapters/sqlite/sqlcgen
+              desc: sqlc-generated types are confined to the SQLite adapter
     errcheck:
       check-type-assertions: true
       check-blank: true

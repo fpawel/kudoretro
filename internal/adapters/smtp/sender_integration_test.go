@@ -27,8 +27,10 @@ import (
 )
 
 func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
+	t.Parallel()
 	for _, port := range []int{465, 587} {
 		t.Run(fmt.Sprintf("port_%d", port), func(t *testing.T) {
+			t.Parallel()
 			serverTLS, roots := testTLSConfigs(t)
 			listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 			require.NoError(t, err, "listen for test SMTP server")
@@ -75,6 +77,7 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 	}
 
 	t.Run("local unencrypted Mailpit port", func(t *testing.T) {
+		t.Parallel()
 		serverTLS, _ := testTLSConfigs(t)
 		listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 		require.NoError(t, err, "listen for test SMTP server")

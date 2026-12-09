@@ -72,8 +72,9 @@ func (r *memberNameTestRepository) RestoreMember(_ context.Context, teamID, memb
 }
 
 func TestMemberDisplayNamesAreUniqueAcrossActiveRoster(t *testing.T) {
+	t.Parallel()
 	repository := &memberNameTestRepository{}
-	service := NewTeamService(repository)
+	service := newTestTeamService(repository)
 	first, err := service.AddMember(context.Background(), "team", " Иван Петров ", "ivan@example.com")
 	require.NoError(t, err, "add first member")
 	_, operationErr := service.AddMember(context.Background(), "team", "ИВАН Петров", "other@example.com")
@@ -86,6 +87,26 @@ func TestMemberDisplayNamesAreUniqueAcrossActiveRoster(t *testing.T) {
 	require.ErrorIs(t, service.RestoreMember(context.Background(), "team", "archived", "иван петров", "archived@example.com"), ErrDisplayNameTaken)
 	require.ErrorIs(t, service.UpdateMemberName(context.Background(), "team", first.ID, " "), ErrInvalidDisplayName)
 	require.ErrorIs(t, service.UpdateMemberName(context.Background(), "team", first.ID, strings.Repeat("a", 101)), ErrInvalidDisplayName)
+}
+
+func TestNewTeamServiceRequiresPasswordHasher(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "app: password hasher is required", func() {
+		NewTeamService(nil, nil)
+	})
+}
+
+func TestResetAdminPasswordUsesInjectedHasher(t *testing.T) {
+	t.Parallel()
+	repository := &loginTestRepository{team: Team{ID: "team", Name: "Team", AdminPasswordHash: "old-hash"}}
+	service := newTestTeamService(repository)
+	password, err := service.ResetAdminPassword(context.Background(), "Team")
+	require.NoError(t, err, "reset administrator password")
+	assert.NotEqual(t, "old-hash", repository.team.AdminPasswordHash)
+	_, err = service.AuthenticateAdmin(context.Background(), "Team", password)
+	require.NoError(t, err, "authenticate with new administrator password")
+	_, err = service.AuthenticateAdmin(context.Background(), "Team", "wrong-password")
+	require.ErrorIs(t, err, ErrNotFound, "reject an incorrect administrator password")
 }
 
 type loginTestRepository struct {
@@ -109,7 +130,10 @@ func (r *loginTestRepository) FindTeamByName(context.Context, string) (Team, err
 func (r *loginTestRepository) FindTeamByID(context.Context, domain.ID) (Team, error) {
 	return r.team, nil
 }
-func (*loginTestRepository) UpdateAdminPassword(context.Context, domain.ID, string) error { return nil }
+func (r *loginTestRepository) UpdateAdminPassword(_ context.Context, _ domain.ID, passwordHash string) error {
+	r.team.AdminPasswordHash = passwordHash
+	return nil
+}
 func (*loginTestRepository) ListMembers(context.Context, domain.ID) ([]Member, error) {
 	return nil, nil
 }
@@ -161,6 +185,7 @@ func (m *loginTestMailer) SendEmailChangedNotification(context.Context, string, 
 }
 
 func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
+	t.Parallel()
 	repository := &loginTestRepository{
 		team:          Team{ID: "team-id", Name: "Example"},
 		member:        Member{ID: "member-id", TeamID: "team-id", Email: "alice@example.com"},
@@ -204,6 +229,7 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 }
 
 func TestFullLoginQueueDoesNotBlock(t *testing.T) {
+	t.Parallel()
 	repository := &loginTestRepository{team: Team{ID: "team-id"}, member: Member{ID: "member-id"}, lookupStarted: make(chan struct{}, 1), continueLookup: make(chan struct{})}
 	service := NewLoginService(repository, &loginTestMailer{calls: make(chan struct{}, 128)}, NewLoginRateLimiter())
 	require.NoError(t, service.enqueue(context.Background(), &loginRequest{}), "fill queue with first request")
