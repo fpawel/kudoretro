@@ -85,7 +85,7 @@ The service uses Go's `net/http`, the pure-Go `modernc.org/sqlite` driver with W
 
 See [the architecture and database plan](docs/architecture-plan.md) for package boundaries, the data model, and the anonymity rules.
 
-Planned work is tracked in [GitHub Issues](https://github.com/fpawel/kudoretro/issues).
+See the [product roadmap](docs/roadmap.md) for planned stages and follow-up work.
 
 ## Contributing
 
