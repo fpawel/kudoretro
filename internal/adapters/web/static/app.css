@@ -1453,27 +1453,33 @@ button.nav-logout-link:hover {
 }
 
 .board-theme-title-form {
+  position: relative;
   display: flex;
   min-width: 0;
-  flex: 1;
+  width: 100%;
+  flex: 1 1 auto;
   align-items: center;
   gap: 0;
   margin: 0;
 }
 
 .board-theme-title-form input {
+  width: 100%;
   min-width: 0;
+  flex: 1 1 auto;
   height: 2rem;
   margin: 0;
-  padding: 0.2rem 0.45rem;
+  padding: 0.2rem 2.5rem 0.2rem 0.45rem;
   line-height: 1.5;
 }
 
 .board-theme-title-save {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0.2rem;
   display: none;
   width: 2rem;
   height: 2rem;
-  flex: 0 0 auto;
   place-items: center;
   margin: 0;
   padding: 0.35rem;
@@ -1481,6 +1487,7 @@ button.nav-logout-link:hover {
   background: transparent;
   color: var(--pico-primary);
   box-shadow: none;
+  transform: translateY(-50%);
 }
 
 .board-theme-title[data-dirty="true"] + .board-theme-title-save {
