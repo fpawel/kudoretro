@@ -3,7 +3,7 @@ module github.com/fpawel/kudoretro
 go 1.27.0
 
 require (
-	github.com/fpawel/lifecycle v0.1.0
+	github.com/fpawel/lifecycle v0.1.1
 	github.com/google/go-cmp v0.7.0
 	github.com/pressly/goose/v3 v3.28.0
 	github.com/stretchr/testify v1.12.1
