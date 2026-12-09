@@ -1357,7 +1357,8 @@ button.nav-logout-link:hover {
 }
 
 .retro-facilitator {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   margin-left: auto;
 }
 
@@ -1367,6 +1368,18 @@ button.nav-logout-link:hover {
   gap: 0.35rem;
   color: var(--pico-muted-color);
   white-space: nowrap;
+}
+
+.retro-facilitator > span:first-child,
+.retro-facilitator > .member-avatar {
+  flex: 0 0 auto;
+}
+
+.retro-facilitator > span:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .board-heading form {
@@ -1399,7 +1412,8 @@ button.nav-logout-link:hover {
 
 .retro-phase-live {
   display: flex;
-  flex: 1 1 auto;
+  width: max-content;
+  flex: 0 0 auto;
   min-width: 0;
   align-items: center;
   justify-content: flex-start;
