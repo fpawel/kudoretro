@@ -13,6 +13,8 @@
         autocomplete="organization"
         {{if .Data.Error}}aria-invalid="true" aria-describedby="credentials-error"{{end}}
       >
+      <label for="email">Email участника с правами администратора</label>
+      <input id="email" name="email" type="email" autocomplete="username">
       <label for="password">Пароль администратора</label>
       <input
         id="password"

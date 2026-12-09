@@ -32,7 +32,7 @@ func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) error {
 }
 
 const findTeamByID = `-- name: FindTeamByID :one
-SELECT id, name, admin_password_hash, created_at FROM teams WHERE id = ?1
+SELECT id, name, admin_password_hash, auth_mode, created_at FROM teams WHERE id = ?1
 `
 
 func (q *Queries) FindTeamByID(ctx context.Context, id string) (Team, error) {
@@ -42,13 +42,14 @@ func (q *Queries) FindTeamByID(ctx context.Context, id string) (Team, error) {
 		&i.ID,
 		&i.Name,
 		&i.AdminPasswordHash,
+		&i.AuthMode,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const findTeamByName = `-- name: FindTeamByName :one
-SELECT id, name, admin_password_hash, created_at FROM teams WHERE name = ?1
+SELECT id, name, admin_password_hash, auth_mode, created_at FROM teams WHERE name = ?1
 `
 
 func (q *Queries) FindTeamByName(ctx context.Context, name string) (Team, error) {
@@ -58,6 +59,7 @@ func (q *Queries) FindTeamByName(ctx context.Context, name string) (Team, error)
 		&i.ID,
 		&i.Name,
 		&i.AdminPasswordHash,
+		&i.AuthMode,
 		&i.CreatedAt,
 	)
 	return i, err

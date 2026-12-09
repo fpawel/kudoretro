@@ -56,7 +56,7 @@ func (r retroBoardErrorRepository) GetRetroBoard(context.Context, domain.ID, dom
 func handlerWithRetroRepository(t *testing.T, h *harness, repository app.RetroRepository) http.Handler {
 	t.Helper()
 	retros := app.NewRetroService(repository, h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(time.Now))
-	handler, err := webadapter.NewHandler(h.teams, h.logins, h.profiles,
+	handler, err := webadapter.NewHandler(h.teams, h.logins, h.passwordAuth, h.profiles,
 		app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros, h.events, testCookieSecret, "http://example.test")
 	require.NoError(t, err)
 	return handler
@@ -324,7 +324,7 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	assert.NotContains(t, adminFragment.Body.String(), `title="Убрать голос"`)
 	assert.NotContains(t, adminFragment.Body.String(), "recipient-vote-total")
 	adminVote := serve(t, h.handler, http.MethodPost, votePath, url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}.Encode(), []*http.Cookie{admin})
-	assert.Equal(t, http.StatusSeeOther, adminVote.Code)
+	assert.Equal(t, http.StatusForbidden, adminVote.Code)
 	assert.NotContains(t, adminVote.Header().Get("Location"), "/retrospectives/")
 	foreignTeam, _ := createTeam(t, h.teams, "Foreign Voting Team")
 	foreignMember, err := h.teams.AddMember(context.Background(), foreignTeam.ID, "Foreign Voter", "foreign-voter@example.com")
@@ -873,7 +873,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	// Simulate a process restart: persistent quota must still reject a fourth card.
 	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(h.now))
 	h.retros = restarted
-	h.handler, err = webadapter.NewHandler(h.teams, h.logins, h.profiles, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), restarted, h.events, testCookieSecret, "http://example.test")
+	h.handler, err = webadapter.NewHandler(h.teams, h.logins, h.passwordAuth, h.profiles, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), restarted, h.events, testCookieSecret, "http://example.test")
 	if err != nil {
 		require.NoError(t, err)
 	}

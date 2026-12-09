@@ -28,6 +28,18 @@ type Card struct {
 	VoteCount sql.NullInt64
 }
 
+type CredentialCode struct {
+	ID        string
+	TeamID    string
+	MemberID  string
+	Purpose   string
+	CodeHash  string
+	NewEmail  sql.NullString
+	ExpiresAt string
+	Attempts  int64
+	CreatedAt string
+}
+
 type EmailChangeRequest struct {
 	ID        string
 	TeamID    string
@@ -109,17 +121,22 @@ type Team struct {
 	ID                string
 	Name              string
 	AdminPasswordHash string
+	AuthMode          string
 	CreatedAt         string
 }
 
 type TeamMember struct {
-	ID          string
-	TeamID      string
-	DisplayName string
-	AvatarColor sql.NullString
-	Position    int64
-	Email       sql.NullString
-	ArchivedAt  sql.NullString
+	ID               string
+	TeamID           string
+	DisplayName      string
+	AvatarColor      sql.NullString
+	Position         int64
+	Email            sql.NullString
+	ArchivedAt       sql.NullString
+	PasswordHash     sql.NullString
+	AuthVersion      int64
+	IsAdmin          int64
+	EmailConfirmedAt sql.NullString
 }
 
 type Theme struct {

@@ -22,6 +22,13 @@ type profileTestRepository struct {
 	tokens   map[string]profileTestLoginToken
 }
 
+func (r *profileTestRepository) FindTeamByID(_ context.Context, id domain.ID) (Team, error) {
+	if r.team.ID != id {
+		return Team{}, ErrNotFound
+	}
+	return r.team, nil
+}
+
 type profileTestLoginToken struct {
 	memberID domain.ID
 	expires  time.Time
@@ -33,6 +40,7 @@ type profileTestMail struct {
 	recipient string
 	link      string
 	newEmail  string
+	code      string
 }
 
 type profileTestMailer struct {
@@ -52,6 +60,10 @@ func (unavailableProfileEmailQueue) EnqueueEmailChangedNotification(context.Cont
 func (*profileTestMailer) Enabled() bool { return true }
 func (m *profileTestMailer) SendLoginLink(_ context.Context, recipient, link, _ string) error {
 	m.calls <- profileTestMail{kind: "login", recipient: recipient, link: link}
+	return nil
+}
+func (m *profileTestMailer) SendCredentialCode(_ context.Context, recipient, link, code string, purpose CredentialPurpose) error {
+	m.calls <- profileTestMail{kind: string(purpose), recipient: recipient, link: link, code: code}
 	return nil
 }
 func (m *profileTestMailer) SendEmailChangeConfirmation(_ context.Context, recipient, link string) error {

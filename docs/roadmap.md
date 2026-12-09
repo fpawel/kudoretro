@@ -8,11 +8,17 @@ SQLite remains the current database. A move to PostgreSQL is possible before the
 
 Stages 1–4: application foundation; teams, roster, and sign-in; blind collection and SSE; base UI; anonymous kudos.
 
-Participant profiles: participants can change their name and request an email change with a 24-hour confirmation link when SMTP is enabled. Administrators can edit roster names and email addresses.
+Password authentication: participants activate accounts from a one-time email code, set their own password, sign in without SMTP, and recover access through a code sent to their confirmed address. Password resets invalidate active sessions. Administrators are roster members with voting rights, can manage names and initiate owner-confirmed email transfers, and cannot issue account login links or set another member's password. Existing teams remain on their current authentication mode until migrated one at a time.
+
+Legacy participant profiles: participants can change their name and request an email change with a 24-hour confirmation link when SMTP is enabled. Administrators can edit roster names and email addresses.
 
 Stage 5, Grouping: participants can group cards by dragging cards within a column, edit group titles, and remove cards. Kudos stay outside manual grouping.
 
 Stage 5, Voting: participants get a separate vote budget for each regular column, can cast one like per card or group, and can vote for kudos recipients within the kudos column budget. The facilitator or an administrator can start and finish voting, participants can change votes until it ends, and results become visible in Discussion. Card and group results sort by vote count, then by the random order persisted once in the database.
+
+## Next: #37, bulk password-auth migration
+
+- Migrate existing working teams to password authentication after validating the one-team migration path. Until then, each legacy team keeps its existing login mode and links.
 
 ## Next: Stage 5, Kudos reactions
 

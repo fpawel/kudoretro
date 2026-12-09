@@ -104,6 +104,7 @@
         maxlength="100"
         required
         autocomplete="name"
+        {{if .Data.PasswordMode}}readonly{{end}}
         {{if .Data.NameError}}aria-invalid="true" aria-describedby="profile-name-error"{{end}}
       >
       {{if .Data.NameError}}
@@ -117,16 +118,19 @@
         value="{{if .Data.HasEmailDraft}}{{.Data.EmailDraft}}{{else}}{{.Data.Member.Email}}{{end}}"
         autocomplete="email"
         {{if not .Data.EmailEnabled}}readonly{{end}}
+        {{if .Data.PasswordMode}}readonly{{end}}
         {{if .Data.EmailError}}aria-invalid="true" aria-describedby="profile-email-error"{{end}}
       >
-      {{if .Data.EmailError}}
+      {{if .Data.PasswordMode}}
+        <small class="service-note">Имя и email меняет администратор команды</small>
+      {{else if .Data.EmailError}}
         <small id="profile-email-error" class="field-error">{{.Data.EmailError}}</small>
       {{else if .Data.EmailEnabled}}
         <small class="service-note">Новый адрес нужно будет подтвердить по ссылке из письма</small>
       {{else}}
         <small class="service-note">Email меняет администратор команды</small>
       {{end}}
-      {{if .Data.PendingEmail}}
+      {{if and .Data.PendingEmail (not .Data.PasswordMode)}}
         <div class="pending-email service-note">
           <span>Ждёт подтверждения: {{.Data.PendingEmail}}</span>
           <button
@@ -138,9 +142,7 @@
           >Отменить</button>
         </div>
       {{end}}
-      <div class="form-actions">
-        <button class="primary" type="submit">Сохранить</button>
-      </div>
+      {{if not .Data.PasswordMode}}<div class="form-actions"><button class="primary" type="submit">Сохранить</button></div>{{end}}
     </form>
   </article>
   <script src="/static/avatar-upload.js" defer></script>

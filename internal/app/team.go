@@ -28,14 +28,23 @@ const (
 	emailJobLogin               = "login"
 	emailJobChangeConfirmation  = "email-change-confirmation"
 	emailJobChangedNotification = "email-changed-notification"
+	emailJobCredentialCode      = "credential-code" // #nosec G101 -- это обозначение типа задачи почтовой очереди, не учетные данные.
 )
 
 type Team struct {
 	ID                domain.ID
 	Name              string
 	AdminPasswordHash string
+	AuthMode          AuthMode
 	CreatedAt         time.Time
 }
+
+type AuthMode string
+
+const (
+	AuthModeLegacy   AuthMode = "legacy"
+	AuthModePassword AuthMode = "password"
+)
 
 // PasswordHasher создаёт и проверяет хэши паролей.
 type PasswordHasher interface {
@@ -95,10 +104,12 @@ type Member struct {
 	Position        int
 	ArchivedAt      *time.Time
 	AvatarUpdatedAt *time.Time
+	IsAdmin         bool
+	AuthVersion     int64
 }
 
 type TeamRepository interface {
-	CreateTeam(context.Context, Team) error
+	CreateTeam(context.Context, *Team) error
 	FindTeamByName(context.Context, string) (Team, error)
 	FindTeamByID(context.Context, domain.ID) (Team, error)
 	UpdateAdminPassword(context.Context, domain.ID, string) error
@@ -138,7 +149,7 @@ func (s TeamService) CreateTeam(ctx context.Context, name string) (Team, string,
 		return Team{}, "", err
 	}
 	team := Team{ID: domain.NewID(), Name: name, AdminPasswordHash: hash, CreatedAt: time.Now().UTC()}
-	if err := s.repository.CreateTeam(ctx, team); err != nil {
+	if err := s.repository.CreateTeam(ctx, &team); err != nil {
 		return Team{}, "", fmt.Errorf("create team: %w", err)
 	}
 	return team, password, nil
@@ -148,6 +159,9 @@ func (s TeamService) ResetAdminPassword(ctx context.Context, teamName string) (s
 	team, err := s.repository.FindTeamByName(ctx, strings.TrimSpace(teamName))
 	if err != nil {
 		return "", fmt.Errorf("find team to reset administrator password: %w", err)
+	}
+	if team.AuthMode == AuthModePassword {
+		return "", ErrPasswordAuthUnavailable
 	}
 	password := randomToken()
 	hash, err := s.hasher.Hash(password)
@@ -177,6 +191,9 @@ func (s TeamService) AuthenticateAdmin(ctx context.Context, teamName, password s
 	team, err := s.repository.FindTeamByName(ctx, strings.TrimSpace(teamName))
 	if err != nil {
 		return Team{}, err
+	}
+	if team.AuthMode == AuthModePassword {
+		return Team{}, ErrNotFound
 	}
 	if !s.hasher.Verify(team.AdminPasswordHash, password) {
 		return Team{}, ErrNotFound
@@ -304,6 +321,7 @@ func (s TeamService) ValidateMemberSession(ctx context.Context, teamID, memberID
 type LoginMailer interface {
 	Enabled() bool
 	SendLoginLink(context.Context, string, string, string) error
+	SendCredentialCode(context.Context, string, string, string, CredentialPurpose) error
 	SendEmailChangeConfirmation(context.Context, string, string) error
 	SendEmailChangedNotification(context.Context, string, string) error
 }
@@ -313,6 +331,10 @@ type DisabledMailer struct{}
 func (DisabledMailer) Enabled() bool { return false }
 
 func (DisabledMailer) SendLoginLink(context.Context, string, string, string) error {
+	return errEmailDeliveryDisabled
+}
+
+func (DisabledMailer) SendCredentialCode(context.Context, string, string, string, CredentialPurpose) error {
 	return errEmailDeliveryDisabled
 }
 
@@ -344,6 +366,8 @@ type loginRequest struct {
 	baseURL  string
 	link     string
 	newEmail string
+	code     string
+	purpose  CredentialPurpose
 }
 
 func NewLoginService(repository TeamRepository, mailer LoginMailer, limiter *LoginRateLimiter) *LoginService {
@@ -406,6 +430,8 @@ func (s *LoginService) Stop(ctx context.Context) error {
 
 func (s *LoginService) EmailEnabled() bool { return s.mailer.Enabled() }
 
+func (s *LoginService) Enabled() bool { return s.EmailEnabled() }
+
 func (s *LoginService) RequestEmailLogin(ctx context.Context, teamName, email, ip, baseURL, language string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("check login request context: %w", err)
@@ -428,7 +454,18 @@ func (s *LoginService) EnqueueEmailChangedNotification(ctx context.Context, memb
 	return s.enqueueRequired(ctx, &loginRequest{kind: emailJobChangedNotification, memberID: memberID, email: oldEmail, newEmail: newEmail})
 }
 
+func (s *LoginService) EnqueueCredentialCode(ctx context.Context, memberID domain.ID, email, link, code string, purpose CredentialPurpose) error {
+	return s.enqueueRequired(ctx, &loginRequest{kind: emailJobCredentialCode, memberID: memberID, email: email, link: link, code: code, purpose: purpose})
+}
+
 func (s *LoginService) deliverEmail(ctx context.Context, request *loginRequest) {
+	if request.kind == emailJobCredentialCode {
+		if err := s.mailer.SendCredentialCode(ctx, request.email, request.link, request.code, request.purpose); err != nil {
+			reason := redactRecipient(err.Error(), request.email)
+			slog.ErrorContext(ctx, "Failed to send account credential code", "member_id", request.memberID, "reason", reason)
+		}
+		return
+	}
 	if request.kind == emailJobChangeConfirmation {
 		s.deliverEmailChangeConfirmation(ctx, request)
 		return
@@ -462,6 +499,9 @@ func (s *LoginService) deliverEmailLoginLink(ctx context.Context, request *login
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to find team for login email", "reason", err)
+		return
+	}
+	if team.AuthMode == AuthModePassword {
 		return
 	}
 	member, err := s.repository.FindActiveMemberByEmail(ctx, team.ID, request.email)
@@ -529,6 +569,13 @@ func redactRecipient(message, recipient string) string {
 }
 
 func (s *LoginService) CreateManualLoginLink(ctx context.Context, teamID, memberID domain.ID, baseURL string) (string, error) {
+	team, err := s.repository.FindTeamByID(ctx, teamID)
+	if err != nil {
+		return "", fmt.Errorf("load team before issuing login link: %w", err)
+	}
+	if team.AuthMode == AuthModePassword {
+		return "", ErrPasswordAuthUnavailable
+	}
 	member, err := s.repository.FindActiveMember(ctx, teamID, memberID)
 	if err != nil {
 		return "", err

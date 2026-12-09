@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/fpawel/kudoretro/internal/app"
+	"github.com/fpawel/kudoretro/internal/domain"
 )
 
 var (
@@ -67,15 +68,15 @@ func smtpHelloDomain(baseURL, from string) (string, error) {
 	if err != nil || parsed.Hostname() == "" {
 		return "", errSMTPBaseURLHost
 	}
-	domain := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
-	if domain == "localhost" || net.ParseIP(domain) != nil {
+	hostDomain := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	if hostDomain == "localhost" || net.ParseIP(hostDomain) != nil {
 		at := strings.LastIndex(from, "@")
 		if at < 1 || at == len(from)-1 {
 			return "", errSMTPFromDomainLocal
 		}
-		domain = strings.TrimSuffix(strings.ToLower(from[at+1:]), ".")
+		hostDomain = strings.TrimSuffix(strings.ToLower(from[at+1:]), ".")
 	}
-	return domain, nil
+	return hostDomain, nil
 }
 
 func isLocalSMTPHost(host string) bool {
@@ -91,6 +92,31 @@ func (s *Sender) SendLoginLink(ctx context.Context, recipient, link, language st
 		return err
 	}
 	return s.sendMessage(ctx, recipient, message)
+}
+
+func (s *Sender) SendCredentialCode(ctx context.Context, recipient, link, code string, purpose app.CredentialPurpose) error {
+	title := "Активируйте аккаунт KudoRetro"
+	intro := "Введите код, чтобы активировать аккаунт и задать пароль."
+	switch purpose {
+	case app.CredentialActivation:
+	case app.CredentialRecovery:
+		title = "Восстановление пароля KudoRetro"
+		intro = "Введите код, чтобы задать новый пароль."
+	case app.CredentialTransfer:
+		title = "Подтверждение нового email KudoRetro"
+		intro = "Введите код, чтобы подтвердить новый адрес."
+	}
+	body := intro + " Код действует 30 минут:\n\n" + code + "\n\n" + link + "\n\nЕсли вы не запрашивали это действие, проигнорируйте письмо."
+	htmlBody := `<p>` + html.EscapeString(intro) + `</p><p><strong>` + html.EscapeString(code) + `</strong></p><p><a href="` + html.EscapeString(link) + `">Продолжить</a></p><p>Если вы не запрашивали это действие, проигнорируйте письмо.</p>`
+	message, err := emailMessage(s.from, recipient, title, body, htmlBody)
+	if err != nil {
+		return err
+	}
+	return s.sendMessage(ctx, recipient, message)
+}
+
+func (s *Sender) EnqueueCredentialCode(ctx context.Context, _ domain.ID, recipient, link, code string, purpose app.CredentialPurpose) error {
+	return s.SendCredentialCode(ctx, recipient, link, code, purpose)
 }
 
 func (s *Sender) SendEmailChangeConfirmation(ctx context.Context, recipient, link string) error {

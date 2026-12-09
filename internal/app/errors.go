@@ -32,6 +32,11 @@ var (
 	ErrAvatarUnreadable           = errors.New("avatar image is unreadable")
 	ErrAvatarTooLarge             = errors.New("avatar image resolution is too large")
 	ErrAvatarCropInvalid          = errors.New("avatar crop is invalid")
+	ErrInvalidCredentials         = errors.New("invalid credentials")
+	ErrCredentialCodeInvalid      = errors.New("credential code is invalid or expired")
+	ErrCredentialCodeExhausted    = errors.New("credential code attempts exhausted")
+	ErrPasswordAuthUnavailable    = errors.New("password authentication is unavailable")
+	ErrPasswordRequired           = errors.New("password is required")
 
 	errInvalidTeamName            = errors.New("team name must contain between 1 and 100 characters")
 	errEmailDeliveryDisabled      = errors.New("email delivery is disabled")

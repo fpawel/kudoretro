@@ -14,8 +14,9 @@ const consumeLoginToken = `-- name: ConsumeLoginToken :execrows
 UPDATE login_tokens SET used_at = ?1
 WHERE token_hash = ?2 AND used_at IS NULL AND expires_at > ?3
   AND EXISTS (
-    SELECT 1 FROM team_members WHERE team_members.id = login_tokens.member_id
+    SELECT 1 FROM team_members JOIN teams ON teams.id = team_members.team_id WHERE team_members.id = login_tokens.member_id
       AND team_members.archived_at IS NULL AND team_members.email IS NOT NULL
+      AND teams.auth_mode = 'legacy'
   )
 `
 
