@@ -1,0 +1,39 @@
+{{define "owned-entry-edit-actions"}}
+<div class="owned-entry-edit-actions">
+  <button
+    class="owned-icon-button"
+    type="submit"
+    aria-label="Сохранить"
+    title="Сохранить"
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="m5 12.5 4.5 4.5L19 7"
+        fill="none"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2.5"
+      />
+    </svg>
+  </button>
+  <a
+    class="owned-icon-button"
+    role="button"
+    href="{{.}}"
+    aria-label="Отмена"
+    title="Отмена"
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="m6 6 12 12M18 6 6 18"
+        fill="none"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2.5"
+      />
+    </svg>
+  </a>
+</div>
+{{end}}

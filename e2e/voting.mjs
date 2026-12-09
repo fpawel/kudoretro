@@ -63,6 +63,57 @@ const assertEntryBoundary = async (locator, parentSelector) => {
   assert.notEqual(styles.background, styles.parentBackground, "entry surface should differ from its panel");
 };
 
+const assertKudosMessageStyle = async (locator) => {
+  const styles = await locator.evaluate(element => {
+    const marker = element.querySelector(".kudos-message-marker");
+    const text = element.querySelector(":scope > span");
+    const recipient = element.closest(".kudos-recipient");
+    const rgb = value => {
+      const channels = value.match(/[\d.]+/g).slice(0, 3).map(Number);
+      return value.startsWith("color(srgb ") ? channels : channels.map(channel => channel / 255);
+    };
+    const luminance = color => {
+      const channels = rgb(color).map(channel => {
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    };
+    const markerStyle = getComputedStyle(marker);
+    const messageStyle = getComputedStyle(element);
+    const recipientStyle = getComputedStyle(recipient);
+    const colorProbe = document.createElement("span");
+    colorProbe.style.color = "var(--phase-collect-color)";
+    document.body.append(colorProbe);
+    const expectedColor = getComputedStyle(colorProbe).color;
+    colorProbe.remove();
+    const messageBox = text.getBoundingClientRect();
+    const markerBox = marker.getBoundingClientRect();
+    return {
+      markerColor: markerStyle.stroke,
+      expectedColor,
+      markerFill: markerStyle.fill,
+      background: messageStyle.backgroundColor,
+      contrast: (() => {
+        const foreground = luminance(markerStyle.stroke);
+        const background = luminance(messageStyle.backgroundColor);
+        return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+      })(),
+      messageBorder: messageStyle.borderInlineStartWidth,
+      recipientBorder: recipientStyle.borderInlineStartWidth,
+      gridColumns: messageStyle.gridTemplateColumns,
+      textLeft: messageBox.left,
+      markerLeft: markerBox.left,
+    };
+  });
+  assert.equal(styles.markerColor, styles.expectedColor, "kudos message star should use the current phase blue");
+  assert.equal(styles.markerFill, "none", "kudos message star should remain outlined");
+  assert.ok(styles.contrast >= 4.5, `kudos message star should contrast with its card (${styles.contrast.toFixed(2)}:1, ${styles.markerColor} on ${styles.background})`);
+  assert.equal(styles.messageBorder, "0px", "individual kudos messages should not have a colored stripe");
+  assert.equal(styles.recipientBorder, "3px", "recipient card should retain its purple accent stripe");
+  assert.notEqual(styles.gridColumns, "none", "message marker and text should align in grid columns");
+  assert.ok(styles.textLeft > styles.markerLeft, "message text should start after its star marker");
+};
+
 const login = async loginURL => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
@@ -231,6 +282,8 @@ const screenshotScenario = async memberLoginURL => {
   await expect(recipientZero).toBeVisible();
   await expect(recipientPositive).toBeVisible();
   const recipientCard = kudosPanel.locator(".kudos-recipient").first();
+  const kudosMessage = recipientCard.locator(".kudos-messages li").first();
+  await expect(kudosMessage.locator(".kudos-message-marker[aria-hidden=\"true\"]")).toBeVisible();
   await firstRegularTab.click();
   await mkdir(artifacts, { recursive: true });
   for (const theme of ["light", "dark"]) {
@@ -250,6 +303,9 @@ const screenshotScenario = async memberLoginURL => {
     await assertEntryBoundary(group, "body");
     await assertEntryBoundary(groupedCard, ".board-theme");
     await assertEntryBoundary(recipientCard, "body");
+    await page.locator("#tab-kudos").click();
+    await assertKudosMessageStyle(kudosMessage);
+    await firstRegularTab.click();
     await visiblePanel.screenshot({ path: path.join(artifacts, `voting-${theme}.png`) });
   }
 };

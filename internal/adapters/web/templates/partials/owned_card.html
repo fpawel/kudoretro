@@ -11,25 +11,20 @@
     >
       <input type="hidden" name="csrf" value="{{$data.CSRF}}">
       <label class="visually-hidden" for="edit-card-{{$card.ID}}">Текст карточки</label>
-      <textarea
-        id="edit-card-{{$card.ID}}"
-        name="body"
-        aria-label="Текст карточки"
-        aria-invalid="{{if $draft.Error}}true{{else}}false{{end}}"
-        required
-        maxlength="2000"
-      >{{if $draft.Present}}{{$draft.Body}}{{else}}{{$card.Body}}{{end}}</textarea>
+      <div class="owned-edit-field-row">
+        <textarea
+          id="edit-card-{{$card.ID}}"
+          name="body"
+          aria-label="Текст карточки"
+          aria-invalid="{{if $draft.Error}}true{{else}}false{{end}}"
+          required
+          maxlength="2000"
+        >{{if $draft.Present}}{{$draft.Body}}{{else}}{{$card.Body}}{{end}}</textarea>
+        {{template "owned-entry-edit-actions" (printf "/retrospectives/%s#tab-%s" $data.Board.Retro.ID $card.ColumnID)}}
+      </div>
       {{if $draft.Error}}
         <small class="owned-entry-error" role="alert">{{$draft.Error}}</small>
       {{end}}
-      <div class="compact-actions">
-        <button class="secondary outline" type="submit">Сохранить</button>
-        <a
-          class="secondary outline"
-          role="button"
-          href="/retrospectives/{{$data.Board.Retro.ID}}#tab-{{$card.ColumnID}}"
-        >Отмена</a>
-      </div>
     </form>
   {{else}}
     <div class="owned-item-row">
