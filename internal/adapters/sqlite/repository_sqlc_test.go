@@ -19,6 +19,7 @@ import (
 )
 
 func TestRepositoriesKeepDomainSQLInQueriesFiles(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir(".")
 	require.NoError(t, err, "read sqlite package")
 	fileSet := token.NewFileSet()
@@ -52,7 +53,59 @@ func TestRepositoriesKeepDomainSQLInQueriesFiles(t *testing.T) {
 	assert.Empty(t, violations, "database calls with raw SQL must stay in sqlite.go, backup.go, or sqlcgen")
 }
 
+func TestSQLCGeneratedCodeDoesNotUseAnyTypes(t *testing.T) {
+	t.Parallel()
+	fileSet := token.NewFileSet()
+	var violations []string
+	err := filepath.WalkDir("sqlcgen", func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		file, err := parser.ParseFile(fileSet, path, nil, parser.AllErrors)
+		if err != nil {
+			return fmt.Errorf("parse generated sqlc file %q: %w", path, err)
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			checkFields := func(fields *ast.FieldList, kind string) {
+				if fields == nil {
+					return
+				}
+				for _, field := range fields.List {
+					if isAnyType(field.Type) {
+						violations = append(violations, fmt.Sprintf("%s: %s has any type", fileSet.Position(field.Pos()), kind))
+					}
+				}
+			}
+			switch typed := node.(type) {
+			case *ast.StructType:
+				checkFields(typed.Fields, "struct field")
+			case *ast.FuncType:
+				checkFields(typed.Params, "function parameter")
+			}
+			return true
+		})
+		return nil
+	})
+	require.NoError(t, err, "walk generated sqlc code")
+	assert.Empty(t, violations, "generated sqlc code must use concrete types")
+}
+
+func isAnyType(expression ast.Expr) bool {
+	switch typed := expression.(type) {
+	case *ast.Ident:
+		return typed.Name == "any"
+	case *ast.InterfaceType:
+		return len(typed.Methods.List) == 0
+	default:
+		return false
+	}
+}
+
 func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
+	t.Parallel()
 	setupCtx := context.Background()
 	db, err := Open(setupCtx, filepath.Join(t.TempDir(), "transactions.db"))
 	require.NoError(t, err, "open sqlite database")
@@ -169,6 +222,7 @@ func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
 }
 
 func TestIncrementQuotaRejectsTheFirstEntryBeyondTheLimit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "quota-boundary.db"))
 	require.NoError(t, err, "open quota test database")
