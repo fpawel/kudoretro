@@ -482,6 +482,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	assert.Contains(t, board.Body.String(), `class="board-card board-card--draggable board-card--grouped"`, "grouped cards should remain draggable as complete cards")
 	assert.Contains(t, board.Body.String(), `aria-label="Сохранить название"`, "group title should have an accessible compact save action")
 	assert.Contains(t, board.Body.String(), `data-saved-title=""`, "untitled groups should retain the saved value for dirty-state handling")
+	assert.Contains(t, board.Body.String(), `autocomplete="off"`, "group title should disable browser autocomplete")
 	assert.Contains(t, board.Body.String(), `aria-label="Убрать из группы"`, "grouped cards should have an accessible remove action")
 	assert.Contains(t, board.Body.String(), "First grouped card", "group should show its first card")
 	assert.Contains(t, board.Body.String(), "Second grouped card", "group should show its second card")
