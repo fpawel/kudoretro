@@ -58,14 +58,6 @@ type VotingStatus struct {
 	IsDone         bool
 }
 
-type VotingRepository interface {
-	StartVoting(context.Context, domain.ID, domain.ID, int) error
-	ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error
-	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
-	FinishVoting(context.Context, domain.ID, domain.ID) error
-	VotingStatus(context.Context, domain.ID, domain.ID, domain.ID, string, bool) (VotingStatus, error)
-}
-
 type RetroRepository interface {
 	CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error
 	ListRetrospectives(context.Context, domain.ID) ([]domain.Retrospective, error)
@@ -87,6 +79,11 @@ type RetroRepository interface {
 	GroupEntries(context.Context, domain.ID, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error
 	RemoveCardFromGroup(context.Context, domain.ID, domain.ID, domain.ID, domain.ID) error
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
+	StartVoting(context.Context, domain.ID, domain.ID, int) error
+	ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error
+	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
+	FinishVoting(context.Context, domain.ID, domain.ID) error
+	VotingStatus(context.Context, domain.ID, domain.ID, domain.ID, string, bool) (VotingStatus, error)
 }
 
 type BoardEventPublisher interface {
@@ -370,11 +367,7 @@ func (s RetroService) StartVoting(ctx context.Context, teamID, retroID domain.ID
 	if budget < 1 || budget > 10 {
 		return ErrInvalidVoteBudget
 	}
-	repository, ok := s.repository.(VotingRepository)
-	if !ok {
-		return ErrNotFound
-	}
-	if err := repository.StartVoting(ctx, teamID, retroID, budget); err != nil {
+	if err := s.repository.StartVoting(ctx, teamID, retroID, budget); err != nil {
 		return err
 	}
 	s.publish(ctx, retroID)
@@ -385,11 +378,7 @@ func (s RetroService) Vote(ctx context.Context, teamID, retroID, memberID domain
 	if (entry.Kind != VoteCard && entry.Kind != VoteTheme) || entry.ID == "" {
 		return ErrInvalidVote
 	}
-	repository, ok := s.repository.(VotingRepository)
-	if !ok {
-		return ErrNotFound
-	}
-	if err := repository.ChangeVote(ctx, teamID, retroID, memberID, s.voteKey(retroID, memberID), entry, add); err != nil {
+	if err := s.repository.ChangeVote(ctx, teamID, retroID, memberID, s.voteKey(retroID, memberID), entry, add); err != nil {
 		return err
 	}
 	s.publish(ctx, retroID)
@@ -397,11 +386,7 @@ func (s RetroService) Vote(ctx context.Context, teamID, retroID, memberID domain
 }
 
 func (s RetroService) SetVotingDone(ctx context.Context, teamID, retroID, memberID domain.ID, done bool) error {
-	repository, ok := s.repository.(VotingRepository)
-	if !ok {
-		return ErrNotFound
-	}
-	if err := repository.SetVotingDone(ctx, teamID, retroID, memberID, done); err != nil {
+	if err := s.repository.SetVotingDone(ctx, teamID, retroID, memberID, done); err != nil {
 		return err
 	}
 	s.publish(ctx, retroID)
@@ -409,11 +394,7 @@ func (s RetroService) SetVotingDone(ctx context.Context, teamID, retroID, member
 }
 
 func (s RetroService) FinishVoting(ctx context.Context, teamID, retroID domain.ID) error {
-	repository, ok := s.repository.(VotingRepository)
-	if !ok {
-		return ErrNotFound
-	}
-	if err := repository.FinishVoting(ctx, teamID, retroID); err != nil {
+	if err := s.repository.FinishVoting(ctx, teamID, retroID); err != nil {
 		return err
 	}
 	s.publish(ctx, retroID)
@@ -421,15 +402,11 @@ func (s RetroService) FinishVoting(ctx context.Context, teamID, retroID domain.I
 }
 
 func (s RetroService) VotingStatus(ctx context.Context, teamID, retroID, memberID domain.ID, isParticipant, includeNames bool) (VotingStatus, error) {
-	repository, ok := s.repository.(VotingRepository)
-	if !ok {
-		return VotingStatus{}, ErrNotFound
-	}
 	key := ""
 	if isParticipant {
 		key = s.voteKey(retroID, memberID)
 	}
-	return repository.VotingStatus(ctx, teamID, retroID, memberID, key, includeNames)
+	return s.repository.VotingStatus(ctx, teamID, retroID, memberID, key, includeNames)
 }
 
 func validGroupingEntry(entry GroupingEntry) bool {

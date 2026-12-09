@@ -920,21 +920,33 @@ func changeVoteCount(ctx context.Context, q *sqlcgen.Queries, retroID domain.ID,
 			if !add {
 				return app.ErrNotFound
 			}
-			return q.InsertCardVote(ctx, sqlcgen.InsertCardVoteParams(params))
+			if operationErr := q.InsertCardVote(ctx, sqlcgen.InsertCardVoteParams(params)); operationErr != nil {
+				return fmt.Errorf("insert card vote: %w", operationErr)
+			}
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("load card vote: %w", err)
 		}
 		if add {
-			_, err = q.IncrementCardVote(ctx, sqlcgen.IncrementCardVoteParams(params))
-			return err
+			rows, operationErr := q.IncrementCardVote(ctx, sqlcgen.IncrementCardVoteParams(params))
+			if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
+				return fmt.Errorf("increment card vote: %w", operationErr)
+			}
+			return nil
 		}
 		if count == 1 {
-			_, err = q.DeleteCardVote(ctx, sqlcgen.DeleteCardVoteParams(params))
-			return err
+			rows, operationErr := q.DeleteCardVote(ctx, sqlcgen.DeleteCardVoteParams(params))
+			if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
+				return fmt.Errorf("delete card vote: %w", operationErr)
+			}
+			return nil
 		}
-		_, err = q.DecrementCardVote(ctx, sqlcgen.DecrementCardVoteParams(params))
-		return err
+		rows, operationErr := q.DecrementCardVote(ctx, sqlcgen.DecrementCardVoteParams(params))
+		if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
+			return fmt.Errorf("decrement card vote: %w", operationErr)
+		}
+		return nil
 	}
 	params := sqlcgen.GetThemeVoteParams{RetroID: string(retroID), VoterKey: voterKey, ThemeID: sql.NullString{String: string(entry.ID), Valid: true}}
 	count, err := q.GetThemeVote(ctx, params)
@@ -942,50 +954,58 @@ func changeVoteCount(ctx context.Context, q *sqlcgen.Queries, retroID domain.ID,
 		if !add {
 			return app.ErrNotFound
 		}
-		return q.InsertThemeVote(ctx, sqlcgen.InsertThemeVoteParams(params))
+		if operationErr := q.InsertThemeVote(ctx, sqlcgen.InsertThemeVoteParams(params)); operationErr != nil {
+			return fmt.Errorf("insert group vote: %w", operationErr)
+		}
+		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("load theme vote: %w", err)
 	}
 	if add {
-		_, err = q.IncrementThemeVote(ctx, sqlcgen.IncrementThemeVoteParams(params))
-		return err
+		rows, operationErr := q.IncrementThemeVote(ctx, sqlcgen.IncrementThemeVoteParams(params))
+		if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
+			return fmt.Errorf("increment group vote: %w", operationErr)
+		}
+		return nil
 	}
 	if count == 1 {
-		_, err = q.DeleteThemeVote(ctx, sqlcgen.DeleteThemeVoteParams(params))
-		return err
+		rows, operationErr := q.DeleteThemeVote(ctx, sqlcgen.DeleteThemeVoteParams(params))
+		if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
+			return fmt.Errorf("delete group vote: %w", operationErr)
+		}
+		return nil
 	}
-	_, err = q.DecrementThemeVote(ctx, sqlcgen.DecrementThemeVoteParams(params))
-	return err
+	rows, operationErr := q.DecrementThemeVote(ctx, sqlcgen.DecrementThemeVoteParams(params))
+	if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
+		return fmt.Errorf("decrement group vote: %w", operationErr)
+	}
+	return nil
 }
 
 func (r RetroRepository) SetVotingDone(ctx context.Context, teamID, retroID, memberID domain.ID, done bool) error {
-	q := sqlcgen.New(r.db)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin voting completion update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	valid, err := q.ValidateVotingMember(ctx, sqlcgen.ValidateVotingMemberParams{TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID)})
+	if err != nil {
+		return fmt.Errorf("validate voting completion: %w", err)
+	}
+	if !valid {
+		return app.ErrNotFound
+	}
 	if done {
 		if err := q.MarkVotingDone(ctx, sqlcgen.MarkVotingDoneParams{RetroID: string(retroID), MemberID: string(memberID), TeamID: string(teamID)}); err != nil {
 			return fmt.Errorf("mark voting done: %w", err)
 		}
-		valid, err := q.ValidateVotingMember(ctx, sqlcgen.ValidateVotingMemberParams{TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID)})
-		if err != nil {
-			return fmt.Errorf("validate voting completion: %w", err)
-		}
-		if !valid {
-			return app.ErrNotFound
-		}
-		return nil
-	}
-	rows, err := q.UnmarkVotingDone(ctx, sqlcgen.UnmarkVotingDoneParams{RetroID: string(retroID), MemberID: string(memberID), TeamID: string(teamID)})
-	if err != nil {
+	} else if _, err := q.UnmarkVotingDone(ctx, sqlcgen.UnmarkVotingDoneParams{RetroID: string(retroID), MemberID: string(memberID), TeamID: string(teamID)}); err != nil {
 		return fmt.Errorf("unmark voting done: %w", err)
 	}
-	if rows == 0 {
-		valid, checkErr := q.ValidateVotingMember(ctx, sqlcgen.ValidateVotingMemberParams{TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID)})
-		if checkErr != nil {
-			return fmt.Errorf("validate voting completion: %w", checkErr)
-		}
-		if !valid {
-			return app.ErrNotFound
-		}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit voting completion update: %w", err)
 	}
 	return nil
 }

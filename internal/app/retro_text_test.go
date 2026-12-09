@@ -81,6 +81,17 @@ func (*textTestRepository) RemoveCardFromGroup(context.Context, domain.ID, domai
 func (*textTestRepository) UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error {
 	return nil
 }
+func (*textTestRepository) StartVoting(context.Context, domain.ID, domain.ID, int) error { return nil }
+func (*textTestRepository) ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error {
+	return nil
+}
+func (*textTestRepository) SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error {
+	return nil
+}
+func (*textTestRepository) FinishVoting(context.Context, domain.ID, domain.ID) error { return nil }
+func (*textTestRepository) VotingStatus(context.Context, domain.ID, domain.ID, domain.ID, string, bool) (VotingStatus, error) {
+	return VotingStatus{}, nil
+}
 
 type textTestEvents struct{}
 
