@@ -14,10 +14,14 @@ Stage 5, Grouping: participants can group cards by dragging cards within a colum
 
 Stage 5, Voting: participants get a separate vote budget for each regular column, can cast one like per card or group, and can vote for kudos recipients within the kudos column budget. The facilitator or an administrator can start and finish voting, participants can change votes until it ends, and results become visible in Discussion. Card and group results sort by vote count, then by the random order persisted once in the database.
 
-## Next: Stage 5, Kudos reactions
+## Next: Corporate identity and private participation
+
+Review [ADR 001](decisions/001-identity-and-private-participation.md) before extending participant tracking. Deliver corporate sign-in, directory offboarding and member-based administrator permissions first. Operator-resistant voting and kudos require a separately reviewed collection architecture. The ADR defines the rollout, trust assumptions and acceptance checks.
+
+## Stage 5, Kudos reactions
 
 - Add a fixed set of positive reactions to individual kudos messages only: 👏, ❤️, 🔥, and 😂. Reactions are available from Voting through Results; each participant can have one reaction of each type per message, and clicking it again removes it. Participants cannot react to kudos addressed to themselves. There are no negative reactions or other reaction types.
-- Store reactions in `kudos_reactions` using an HMAC key derived from the retro, participant, kudos message, and reaction type, without storing a participant ID. During Voting, show each participant only their own reactions and hide all counts. Reveal nonzero counts to everyone from Discussion onward. Reactions do not affect votes or kudos ordering, and their counts remain available in Results and future exports.
+- Choose reaction storage under ADR 001 before implementation. During Voting show only personal reactions. Publish nonzero totals from Discussion onward and keep reactions separate from votes and kudos ordering.
 - Refresh reactions through the existing single `/fragment` request with `hx-swap-oob`, preserving input drafts, and extend `team seed-demo` with partial reactions.
 
 ## Stage 6: Discussion and results
@@ -39,13 +43,6 @@ Stage 5, Voting: participants get a separate vote budget for each regular column
 - Prepare the README for a portfolio audience.
 - Add a `make screenshots` script using chromedp and test data; update `docs/screenshots` once before release.
 - Consolidate migrations and optionally check the schema checksum before `v0.1.0`.
-
-## Email
-
-In a nearby PR:
-
-- Show the sign-in link as visible text below the button in the HTML email.
-- Log successful delivery without the recipient email address.
 
 ## Deployment
 
