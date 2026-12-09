@@ -1,0 +1,309 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { spawn } from "node:child_process";
+import { performance } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
+import { chromium, expect } from "@playwright/test";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const artifacts = path.join(root, "e2e", "artifacts");
+const startedAt = performance.now();
+const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "kudoretro-voting-e2e-"));
+let application;
+let browser;
+let applicationOutput = "";
+let baseURL;
+const sessions = [];
+
+const availablePort = () => new Promise((resolve, reject) => {
+  const server = net.createServer();
+  server.once("error", reject);
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    server.close(error => error ? reject(error) : resolve(address.port));
+  });
+});
+
+const assertVoteColor = async (locator, cssVariable) => {
+  const colors = await locator.evaluate((element, cssVariable) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${cssVariable})`;
+    document.body.append(probe);
+    const expected = getComputedStyle(probe).color;
+    const actual = getComputedStyle(element).color;
+    const icon = element.querySelector("svg");
+    const iconStyle = getComputedStyle(icon);
+    probe.remove();
+    return { actual, expected, iconColor: iconStyle.color, iconFill: iconStyle.fill };
+  }, cssVariable);
+  assert.equal(colors.actual, colors.expected, `vote total should use ${cssVariable}`);
+  assert.equal(colors.iconColor, colors.actual, "vote heart should match the number color");
+  assert.equal(colors.iconFill, colors.actual, "vote heart fill should match the number color");
+};
+
+const assertEntryBoundary = async (locator, parentSelector) => {
+  const styles = await locator.evaluate((element, parentSelector) => {
+    const entryStyle = getComputedStyle(element);
+    const parentStyle = getComputedStyle(document.querySelector(parentSelector));
+    return {
+      background: entryStyle.backgroundColor,
+      borderColor: entryStyle.borderTopColor,
+      borderStyle: entryStyle.borderTopStyle,
+      borderWidth: entryStyle.borderTopWidth,
+      parentBackground: parentStyle.backgroundColor,
+    };
+  }, parentSelector);
+  assert.equal(styles.borderWidth, "1px", "entry should have a thin perimeter border");
+  assert.equal(styles.borderStyle, "solid", "entry perimeter should be visible without hover");
+  assert.notEqual(styles.borderColor, styles.background, "entry border should differ from its surface");
+  assert.notEqual(styles.background, styles.parentBackground, "entry surface should differ from its panel");
+};
+
+const login = async loginURL => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+  await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+  const page = await context.newPage();
+  sessions.push({ context, page });
+  await page.goto(loginURL);
+  await page.getByRole("button", { name: "Войти" }).click();
+  await page.waitForURL(/\/team(?:\?|$)/);
+  await page.goto(`${baseURL}/retrospectives`);
+  const retroLink = page.getByRole("link", { name: "Спринт 1", exact: true });
+  await expect(retroLink).toBeVisible();
+  await retroLink.click();
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  return page;
+};
+
+const groupingScenario = async (memberLogins, facilitatorName) => {
+  const facilitatorURL = memberLogins.get(facilitatorName);
+  assert.ok(facilitatorURL, `missing facilitator login for ${facilitatorName}`);
+  const leader = await login(facilitatorURL);
+
+  const kudosNames = await leader.locator(".kudos-recipient h3").allTextContents();
+  const firstName = kudosNames.map(name => name.trim()).find(name => name !== facilitatorName);
+  assert.ok(firstName, "the fixture needs a kudos recipient other than the facilitator");
+  const secondName = [...memberLogins.keys()].find(name => name !== facilitatorName && name !== firstName);
+  assert.ok(secondName, "the fixture needs a second participant");
+  const first = await login(memberLogins.get(firstName));
+  const second = await login(memberLogins.get(secondName));
+  const usedNames = [facilitatorName, firstName, secondName];
+
+  const tabCount = await leader.locator('#board-tab-list [role="tab"][data-column-id]').count();
+  assert.ok(tabCount >= 3, "the fixture needs two regular columns and kudos");
+  const secondColumnTab = leader.locator('#board-tab-list [role="tab"][data-column-id]').nth(1);
+  const columnID = await secondColumnTab.getAttribute("data-column-id");
+  const panelID = await secondColumnTab.getAttribute("aria-controls");
+  assert.ok(columnID && panelID, "second regular column should have a tab and panel");
+
+  const budget = leader.locator("#voting-budget");
+  const leaderGroupCount = await leader.locator(`#board-column-live-${columnID} .board-theme`).count();
+  await budget.selectOption("1");
+  await second.locator(`#tab-${columnID}`).click();
+  const secondPanel = second.locator(`#${panelID}`);
+  const freeCards = secondPanel.locator('.board-card[data-group-drop="card"]:not(.board-card--grouped)');
+  await expect(freeCards).toHaveCount(10);
+  const sourceCard = freeCards.nth(0);
+  const targetCard = freeCards.nth(1);
+  const targetCardID = await targetCard.getAttribute("data-group-id");
+  const groupedCardText = (await targetCard.locator("p").textContent())?.trim();
+  const sourceCardText = (await sourceCard.locator("p").textContent())?.trim();
+  const separateCardText = (await freeCards.nth(2).locator("p").textContent())?.trim();
+  assert.ok(targetCardID, "target card should have a grouping ID");
+  assert.ok(groupedCardText && sourceCardText && separateCardText, "fixture cards should have text");
+  await sourceCard.dragTo(targetCard);
+
+  const newTheme = secondPanel.locator(`.board-theme:has(.board-card[data-theme-id][data-group-id="${targetCardID}"])`);
+  await expect(newTheme).toBeVisible({ timeout: 20000 });
+  await expect(leader.locator(`#board-column-live-${columnID} .board-theme`)).toHaveCount(leaderGroupCount + 1, { timeout: 20000 });
+  await expect(leader.locator("#voting-budget")).toHaveValue("1", { timeout: 20000 });
+  const groupID = await newTheme.getAttribute("data-group-id");
+  assert.ok(groupID, "new group should have an ID");
+
+  leader.once("dialog", dialog => dialog.accept());
+  await leader.getByRole("button", { name: "Начать голосование" }).click();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+
+  await first.locator(`#tab-${columnID}`).click();
+  const firstPanel = first.locator(`#${panelID}`);
+  const groupLike = firstPanel.locator(`.board-theme form[action*="/votes/theme/${groupID}/"] button`);
+  await groupLike.click();
+  await expect(groupLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
+  await expect(first.locator(`#tab-${columnID} .board-tab-vote-remaining`)).toHaveText("осталось 0");
+  const neighborColumnID = await leader.locator('#board-tab-list [role="tab"][data-column-id]').nth(0).getAttribute("data-column-id");
+  await expect(first.locator(`#tab-${neighborColumnID} .board-tab-vote-remaining`)).toHaveText("осталось 1");
+  await expect(second.locator(`#${panelID} .board-theme form[action*="/votes/theme/${groupID}/"] button`)).toHaveAttribute("aria-label", "Нравится");
+
+  await groupLike.click();
+  const cardText = separateCardText;
+  const card = firstPanel.locator(".board-column-live > .board-card").filter({ hasText: cardText }).first();
+  await expect(card).toBeVisible();
+  const cardLike = card.locator(".board-vote-controls button");
+  await cardLike.click();
+  await expect(cardLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
+  const otherCard = second.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).first();
+  const otherCardLike = otherCard.locator(".board-vote-controls button");
+  await otherCardLike.click();
+  await expect(otherCardLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
+
+  await first.locator('#tab-kudos').click();
+  const ownKudos = first.locator(".kudos-recipient").filter({ has: first.locator("h3").getByText(firstName, { exact: true }) });
+  await expect(ownKudos).toHaveCount(1);
+  await expect(ownKudos.locator(".kudos-vote-control")).toHaveCount(0);
+  const kudosTarget = first.locator(".kudos-recipient").filter({ hasNot: first.locator("h3").getByText(firstName, { exact: true }) }).filter({ has: first.locator('.kudos-vote-control button[aria-label="Нравится"]') }).first();
+  await expect(kudosTarget).toBeVisible();
+  const kudosTargetName = (await kudosTarget.locator("h3").textContent())?.trim();
+  assert.ok(kudosTargetName, "target kudos recipient should be named");
+  const kudosTargetCard = first.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).first();
+  const kudosLike = kudosTargetCard.locator(".kudos-vote-control button");
+  await kudosLike.click();
+  await expect(kudosLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
+
+  await first.getByRole("button", { name: "Я закончил" }).click();
+  await expect(leader.locator("#voting-progress")).toContainText("Закончили: 1 из 10", { timeout: 20000 });
+  await first.getByRole("button", { name: "Продолжить голосование" }).click();
+  await expect(leader.locator("#voting-progress")).toContainText("Закончили: 0 из 10", { timeout: 20000 });
+
+  leader.once("dialog", dialog => dialog.accept());
+  await leader.getByRole("button", { name: "Завершить голосование" }).click();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+
+  const resultPanel = leader.locator(`#${panelID}`);
+  const resultCard = resultPanel.locator(".board-column-live > .board-card").filter({ hasText: cardText }).locator(".board-vote-total");
+  const resultGroup = resultPanel.locator(".board-theme").filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total");
+  await expect(resultCard).toHaveText("2");
+  await expect(resultGroup).toHaveText("0");
+  const resultRecipient = leader.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total");
+  await expect(resultRecipient).toHaveText("1");
+  const resultOrder = await resultPanel.locator(".board-column-live > :is(.board-card, .board-theme)").evaluateAll((items, texts) => items.findIndex(item => item.classList.contains("board-card") && item.textContent.includes(texts.cardText)) < items.findIndex(item => item.classList.contains("board-theme") && item.textContent.includes(texts.groupedCardText)), { cardText, groupedCardText });
+  assert.equal(resultOrder, true, "card with two likes should appear before the group with zero");
+  await expect(resultPanel.locator(".board-vote-controls")).toHaveCount(0);
+  await leader.reload();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
+  return usedNames;
+};
+
+const screenshotScenario = async memberLoginURL => {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+  await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+  const page = await context.newPage();
+  sessions.push({ context, page });
+  await page.goto(memberLoginURL);
+  await page.getByRole("button", { name: "Войти" }).click();
+  await page.waitForURL(/\/team(?:\?|$)/);
+  await page.goto(`${baseURL}/retrospectives`);
+  const retroLink = page.getByRole("link", { name: "Спринт 5", exact: true });
+  await expect(retroLink).toBeVisible();
+  await retroLink.click();
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  const firstRegularTab = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
+  await firstRegularTab.click();
+  const visiblePanel = page.locator('.board-tab-panel:not([hidden])');
+  const liveColumnID = await visiblePanel.locator(".board-column-live").getAttribute("id");
+  assert.ok(liveColumnID, "selected column should have a live content container");
+  await expect(visiblePanel.locator(".board-theme").first()).toBeVisible();
+  const cardZero = visiblePanel.locator(".board-card .board-vote-total--empty").first();
+  const cardPositive = visiblePanel.locator(".board-card .board-vote-total:not(.board-vote-total--empty)").first();
+  const groupZero = visiblePanel.locator(".board-theme > .board-vote-total--empty").first();
+  const groupPositive = visiblePanel.locator(".board-theme > .board-vote-total:not(.board-vote-total--empty)").first();
+  await expect(cardZero).toBeVisible();
+  await expect(cardPositive).toBeVisible();
+  await expect(groupZero).toBeVisible();
+  await expect(groupPositive).toBeVisible();
+  const standaloneCard = visiblePanel.locator(".board-column-live > .board-card").first();
+  const groupedCard = visiblePanel.locator(".board-theme .board-card").first();
+  const group = visiblePanel.locator(".board-theme").first();
+  await expect(standaloneCard).toBeVisible();
+
+  await page.locator("#tab-kudos").click();
+  const kudosPanel = page.locator("#panel-kudos");
+  const recipientZero = kudosPanel.locator(".recipient-vote-total--empty").first();
+  const recipientPositive = kudosPanel.locator(".recipient-vote-total:not(.recipient-vote-total--empty)").first();
+  await expect(recipientZero).toBeVisible();
+  await expect(recipientPositive).toBeVisible();
+  const recipientCard = kudosPanel.locator(".kudos-recipient").first();
+  await firstRegularTab.click();
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await assertVoteColor(cardZero, "--pico-muted-color");
+    await assertVoteColor(groupZero, "--pico-muted-color");
+    await assertVoteColor(recipientZero, "--pico-muted-color");
+    await assertVoteColor(cardPositive, "--retro-like");
+    await assertVoteColor(groupPositive, "--retro-like");
+    await assertVoteColor(recipientPositive, "--retro-like");
+    await assertEntryBoundary(standaloneCard, "body");
+    await assertEntryBoundary(group, "body");
+    await assertEntryBoundary(groupedCard, ".board-theme");
+    await assertEntryBoundary(recipientCard, "body");
+    await visiblePanel.screenshot({ path: path.join(artifacts, `voting-${theme}.png`) });
+  }
+};
+
+try {
+  const port = await availablePort();
+  baseURL = `http://127.0.0.1:${port}`;
+  const env = {
+    ...process.env,
+    BASE_URL: baseURL,
+    BACKUP_DIR: path.join(temporaryDirectory, "backups"),
+    COOKIE_SECRET: "voting-e2e-secret-with-at-least-32-bytes",
+    DATABASE_PATH: path.join(temporaryDirectory, "kudoretro.db"),
+    HTTP_ADDR: `127.0.0.1:${port}`,
+  };
+  const binaryPath = path.join(temporaryDirectory, "kudoretro");
+  execFileSync("/usr/local/go/bin/go", ["build", "-o", binaryPath, "./cmd/kudoretro"], { cwd: root, env, stdio: "inherit" });
+  const seedOutput = execFileSync(binaryPath, ["team", "seed-demo", "--name", "Voting E2E", "--members", "10"], { cwd: root, env, encoding: "utf8" });
+  const facilitatorName = "Анна Смирнова";
+  const memberLogins = new Map([...seedOutput.matchAll(/^(.+)\t(.+)$/gm)].map(([, name, url]) => [name.trim(), url.trim()]));
+  assert.equal(memberLogins.size, 10, "seed-demo should create ten independent participant logins");
+
+  application = spawn(binaryPath, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+  application.stdout.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });
+  application.stderr.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });
+  const health = await fetch(baseURL).then(response => response.status).catch(() => 0);
+  if (health !== 200) {
+    await expect.poll(async () => {
+      if (application.exitCode !== null) throw new Error(`application exited: ${applicationOutput}`);
+      return fetch(baseURL).then(response => response.status).catch(() => 0);
+    }, { timeout: 20000, intervals: [20, 50, 100, 250] }).toBe(200);
+  }
+
+  browser = await chromium.launch({ headless: true });
+  const usedNames = await groupingScenario(memberLogins, facilitatorName);
+  const screenshotUser = [...memberLogins.keys()].find(name => !usedNames.includes(name));
+  assert.ok(screenshotUser, "the fixture needs a free account for the screenshot scenario");
+  await screenshotScenario(memberLogins.get(screenshotUser));
+  for (const session of sessions) await session.context.tracing.stop();
+  console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
+  console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);
+} catch (error) {
+  await mkdir(artifacts, { recursive: true });
+  for (const [index, session] of sessions.entries()) {
+    await session.context.tracing.stop({ path: path.join(artifacts, `failure-${index + 1}.zip`) }).catch(() => {});
+  }
+  console.error(error);
+  if (applicationOutput) console.error(applicationOutput);
+  process.exitCode = 1;
+} finally {
+  await browser?.close();
+  if (application && application.exitCode === null) {
+    application.kill("SIGTERM");
+    await new Promise(resolve => application.once("exit", resolve));
+  }
+  await rm(temporaryDirectory, { recursive: true, force: true });
+}
