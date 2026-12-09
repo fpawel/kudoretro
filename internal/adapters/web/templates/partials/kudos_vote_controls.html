@@ -13,7 +13,7 @@
     <button
       type="submit"
       aria-label="{{if $group.OwnVote}}Убрать голос{{else}}Нравится{{end}}"
-      title="{{if $group.OwnVote}}Убрать голос{{else}}Нравится{{end}}"
+      title="{{if $group.OwnVote}}Убрать голос{{else if not $data.KudosVoteRemaining}}Голоса в этой колонке закончились{{else}}Нравится{{end}}"
       {{if and (not $group.OwnVote) (not $data.KudosVoteRemaining)}}disabled{{end}}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

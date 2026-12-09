@@ -13,7 +13,7 @@
   <button
     type="submit"
     aria-label="{{if .Count}}Убрать голос{{else}}Нравится{{end}}"
-    title="{{if .Count}}Убрать голос{{else}}Нравится{{end}}"
+    title="{{if .Count}}Убрать голос{{else if not .Remaining}}Голоса в этой колонке закончились{{else}}Нравится{{end}}"
     {{if and (not .Count) (not .Remaining)}}disabled{{end}}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

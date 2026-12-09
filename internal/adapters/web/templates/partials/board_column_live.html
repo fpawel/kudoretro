@@ -9,12 +9,6 @@
   data-column-kind="{{$column.Kind}}"
   {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-
-  {{if and $data.CanVote (eq $column.Kind "regular")}}
-    <p class="voting-column-budget">Осталось голосов: {{index $data.VoteRemaining $column.ID}} из {{$data.VoteBudget}}</p>
-  {{else if and $data.CanVote (eq $column.Kind "kudos")}}
-    <p class="voting-column-budget">Осталось голосов: {{$data.KudosVoteRemaining}} из {{$data.KudosVoteBudget}}</p>
-  {{end}}
   {{if eq $data.Board.Retro.Phase "collect"}}
     {{if eq $count 0}}<p class="board-closed">Пока ничего нет</p>{{end}}
   {{else if eq $column.Kind "regular"}}

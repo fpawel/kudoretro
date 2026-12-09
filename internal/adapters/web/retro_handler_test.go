@@ -235,7 +235,9 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 
 	facilitatorBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusOK, facilitatorBoard.Code)
-	assert.Contains(t, facilitatorBoard.Body.String(), "Осталось голосов: 0 из 1")
+	assert.Contains(t, facilitatorBoard.Body.String(), "осталось 0")
+	assert.Contains(t, facilitatorBoard.Body.String(), `title="Голоса в этой колонке закончились"`)
+	assert.NotContains(t, facilitatorBoard.Body.String(), "Осталось голосов")
 	assert.Contains(t, facilitatorBoard.Body.String(), `title="Убрать голос"`)
 	assert.NotContains(t, facilitatorBoard.Body.String(), "recipient-vote-total")
 	assert.NotContains(t, facilitatorBoard.Body.String(), "board-vote-total")

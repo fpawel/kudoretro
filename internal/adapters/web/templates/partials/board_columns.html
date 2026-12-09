@@ -54,7 +54,12 @@
   {{end}}
   <span>{{$column.Title}}</span>
   {{if $data.CanVote}}
-    <small class="board-tab-vote-remaining">осталось {{if eq $column.Kind "kudos"}}{{$data.KudosVoteRemaining}}{{else}}{{index $data.VoteRemaining $column.ID}}{{end}}</small>
+    {{if eq $column.Kind "kudos"}}
+      <small class="board-tab-vote-remaining" {{if eq $data.KudosVoteRemaining 0}}data-empty="true"{{end}}>осталось {{$data.KudosVoteRemaining}}</small>
+    {{else}}
+      {{$remaining := index $data.VoteRemaining $column.ID}}
+      <small class="board-tab-vote-remaining" {{if eq $remaining 0}}data-empty="true"{{end}}>осталось {{$remaining}}</small>
+    {{end}}
   {{else}}
     <span class="board-tab-count" {{if eq $count 0}}hidden{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
   {{end}}

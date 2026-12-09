@@ -2,6 +2,11 @@
   --retro-accent: #8a3ffc;
   --retro-accent-soft: #f1e8ff;
   --retro-primary-contrast: #fff;
+  --retro-like: #c01847;
+  --retro-vote-badge-background: #e5e7eb;
+  --retro-vote-badge-color: #374151;
+  --retro-vote-badge-empty-background: #d1d5db;
+  --retro-vote-badge-empty-color: #4b5563;
   --retro-entry-surface: color-mix(in srgb, var(--pico-card-background-color), white 4%);
   --retro-positive-accent: #247846;
   --retro-improve-accent: #a45b00;
@@ -18,6 +23,11 @@ html {
 :root[data-theme="dark"] {
   --retro-accent: #d0a6ff;
   --retro-primary-contrast: #13161e;
+  --retro-like: #ff7593;
+  --retro-vote-badge-background: #374151;
+  --retro-vote-badge-color: #e5e7eb;
+  --retro-vote-badge-empty-background: #4b5563;
+  --retro-vote-badge-empty-color: #d1d5db;
   --retro-positive-accent: #66c989;
   --retro-improve-accent: #f0b75e;
   --phase-collect-color: #bae6fd;
@@ -30,6 +40,11 @@ html {
   :root:not([data-theme]) {
     --retro-accent: #d0a6ff;
     --retro-primary-contrast: #13161e;
+    --retro-like: #ff7593;
+    --retro-vote-badge-background: #374151;
+    --retro-vote-badge-color: #e5e7eb;
+    --retro-vote-badge-empty-background: #4b5563;
+    --retro-vote-badge-empty-color: #d1d5db;
     --retro-positive-accent: #66c989;
     --retro-improve-accent: #f0b75e;
     --phase-collect-color: #bae6fd;
@@ -1446,11 +1461,37 @@ button.nav-logout-link:hover {
   place-items: center;
   margin: 0;
   padding: 0.25rem;
-  border: 1px solid var(--pico-muted-border-color);
-  border-radius: 50%;
+  border: 0;
+  border-radius: 0;
   background: transparent;
   color: var(--pico-muted-color);
   line-height: 1;
+  box-shadow: none;
+  outline: 0;
+}
+
+.board-vote-controls button:hover,
+.kudos-vote-control button:hover {
+  border: 0;
+  background: transparent;
+  color: var(--retro-like);
+  box-shadow: none;
+}
+
+.board-vote-controls button:focus,
+.board-vote-controls button:focus:not(:focus-visible),
+.kudos-vote-control button:focus,
+.kudos-vote-control button:focus:not(:focus-visible) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+}
+
+.board-vote-controls button:focus-visible,
+.kudos-vote-control button:focus-visible {
+  outline: 2px solid var(--pico-primary);
+  outline-offset: 2px;
 }
 
 .board-vote-controls button svg,
@@ -1465,8 +1506,10 @@ button.nav-logout-link:hover {
 
 .board-vote-controls.is-selected button,
 .kudos-vote-control.is-selected button {
-  border-color: var(--pico-primary);
-  color: var(--pico-primary);
+  border: 0;
+  background: transparent;
+  color: var(--retro-like);
+  box-shadow: none;
 }
 
 .board-vote-controls.is-selected button svg,
@@ -1476,7 +1519,7 @@ button.nav-logout-link:hover {
 
 .board-vote-controls button:disabled,
 .kudos-vote-control button:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
@@ -1487,30 +1530,29 @@ button.nav-logout-link:hover {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  color: var(--pico-muted-color);
+  color: var(--retro-like);
   font-size: 0.8rem;
 }
 
 .board-vote-total svg {
   width: 0.95rem;
   height: 0.95rem;
-  color: var(--pico-primary);
+  color: var(--retro-like);
   fill: currentColor;
 }
 
 .board-tab-vote-remaining {
   padding: 0.15rem 0.45rem;
   border-radius: 999px;
-  background: var(--pico-secondary-background);
-  color: var(--pico-muted-color);
+  background: var(--retro-vote-badge-background);
+  color: var(--retro-vote-badge-color);
   font-size: 0.7rem;
   white-space: nowrap;
 }
 
-.voting-column-budget {
-  margin: 0 0 0.65rem;
-  color: var(--pico-muted-color);
-  font-size: 0.8rem;
+.board-tab-vote-remaining[data-empty="true"] {
+  background: var(--retro-vote-badge-empty-background);
+  color: var(--retro-vote-badge-empty-color);
 }
 
 .kudos-recipient {
@@ -2127,14 +2169,14 @@ button.nav-logout-link:hover {
   align-items: center;
   gap: 0.2rem;
   margin-inline-start: 0.5rem;
-  color: var(--pico-muted-color);
+  color: var(--retro-like);
   font-size: 0.8rem;
 }
 
 .recipient-vote-total svg {
   width: 0.9rem;
   height: 0.9rem;
-  fill: var(--pico-primary);
-  stroke: var(--pico-primary);
+  fill: var(--retro-like);
+  stroke: var(--retro-like);
   stroke-width: 1.8;
 }
