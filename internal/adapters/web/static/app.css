@@ -1420,6 +1420,79 @@ button.nav-logout-link:hover {
   box-shadow: none;
 }
 
+.board-card,
+.board-theme {
+  position: relative;
+}
+
+.board-vote-controls {
+  position: absolute;
+  inset-block-start: 0.45rem;
+  inset-inline-end: 0.55rem;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--pico-muted-color);
+  font-size: 0.8rem;
+}
+
+.board-vote-controls form,
+.board-vote-controls button {
+  margin: 0;
+}
+
+.board-vote-controls button {
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0;
+  line-height: 1;
+}
+
+.board-vote-total {
+  position: absolute;
+  inset-block-start: 0.45rem;
+  inset-inline-end: 0.65rem;
+  color: var(--pico-muted-color);
+  font-size: 0.8rem;
+}
+
+.board-card--voting > p,
+.board-card--scored > p {
+	padding-inline-end: 3rem;
+}
+
+.board-theme--voting > .board-theme-heading,
+.board-theme--scored > .board-theme-heading {
+	padding-inline-end: 3rem;
+}
+
+.voting-progress {
+  display: grid;
+  gap: 0.35rem;
+  margin-block-start: 0.5rem;
+}
+
+.voting-progress p,
+.voting-progress small {
+  margin: 0;
+}
+
+.voting-start-form {
+  display: flex;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.voting-start-form label {
+  margin: 0;
+}
+
+.voting-start-form select,
+.voting-start-form button {
+  margin: 0;
+}
+
 .board-theme-heading {
   display: flex;
   align-items: center;

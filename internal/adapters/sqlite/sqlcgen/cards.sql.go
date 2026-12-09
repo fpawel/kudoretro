@@ -271,16 +271,17 @@ func (q *Queries) ListOwnedCards(ctx context.Context, arg ListOwnedCardsParams) 
 }
 
 const listRevealedCards = `-- name: ListRevealedCards :many
-SELECT id, retro_id, column_id, body, position FROM cards
+SELECT id, retro_id, column_id, body, position, vote_count FROM cards
 WHERE retro_id = ?1 ORDER BY position, id
 `
 
 type ListRevealedCardsRow struct {
-	ID       string
-	RetroID  string
-	ColumnID string
-	Body     string
-	Position sql.NullInt64
+	ID        string
+	RetroID   string
+	ColumnID  string
+	Body      string
+	Position  sql.NullInt64
+	VoteCount sql.NullInt64
 }
 
 func (q *Queries) ListRevealedCards(ctx context.Context, retroID string) ([]ListRevealedCardsRow, error) {
@@ -298,6 +299,7 @@ func (q *Queries) ListRevealedCards(ctx context.Context, retroID string) ([]List
 			&i.ColumnID,
 			&i.Body,
 			&i.Position,
+			&i.VoteCount,
 		); err != nil {
 			return nil, err
 		}

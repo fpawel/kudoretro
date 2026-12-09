@@ -15,5 +15,51 @@
       <button class="primary" type="submit">Раскрыть карточки</button>
     </form>
   {{end}}
+  {{if and .CanManage (eq .Board.Retro.Phase "grouping")}}
+    <form
+      class="voting-start-form"
+      method="post"
+      action="/retrospectives/{{.Board.Retro.ID}}/voting/start"
+      hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/start"
+      hx-confirm="Начать голосование?"
+    >
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label for="voting-budget">Голосов на участника</label>
+      <select id="voting-budget" name="budget">
+        {{range $budget := voteBudgets}}
+          <option value="{{$budget}}" {{if eq $budget $.SuggestedVoteBudget}}selected{{end}}>{{$budget}}</option>
+        {{end}}
+      </select>
+      <button class="primary" type="submit">Начать голосование</button>
+    </form>
+  {{end}}
+  {{if and .CanManage (eq .Board.Retro.Phase "voting")}}
+    <form method="post" action="/retrospectives/{{.Board.Retro.ID}}/voting/finish"
+      hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/finish" hx-confirm="Завершить голосование?">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="primary" type="submit">Завершить голосование</button>
+    </form>
+  {{end}}
+  {{if eq .Board.Retro.Phase "voting"}}
+    <div class="voting-progress" id="voting-progress">
+      <p>Закончили: {{.VotingDoneCount}} из {{.VotingParticipants}}</p>
+      {{if .CanManage}}
+        {{if .VotingNotDone}}
+          <small>Ещё не закончили:
+            {{range $index, $member := .VotingNotDone}}{{if $index}}, {{end}}{{$member.DisplayName}}{{end}}
+          </small>
+        {{end}}
+      {{end}}
+      {{if .CanVote}}
+        <p>Осталось голосов: {{.VoteRemaining}} из {{.VoteBudget}}</p>
+        <form class="compact-actions" method="post"
+          action="/retrospectives/{{.Board.Retro.ID}}/voting/{{if .VotingDone}}continue{{else}}done{{end}}"
+          hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/{{if .VotingDone}}continue{{else}}done{{end}}">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <button type="submit">{{if .VotingDone}}Продолжить голосование{{else}}Я закончил{{end}}</button>
+        </form>
+      {{end}}
+    </div>
+  {{end}}
 </div>
 {{end}}

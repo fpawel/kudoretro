@@ -1,0 +1,18 @@
+{{define "vote-controls"}}
+{{$data := .Data}}
+{{$kind := .Kind}}
+{{$id := .ID}}
+<div class="board-vote-controls">
+  <form method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{$kind}}/{{$id}}/remove"
+    hx-post="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{$kind}}/{{$id}}/remove" hx-swap="none">
+    <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+    <button type="submit" aria-label="Убрать голос" title="Убрать голос" {{if eq .Count 0}}disabled{{end}}>−</button>
+  </form>
+  <span aria-label="Ваши голоса">{{.Count}}</span>
+  <form method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{$kind}}/{{$id}}/add"
+    hx-post="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{$kind}}/{{$id}}/add" hx-swap="none">
+    <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+    <button type="submit" aria-label="Добавить голос" title="Добавить голос" {{if not $data.VoteRemaining}}disabled{{end}}>+</button>
+  </form>
+</div>
+{{end}}

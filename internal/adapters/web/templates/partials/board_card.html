@@ -2,7 +2,7 @@
 {{$data := .Data}}
 {{$card := .Card}}
 <div
-  class="board-card{{if $data.CanGroup}} board-card--draggable{{end}}{{if .ThemeID}} board-card--grouped{{end}}"
+  class="board-card{{if $data.CanGroup}} board-card--draggable{{end}}{{if .ThemeID}} board-card--grouped{{end}}{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting") (not .ThemeID)}} board-card--voting{{end}}{{if and (eq $data.Board.Retro.Phase "discussion") $card.VoteCount}} board-card--scored{{end}}"
   {{if $data.CanGroup}}
     data-group-drop="card"
     data-group-id="{{$card.ID}}"
@@ -12,6 +12,11 @@
     {{if .ThemeID}}data-theme-id="{{.ThemeID}}"{{end}}
   {{end}}
 >
+  {{if and $data.CanVote (eq $data.Board.Retro.Phase "voting") (not .ThemeID)}}
+    {{template "vote-controls" (voteControls $data "card" $card.ID .OwnVoteCount)}}
+  {{else if and (eq $data.Board.Retro.Phase "discussion") $card.VoteCount}}
+    <span class="board-vote-total" aria-label="Голоса">{{$card.VoteCount}}</span>
+  {{end}}
   <p>{{$card.Body}}</p>
   {{if and $data.CanGroup .ThemeID}}
     <form

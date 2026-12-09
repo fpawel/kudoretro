@@ -1,0 +1,23 @@
+{{define "grouping-submit"}}
+<div
+  id="grouping-submit-container"
+  {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
+>
+  {{if .CanGroup}}
+    <form
+      id="grouping-submit-form"
+      method="post"
+      action="/retrospectives/{{.Board.Retro.ID}}/group"
+      hx-post="/retrospectives/{{.Board.Retro.ID}}/group"
+      hx-swap="none"
+      hidden
+    >
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="source_kind">
+      <input type="hidden" name="source_id">
+      <input type="hidden" name="target_kind">
+      <input type="hidden" name="target_id">
+    </form>
+  {{end}}
+</div>
+{{end}}

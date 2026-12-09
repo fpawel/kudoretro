@@ -19,12 +19,13 @@ type ActionItem struct {
 }
 
 type Card struct {
-	ID       string
-	RetroID  string
-	ColumnID string
-	Body     string
-	OwnerTag sql.NullString
-	Position sql.NullInt64
+	ID        string
+	RetroID   string
+	ColumnID  string
+	Body      string
+	OwnerTag  sql.NullString
+	Position  sql.NullInt64
+	VoteCount sql.NullInt64
 }
 
 type EmailChangeRequest struct {
@@ -87,7 +88,7 @@ type Retrospective struct {
 	TeamID              string
 	Title               string
 	Phase               string
-	VotesPerParticipant int64
+	VotesPerParticipant sql.NullInt64
 	FacilitatorMemberID string
 	CreatedAt           string
 }
@@ -110,11 +111,12 @@ type TeamMember struct {
 }
 
 type Theme struct {
-	ID       string
-	RetroID  string
-	ColumnID string
-	Title    string
-	Position int64
+	ID        string
+	RetroID   string
+	ColumnID  string
+	Title     string
+	Position  int64
+	VoteCount sql.NullInt64
 }
 
 type ThemeCard struct {
@@ -124,10 +126,14 @@ type ThemeCard struct {
 }
 
 type Vote struct {
-	ID            string
-	TeamID        string
-	RetroID       string
-	VoterMemberID string
-	CardID        sql.NullString
-	ThemeID       sql.NullString
+	RetroID  string
+	VoterKey string
+	CardID   sql.NullString
+	ThemeID  sql.NullString
+	Count    int64
+}
+
+type VotingDone struct {
+	RetroID  string
+	MemberID string
 }

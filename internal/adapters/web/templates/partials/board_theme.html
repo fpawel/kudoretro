@@ -2,13 +2,18 @@
 {{$data := .Data}}
 {{$theme := .Theme}}
 <article
-  class="board-theme"
+  class="board-theme{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}} board-theme--voting{{end}}{{if and (eq $data.Board.Retro.Phase "discussion") $theme.VoteCount}} board-theme--scored{{end}}"
   {{if $data.CanGroup}}
     data-group-drop="theme"
     data-group-id="{{$theme.ID}}"
     data-column-id="{{$theme.ColumnID}}"
   {{end}}
 >
+  {{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}}
+    {{template "vote-controls" (voteControls $data "theme" $theme.ID .OwnVoteCount)}}
+  {{else if and (eq $data.Board.Retro.Phase "discussion") $theme.VoteCount}}
+    <span class="board-vote-total" aria-label="Голоса">{{$theme.VoteCount}}</span>
+  {{end}}
   <header class="board-theme-heading">
     {{if $data.CanGroup}}
       <span

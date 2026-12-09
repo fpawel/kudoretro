@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"math/big"
 	mathrand "math/rand"
 	"sort"
@@ -33,6 +34,36 @@ const (
 type GroupingEntry struct {
 	Kind GroupingEntryKind
 	ID   domain.ID
+}
+
+type VoteEntryKind string
+
+const (
+	VoteCard  VoteEntryKind = "card"
+	VoteTheme VoteEntryKind = "theme"
+)
+
+type VoteEntry struct {
+	Kind VoteEntryKind
+	ID   domain.ID
+}
+
+type VotingStatus struct {
+	Budget         int
+	Used           int
+	Done           int
+	Participants   int
+	OwnVotes       map[VoteEntry]int
+	NotDoneMembers []Member
+	IsDone         bool
+}
+
+type VotingRepository interface {
+	StartVoting(context.Context, domain.ID, domain.ID, int) error
+	ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error
+	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
+	FinishVoting(context.Context, domain.ID, domain.ID) error
+	VotingStatus(context.Context, domain.ID, domain.ID, domain.ID, string, bool) (VotingStatus, error)
 }
 
 type RetroRepository interface {
@@ -324,6 +355,83 @@ func (s RetroService) UpdateGroupTitle(ctx context.Context, teamID, retroID, the
 	return nil
 }
 
+func SuggestedVoteBudget(items int) int {
+	budget := int(math.Round(float64(items) / 3))
+	if budget < 1 {
+		return 1
+	}
+	if budget > 5 {
+		return 5
+	}
+	return budget
+}
+
+func (s RetroService) StartVoting(ctx context.Context, teamID, retroID domain.ID, budget int) error {
+	if budget < 1 || budget > 10 {
+		return ErrInvalidVoteBudget
+	}
+	repository, ok := s.repository.(VotingRepository)
+	if !ok {
+		return ErrNotFound
+	}
+	if err := repository.StartVoting(ctx, teamID, retroID, budget); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) Vote(ctx context.Context, teamID, retroID, memberID domain.ID, entry VoteEntry, add bool) error {
+	if (entry.Kind != VoteCard && entry.Kind != VoteTheme) || entry.ID == "" {
+		return ErrInvalidVote
+	}
+	repository, ok := s.repository.(VotingRepository)
+	if !ok {
+		return ErrNotFound
+	}
+	if err := repository.ChangeVote(ctx, teamID, retroID, memberID, s.voteKey(retroID, memberID), entry, add); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) SetVotingDone(ctx context.Context, teamID, retroID, memberID domain.ID, done bool) error {
+	repository, ok := s.repository.(VotingRepository)
+	if !ok {
+		return ErrNotFound
+	}
+	if err := repository.SetVotingDone(ctx, teamID, retroID, memberID, done); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) FinishVoting(ctx context.Context, teamID, retroID domain.ID) error {
+	repository, ok := s.repository.(VotingRepository)
+	if !ok {
+		return ErrNotFound
+	}
+	if err := repository.FinishVoting(ctx, teamID, retroID); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) VotingStatus(ctx context.Context, teamID, retroID, memberID domain.ID, isParticipant, includeNames bool) (VotingStatus, error) {
+	repository, ok := s.repository.(VotingRepository)
+	if !ok {
+		return VotingStatus{}, ErrNotFound
+	}
+	key := ""
+	if isParticipant {
+		key = s.voteKey(retroID, memberID)
+	}
+	return repository.VotingStatus(ctx, teamID, retroID, memberID, key, includeNames)
+}
+
 func validGroupingEntry(entry GroupingEntry) bool {
 	return entry.ID != "" && (entry.Kind == GroupingCard || entry.Kind == GroupingTheme)
 }
@@ -339,6 +447,10 @@ func (s RetroService) entryOwnerTag(retroID, memberID, entryID domain.ID) string
 
 func (s RetroService) kudosPairKey(retroID, senderID, recipientID domain.ID) string {
 	return s.hmacKey("kudos-pair|" + string(retroID) + "|" + string(senderID) + "|" + string(recipientID))
+}
+
+func (s RetroService) voteKey(retroID, memberID domain.ID) string {
+	return s.hmacKey("vote|" + string(retroID) + "|" + string(memberID))
 }
 
 func (s RetroService) hmacKey(value string) string {

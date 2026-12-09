@@ -3,7 +3,7 @@ SELECT column_id, count(*) AS card_count
 FROM cards WHERE retro_id = sqlc.arg(retro_id) GROUP BY column_id;
 
 -- name: ListRevealedCards :many
-SELECT id, retro_id, column_id, body, position FROM cards
+SELECT id, retro_id, column_id, body, position, vote_count FROM cards
 WHERE retro_id = sqlc.arg(retro_id) ORDER BY position, id;
 
 -- name: CardCollectionAllowed :one
