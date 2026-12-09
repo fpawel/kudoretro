@@ -21,7 +21,12 @@
         aria-label="Перетащить группу"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M8 5h.01M8 12h.01M8 19h.01M16 5h.01M16 12h.01M16 19h.01" />
+          <circle cx="7" cy="6" r="1.5" />
+          <circle cx="7" cy="12" r="1.5" />
+          <circle cx="7" cy="18" r="1.5" />
+          <circle cx="17" cy="6" r="1.5" />
+          <circle cx="17" cy="12" r="1.5" />
+          <circle cx="17" cy="18" r="1.5" />
         </svg>
       </span>
       <form
@@ -37,13 +42,23 @@
           type="text"
           name="title"
           value="{{$theme.Title}}"
+          data-saved-title="{{$theme.Title}}"
           placeholder="Без названия"
           maxlength="100"
           aria-label="Название группы"
           data-group-title
           data-theme-id="{{$theme.ID}}"
         >
-        <button class="secondary outline" type="submit">Сохранить</button>
+        <button
+          class="board-theme-title-save"
+          type="submit"
+          aria-label="Сохранить название"
+          title="Сохранить название"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="m5 12 4 4L19 6" />
+          </svg>
+        </button>
       </form>
     {{else if $theme.Title}}
       <span class="board-theme-title-readonly">{{$theme.Title}}</span>

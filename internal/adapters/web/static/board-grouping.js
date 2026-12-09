@@ -69,14 +69,54 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.addEventListener("input", event => {
-    if (event.target.matches("[data-group-title]")) event.target.dataset.dirty = "true";
+    const input = event.target;
+    if (!input.matches("[data-group-title]")) return;
+    if (input.value === input.dataset.savedTitle) {
+      input.removeAttribute("data-dirty");
+    } else {
+      input.dataset.dirty = "true";
+    }
+  });
+
+  const saveTitle = input => {
+    const titleForm = input.form;
+    if (!titleForm || input.dataset.dirty !== "true" || titleForm.dataset.saving === "true") return;
+    titleForm.requestSubmit();
+  };
+
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || !event.target.matches("[data-group-title]")) return;
+    event.preventDefault();
+    saveTitle(event.target);
+  });
+
+  document.addEventListener("focusout", event => {
+    if (event.target.matches("[data-group-title]")) saveTitle(event.target);
+  });
+
+  document.addEventListener("submit", event => {
+    const titleForm = event.target.closest(".board-theme-title-form");
+    if (!titleForm) return;
+    const input = titleForm.querySelector("[data-group-title]");
+    if (!input || input.dataset.dirty !== "true") {
+      event.preventDefault();
+      return;
+    }
+    if (titleForm.dataset.saving === "true") {
+      event.preventDefault();
+      return;
+    }
+    titleForm.dataset.saving = "true";
   });
 
   document.addEventListener("htmx:afterRequest", event => {
     const form = event.detail.elt;
-    if (form.matches?.(".board-theme-title-form") && event.detail.xhr.status === 204) {
-      form.querySelector("[data-group-title]")?.removeAttribute("data-dirty");
-    }
+    if (!form.matches?.(".board-theme-title-form")) return;
+    delete form.dataset.saving;
+    const input = form.querySelector("[data-group-title]");
+    if (event.detail.xhr.status !== 204 || !input) return;
+    input.dataset.savedTitle = input.value;
+    input.removeAttribute("data-dirty");
   });
 
   document.addEventListener("htmx:beforeSwap", () => {

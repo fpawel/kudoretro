@@ -2,7 +2,7 @@
 {{$data := .Data}}
 {{$card := .Card}}
 <div
-  class="board-card"
+  class="board-card{{if $data.CanGroup}} board-card--draggable{{end}}{{if .ThemeID}} board-card--grouped{{end}}"
   {{if $data.CanGroup}}
     data-group-drop="card"
     data-group-id="{{$card.ID}}"
@@ -25,11 +25,11 @@
       <button
         class="owned-icon-button"
         type="submit"
-        aria-label="Убрать карточку из группы"
-        title="Убрать карточку из группы"
+        aria-label="Убрать из группы"
+        title="Убрать из группы"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M5 12h14M12 5l7 7-7 7" />
+          <path d="m7 7 10 10M17 7 7 17" />
         </svg>
       </button>
     </form>
