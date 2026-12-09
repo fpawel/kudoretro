@@ -135,18 +135,18 @@ document.addEventListener("DOMContentLoaded", () => {
     zoom = Number(scaleInput.value);
     updateCrop();
   });
-  stage.addEventListener("mousedown", (event) => {
-    if (event.button !== 0) return;
+  stage.addEventListener("pointerdown", (event) => {
     drag = { x: event.clientX, y: event.clientY, offsetX, offsetY };
-    event.preventDefault();
+    stage.setPointerCapture(event.pointerId);
   });
-  document.addEventListener("mousemove", (event) => {
+  stage.addEventListener("pointermove", (event) => {
     if (!drag) return;
     offsetX = drag.offsetX + event.clientX - drag.x;
     offsetY = drag.offsetY + event.clientY - drag.y;
     updateCrop();
   });
-  document.addEventListener("mouseup", () => { drag = null; });
+  stage.addEventListener("pointerup", () => { drag = null; });
+  stage.addEventListener("pointercancel", () => { drag = null; });
   stage.addEventListener("keydown", (event) => {
     const step = event.shiftKey ? 20 : 5;
     if (event.key === "ArrowLeft") offsetX -= step;
