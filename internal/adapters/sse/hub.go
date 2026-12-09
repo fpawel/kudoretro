@@ -19,6 +19,8 @@ type Hub struct {
 	shutdownMu  sync.Mutex
 	shutdownErr error
 	shutdown    bool
+	runStop     chan struct{}
+	runStopOnce sync.Once
 }
 
 func NewHub() *Hub {
@@ -27,8 +29,23 @@ func NewHub() *Hub {
 
 func newHub(interval time.Duration) *Hub {
 	provider := &gosse.Joe{}
-	return &Hub{server: &gosse.Server{Provider: heartbeatProvider{provider: provider, interval: interval}}}
+	return &Hub{server: &gosse.Server{Provider: heartbeatProvider{provider: provider, interval: interval}}, runStop: make(chan struct{})}
 }
+
+// Name возвращает имя компонента SSE-хаба.
+func (*Hub) Name() string { return "sse_hub" }
+
+// Run ждёт остановку группы или отмену основного контекста.
+func (h *Hub) Run(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+	case <-h.runStop:
+	}
+	return nil
+}
+
+// Stop закрывает SSE-потоки и останавливает провайдера событий.
+func (h *Hub) Stop(ctx context.Context) error { return h.Shutdown(ctx) }
 
 func (h *Hub) ServeHTTP(w http.ResponseWriter, r *http.Request, topic string) {
 	// Экземпляр Server создаётся на запрос, чтобы передать его OnSession конкретную тему ретро, не меняя общий обработчик параллельных SSE-соединений.
@@ -119,6 +136,7 @@ func (w *lockedWriter) Flush() error {
 }
 
 func (h *Hub) Shutdown(ctx context.Context) error {
+	h.runStopOnce.Do(func() { close(h.runStop) })
 	h.shutdownMu.Lock()
 	defer h.shutdownMu.Unlock()
 	if h.shutdown {

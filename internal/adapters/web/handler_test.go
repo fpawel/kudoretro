@@ -811,11 +811,14 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 	member, err := teams.AddMember(ctx, team.ID, "Alice", " Alice@Example.com ")
 	require.NoError(t, err, "create member")
 	logins := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
+	loginDone := make(chan error, 1)
+	go func() { loginDone <- logins.Run(context.Background()) }()
 	profiles := app.NewProfileService(teams, repository, logins, app.NewEmailChangeRateLimiter())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		assert.NoError(t, logins.Shutdown(ctx), "shutdown login service")
+		assert.NoError(t, logins.Stop(ctx), "stop login service")
+		assert.NoError(t, <-loginDone, "run login service")
 	})
 	events := sseadapter.NewHub()
 	clockMu := sync.Mutex{}

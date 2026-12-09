@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	backupCheckInterval = time.Hour
+	// BackupCheckInterval задаёт период проверки необходимости нового бэкапа.
+	BackupCheckInterval = time.Hour
 	backupMaxAge        = 24 * time.Hour
 	backupCopies        = 14
 	backupPrefix        = "kudoretro-"
@@ -22,56 +24,84 @@ const (
 )
 
 var (
-	errBackupWorkerStopped = errors.New("SQLite backup worker is stopped")
+	errBackupWorkerInvalidConfig = errors.New("SQLite backup worker configuration is invalid")
+	errBackupWorkerAlreadyRun    = errors.New("SQLite backup worker has already run")
 )
 
 type BackupWorker struct {
-	db     *sql.DB
-	dir    string
-	cancel context.CancelFunc
-	done   chan struct{}
-	now    func() time.Time
+	db            *sql.DB
+	dir           string
+	interval      time.Duration
+	now           func() time.Time
+	mu            sync.Mutex
+	cancel        context.CancelFunc
+	done          chan struct{}
+	runStarted    bool
+	stopRequested bool
 }
 
-// StartBackupWorker создаёт каталог, при необходимости делает бэкап и запускает ежечасную проверку.
-func StartBackupWorker(ctx context.Context, db *sql.DB, dir string) (*BackupWorker, error) {
-	return startBackupWorker(ctx, db, dir, time.Now)
+// NewBackupWorker создаёт компонент фонового резервного копирования без запуска работы.
+func NewBackupWorker(db *sql.DB, dir string, interval time.Duration, now func() time.Time) *BackupWorker {
+	return &BackupWorker{db: db, dir: dir, interval: interval, now: now, done: make(chan struct{})}
 }
 
-func startBackupWorker(ctx context.Context, db *sql.DB, dir string, now func() time.Time) (*BackupWorker, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, fmt.Errorf("create SQLite backup directory: %w", err)
+// Name возвращает имя компонента резервного копирования.
+func (*BackupWorker) Name() string { return "sqlite_backup" }
+
+// Run выполняет стартовый бэкап и затем проверяет срок его актуальности по таймеру.
+func (worker *BackupWorker) Run(ctx context.Context) error {
+	worker.mu.Lock()
+	if worker.runStarted {
+		worker.mu.Unlock()
+		return errBackupWorkerAlreadyRun
 	}
-	if err := removeTemporaryBackups(dir); err != nil {
-		slog.WarnContext(ctx, "Failed to remove stale SQLite backup files", "reason", err)
+	worker.runStarted = true
+	if worker.stopRequested {
+		worker.mu.Unlock()
+		close(worker.done)
+		return nil
 	}
 	workerCtx, cancel := context.WithCancel(ctx)
-	worker := &BackupWorker{db: db, dir: dir, cancel: cancel, done: make(chan struct{}), now: now}
-	worker.runBackupIfDue(ctx)
-	go worker.run(workerCtx)
-	return worker, nil
-}
-
-func (worker *BackupWorker) run(ctx context.Context) {
+	worker.cancel = cancel
+	worker.mu.Unlock()
 	defer close(worker.done)
-	ticker := time.NewTicker(backupCheckInterval)
+
+	if worker.interval <= 0 || worker.now == nil || worker.db == nil {
+		return errBackupWorkerInvalidConfig
+	}
+	if err := os.MkdirAll(worker.dir, 0o750); err != nil {
+		return fmt.Errorf("create SQLite backup directory: %w", err)
+	}
+	if cleanupErr := removeTemporaryBackups(worker.dir); cleanupErr != nil {
+		slog.WarnContext(ctx, "Failed to remove stale SQLite backup files", "reason", cleanupErr)
+	}
+	worker.runBackupIfDue(workerCtx)
+	ticker := time.NewTicker(worker.interval)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-ctx.Done():
-			return
+		case <-workerCtx.Done():
+			return nil
 		case <-ticker.C:
-			worker.runBackupIfDue(ctx)
+			worker.runBackupIfDue(workerCtx)
 		}
 	}
 }
 
-// Shutdown останавливает проверки и ждёт завершения или отмены текущего бэкапа.
-func (worker *BackupWorker) Shutdown(ctx context.Context) error {
-	if worker == nil {
-		return errBackupWorkerStopped
+// Stop отменяет фоновый цикл и ждёт завершения текущего бэкапа.
+func (worker *BackupWorker) Stop(ctx context.Context) error {
+	worker.mu.Lock()
+	worker.stopRequested = true
+	cancel := worker.cancel
+	runStarted := worker.runStarted
+	worker.mu.Unlock()
+	if cancel == nil {
+		return nil
 	}
-	worker.cancel()
+	cancel()
+	if !runStarted {
+		return nil
+	}
 	select {
 	case <-worker.done:
 		return nil
@@ -81,6 +111,10 @@ func (worker *BackupWorker) Shutdown(ctx context.Context) error {
 }
 
 func (worker *BackupWorker) runBackupIfDue(ctx context.Context) {
+	if err := os.MkdirAll(worker.dir, 0o750); err != nil {
+		slog.ErrorContext(ctx, "Failed to create SQLite backup directory", "reason", err)
+		return
+	}
 	backups, err := listBackups(worker.dir)
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to inspect SQLite backups", "reason", err)

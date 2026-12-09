@@ -198,11 +198,6 @@ func TestDemoTeamCreatesMembersAndWorkingOneTimeLinks(t *testing.T) {
 	mailer := &demoTestMailer{}
 	logins := NewLoginService(repository, mailer, NewLoginRateLimiter())
 	retros := &demoTestRetros{}
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		assert.NoError(t, logins.Shutdown(ctx), "shutdown login service")
-	})
 
 	const memberCount = 5
 	avatars := NewAvatarService(teams, repository)
