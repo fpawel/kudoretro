@@ -7,6 +7,7 @@ import (
 )
 
 func TestNewIDReturnsUniqueNonEmptyIDs(t *testing.T) {
+	t.Parallel()
 	seen := make(map[ID]struct{}, 100)
 	for range 100 {
 		id := NewID()

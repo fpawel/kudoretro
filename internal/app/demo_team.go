@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io"
 	mathrand "math/rand"
 	"strings"
 
@@ -80,10 +81,22 @@ type DemoTeamResult struct {
 }
 
 type DemoTeamService struct {
-	teams   TeamService
+	teams   DemoTeamManager
 	logins  *LoginService
-	avatars AvatarService
+	avatars DemoAvatarUploader
 	retros  DemoRetroService
+}
+
+// DemoTeamManager предоставляет операции ростера, нужные для создания демо-команды.
+type DemoTeamManager interface {
+	CreateTeam(context.Context, string) (Team, string, error)
+	FindTeamByName(context.Context, string) (Team, error)
+	AddMember(context.Context, domain.ID, string, string) (Member, error)
+}
+
+// DemoAvatarUploader загружает сгенерированный аватар через обычный путь обработки.
+type DemoAvatarUploader interface {
+	Upload(context.Context, domain.ID, domain.ID, io.Reader, AvatarCrop) error
 }
 
 type DemoRetroService interface {
@@ -94,7 +107,7 @@ type DemoRetroService interface {
 	RevealWithSeed(context.Context, domain.ID, domain.ID, int64, map[domain.ID]string) error
 }
 
-func NewDemoTeamService(teams TeamService, logins *LoginService, avatars AvatarService, retros DemoRetroService) DemoTeamService {
+func NewDemoTeamService(teams DemoTeamManager, logins *LoginService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
 	return DemoTeamService{teams: teams, logins: logins, avatars: avatars, retros: retros}
 }
 
@@ -190,7 +203,7 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 	if baseURL == "" {
 		return DemoTeamResult{}, ErrBaseURLRequired
 	}
-	if _, err := s.teams.repository.FindTeamByName(ctx, strings.TrimSpace(name)); err == nil {
+	if _, err := s.teams.FindTeamByName(ctx, strings.TrimSpace(name)); err == nil {
 		return DemoTeamResult{}, ErrTeamAlreadyExists
 	} else if !errors.Is(err, ErrNotFound) {
 		return DemoTeamResult{}, fmt.Errorf("check demo team name: %w", err)
@@ -198,7 +211,7 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 
 	team, password, err := s.teams.CreateTeam(ctx, name)
 	if err != nil {
-		if _, findErr := s.teams.repository.FindTeamByName(ctx, strings.TrimSpace(name)); findErr == nil {
+		if _, findErr := s.teams.FindTeamByName(ctx, strings.TrimSpace(name)); findErr == nil {
 			return DemoTeamResult{}, ErrTeamAlreadyExists
 		}
 		return DemoTeamResult{}, err

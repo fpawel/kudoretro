@@ -14,7 +14,9 @@ import (
 )
 
 func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
+	demoTeams := newTestDemoTeamManager(sqlite.NewTeamRepository(h.db))
 	retros := app.NewRetroService(
 		sqlite.NewRetroRepository(h.db),
 		h.teams,
@@ -22,7 +24,7 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 		testCookieSecret,
 		app.NewUnlimitedCreationLimiter(),
 	)
-	result, err := app.NewDemoTeamService(h.teams, h.logins, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
+	result, err := app.NewDemoTeamService(demoTeams, h.logins, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
 		context.Background(), "Seeded Demo", 10, "http://example.test",
 	)
 	require.NoError(t, err, "create seeded demo team")
@@ -137,7 +139,7 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 	require.NoError(t, queryErr)
 	assert.Equal(t, 6, activeEntryKeys)
 
-	secondResult, err := app.NewDemoTeamService(h.teams, h.logins, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
+	secondResult, err := app.NewDemoTeamService(demoTeams, h.logins, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
 		context.Background(), "Seeded Demo 2", 10, "http://example.test",
 	)
 	require.NoError(t, err, "create second seeded demo team")

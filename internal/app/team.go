@@ -37,6 +37,55 @@ type Team struct {
 	CreatedAt         time.Time
 }
 
+// PasswordHasher хранит число итераций для новых хэшей паролей.
+type PasswordHasher struct {
+	iterations int
+}
+
+// NewPasswordHasher создаёт хешер с боевым числом итераций.
+func NewPasswordHasher() PasswordHasher {
+	return PasswordHasher{iterations: passwordIterations}
+}
+
+// Hash создаёт хэш пароля с солью и итерациями этого хешера.
+func (h PasswordHasher) Hash(password string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", fmt.Errorf("generate password salt: %w", err)
+	}
+	iterations := h.iterations
+	if iterations < 1 {
+		iterations = passwordIterations
+	}
+	key, err := pbkdf2.Key(sha256.New, password, salt, iterations, 32)
+	if err != nil {
+		return "", fmt.Errorf("derive password hash: %w", err)
+	}
+	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", iterations, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
+}
+
+// Verify проверяет пароль, используя число итераций из сохранённого хэша.
+func (PasswordHasher) Verify(encoded, password string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
+		return false
+	}
+	iterations, err := strconv.Atoi(parts[1])
+	if err != nil || iterations < 1 || iterations > 2_000_000 {
+		return false
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(parts[2])
+	if err != nil || len(salt) < 16 {
+		return false
+	}
+	want, err := base64.RawStdEncoding.DecodeString(parts[3])
+	if err != nil || len(want) != 32 {
+		return false
+	}
+	got, err := pbkdf2.Key(sha256.New, password, salt, iterations, len(want))
+	return err == nil && subtle.ConstantTimeCompare(got, want) == 1
+}
+
 type Member struct {
 	ID              domain.ID
 	TeamID          domain.ID
@@ -68,10 +117,11 @@ type TeamRepository interface {
 
 type TeamService struct {
 	repository TeamRepository
+	hasher     PasswordHasher
 }
 
-func NewTeamService(repository TeamRepository) TeamService {
-	return TeamService{repository: repository}
+func NewTeamService(repository TeamRepository, hasher PasswordHasher) TeamService {
+	return TeamService{repository: repository, hasher: hasher}
 }
 
 func (s TeamService) CreateTeam(ctx context.Context, name string) (Team, string, error) {
@@ -80,7 +130,7 @@ func (s TeamService) CreateTeam(ctx context.Context, name string) (Team, string,
 		return Team{}, "", errInvalidTeamName
 	}
 	password := randomToken()
-	hash, err := hashPassword(password)
+	hash, err := s.hasher.Hash(password)
 	if err != nil {
 		return Team{}, "", err
 	}
@@ -97,7 +147,7 @@ func (s TeamService) ResetAdminPassword(ctx context.Context, teamName string) (s
 		return "", fmt.Errorf("find team to reset administrator password: %w", err)
 	}
 	password := randomToken()
-	hash, err := hashPassword(password)
+	hash, err := s.hasher.Hash(password)
 	if err != nil {
 		return "", err
 	}
@@ -125,7 +175,7 @@ func (s TeamService) AuthenticateAdmin(ctx context.Context, teamName, password s
 	if err != nil {
 		return Team{}, err
 	}
-	if !verifyPassword(team.AdminPasswordHash, password) {
+	if !s.hasher.Verify(team.AdminPasswordHash, password) {
 		return Team{}, ErrNotFound
 	}
 	return team, nil
@@ -133,6 +183,10 @@ func (s TeamService) AuthenticateAdmin(ctx context.Context, teamName, password s
 
 func (s TeamService) FindTeamByID(ctx context.Context, teamID domain.ID) (Team, error) {
 	return s.repository.FindTeamByID(ctx, teamID)
+}
+
+func (s TeamService) FindTeamByName(ctx context.Context, name string) (Team, error) {
+	return s.repository.FindTeamByName(ctx, strings.TrimSpace(name))
 }
 
 func (s TeamService) ListMembers(ctx context.Context, teamID domain.ID) ([]Member, error) {
@@ -525,39 +579,6 @@ func ValidEmail(email string) bool {
 func hashToken(token string) string {
 	digest := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(digest[:])
-}
-
-func hashPassword(password string) (string, error) {
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return "", fmt.Errorf("generate password salt: %w", err)
-	}
-	key, err := pbkdf2.Key(sha256.New, password, salt, passwordIterations, 32)
-	if err != nil {
-		return "", fmt.Errorf("derive password hash: %w", err)
-	}
-	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", passwordIterations, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
-}
-
-func verifyPassword(encoded, password string) bool {
-	parts := strings.Split(encoded, "$")
-	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
-		return false
-	}
-	iterations, err := strconv.Atoi(parts[1])
-	if err != nil || iterations < 1 || iterations > 2_000_000 {
-		return false
-	}
-	salt, err := base64.RawStdEncoding.DecodeString(parts[2])
-	if err != nil || len(salt) < 16 {
-		return false
-	}
-	want, err := base64.RawStdEncoding.DecodeString(parts[3])
-	if err != nil || len(want) != 32 {
-		return false
-	}
-	got, err := pbkdf2.Key(sha256.New, password, salt, iterations, len(want))
-	return err == nil && subtle.ConstantTimeCompare(got, want) == 1
 }
 
 func randomToken() string {

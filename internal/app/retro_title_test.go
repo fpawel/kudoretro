@@ -9,6 +9,7 @@ import (
 )
 
 func TestSuggestedRetroTitle(t *testing.T) {
+	t.Parallel()
 	old := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	newer := old.Add(time.Hour)
 	tests := []struct {
@@ -50,6 +51,7 @@ func TestSuggestedRetroTitle(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			assert.Equal(t, test.want, SuggestedRetroTitle(test.retros))
 		})
 	}

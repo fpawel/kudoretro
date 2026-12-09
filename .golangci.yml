@@ -41,6 +41,7 @@ linters:
     - whitespace
     - grouper
     - depguard
+    - paralleltest
   settings:
     grouper:
       var-require-single-var: true

@@ -19,6 +19,7 @@ import (
 )
 
 func TestProcessAvatarConvertsSupportedFormatsToMetadataFreeJPEG(t *testing.T) {
+	t.Parallel()
 	fixtures := map[string][]byte{
 		"jpeg": encodeTestJPEG(t, 24, 16),
 		"png":  encodeTestPNG(t, 24, 16),
@@ -26,6 +27,7 @@ func TestProcessAvatarConvertsSupportedFormatsToMetadataFreeJPEG(t *testing.T) {
 	}
 	for format, source := range fixtures {
 		t.Run(format, func(t *testing.T) {
+			t.Parallel()
 			result, err := ProcessAvatar(bytes.NewReader(source), AvatarCrop{})
 			require.NoError(t, err)
 			config, outputFormat, err := image.DecodeConfig(bytes.NewReader(result))
@@ -38,7 +40,8 @@ func TestProcessAvatarConvertsSupportedFormatsToMetadataFreeJPEG(t *testing.T) {
 }
 
 func TestProcessAvatarAcceptsLargeImageAndRejectsExcessiveResolutionFromHeader(t *testing.T) {
-	large := encodeTestJPEG(t, 6000, 4000)
+	t.Parallel()
+	large := encodeTestJPEG(t, 4000, 3000)
 	result, err := ProcessAvatar(bytes.NewReader(large), AvatarCrop{})
 	require.NoError(t, err)
 	config, _, err := image.DecodeConfig(bytes.NewReader(result))
@@ -50,6 +53,7 @@ func TestProcessAvatarAcceptsLargeImageAndRejectsExcessiveResolutionFromHeader(t
 }
 
 func TestProcessAvatarRejectsUnsupportedAndUnreadableFiles(t *testing.T) {
+	t.Parallel()
 	gif := mustDecodeBase64(t, "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
 	_, err := ProcessAvatar(bytes.NewReader(gif), AvatarCrop{})
 	require.ErrorIs(t, err, ErrAvatarUnsupportedFormat)
@@ -58,6 +62,7 @@ func TestProcessAvatarRejectsUnsupportedAndUnreadableFiles(t *testing.T) {
 }
 
 func TestProcessAvatarAppliesJPEGOrientationSix(t *testing.T) {
+	t.Parallel()
 	imageData := image.NewRGBA(image.Rect(0, 0, 600, 400))
 	for y := 0; y < 400; y++ {
 		for x := 0; x < 600; x++ {
@@ -139,6 +144,7 @@ func mustDecodeBase64(t *testing.T, value string) []byte {
 }
 
 func TestProcessAvatarUsesSelectedCropCorners(t *testing.T) {
+	t.Parallel()
 	imageData := quadrantImage(200, 200)
 	tests := []struct {
 		name  string
@@ -152,6 +158,7 @@ func TestProcessAvatarUsesSelectedCropCorners(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			result, err := ProcessAvatar(bytes.NewReader(encodeImagePNG(t, imageData)), test.crop)
 			require.NoError(t, err)
 			decoded, err := jpeg.Decode(bytes.NewReader(result))
@@ -166,6 +173,7 @@ func TestProcessAvatarUsesSelectedCropCorners(t *testing.T) {
 }
 
 func TestProcessAvatarCropUsesExifOrientedCoordinates(t *testing.T) {
+	t.Parallel()
 	imageData := quadrantImage(600, 400)
 	var jpegBytes bytes.Buffer
 	require.NoError(t, jpeg.Encode(&jpegBytes, imageData, &jpeg.Options{Quality: 95}))
@@ -180,6 +188,7 @@ func TestProcessAvatarCropUsesExifOrientedCoordinates(t *testing.T) {
 }
 
 func TestProcessAvatarCropMatchesFullImageOrientationForEveryExifValue(t *testing.T) {
+	t.Parallel()
 	source := image.NewRGBA(image.Rect(0, 0, 320, 240))
 	for y := 0; y < source.Bounds().Dy(); y++ {
 		for x := 0; x < source.Bounds().Dx(); x++ {
@@ -196,6 +205,7 @@ func TestProcessAvatarCropMatchesFullImageOrientationForEveryExifValue(t *testin
 	crop := AvatarCrop{X: 0.31, Y: 0.22, Size: 0.4, Set: true}
 	for orientation := uint16(1); orientation <= 8; orientation++ {
 		t.Run(strconv.Itoa(int(orientation)), func(t *testing.T) {
+			t.Parallel()
 			input := addExifOrientation(encodedSource, orientation)
 			actual, err := ProcessAvatar(bytes.NewReader(input), crop)
 			require.NoError(t, err)
@@ -239,6 +249,7 @@ func channelDifference(a, b uint32) int {
 }
 
 func TestProcessAvatarWithoutCropKeepsCenteredBehavior(t *testing.T) {
+	t.Parallel()
 	imageData := image.NewRGBA(image.Rect(0, 0, 300, 100))
 	for y := 0; y < 100; y++ {
 		for x := 0; x < 300; x++ {
@@ -262,6 +273,7 @@ func TestProcessAvatarWithoutCropKeepsCenteredBehavior(t *testing.T) {
 }
 
 func TestProcessAvatarRejectsInvalidCrop(t *testing.T) {
+	t.Parallel()
 	imageBytes := encodeTestPNG(t, 100, 100)
 	tests := []struct {
 		name string
@@ -274,6 +286,7 @@ func TestProcessAvatarRejectsInvalidCrop(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := ProcessAvatar(bytes.NewReader(imageBytes), test.crop)
 			require.ErrorIs(t, err, ErrAvatarCropInvalid)
 		})

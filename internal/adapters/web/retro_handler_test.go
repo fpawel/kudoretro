@@ -52,6 +52,7 @@ func assertNoEditTokenCookie(t *testing.T, response *httptest.ResponseRecorder) 
 }
 
 func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
 	if err != nil {
@@ -179,6 +180,7 @@ func kudosPairKey(secret, retroID string, senderID, recipientID domain.ID) strin
 }
 
 func TestBlindCardCollectionAndReveal(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	secondMember, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
 	require.NoError(t, err, "add second participant")
@@ -339,6 +341,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 }
 
 func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	member, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
 	if err != nil {
@@ -422,6 +425,7 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 }
 
 func TestCollectionProgressExcludesParticipantsAfterDeletingLastEntry(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
@@ -452,6 +456,7 @@ func TestCollectionProgressExcludesParticipantsAfterDeletingLastEntry(t *testing
 }
 
 func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
 	if err != nil {
@@ -593,6 +598,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 }
 
 func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
 	if err != nil {
@@ -606,10 +612,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if operationErr != nil {
 		require.NoError(t, operationErr)
 	}
-	otherTeam, _, err := h.teams.CreateTeam(context.Background(), "Other Team")
-	if err != nil {
-		require.NoError(t, err)
-	}
+	otherTeam, _ := createTestTeam(t, sqlite.NewTeamRepository(h.db), "Other Team")
 	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other Person", "other@example.com")
 	if err != nil {
 		require.NoError(t, err)
@@ -913,6 +916,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 }
 
 func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	if _, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com"); err != nil {
 		require.NoError(t, err)
@@ -945,6 +949,7 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 }
 
 func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	adminCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}, "title": {"Access"}, "facilitator_member_id": {string(h.member.ID)}}
@@ -955,8 +960,7 @@ func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {
 	assert.Equal(t, http.StatusSeeOther, board.Code, "board without session")
 	stream := serve(t, h.handler, http.MethodGet, "/retrospectives/"+retroID+"/events", "", nil)
 	assert.Equal(t, http.StatusUnauthorized, stream.Code, "SSE without session")
-	otherTeam, _, err := h.teams.CreateTeam(context.Background(), "Other Team")
-	require.NoError(t, err, "create other team")
+	otherTeam, _ := createTestTeam(t, sqlite.NewTeamRepository(h.db), "Other Team")
 	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other", "other@example.com")
 	require.NoError(t, err, "create other member")
 	otherCookie, _ := participantSession(t, &h, otherTeam.ID, otherMember.ID)
@@ -967,6 +971,7 @@ func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {
 }
 
 func TestSSEPublishesGenericBoardChange(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	recipient, err := h.teams.AddMember(context.Background(), h.team.ID, "Recipient", "recipient@example.com")
 	if err != nil {

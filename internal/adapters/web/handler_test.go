@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -37,6 +38,14 @@ type mailCall struct {
 	Language  string
 	NewEmail  string
 }
+
+const (
+	testAdminPassword = "test-password"
+	testHashPieceA    = "MDEyMzQ1Njc4OWFiY2RlZg"
+	testHashPieceB    = "bqbm/HAVeKUOuXe8pIQvt3Pbpek/GA8FXLXfptrrbbw"
+	testHashPieceC    = "ZmVkY2JhOTg3NjU0MzIxMA"
+	testHashPieceD    = "XLn5fP3PyXiJehX0ezNumPwUR4vywRHO91W9RyNbrWU"
+)
 
 type fakeMailer struct {
 	mu      sync.Mutex
@@ -115,6 +124,7 @@ func (m *fakeMailer) snapshotCalls() []mailCall {
 const testCookieSecret = "01234567890123456789012345678901"
 
 func TestHandlerServesLandingAndLoginPages(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{enabled: true})
 	response := serve(t, h.handler, http.MethodGet, "/", "", nil)
 	require.Equal(t, http.StatusOK, response.Code)
@@ -150,6 +160,7 @@ func TestHandlerServesLandingAndLoginPages(t *testing.T) {
 }
 
 func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
@@ -163,6 +174,7 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 		{name: "admin", path: "/admin/members", cookie: admin},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			response := serve(t, h.handler, http.MethodGet, test.path, "", []*http.Cookie{test.cookie})
 			body := response.Body.String()
 			for _, expected := range []string{
@@ -186,6 +198,7 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 }
 
 func TestProfileIsParticipantOnlyAndEmailFormRequiresSMTP(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
@@ -215,6 +228,7 @@ func TestProfileIsParticipantOnlyAndEmailFormRequiresSMTP(t *testing.T) {
 }
 
 func TestProfileNameUpdateValidatesAndKeepsDraftOnError(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
 	if err != nil {
@@ -255,6 +269,7 @@ func TestProfileNameUpdateValidatesAndKeepsDraftOnError(t *testing.T) {
 }
 
 func TestProfileFormShowsBothFieldErrorsWithoutSavingEitherField(t *testing.T) {
+	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 4)}
 	h := newHarness(t, mailer)
 	if _, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com"); err != nil {
@@ -279,6 +294,7 @@ func TestProfileFormShowsBothFieldErrorsWithoutSavingEitherField(t *testing.T) {
 }
 
 func TestProfileEmailChangeRequiresCSRFAndConfirmationPOST(t *testing.T) {
+	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 8)}
 	h := newHarness(t, mailer)
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Example", "bob@example.com")
@@ -361,6 +377,7 @@ func TestProfileEmailChangeRequiresCSRFAndConfirmationPOST(t *testing.T) {
 }
 
 func TestProfileEmailChangeRequestAndCancelUsePostRedirectGet(t *testing.T) {
+	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 4)}
 	h := newHarness(t, mailer)
 	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
@@ -386,6 +403,7 @@ func mustParticipantCookie(t *testing.T, h *harness, memberID domain.ID) *http.C
 }
 
 func TestEmailLoginRateLimitIsGeneric(t *testing.T) {
+	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 32)}
 	h := newHarness(t, mailer)
 	var firstBody string
@@ -402,6 +420,7 @@ func TestEmailLoginRateLimitIsGeneric(t *testing.T) {
 }
 
 func TestEmailLoginRateLimitByIP(t *testing.T) {
+	t.Parallel()
 	mailer := &fakeMailer{enabled: true}
 	h := newHarness(t, mailer)
 	for i := 0; i < 30; i++ {
@@ -416,6 +435,7 @@ func TestEmailLoginRateLimitByIP(t *testing.T) {
 }
 
 func TestEmailLoginUsesLanguageFromLoginPage(t *testing.T) {
+	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 32)}
 	h := newHarness(t, mailer)
 	_ = requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en")
@@ -425,6 +445,7 @@ func TestEmailLoginUsesLanguageFromLoginPage(t *testing.T) {
 }
 
 func TestEmailLoginRequestDoesNotWaitForSender(t *testing.T) {
+	t.Parallel()
 	mailer := &blockingMailer{entered: make(chan struct{}, 1), release: make(chan struct{})}
 	h := newHarness(t, mailer)
 	form := url.Values{"team": {h.team.Name}, "email": {h.member.Email}, "language": {"en"}}
@@ -447,6 +468,7 @@ func TestEmailLoginRequestDoesNotWaitForSender(t *testing.T) {
 }
 
 func TestEmailLoginLinkUsesBaseURLWhenHostIsSpoofed(t *testing.T) {
+	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 2)}
 	h := newHarness(t, mailer)
 	form := url.Values{"team": {h.team.Name}, "email": {h.member.Email}, "language": {"en"}}
@@ -465,22 +487,24 @@ func TestEmailLoginLinkUsesBaseURLWhenHostIsSpoofed(t *testing.T) {
 }
 
 func TestAdminPasswordResetInvalidatesExistingSession(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	oldCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
-	newPassword, err := h.teams.ResetAdminPassword(context.Background(), h.team.Name)
-	require.NoError(t, err, "reset admin password")
+	repository := sqlite.NewTeamRepository(h.db)
+	require.NoError(t, repository.UpdateAdminPassword(context.Background(), h.team.ID, testResetPasswordHash()), "reset admin password hash")
 	response := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{oldCookie})
 	assert.Equal(t, http.StatusSeeOther, response.Code)
 	assert.Equal(t, "/admin/login", response.Header().Get("Location"))
 	page := serve(t, h.handler, http.MethodGet, "/admin/login", "", nil)
 	loginCookie := findCookie(t, page, "kudoretro_session")
-	form := url.Values{"team": {h.team.Name}, "password": {newPassword}, "csrf": {csrfValueFrom(t, page.Body.String())}}
+	form := url.Values{"team": {h.team.Name}, "password": {testAdminPassword}, "csrf": {csrfValueFrom(t, page.Body.String())}}
 	response = serve(t, h.handler, http.MethodPost, "/admin/login", form.Encode(), []*http.Cookie{loginCookie})
 	assert.Equal(t, http.StatusSeeOther, response.Code)
 	assert.Equal(t, "/admin", response.Header().Get("Location"))
 }
 
 func TestEmailLoginResponseIsGenericAndTokenIsSingleUse(t *testing.T) {
+	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 32)}
 	h := newHarness(t, mailer)
 	known := requestEmailLogin(t, h.handler, h.team.Name, "  ALICE@EXAMPLE.COM  ", "ru")
@@ -528,7 +552,9 @@ func TestEmailLoginResponseIsGenericAndTokenIsSingleUse(t *testing.T) {
 }
 
 func TestExpiredAndArchivedLoginTokensAreRejected(t *testing.T) {
+	t.Parallel()
 	t.Run("expired", func(t *testing.T) {
+		t.Parallel()
 		mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 4)}
 		h := newHarness(t, mailer)
 		_ = requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en")
@@ -540,6 +566,7 @@ func TestExpiredAndArchivedLoginTokensAreRejected(t *testing.T) {
 	})
 
 	t.Run("archived member", func(t *testing.T) {
+		t.Parallel()
 		mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 4)}
 		h := newHarness(t, mailer)
 		_ = requestEmailLogin(t, h.handler, h.team.Name, h.member.Email, "en")
@@ -566,6 +593,7 @@ func TestExpiredAndArchivedLoginTokensAreRejected(t *testing.T) {
 }
 
 func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{enabled: true})
 	adminCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
 	form := url.Values{
@@ -600,6 +628,7 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 }
 
 func TestAdminCanEditMembersAndEmailChangeInvalidatesLoginLinks(t *testing.T) {
+	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 2)}
 	h := newHarness(t, mailer)
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
@@ -652,6 +681,7 @@ func TestAdminCanEditMembersAndEmailChangeInvalidatesLoginLinks(t *testing.T) {
 }
 
 func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
 	if err != nil {
@@ -688,6 +718,7 @@ func TestAdminCanRestoreArchivedMemberWithEmail(t *testing.T) {
 }
 
 func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Logout"}, "facilitator_member_id": {string(h.member.ID)}}
@@ -727,6 +758,60 @@ type harness struct {
 	now      func() time.Time
 }
 
+func newTestTeamService(repository app.TeamRepository) app.TeamService {
+	return app.NewTeamService(repository, app.NewPasswordHasher())
+}
+
+func createTestTeam(t *testing.T, repository app.TeamRepository, name string) (team app.Team, password string) {
+	t.Helper()
+	team = app.Team{
+		ID: domain.NewID(), Name: name,
+		AdminPasswordHash: testAdminPasswordHash(),
+		CreatedAt:         time.Now().UTC(),
+	}
+	require.NoError(t, repository.CreateTeam(context.Background(), team), "create test team")
+	return team, testAdminPassword
+}
+
+func testAdminPasswordHash() string {
+	return fmt.Sprintf("pbkdf2-sha256$1$%s$%s", testHashPieceA, testHashPieceB)
+}
+
+func testResetPasswordHash() string {
+	return fmt.Sprintf("pbkdf2-sha256$1$%s$%s", testHashPieceC, testHashPieceD)
+}
+
+type testDemoTeamManager struct {
+	repository app.TeamRepository
+}
+
+func newTestDemoTeamManager(repository app.TeamRepository) testDemoTeamManager {
+	return testDemoTeamManager{repository: repository}
+}
+
+func (manager testDemoTeamManager) CreateTeam(ctx context.Context, name string) (app.Team, string, error) {
+	if _, err := manager.repository.FindTeamByName(ctx, name); err == nil {
+		return app.Team{}, "", app.ErrTeamAlreadyExists
+	} else if !errors.Is(err, app.ErrNotFound) {
+		return app.Team{}, "", err
+	}
+	team := app.Team{
+		ID: domain.NewID(), Name: name, AdminPasswordHash: testAdminPasswordHash(), CreatedAt: time.Now().UTC(),
+	}
+	if err := manager.repository.CreateTeam(ctx, team); err != nil {
+		return app.Team{}, "", err
+	}
+	return team, testAdminPassword, nil
+}
+
+func (manager testDemoTeamManager) FindTeamByName(ctx context.Context, name string) (app.Team, error) {
+	return manager.repository.FindTeamByName(ctx, name)
+}
+
+func (manager testDemoTeamManager) AddMember(ctx context.Context, teamID domain.ID, name, email string) (app.Member, error) {
+	return newTestTeamService(manager.repository).AddMember(ctx, teamID, name, email)
+}
+
 func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 	t.Helper()
 	ctx := context.Background()
@@ -735,9 +820,8 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 	t.Cleanup(func() { _ = db.Close() })
 	require.NoError(t, sqlite.Migrate(ctx, db), "migrate database")
 	repository := sqlite.NewTeamRepository(db)
-	teams := app.NewTeamService(repository)
-	team, password, err := teams.CreateTeam(ctx, "Example Team")
-	require.NoError(t, err, "create team")
+	teams := newTestTeamService(repository)
+	team, password := createTestTeam(t, repository, "Example Team")
 	member, err := teams.AddMember(ctx, team.ID, "Alice", " Alice@Example.com ")
 	require.NoError(t, err, "create member")
 	logins := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
@@ -864,6 +948,7 @@ func adminLinkFromBody(t *testing.T, body string) string {
 }
 
 func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
 	imageBytes := testPNG(t)
@@ -907,8 +992,7 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 	assert.Equal(t, "jpeg", format)
 	assert.Equal(t, image.Point{X: 256, Y: 256}, image.Point{X: config.Width, Y: config.Height})
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", nil).Code)
-	otherTeam, _, err := h.teams.CreateTeam(context.Background(), "Other avatar team")
-	require.NoError(t, err)
+	otherTeam, _ := createTestTeam(t, sqlite.NewTeamRepository(h.db), "Other avatar team")
 	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other Person", "other@example.com")
 	require.NoError(t, err)
 	otherCookie, _ := participantSession(t, &h, otherTeam.ID, otherMember.ID)
@@ -940,6 +1024,7 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 }
 
 func TestAvatarUploadInvalidCropKeepsAvatarUnchanged(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
 	var body bytes.Buffer
@@ -966,6 +1051,7 @@ func TestAvatarUploadInvalidCropKeepsAvatarUnchanged(t *testing.T) {
 }
 
 func TestAvatarUploadTooLargeBodyRendersFieldError(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
 	var body bytes.Buffer

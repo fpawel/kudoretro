@@ -16,6 +16,7 @@ import (
 )
 
 func TestConsolidatedSchemaMatchesMigrationChain(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	migrationDB := openTestDatabase(t, "migration-chain.db")
 	provider, err := newMigrationProvider(migrationDB)
@@ -42,6 +43,7 @@ func TestConsolidatedSchemaMatchesMigrationChain(t *testing.T) {
 }
 
 func TestSchemaBootstrapMarksMigrationsAndIsIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := openTestDatabase(t, "schema-bootstrap.db")
 	provider, err := newMigrationProvider(db)
@@ -63,6 +65,7 @@ func TestSchemaBootstrapMarksMigrationsAndIsIdempotent(t *testing.T) {
 }
 
 func TestSchemaComparatorIgnoresColumnDDLOrder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	altered := openTestDatabase(t, "altered-column.db")
 	_, err := altered.ExecContext(ctx, `CREATE TABLE sample (id TEXT PRIMARY KEY, tail TEXT)`)
@@ -91,6 +94,7 @@ func TestSchemaComparatorIgnoresColumnDDLOrder(t *testing.T) {
 }
 
 func TestSchemaComparatorIgnoresAutoIndexNames(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	first := openTestDatabase(t, "first-auto-index.db")
 	_, err := first.ExecContext(ctx, `CREATE TABLE sample (a TEXT, b TEXT, UNIQUE (a), UNIQUE (b))`)
@@ -108,6 +112,7 @@ func TestSchemaComparatorIgnoresAutoIndexNames(t *testing.T) {
 }
 
 func TestSchemaComparatorDetectsDifferentChecks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	first := openTestDatabase(t, "first-check.db")
 	_, err := first.ExecContext(ctx, `CREATE TABLE sample (value TEXT CHECK (value <> 'bad'))`)

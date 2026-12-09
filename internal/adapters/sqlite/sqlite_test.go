@@ -13,6 +13,7 @@ import (
 )
 
 func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "nested", "kudoretro.db"))
 	require.NoError(t, err, "open test database")
@@ -78,6 +79,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 }
 
 func TestMemberEmailChangesAndArchiveDeletePendingRequests(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "profile.db"))
 	require.NoError(t, err, "open profile database")
@@ -112,6 +114,7 @@ func TestMemberEmailChangesAndArchiveDeletePendingRequests(t *testing.T) {
 }
 
 func TestMigrateDoesNotCreateSequentialIDColumns(t *testing.T) {
+	t.Parallel()
 	db, err := Open(context.Background(), filepath.Join(t.TempDir(), "kudoretro.db"))
 	require.NoError(t, err, "open test database")
 	t.Cleanup(func() {

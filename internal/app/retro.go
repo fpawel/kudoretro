@@ -47,15 +47,19 @@ type BoardEventPublisher interface {
 	PublishBoardChanged(context.Context, domain.ID)
 }
 
+type memberSessionValidator interface {
+	ValidateMemberSession(context.Context, domain.ID, domain.ID) (Member, error)
+}
+
 type RetroService struct {
 	repository RetroRepository
-	teams      TeamService
+	teams      memberSessionValidator
 	publish    func(context.Context, domain.ID)
 	cookieKey  string
 	rateLimit  EntryCreationLimiter
 }
 
-func NewRetroService(repository RetroRepository, teams TeamService, events BoardEventPublisher, cookieSecret string, rateLimit EntryCreationLimiter) RetroService {
+func NewRetroService(repository RetroRepository, teams memberSessionValidator, events BoardEventPublisher, cookieSecret string, rateLimit EntryCreationLimiter) RetroService {
 	return RetroService{repository: repository, teams: teams, publish: events.PublishBoardChanged, cookieKey: cookieSecret, rateLimit: rateLimit}
 }
 

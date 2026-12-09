@@ -15,6 +15,7 @@ import (
 )
 
 func TestHubSendsHeartbeatComments(t *testing.T) {
+	t.Parallel()
 	hub := newHub(10 * time.Millisecond)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
