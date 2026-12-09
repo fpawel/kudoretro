@@ -24,7 +24,7 @@ func formatTime(value time.Time) string {
 func parseTime(value string) (time.Time, error) {
 	parsed, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("%w", err)
+		return time.Time{}, fmt.Errorf("parse stored time %q: %w", value, err)
 	}
 	return parsed, nil
 }

@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -165,4 +166,42 @@ func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
 		_, err := teamRepository.ConfirmEmailChange(ctx, "email-token", now.Add(time.Minute))
 		return err
 	})
+}
+
+func TestIncrementQuotaRejectsTheFirstEntryBeyondTheLimit(t *testing.T) {
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "quota-boundary.db"))
+	require.NoError(t, err, "open quota test database")
+	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, Migrate(ctx, db), "migrate quota test database")
+
+	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES ('team', 'Team', 'hash', '2026-01-01T00:00:00Z')`)
+	require.NoError(t, err, "insert team fixture")
+	_, err = db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES ('member', 'team', 'Member', 'member@example.com', 0)`)
+	require.NoError(t, err, "insert member fixture")
+
+	retroID, columnID := domain.ID("retro"), domain.ID("column")
+	retroRepository := NewRetroRepository(db)
+	require.NoError(t, retroRepository.CreateRetrospective(ctx, &domain.Retrospective{
+		ID: retroID, TeamID: "team", Title: "Retro", Phase: domain.PhaseCollect,
+		FacilitatorMemberID: "member", CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+	}, []domain.RetroColumn{{
+		ID: columnID, RetroID: retroID, Title: "What went well", Kind: domain.ColumnRegular,
+	}}), "create retrospective fixture")
+
+	for index := 1; index <= app.MaxCardsPerMemberPerColumn; index++ {
+		createErr := retroRepository.CreateCard(ctx, "member", "quota-owner", &domain.Card{
+			ID: domain.ID(fmt.Sprintf("card-%d", index)), RetroID: retroID, ColumnID: columnID,
+			Body: "Card", OwnerTag: fmt.Sprintf("owner-%d", index),
+		})
+		require.NoError(t, createErr, "entry %d should be allowed at the quota boundary", index)
+	}
+	err = retroRepository.CreateCard(ctx, "member", "quota-owner", &domain.Card{
+		ID: "card-over-limit", RetroID: retroID, ColumnID: columnID, Body: "One too many", OwnerTag: "owner-over-limit",
+	})
+	require.ErrorIs(t, err, app.ErrEntryLimit, "the first entry beyond the limit should be rejected")
+
+	usage, err := retroRepository.QuotaUsage(ctx, retroID, "quota-owner")
+	require.NoError(t, err, "read quota usage")
+	assert.Equal(t, app.MaxCardsPerMemberPerColumn, usage[columnID], "quota usage should stop exactly at the limit")
 }

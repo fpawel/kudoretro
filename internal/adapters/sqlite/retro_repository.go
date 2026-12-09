@@ -405,6 +405,7 @@ func (r RetroRepository) CollectionProgress(ctx context.Context, retroID domain.
 }
 
 func incrementQuota(ctx context.Context, q *sqlcgen.Queries, retroID domain.ID, ownerKey string, columnID domain.ID, limit int) error {
+	// В quotas.sql sqlc не поддерживает именованный параметр в WHERE секции UPSERT, поэтому ?4 ссылается на max_used, четвёртый параметр запроса. Граничное поведение проверяет TestIncrementQuotaRejectsTheFirstEntryBeyondTheLimit.
 	_, err := q.IncrementQuota(ctx, sqlcgen.IncrementQuotaParams{
 		RetroID: string(retroID), OwnerKey: ownerKey, ColumnID: string(columnID), MaxUsed: int64(limit),
 	})
