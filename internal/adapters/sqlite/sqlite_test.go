@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,15 +56,31 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 	_, insertErr = db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, owner_tag) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-b", "text", "token")
 	require.Error(t, insertErr, "insert card with a column from another retro")
 
-	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (id, team_id, retro_id, voter_member_id) VALUES (?, ?, ?, ?)`, "vote-empty", "team-a", "retro-team-a", "member-team-a")
+	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id) VALUES (?, ?, ?)`, "retro-team-a", "anonymous-key", "regular-team-a")
 	require.Error(t, insertErr, "insert vote without a target")
 
 	_, err = db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, owner_tag) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-a", "text", "token")
 	require.NoError(t, err, "insert card")
-	_, err = db.ExecContext(ctx, `INSERT INTO votes (id, team_id, retro_id, voter_member_id, card_id) VALUES (?, ?, ?, ?, ?)`, "vote-a", "team-a", "retro-team-a", "member-team-a", "card-a")
+	_, err = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, card_id) VALUES (?, ?, ?, ?)`, "retro-team-a", "anonymous-key", "regular-team-a", "card-a")
 	require.NoError(t, err, "insert vote")
-	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (id, team_id, retro_id, voter_member_id, card_id) VALUES (?, ?, ?, ?, ?)`, "vote-duplicate", "team-a", "retro-team-a", "member-team-a", "card-a")
+	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, card_id) VALUES (?, ?, ?, ?)`, "retro-team-a", "anonymous-key", "regular-team-a", "card-a")
 	require.Error(t, insertErr, "duplicate vote for the same card")
+	columns, err := db.QueryContext(ctx, `PRAGMA table_info(votes)`)
+	require.NoError(t, err, "read votes columns")
+	defer func() { assert.NoError(t, columns.Close()) }()
+	voteColumns := make([]string, 0, 5)
+	for columns.Next() {
+		var cid, notNull, primaryKey int
+		var name, dataType string
+		var defaultValue sql.NullString
+		require.NoError(t, columns.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey))
+		voteColumns = append(voteColumns, name)
+	}
+	require.NoError(t, columns.Err(), "iterate votes columns")
+	assert.Contains(t, voteColumns, "voter_key")
+	assert.Contains(t, voteColumns, "column_id")
+	assert.NotContains(t, voteColumns, "count")
+	assert.NotContains(t, voteColumns, "member_id")
 
 	var foreignKeys int
 	require.NoError(t, db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&foreignKeys), "read foreign_keys pragma")
@@ -122,7 +139,7 @@ func TestMigrateDoesNotCreateSequentialIDColumns(t *testing.T) {
 	})
 	require.NoError(t, Migrate(context.Background(), db), "migrate test database")
 
-	for _, table := range []string{"teams", "team_members", "retrospectives", "retro_columns", "cards", "themes", "votes", "kudos", "action_items"} {
+	for _, table := range []string{"teams", "team_members", "retrospectives", "retro_columns", "cards", "themes", "kudos", "action_items"} {
 		var createSQL string
 		require.NoError(t, db.QueryRowContext(context.Background(), `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&createSQL), "read schema for %s", table)
 		upperSQL := strings.ToUpper(createSQL)
@@ -130,6 +147,12 @@ func TestMigrateDoesNotCreateSequentialIDColumns(t *testing.T) {
 		assert.NotContains(t, upperSQL, "AUTOINCREMENT", "schema for %s should not use sequential IDs", table)
 		assert.Contains(t, upperSQL, "WITHOUT ROWID", "schema for %s should not depend on rowid", table)
 	}
+	var votesSQL string
+	require.NoError(t, db.QueryRowContext(context.Background(), `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'votes'`).Scan(&votesSQL))
+	assert.NotContains(t, strings.ToLower(votesSQL), "voter_member_id")
+	assert.NotContains(t, strings.ToLower(votesSQL), "created_at")
+	assert.Contains(t, strings.ToLower(votesSQL), "voter_key")
+	assert.NotContains(t, strings.ToLower(votesSQL), "member_id")
 	var tokenHashType string
 	require.NoError(t, db.QueryRowContext(context.Background(), `SELECT type FROM pragma_table_info('login_tokens') WHERE name = 'token_hash'`).Scan(&tokenHashType), "read login token key type")
 	assert.Equal(t, "TEXT", tokenHashType)

@@ -2,7 +2,14 @@
   --retro-accent: #8a3ffc;
   --retro-accent-soft: #f1e8ff;
   --retro-primary-contrast: #fff;
-  --retro-entry-surface: color-mix(in srgb, var(--pico-card-background-color), white 4%);
+  --retro-like: #c01847;
+  --retro-vote-badge-background: #e5e7eb;
+  --retro-vote-badge-color: #374151;
+  --retro-vote-badge-empty-background: #d1d5db;
+  --retro-vote-badge-empty-color: #4b5563;
+  --retro-entry-surface: color-mix(in srgb, var(--pico-card-background-color) 96%, var(--pico-contrast));
+  --retro-group-surface: color-mix(in srgb, var(--pico-card-background-color) 92%, var(--pico-contrast));
+  --retro-entry-border: color-mix(in srgb, var(--pico-muted-border-color) 76%, var(--pico-contrast));
   --retro-positive-accent: #247846;
   --retro-improve-accent: #a45b00;
   --phase-collect-color: #075985;
@@ -18,6 +25,11 @@ html {
 :root[data-theme="dark"] {
   --retro-accent: #d0a6ff;
   --retro-primary-contrast: #13161e;
+  --retro-like: #ff7593;
+  --retro-vote-badge-background: #374151;
+  --retro-vote-badge-color: #e5e7eb;
+  --retro-vote-badge-empty-background: #4b5563;
+  --retro-vote-badge-empty-color: #d1d5db;
   --retro-positive-accent: #66c989;
   --retro-improve-accent: #f0b75e;
   --phase-collect-color: #bae6fd;
@@ -30,6 +42,11 @@ html {
   :root:not([data-theme]) {
     --retro-accent: #d0a6ff;
     --retro-primary-contrast: #13161e;
+    --retro-like: #ff7593;
+    --retro-vote-badge-background: #374151;
+    --retro-vote-badge-color: #e5e7eb;
+    --retro-vote-badge-empty-background: #4b5563;
+    --retro-vote-badge-empty-color: #d1d5db;
     --retro-positive-accent: #66c989;
     --retro-improve-accent: #f0b75e;
     --phase-collect-color: #bae6fd;
@@ -226,14 +243,20 @@ input[readonly] {
   justify-content: space-between;
 }
 
-.board-card {
-  margin: 0;
-  padding: 0.75rem 1rem;
-  border: 0;
-  border-inline-start: 3px solid var(--retro-positive-accent);
+.board-card,
+.board-theme,
+.kudos-recipient,
+.board-column .owned-item {
+  border: 1px solid var(--retro-entry-border);
   border-radius: var(--pico-border-radius);
   background: var(--retro-entry-surface);
   box-shadow: none;
+}
+
+.board-card {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-inline-start: 3px solid var(--retro-positive-accent);
   overflow-wrap: anywhere;
   margin-block-end: 0.5rem;
 }
@@ -252,7 +275,7 @@ input[readonly] {
 
 .board-column .board-card,
 .board-column .owned-item {
-  border: 0;
+  border-color: var(--retro-entry-border);
   border-inline-start: 3px solid var(--retro-column-accent);
   background: var(--retro-entry-surface);
   border-radius: var(--pico-border-radius);
@@ -1234,11 +1257,26 @@ button.nav-logout-link:hover {
   min-width: 0;
 }
 
+.board-heading-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .board-title-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 0.5rem;
+  white-space: nowrap;
+}
+
+.board-title-row h1,
+.retro-facilitator {
+  flex: 0 0 auto;
+}
+
+.board-title-row h1 {
+  white-space: nowrap;
 }
 
 .retro-facilitator {
@@ -1258,6 +1296,24 @@ button.nav-logout-link:hover {
   margin: 0;
 }
 
+.board-heading-action {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.4rem;
+  max-width: 22rem;
+  margin-left: auto;
+}
+
+.board-heading-action--active {
+  width: min(22rem, 100%);
+}
+
+.board-heading-action > form {
+  max-width: 100%;
+}
+
 .board-heading button {
   width: auto;
   margin: 0;
@@ -1265,15 +1321,18 @@ button.nav-logout-link:hover {
 
 .retro-phase-live {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
   align-items: center;
   gap: 1rem;
-  margin-top: 1rem;
+  margin: 0;
 }
 
 .phase-steps {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  width: max-content;
   gap: 0.35rem 0.5rem;
   margin: 0;
   padding: 0;
@@ -1413,11 +1472,229 @@ button.nav-logout-link:hover {
   align-self: start;
   margin: 0;
   padding: 0.65rem 0.75rem;
-  border: 1px solid var(--pico-muted-border-color);
   border-inline-start: 3px solid var(--retro-column-accent);
-  border-radius: var(--pico-border-radius);
-  background: var(--pico-card-background-color);
+  background: var(--retro-group-surface);
+}
+
+.board-card,
+.board-theme {
+  position: relative;
+}
+
+.board-vote-controls,
+.kudos-vote-control {
+  position: absolute;
+  inset-block-start: 0.45rem;
+  inset-inline-end: 0.55rem;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+
+.board-vote-controls button,
+.kudos-vote-control button {
+  display: grid;
+  width: 1.65rem;
+  height: 1.65rem;
+  min-width: 1.65rem;
+  min-height: 1.65rem;
+  place-items: center;
+  margin: 0;
+  padding: 0.25rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--pico-muted-color);
+  line-height: 1;
   box-shadow: none;
+  outline: 0;
+}
+
+.board-vote-controls button:hover,
+.kudos-vote-control button:hover {
+  border: 0;
+  background: transparent;
+  color: var(--retro-like);
+  box-shadow: none;
+}
+
+.board-vote-controls button:focus,
+.board-vote-controls button:focus:not(:focus-visible),
+.kudos-vote-control button:focus,
+.kudos-vote-control button:focus:not(:focus-visible) {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+}
+
+.board-vote-controls button:focus-visible,
+.kudos-vote-control button:focus-visible {
+  outline: 2px solid var(--pico-primary);
+  outline-offset: 2px;
+}
+
+.board-vote-controls button svg,
+.kudos-vote-control button svg,
+.board-vote-total svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.board-vote-controls.is-selected button,
+.kudos-vote-control.is-selected button {
+  border: 0;
+  background: transparent;
+  color: var(--retro-like);
+  box-shadow: none;
+}
+
+.board-vote-controls.is-selected button svg,
+.kudos-vote-control.is-selected button svg {
+  fill: currentColor;
+}
+
+.board-vote-controls button:disabled,
+.kudos-vote-control button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.board-vote-total {
+  position: absolute;
+  inset-block-start: 0.45rem;
+  inset-inline-end: 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--retro-like);
+  font-size: 0.8rem;
+}
+
+.board-vote-total--empty {
+  color: var(--pico-muted-color);
+}
+
+.board-vote-total svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  color: currentColor;
+  fill: currentColor;
+}
+
+.board-tab-vote-remaining {
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: var(--retro-vote-badge-background);
+  color: var(--retro-vote-badge-color);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.board-tab-vote-remaining[data-empty="true"] {
+  background: var(--retro-vote-badge-empty-background);
+  color: var(--retro-vote-badge-empty-color);
+}
+
+.kudos-recipient {
+  position: relative;
+}
+
+.kudos-recipient > header {
+  padding-inline-end: 2rem;
+}
+
+.kudos-vote-control {
+  inset-block-start: 0.6rem;
+  inset-inline-end: 0.6rem;
+}
+
+.board-card--voting > p,
+.board-card--scored > p {
+	padding-inline-end: 3rem;
+}
+
+.board-theme--voting > .board-theme-heading,
+.board-theme--scored > .board-theme-heading {
+	padding-inline-end: 3rem;
+}
+
+.voting-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+  width: 100%;
+  margin: 0;
+}
+
+.voting-progress p,
+.voting-progress small {
+  margin: 0;
+}
+
+.voting-not-done {
+  width: 100%;
+  max-width: 22rem;
+  font-size: 0.85rem;
+  text-align: right;
+}
+
+.voting-not-done summary {
+  color: var(--pico-muted-color);
+  cursor: pointer;
+}
+
+.voting-not-done-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+
+.voting-not-done-list[data-scroll="true"] {
+  max-height: 12rem;
+  overflow-y: auto;
+}
+
+.voting-not-done-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.voting-not-done-list li > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.voting-start-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.5rem;
+  align-items: end;
+  gap: 0.4rem 0.6rem;
+  width: 100%;
+}
+
+.voting-start-form label {
+  margin: 0;
+}
+
+.voting-start-form select,
+.voting-start-form button {
+  margin: 0;
+}
+
+.voting-start-form button {
+  grid-column: 1 / -1;
+  justify-self: end;
 }
 
 .board-theme-heading {
@@ -1533,7 +1810,7 @@ button.nav-logout-link:hover {
   position: relative;
   margin: 0;
   padding: 0.65rem 0.75rem;
-  border: 0;
+  border-color: var(--retro-entry-border);
   background: var(--retro-entry-surface);
   box-shadow: none;
 }
@@ -1754,6 +2031,7 @@ button.nav-logout-link:hover {
   align-self: start;
   margin: 0;
   padding: 0.75rem;
+  border-inline-start: 3px solid var(--retro-accent);
   overflow-wrap: anywhere;
 }
 
@@ -1978,4 +2256,26 @@ button.nav-logout-link:hover {
 
 .avatar-crop-scale-row input {
   margin: 0;
+}
+
+.recipient-vote-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-inline-start: 0.5rem;
+  color: var(--retro-like);
+  font-size: 0.8rem;
+}
+
+.recipient-vote-total--empty {
+  color: var(--pico-muted-color);
+}
+
+.recipient-vote-total svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: currentColor;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.8;
 }

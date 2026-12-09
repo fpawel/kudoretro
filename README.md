@@ -57,6 +57,10 @@ docker compose --profile dev up --build
 
 Open Mailpit at <http://localhost:8025> to inspect test messages. Unencrypted SMTP is accepted only for `localhost`, `127.0.0.1`, or `mailpit`; port `465` uses implicit TLS and port `587` requires STARTTLS.
 
+## Browser checks
+
+Install Node.js and Chromium once with `cd e2e && npm ci && npx playwright install chromium`, then run `make e2e-voting`. The target builds the app, creates a temporary SQLite database and demo fixture, runs voting through three independent browser sessions, and saves light and dark board captures in `e2e/artifacts/`. If a scenario fails, it saves Playwright traces there as well. These checks are manual and are not part of `go test` or the regular build.
+
 For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro team create --name "Example Team"`; the same environment is used by the server.
 
 ## Configuration

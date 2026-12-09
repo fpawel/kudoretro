@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,7 +69,20 @@ type boardPageData struct {
 	CanManage            bool
 	CanAddCards          bool
 	CanGroup             bool
+	CanVote              bool
+	VoteBudget           int
+	VoteRemaining        map[domain.ID]int
+	OwnVotes             map[app.VoteEntry]int
+	OwnKudosVotes        map[domain.ID]bool
+	KudosVoteBudget      int
+	KudosVoteUsed        int
+	KudosVoteRemaining   int
+	VotingDone           bool
+	VotingDoneCount      int
+	VotingParticipants   int
+	VotingNotDone        []app.Member
 	Role                 string
+	UserID               domain.ID
 	UserName             string
 	UserAvatar           app.Member
 	OOB                  bool
@@ -82,14 +96,26 @@ type boardColumnItem struct {
 }
 
 type boardCardTemplateData struct {
-	Data    boardPageData
-	Card    domain.Card
-	ThemeID domain.ID
+	Data         boardPageData
+	Card         domain.Card
+	ThemeID      domain.ID
+	OwnVoteCount int
+	Remaining    int
 }
 
 type boardThemeTemplateData struct {
-	Data  boardPageData
-	Theme domain.Theme
+	Data         boardPageData
+	Theme        domain.Theme
+	OwnVoteCount int
+	Remaining    int
+}
+
+type voteControlsTemplateData struct {
+	Data      boardPageData
+	Kind      string
+	ID        domain.ID
+	Count     int
+	Remaining int
 }
 
 type boardColumnTemplateData struct {
@@ -106,12 +132,19 @@ type recipientSelectTemplateData struct {
 }
 
 type kudosRecipientGroup struct {
-	MemberID domain.ID
-	Name     string
-	Color    string
-	Count    int
-	Items    []domain.Kudos
-	Avatar   app.Member
+	MemberID  domain.ID
+	Name      string
+	Color     string
+	Count     int
+	VoteCount int
+	OwnVote   bool
+	Items     []domain.Kudos
+	Avatar    app.Member
+}
+
+type kudosRecipientCardTemplateData struct {
+	Data  boardPageData
+	Group kudosRecipientGroup
 }
 
 type kudosEditDraft struct {
@@ -397,6 +430,135 @@ func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *Handler) startVoting(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	canManage, err := h.canManageRetro(r, &sess, retroID)
+	if errors.Is(err, app.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w, r, "Failed to authorize voting start", err)
+		return
+	}
+	if !canManage {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	budget, err := strconv.Atoi(r.FormValue("budget"))
+	if err != nil {
+		h.votingMutationError(w, r, retroID, app.ErrInvalidVoteBudget)
+		return
+	}
+	if err := h.retros.StartVoting(r.Context(), sess.TeamID, retroID, budget); err != nil {
+		h.votingMutationError(w, r, retroID, err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) finishVoting(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	canManage, err := h.canManageRetro(r, &sess, retroID)
+	if errors.Is(err, app.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w, r, "Failed to authorize voting completion", err)
+		return
+	}
+	if !canManage {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if err := h.retros.FinishVoting(r.Context(), sess.TeamID, retroID); err != nil {
+		h.votingMutationError(w, r, retroID, err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) changeVote(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	kind := app.VoteEntryKind(r.PathValue("kind"))
+	if kind != app.VoteCard && kind != app.VoteTheme && kind != app.VoteRecipient {
+		http.NotFound(w, r)
+		return
+	}
+	add := strings.HasSuffix(r.URL.Path, "/add")
+	retroID := domain.ID(r.PathValue("id"))
+	err := h.retros.Vote(r.Context(), sess.TeamID, retroID, sess.MemberID,
+		app.VoteEntry{Kind: kind, ID: domain.ID(r.PathValue("entry_id"))}, add)
+	if err != nil {
+		h.votingMutationError(w, r, retroID, err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) setVotingDone(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	done := strings.HasSuffix(r.URL.Path, "/done")
+	retroID := domain.ID(r.PathValue("id"))
+	if err := h.retros.SetVotingDone(r.Context(), sess.TeamID, retroID, sess.MemberID, done); err != nil {
+		h.votingMutationError(w, r, retroID, err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) canManageRetro(r *http.Request, sess *session, retroID domain.ID) (bool, error) {
+	if sess.Role == "admin" {
+		return true, nil
+	}
+	if sess.Role != "participant" {
+		return false, nil
+	}
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		return false, err
+	}
+	return board.Retro.FacilitatorMemberID == sess.MemberID, nil
+}
+
+func (h *Handler) votingMutationError(w http.ResponseWriter, r *http.Request, retroID domain.ID, cause error) {
+	status, key := http.StatusNotFound, "vote-unavailable"
+	switch {
+	case errors.Is(cause, app.ErrVoteBudgetExceeded):
+		status, key = http.StatusConflict, "vote-budget"
+	case errors.Is(cause, app.ErrInvalidVoteBudget):
+		status, key = http.StatusBadRequest, "vote-invalid-budget"
+	case errors.Is(cause, app.ErrNotFound), errors.Is(cause, app.ErrVotingUnavailable):
+	default:
+		internalError(w, r, "Failed to update retrospective voting", cause)
+		return
+	}
+	if r.Header.Get("HX-Request") == "true" {
+		h.refreshAfterDeleteError(w, r, retroID, status, key)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Secure зависит от TLS; HttpOnly и SameSite установлены явно.
+		Name: boardFlashCookieName, Value: key, Path: "/retrospectives/" + string(retroID), MaxAge: 60,
+		HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther) //nolint:gosec // Редирект строится из ID маршрута.
+}
+
 func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeBoard(w, r)
 	if !ok {
@@ -576,6 +738,12 @@ func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retr
 		return "Не удалось удалить запись: она уже недоступна."
 	case "entry-conflict":
 		return "Не удалось удалить запись из-за конфликта. Обновите доску и попробуйте снова."
+	case "vote-budget":
+		return "Лимит голосов исчерпан."
+	case "vote-invalid-budget":
+		return "Лимит голосов должен быть от 1 до 10."
+	case "vote-unavailable":
+		return "Голосование уже недоступно. Доска обновлена."
 	default:
 		return ""
 	}
@@ -940,7 +1108,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -996,8 +1164,15 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 	}
 	for columnID := range data.ColumnItems {
-		sort.Slice(data.ColumnItems[columnID], func(left, right int) bool {
-			first, second := data.ColumnItems[columnID][left], data.ColumnItems[columnID][right]
+		items := data.ColumnItems[columnID]
+		sort.Slice(items, func(left, right int) bool {
+			first, second := &items[left], &items[right]
+			if board.Retro.Phase == domain.PhaseDiscussion {
+				firstVotes, secondVotes := boardItemVoteCount(first), boardItemVoteCount(second)
+				if firstVotes != secondVotes {
+					return firstVotes > secondVotes
+				}
+			}
 			if first.Position != second.Position {
 				return first.Position < second.Position
 			}
@@ -1012,14 +1187,58 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		})
 	}
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
+	if board.Retro.Phase == domain.PhaseVoting {
+		data.CanVote = sess.Role == "participant"
+		status, statusErr := h.retros.VotingStatus(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID, sess.Role == "participant", data.CanManage)
+		if statusErr != nil {
+			return boardPageData{}, statusErr
+		}
+		data.VoteBudget = status.Budget
+		data.OwnVotes = status.OwnVotes
+		data.OwnKudosVotes = status.OwnKudosVotes
+		for _, column := range board.Columns {
+			if column.Kind == domain.ColumnRegular {
+				data.VoteRemaining[column.ID] = max(0, status.Budget-status.UsedByColumn[column.ID])
+			}
+		}
+		data.KudosVoteBudget, data.KudosVoteUsed = status.KudosBudget, status.KudosUsed
+		data.KudosVoteRemaining = max(0, status.KudosBudget-status.KudosUsed)
+		data.VotingDoneCount, data.VotingParticipants = status.Done, status.Participants
+		data.VotingNotDone = status.NotDoneMembers
+		for memberIndex := range data.VotingNotDone {
+			for teamMemberIndex := range members {
+				if data.VotingNotDone[memberIndex].ID == members[teamMemberIndex].ID {
+					data.VotingNotDone[memberIndex] = members[teamMemberIndex]
+					break
+				}
+			}
+		}
+		data.VotingDone = status.IsDone
+	}
 	for columnID, groups := range data.KudosGroups {
 		for i := range groups {
+			groups[i].OwnVote = data.OwnKudosVotes[groups[i].MemberID]
+			for itemIndex := range groups[i].Items {
+				groups[i].VoteCount = groups[i].Items[itemIndex].VoteCount
+				break
+			}
 			for _, member := range members {
 				if member.ID == groups[i].MemberID {
 					groups[i].Avatar = member
 					break
 				}
 			}
+		}
+		if board.Retro.Phase == domain.PhaseDiscussion {
+			sort.Slice(groups, func(left, right int) bool {
+				if groups[left].VoteCount != groups[right].VoteCount {
+					return groups[left].VoteCount > groups[right].VoteCount
+				}
+				if groups[left].Count != groups[right].Count {
+					return groups[left].Count > groups[right].Count
+				}
+				return groups[left].Name < groups[right].Name
+			})
 		}
 		data.KudosGroups[columnID] = groups
 	}
@@ -1059,6 +1278,19 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 	}
 	return data, nil
+}
+
+func boardItemVoteCount(item *boardColumnItem) int {
+	var count *int
+	if item.IsTheme {
+		count = item.Theme.VoteCount
+	} else {
+		count = item.Card.VoteCount
+	}
+	if count == nil {
+		return 0
+	}
+	return *count
 }
 
 func boardTabKey(column domain.RetroColumn) string {

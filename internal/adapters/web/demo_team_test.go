@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
+func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	retros := app.NewRetroService(
@@ -49,9 +49,24 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 	if operationErr := rows.Err(); operationErr != nil {
 		require.NoError(t, operationErr)
 	}
-	require.Len(t, seeded, 3)
-	assert.Equal(t, []string{"Спринт 1", "Спринт 2", "Спринт 3"}, []string{seeded[0].title, seeded[1].title, seeded[2].title})
-	assert.Equal(t, []string{string(domain.PhaseGrouping), string(domain.PhaseGrouping), string(domain.PhaseCollect)}, []string{seeded[0].phase, seeded[1].phase, seeded[2].phase})
+	require.Len(t, seeded, 5)
+	assert.Equal(t, []string{"Спринт 1", "Спринт 2", "Спринт 3", "Спринт 4", "Спринт 5"}, []string{seeded[0].title, seeded[1].title, seeded[2].title, seeded[3].title, seeded[4].title})
+	assert.Equal(t, []string{string(domain.PhaseGrouping), string(domain.PhaseGrouping), string(domain.PhaseCollect), string(domain.PhaseVoting), string(domain.PhaseDiscussion)}, []string{seeded[0].phase, seeded[1].phase, seeded[2].phase, seeded[3].phase, seeded[4].phase})
+	var partialVotes, completedVoters int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", seeded[3].id).Scan(&partialVotes))
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM voting_done WHERE retro_id=?", seeded[3].id).Scan(&completedVoters))
+	assert.Positive(t, partialVotes, "voting demo retro should contain partial votes")
+	assert.Equal(t, 2, completedVoters, "voting demo retro should contain some completion marks")
+	var discussionVotes, missingCardTotals, missingThemeTotals int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", seeded[4].id).Scan(&discussionVotes))
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM cards WHERE retro_id=? AND vote_count IS NULL", seeded[4].id).Scan(&missingCardTotals))
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM themes WHERE retro_id=? AND vote_count IS NULL", seeded[4].id).Scan(&missingThemeTotals))
+	assert.Zero(t, discussionVotes, "discussion retro should remove source vote rows")
+	assert.Zero(t, missingCardTotals, "discussion retro should save every card total")
+	assert.Zero(t, missingThemeTotals, "discussion retro should save every group total")
+	discussionBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[4].id))
+	require.NoError(t, err)
+	assert.NotEmpty(t, discussionBoard.Themes, "discussion demo retro should show groups")
 	groupingBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[0].id))
 	require.NoError(t, err, "load demo grouping board")
 	require.Len(t, groupingBoard.Themes, 3, "demo grouping retro should contain three groups")

@@ -263,11 +263,24 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 			return ownedKudosTemplateData{Data: data, Kudos: kudos}
 		},
 		"boardCard": func(data boardPageData, card domain.Card, themeID domain.ID) boardCardTemplateData {
-			return boardCardTemplateData{Data: data, Card: card, ThemeID: themeID}
+			return boardCardTemplateData{Data: data, Card: card, ThemeID: themeID, OwnVoteCount: data.OwnVotes[app.VoteEntry{Kind: app.VoteCard, ID: card.ID}], Remaining: data.VoteRemaining[card.ColumnID]}
 		},
 		"boardTheme": func(data boardPageData, theme domain.Theme) boardThemeTemplateData {
-			return boardThemeTemplateData{Data: data, Theme: theme}
+			return boardThemeTemplateData{Data: data, Theme: theme, OwnVoteCount: data.OwnVotes[app.VoteEntry{Kind: app.VoteTheme, ID: theme.ID}], Remaining: data.VoteRemaining[theme.ColumnID]}
 		},
+		"voteControls": func(data boardPageData, kind string, id domain.ID, count, remaining int) voteControlsTemplateData {
+			return voteControlsTemplateData{Data: data, Kind: kind, ID: id, Count: count, Remaining: remaining}
+		},
+		"voteCount": func(count *int) int {
+			if count == nil {
+				return 0
+			}
+			return *count
+		},
+		"kudosRecipientCard": func(data boardPageData, group kudosRecipientGroup) kudosRecipientCardTemplateData {
+			return kudosRecipientCardTemplateData{Data: data, Group: group}
+		},
+		"voteBudgets": func() []int { return []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10} },
 		"recipientSelectData": func(data boardPageData, selected domain.ID, fieldID, fieldError string, allowSelectedNoted bool) recipientSelectTemplateData {
 			return recipientSelectTemplateData{Data: data, Selected: selected, FieldID: fieldID, Error: fieldError, AllowSelectedNoted: allowSelectedNoted}
 		},
@@ -345,6 +358,12 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 	mux.HandleFunc("POST /retrospectives", handler.createRetrospective)
 	mux.HandleFunc("POST /admin/retrospectives", handler.createRetrospective)
 	mux.HandleFunc("POST /admin/retrospectives/{id}/reveal", handler.revealRetrospective)
+	mux.HandleFunc("POST /retrospectives/{id}/voting/start", handler.startVoting)
+	mux.HandleFunc("POST /retrospectives/{id}/voting/finish", handler.finishVoting)
+	mux.HandleFunc("POST /retrospectives/{id}/votes/{kind}/{entry_id}/add", handler.changeVote)
+	mux.HandleFunc("POST /retrospectives/{id}/votes/{kind}/{entry_id}/remove", handler.changeVote)
+	mux.HandleFunc("POST /retrospectives/{id}/voting/done", handler.setVotingDone)
+	mux.HandleFunc("POST /retrospectives/{id}/voting/continue", handler.setVotingDone)
 	mux.HandleFunc("GET /login", handler.participantLoginPage)
 	mux.HandleFunc("POST /login", handler.requestEmailLogin)
 	mux.HandleFunc("GET /login/consume/{token}", handler.consumeLoginToken)
@@ -1257,6 +1276,10 @@ func presentPhase(phase domain.RetroPhase, language string) phasePresentation {
 			return phasePresentation{Label: "Collecting", Class: "phase-badge--collect"}
 		case domain.PhaseGrouping:
 			return phasePresentation{Label: "Grouping", Class: "phase-badge--grouping"}
+		case domain.PhaseVoting:
+			return phasePresentation{Label: "Voting", Class: "phase-badge--voting"}
+		case domain.PhaseDiscussion:
+			return phasePresentation{Label: "Discussion", Class: "phase-badge--discussion"}
 		default:
 			return phasePresentation{Label: "Unknown phase", Class: "phase-badge--unknown"}
 		}
@@ -1266,6 +1289,10 @@ func presentPhase(phase domain.RetroPhase, language string) phasePresentation {
 		return phasePresentation{Label: "Сбор", Class: "phase-badge--collect"}
 	case domain.PhaseGrouping:
 		return phasePresentation{Label: "Группировка", Class: "phase-badge--grouping"}
+	case domain.PhaseVoting:
+		return phasePresentation{Label: "Голосование", Class: "phase-badge--voting"}
+	case domain.PhaseDiscussion:
+		return phasePresentation{Label: "Обсуждение", Class: "phase-badge--discussion"}
 	default:
 		return phasePresentation{Label: "Неизвестный этап", Class: "phase-badge--unknown"}
 	}

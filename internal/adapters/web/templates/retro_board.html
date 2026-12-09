@@ -18,29 +18,14 @@
             {{template "member-avatar" (avatar .Data.Facilitator "sm" "")}}
             <span>{{.Data.FacilitatorName}}</span>
           </small>
+          {{template "retro-phase-steps" .Data}}
         </div>
-        {{template "retro-phase-steps" .Data}}
       </div>
       {{template "retro-board-action" .Data}}
     </header>
     {{template "collection-summary" .Data}}
     {{template "board-columns" .Data}}
-    {{if eq .Data.Role "participant"}}
-      <form
-        id="grouping-submit-form"
-        method="post"
-        action="/retrospectives/{{.Data.Board.Retro.ID}}/group"
-        hx-post="/retrospectives/{{.Data.Board.Retro.ID}}/group"
-        hx-swap="none"
-        hidden
-      >
-        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-        <input type="hidden" name="source_kind">
-        <input type="hidden" name="source_id">
-        <input type="hidden" name="target_kind">
-        <input type="hidden" name="target_id">
-      </form>
-    {{end}}
+    {{template "grouping-submit" .Data}}
   </div>
   <script src="/static/board-tabs.js" defer></script>
   <script src="/static/board-grouping.js" defer></script>

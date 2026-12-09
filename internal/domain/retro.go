@@ -5,8 +5,11 @@ import "time"
 type RetroPhase string
 
 const (
-	PhaseCollect  RetroPhase = "collect"
-	PhaseGrouping RetroPhase = "grouping"
+	PhaseCollect    RetroPhase = "collect"
+	PhaseGrouping   RetroPhase = "grouping"
+	PhaseVoting     RetroPhase = "voting"
+	PhaseDiscussion RetroPhase = "discussion"
+	PhaseResults    RetroPhase = "results"
 )
 
 type ColumnKind string
@@ -34,12 +37,13 @@ type RetroColumn struct {
 }
 
 type Card struct {
-	ID       ID
-	RetroID  ID
-	ColumnID ID
-	Body     string
-	OwnerTag string
-	Position *int
+	ID        ID
+	RetroID   ID
+	ColumnID  ID
+	Body      string
+	OwnerTag  string
+	Position  *int
+	VoteCount *int
 }
 
 type EntryOwnerTag struct {
@@ -48,12 +52,13 @@ type EntryOwnerTag struct {
 }
 
 type Theme struct {
-	ID       ID
-	RetroID  ID
-	ColumnID ID
-	Title    string
-	Position int
-	Cards    []Card
+	ID        ID
+	RetroID   ID
+	ColumnID  ID
+	Title     string
+	Position  int
+	Cards     []Card
+	VoteCount *int
 }
 
 type Kudos struct {
@@ -64,6 +69,7 @@ type Kudos struct {
 	RecipientName     string
 	RecipientColor    string
 	Message           string
+	VoteCount         int
 	OwnerTag          string
 	Position          int
 }

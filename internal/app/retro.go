@@ -35,6 +35,32 @@ type GroupingEntry struct {
 	ID   domain.ID
 }
 
+type VoteEntryKind string
+
+const (
+	VoteCard      VoteEntryKind = "card"
+	VoteTheme     VoteEntryKind = "theme"
+	VoteRecipient VoteEntryKind = "recipient"
+)
+
+type VoteEntry struct {
+	Kind VoteEntryKind
+	ID   domain.ID
+}
+
+type VotingStatus struct {
+	Budget         int
+	UsedByColumn   map[domain.ID]int
+	OwnVotes       map[VoteEntry]int
+	OwnKudosVotes  map[domain.ID]bool
+	KudosBudget    int
+	KudosUsed      int
+	Done           int
+	Participants   int
+	NotDoneMembers []Member
+	IsDone         bool
+}
+
 type RetroRepository interface {
 	CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error
 	ListRetrospectives(context.Context, domain.ID) ([]domain.Retrospective, error)
@@ -56,6 +82,11 @@ type RetroRepository interface {
 	GroupEntries(context.Context, domain.ID, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error
 	RemoveCardFromGroup(context.Context, domain.ID, domain.ID, domain.ID, domain.ID) error
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
+	StartVoting(context.Context, domain.ID, domain.ID, int) error
+	ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error
+	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
+	FinishVoting(context.Context, domain.ID, domain.ID) error
+	VotingStatus(context.Context, domain.ID, domain.ID, domain.ID, string, bool) (VotingStatus, error)
 }
 
 type BoardEventPublisher interface {
@@ -324,6 +355,52 @@ func (s RetroService) UpdateGroupTitle(ctx context.Context, teamID, retroID, the
 	return nil
 }
 
+func (s RetroService) StartVoting(ctx context.Context, teamID, retroID domain.ID, budget int) error {
+	if budget < 1 || budget > 10 {
+		return ErrInvalidVoteBudget
+	}
+	if err := s.repository.StartVoting(ctx, teamID, retroID, budget); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) Vote(ctx context.Context, teamID, retroID, memberID domain.ID, entry VoteEntry, add bool) error {
+	if (entry.Kind != VoteCard && entry.Kind != VoteTheme && entry.Kind != VoteRecipient) || entry.ID == "" {
+		return ErrInvalidVote
+	}
+	if err := s.repository.ChangeVote(ctx, teamID, retroID, memberID, s.voteKey(retroID, memberID), entry, add); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) SetVotingDone(ctx context.Context, teamID, retroID, memberID domain.ID, done bool) error {
+	if err := s.repository.SetVotingDone(ctx, teamID, retroID, memberID, done); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) FinishVoting(ctx context.Context, teamID, retroID domain.ID) error {
+	if err := s.repository.FinishVoting(ctx, teamID, retroID); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) VotingStatus(ctx context.Context, teamID, retroID, memberID domain.ID, isParticipant, includeNames bool) (VotingStatus, error) {
+	key := ""
+	if isParticipant {
+		key = s.voteKey(retroID, memberID)
+	}
+	return s.repository.VotingStatus(ctx, teamID, retroID, memberID, key, includeNames)
+}
+
 func validGroupingEntry(entry GroupingEntry) bool {
 	return entry.ID != "" && (entry.Kind == GroupingCard || entry.Kind == GroupingTheme)
 }
@@ -339,6 +416,10 @@ func (s RetroService) entryOwnerTag(retroID, memberID, entryID domain.ID) string
 
 func (s RetroService) kudosPairKey(retroID, senderID, recipientID domain.ID) string {
 	return s.hmacKey("kudos-pair|" + string(retroID) + "|" + string(senderID) + "|" + string(recipientID))
+}
+
+func (s RetroService) voteKey(retroID, memberID domain.ID) string {
+	return s.hmacKey("vote|" + string(retroID) + "|" + string(memberID))
 }
 
 func (s RetroService) hmacKey(value string) string {

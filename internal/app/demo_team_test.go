@@ -65,6 +65,28 @@ func (*demoTestRetros) Group(context.Context, domain.ID, domain.ID, GroupingEntr
 func (*demoTestRetros) UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error {
 	return nil
 }
+func (r *demoTestRetros) StartVoting(_ context.Context, _, retroID domain.ID, _ int) error {
+	for index := range r.retrospectives {
+		if r.retrospectives[index].ID == retroID {
+			r.retrospectives[index].Phase = domain.PhaseVoting
+		}
+	}
+	return nil
+}
+func (*demoTestRetros) Vote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error {
+	return nil
+}
+func (*demoTestRetros) SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error {
+	return nil
+}
+func (r *demoTestRetros) FinishVoting(_ context.Context, _, retroID domain.ID) error {
+	for index := range r.retrospectives {
+		if r.retrospectives[index].ID == retroID {
+			r.retrospectives[index].Phase = domain.PhaseDiscussion
+		}
+	}
+	return nil
+}
 
 type demoTestToken struct {
 	memberID domain.ID
@@ -211,7 +233,7 @@ func TestDemoTeamCreatesMembersAndWorkingOneTimeLinks(t *testing.T) {
 	require.NoError(t, err, "create demo team")
 	require.NotEmpty(t, result.Password, "demo team result has password, expected members, and three retrospectives")
 	require.Len(t, result.Members, memberCount, "demo team result has password, expected members, and three retrospectives")
-	require.Len(t, retros.retrospectives, 3, "demo team result has password, expected members, and three retrospectives")
+	require.Len(t, retros.retrospectives, 5, "demo team result has password, expected members, and five retrospectives")
 	seenNames := make(map[string]bool)
 	seenEmails := make(map[string]bool)
 	for index, memberLogin := range result.Members {

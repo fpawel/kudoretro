@@ -1,0 +1,24 @@
+{{define "vote-controls"}}
+{{$data := .Data}}
+{{$kind := .Kind}}
+{{$id := .ID}}
+<form
+  class="board-vote-controls{{if .Count}} is-selected{{end}}"
+  method="post"
+  action="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{$kind}}/{{$id}}/{{if .Count}}remove{{else}}add{{end}}"
+  hx-post="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{$kind}}/{{$id}}/{{if .Count}}remove{{else}}add{{end}}"
+  hx-swap="none"
+>
+  <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+  <button
+    type="submit"
+    aria-label="{{if .Count}}Убрать голос{{else}}Нравится{{end}}"
+    title="{{if .Count}}Убрать голос{{else if not .Remaining}}Голоса в этой колонке закончились{{else}}Нравится{{end}}"
+    {{if and (not .Count) (not .Remaining)}}disabled{{end}}
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />
+    </svg>
+  </button>
+</form>
+{{end}}

@@ -59,7 +59,7 @@ CREATE TABLE retrospectives (
     team_id TEXT NOT NULL,
     title TEXT NOT NULL,
     phase TEXT NOT NULL CHECK (phase IN ('collect', 'grouping', 'voting', 'discussion', 'results')),
-    votes_per_participant INTEGER NOT NULL DEFAULT 3 CHECK (votes_per_participant > 0),
+    votes_per_column INTEGER CHECK (votes_per_column BETWEEN 1 AND 10),
     facilitator_member_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     UNIQUE (team_id, id),
@@ -89,6 +89,7 @@ CREATE TABLE cards (
     body TEXT NOT NULL,
     owner_tag TEXT,
     position INTEGER,
+    vote_count INTEGER CHECK (vote_count >= 0),
     UNIQUE (retro_id, id),
     FOREIGN KEY (retro_id) REFERENCES retrospectives (id),
     FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
@@ -113,6 +114,7 @@ CREATE TABLE themes (
     column_id TEXT NOT NULL,
     title TEXT NOT NULL CHECK (length(title) <= 100),
     position INTEGER NOT NULL,
+    vote_count INTEGER CHECK (vote_count >= 0),
     UNIQUE (retro_id, id),
     FOREIGN KEY (retro_id) REFERENCES retrospectives (id),
     FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
@@ -128,23 +130,46 @@ CREATE TABLE theme_cards (
 ) WITHOUT ROWID;
 
 CREATE TABLE votes (
-    id TEXT PRIMARY KEY,
-    team_id TEXT NOT NULL,
     retro_id TEXT NOT NULL,
-    voter_member_id TEXT NOT NULL,
+    voter_key TEXT NOT NULL,
+    column_id TEXT NOT NULL,
     card_id TEXT,
     theme_id TEXT,
     CHECK ((card_id IS NOT NULL) <> (theme_id IS NOT NULL)),
-    UNIQUE (voter_member_id, card_id),
-    UNIQUE (voter_member_id, theme_id),
-    FOREIGN KEY (team_id, retro_id) REFERENCES retrospectives (team_id, id),
-    FOREIGN KEY (team_id, voter_member_id) REFERENCES team_members (team_id, id),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id) ON DELETE CASCADE,
+    FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id),
     FOREIGN KEY (retro_id, card_id) REFERENCES cards (retro_id, id),
     FOREIGN KEY (retro_id, theme_id) REFERENCES themes (retro_id, id)
+);
+
+CREATE UNIQUE INDEX votes_by_voter_card ON votes (retro_id, voter_key, card_id) WHERE card_id IS NOT NULL;
+CREATE UNIQUE INDEX votes_by_voter_theme ON votes (retro_id, voter_key, theme_id) WHERE theme_id IS NOT NULL;
+
+CREATE TABLE kudos_votes (
+    retro_id TEXT NOT NULL,
+    voter_key TEXT NOT NULL,
+    recipient_member_id TEXT NOT NULL,
+    PRIMARY KEY (retro_id, voter_key, recipient_member_id),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id) ON DELETE CASCADE,
+    FOREIGN KEY (recipient_member_id) REFERENCES team_members (id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
-CREATE INDEX votes_by_retro_member
-    ON votes (retro_id, voter_member_id);
+CREATE TABLE kudos_vote_totals (
+    retro_id TEXT NOT NULL,
+    recipient_member_id TEXT NOT NULL,
+    vote_count INTEGER NOT NULL CHECK (vote_count > 0),
+    PRIMARY KEY (retro_id, recipient_member_id),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id) ON DELETE CASCADE,
+    FOREIGN KEY (recipient_member_id) REFERENCES team_members (id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
+CREATE TABLE voting_done (
+    retro_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    PRIMARY KEY (retro_id, member_id),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id) ON DELETE CASCADE,
+    FOREIGN KEY (member_id) REFERENCES team_members (id) ON DELETE CASCADE
+) WITHOUT ROWID;
 
 CREATE TABLE kudos (
     id TEXT PRIMARY KEY,

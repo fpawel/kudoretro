@@ -231,7 +231,7 @@ func (q *Queries) ListThemeCardIDs(ctx context.Context, arg ListThemeCardIDsPara
 }
 
 const listThemeCards = `-- name: ListThemeCards :many
-SELECT tc.theme_id, c.id, c.retro_id, c.column_id, c.body, c.position
+SELECT tc.theme_id, c.id, c.retro_id, c.column_id, c.body, c.position, c.vote_count
 FROM theme_cards tc
 JOIN cards c ON c.retro_id = tc.retro_id AND c.id = tc.card_id
 WHERE tc.retro_id = ?1
@@ -239,12 +239,13 @@ ORDER BY tc.theme_id, c.position, c.id
 `
 
 type ListThemeCardsRow struct {
-	ThemeID  string
-	ID       string
-	RetroID  string
-	ColumnID string
-	Body     string
-	Position sql.NullInt64
+	ThemeID   string
+	ID        string
+	RetroID   string
+	ColumnID  string
+	Body      string
+	Position  sql.NullInt64
+	VoteCount sql.NullInt64
 }
 
 func (q *Queries) ListThemeCards(ctx context.Context, retroID string) ([]ListThemeCardsRow, error) {
@@ -263,6 +264,7 @@ func (q *Queries) ListThemeCards(ctx context.Context, retroID string) ([]ListThe
 			&i.ColumnID,
 			&i.Body,
 			&i.Position,
+			&i.VoteCount,
 		); err != nil {
 			return nil, err
 		}
@@ -278,7 +280,7 @@ func (q *Queries) ListThemeCards(ctx context.Context, retroID string) ([]ListThe
 }
 
 const listThemes = `-- name: ListThemes :many
-SELECT id, retro_id, column_id, title, position
+SELECT id, retro_id, column_id, title, position, vote_count
 FROM themes WHERE retro_id = ?1
 ORDER BY position, id
 `
@@ -298,6 +300,7 @@ func (q *Queries) ListThemes(ctx context.Context, retroID string) ([]Theme, erro
 			&i.ColumnID,
 			&i.Title,
 			&i.Position,
+			&i.VoteCount,
 		); err != nil {
 			return nil, err
 		}

@@ -44,6 +44,72 @@ func boardTabSelected(markup, key string) bool {
 	return tab.MatchString(markup) && match != "" && !strings.Contains(match, " hidden")
 }
 
+type retroBoardErrorRepository struct {
+	app.RetroRepository
+	err error
+}
+
+func (r retroBoardErrorRepository) GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error) {
+	return domain.RetroBoard{}, r.err
+}
+
+func handlerWithRetroRepository(t *testing.T, h *harness, repository app.RetroRepository) http.Handler {
+	t.Helper()
+	retros := app.NewRetroService(repository, h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(time.Now))
+	handler, err := webadapter.NewHandler(h.teams, h.logins, h.profiles,
+		app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros, h.events, testCookieSecret, "http://example.test")
+	require.NoError(t, err)
+	return handler
+}
+
+func TestVotingMutationDistinguishesPermissionAndBoardErrors(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Voter", "bob-voter@example.com")
+	require.NoError(t, err)
+	retro, err := h.retros.Create(context.Background(), h.team.ID, "Voting authorization", h.member.ID)
+	require.NoError(t, err)
+
+	facilitatorCookie, facilitatorCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	bobCookie, bobCSRF := participantSession(t, &h, h.team.ID, bob.ID)
+	paths := []struct {
+		path string
+		form url.Values
+	}{
+		{path: "/retrospectives/" + string(retro.ID) + "/voting/start", form: url.Values{"csrf": {facilitatorCSRF}, "budget": {"3"}}},
+		{path: "/retrospectives/" + string(retro.ID) + "/voting/finish", form: url.Values{"csrf": {facilitatorCSRF}}},
+	}
+
+	failingHandler := handlerWithRetroRepository(t, &h, retroBoardErrorRepository{
+		RetroRepository: sqlite.NewRetroRepository(h.db),
+		err:             sql.ErrConnDone,
+	})
+	for _, test := range paths {
+		response := serve(t, failingHandler, http.MethodPost, test.path, test.form.Encode(), []*http.Cookie{facilitatorCookie})
+		assert.Equal(t, http.StatusInternalServerError, response.Code, test.path)
+	}
+
+	for _, test := range paths {
+		form := url.Values{"csrf": {bobCSRF}}
+		if strings.HasSuffix(test.path, "/start") {
+			form.Set("budget", "3")
+		}
+		response := serve(t, h.handler, http.MethodPost, test.path, form.Encode(), []*http.Cookie{bobCookie})
+		assert.Equal(t, http.StatusForbidden, response.Code, test.path)
+	}
+
+	for _, action := range []struct {
+		path string
+		form url.Values
+	}{
+		{path: "/retrospectives/missing/voting/start", form: url.Values{"csrf": {facilitatorCSRF}, "budget": {"3"}}},
+		{path: "/retrospectives/missing/voting/finish", form: url.Values{"csrf": {facilitatorCSRF}}},
+	} {
+		response := serve(t, h.handler, http.MethodPost, action.path, action.form.Encode(), []*http.Cookie{facilitatorCookie})
+		assert.Equal(t, http.StatusNotFound, response.Code, action.path)
+	}
+}
+
 func assertNoEditTokenCookie(t *testing.T, response *httptest.ResponseRecorder) {
 	t.Helper()
 	for _, cookie := range response.Result().Cookies() {
@@ -173,6 +239,155 @@ func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
 	assert.Equal(t, path+"#tab-kudos", response.Header().Get("Location"))
 }
 
+func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Voter", "bob-voter@example.com")
+	require.NoError(t, err)
+	carol, err := h.teams.AddMember(context.Background(), h.team.ID, "Carol Voter", "carol-voter@example.com")
+	require.NoError(t, err)
+	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	retro, err := h.retros.Create(context.Background(), h.team.ID, "Voting phase", h.member.ID)
+	require.NoError(t, err)
+	board, err := h.retros.Board(context.Background(), h.team.ID, retro.ID)
+	require.NoError(t, err)
+	var column, kudosColumn domain.ID
+	for _, candidate := range board.Columns {
+		if candidate.Kind == domain.ColumnRegular && column == "" {
+			column = candidate.ID
+		}
+		if candidate.Kind == domain.ColumnKudos {
+			kudosColumn = candidate.ID
+		}
+	}
+	var cards []domain.Card
+	for _, body := range []string{"grouped A", "grouped B", "standalone"} {
+		card, addErr := h.retros.AddCard(context.Background(), h.member.ID, retro.ID, column, body)
+		require.NoError(t, addErr)
+		cards = append(cards, card)
+		h.advance(app.CreationInterval)
+	}
+	_, err = h.retros.AddKudos(context.Background(), h.member.ID, retro.ID, kudosColumn, bob.ID, "Thanks for the review")
+	require.NoError(t, err)
+	h.advance(app.CreationInterval)
+	_, err = h.retros.AddKudos(context.Background(), h.member.ID, retro.ID, kudosColumn, carol.ID, "Thanks for the support")
+	require.NoError(t, err)
+	require.NoError(t, h.retros.Reveal(context.Background(), h.team.ID, retro.ID))
+	require.NoError(t, h.retros.Group(context.Background(), h.team.ID, retro.ID,
+		app.GroupingEntry{Kind: app.GroupingCard, ID: cards[0].ID},
+		app.GroupingEntry{Kind: app.GroupingCard, ID: cards[1].ID}))
+	grouped, err := h.retros.Board(context.Background(), h.team.ID, retro.ID)
+	require.NoError(t, err)
+	require.Len(t, grouped.Themes, 1)
+	groupingPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{admin})
+	assert.Contains(t, groupingPage.Body.String(), "option value=\"3\" selected")
+
+	facilitatorCookie, facilitatorCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	start := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/start",
+		url.Values{"csrf": {facilitatorCSRF}, "budget": {"1"}}.Encode(), []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusSeeOther, start.Code)
+	require.ErrorIs(t, h.retros.Group(context.Background(), h.team.ID, retro.ID,
+		app.GroupingEntry{Kind: app.GroupingCard, ID: cards[0].ID},
+		app.GroupingEntry{Kind: app.GroupingCard, ID: cards[2].ID}), app.ErrGroupingUnavailable)
+	require.ErrorIs(t, h.retros.UpdateGroupTitle(context.Background(), h.team.ID, retro.ID, grouped.Themes[0].ID, "Frozen"), app.ErrGroupingUnavailable)
+	votePath := "/retrospectives/" + string(retro.ID) + "/votes/theme/" + string(grouped.Themes[0].ID) + "/add"
+	vote := serve(t, h.handler, http.MethodPost, votePath, url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusSeeOther, vote.Code)
+	var voterKey string
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT voter_key FROM votes WHERE retro_id=?", retro.ID).Scan(&voterKey))
+	voteMAC := hmac.New(sha256.New, []byte(testCookieSecret))
+	_, err = voteMAC.Write([]byte("vote|" + string(retro.ID) + "|" + string(h.member.ID)))
+	require.NoError(t, err)
+	assert.Equal(t, hex.EncodeToString(voteMAC.Sum(nil)), voterKey)
+	assert.NotContains(t, voterKey, string(h.member.ID))
+	kudosVotePath := "/retrospectives/" + string(retro.ID) + "/votes/recipient/" + string(bob.ID) + "/add"
+	recipientVoteResponse := serve(t, h.handler, http.MethodPost, kudosVotePath, url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusSeeOther, recipientVoteResponse.Code)
+
+	facilitatorBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusOK, facilitatorBoard.Code)
+	assert.Contains(t, facilitatorBoard.Body.String(), "осталось 0")
+	assert.Contains(t, facilitatorBoard.Body.String(), `title="Голоса в этой колонке закончились"`)
+	assert.NotContains(t, facilitatorBoard.Body.String(), "Осталось голосов")
+	assert.Contains(t, facilitatorBoard.Body.String(), `title="Убрать голос"`)
+	assert.NotContains(t, facilitatorBoard.Body.String(), "recipient-vote-total")
+	assert.NotContains(t, facilitatorBoard.Body.String(), "board-vote-total")
+	assert.NotContains(t, facilitatorBoard.Body.String(), "grouping-submit-form")
+	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{admin})
+	require.Equal(t, http.StatusOK, adminBoard.Code)
+	assert.NotContains(t, adminBoard.Body.String(), "board-vote-total")
+	assert.NotContains(t, adminBoard.Body.String(), `title="Убрать голос"`)
+	assert.NotContains(t, adminBoard.Body.String(), "recipient-vote-total")
+	assert.NotContains(t, adminBoard.Body.String(), "Осталось голосов")
+	adminFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID)+"/fragment", "", []*http.Cookie{admin})
+	assert.NotContains(t, adminFragment.Body.String(), "board-vote-total")
+	assert.NotContains(t, adminFragment.Body.String(), `title="Убрать голос"`)
+	assert.NotContains(t, adminFragment.Body.String(), "recipient-vote-total")
+	adminVote := serve(t, h.handler, http.MethodPost, votePath, url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}.Encode(), []*http.Cookie{admin})
+	assert.Equal(t, http.StatusSeeOther, adminVote.Code)
+	assert.NotContains(t, adminVote.Header().Get("Location"), "/retrospectives/")
+	foreignTeam, _ := createTeam(t, h.teams, "Foreign Voting Team")
+	foreignMember, err := h.teams.AddMember(context.Background(), foreignTeam.ID, "Foreign Voter", "foreign-voter@example.com")
+	require.NoError(t, err)
+	require.ErrorIs(t, h.retros.Vote(context.Background(), foreignTeam.ID, retro.ID, foreignMember.ID,
+		app.VoteEntry{Kind: app.VoteTheme, ID: grouped.Themes[0].ID}, true), app.ErrNotFound)
+	invalidKudosVote := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/votes/kudos/recipient/add",
+		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	assert.Equal(t, http.StatusNotFound, invalidKudosVote.Code)
+	bobCookie, _ := participantSession(t, &h, h.team.ID, bob.ID)
+	bobBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{bobCookie})
+	assert.Contains(t, bobBoard.Body.String(), `title="Нравится"`)
+	assert.NotContains(t, bobBoard.Body.String(), "board-vote-total")
+	bobKudosBoard := bobBoard.Body.String()
+	kudosPanelStart := strings.Index(bobKudosBoard, `id="panel-kudos"`)
+	require.NotEqual(t, -1, kudosPanelStart)
+	bobRecipientOffset := strings.Index(bobKudosBoard[kudosPanelStart:], "<h3>Bob Voter</h3>")
+	require.NotEqual(t, -1, bobRecipientOffset)
+	bobArticleOffset := strings.LastIndex(bobKudosBoard[kudosPanelStart:kudosPanelStart+bobRecipientOffset], `<article class="kudos-recipient">`)
+	require.NotEqual(t, -1, bobArticleOffset)
+	bobRecipientStart := bobArticleOffset + kudosPanelStart
+	bobRecipientEnd := strings.Index(bobKudosBoard[bobRecipientStart:], "</article>") + bobRecipientStart
+	require.Greater(t, bobRecipientEnd, bobRecipientStart)
+	assert.NotContains(t, bobKudosBoard[bobRecipientStart:bobRecipientEnd], `class="kudos-vote-control`)
+	bobFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID)+"/fragment", "", []*http.Cookie{bobCookie})
+	assert.NotContains(t, bobFragment.Body.String(), "board-vote-total")
+	assert.Contains(t, bobFragment.Body.String(), `title="Нравится"`)
+
+	done := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/done",
+		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusSeeOther, done.Code)
+	managerAfterDone := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
+	assert.Contains(t, managerAfterDone.Body.String(), "Кто ещё не закончил (2)")
+	assert.Contains(t, managerAfterDone.Body.String(), "Bob Voter")
+	assert.Contains(t, managerAfterDone.Body.String(), "Carol Voter")
+	assert.Contains(t, managerAfterDone.Body.String(), `class="member-avatar member-avatar--sm"`)
+	bobBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{bobCookie})
+	assert.NotContains(t, bobBoard.Body.String(), "Кто ещё не закончил")
+	assert.Contains(t, bobBoard.Body.String(), "Закончили: 1 из 3")
+	continueVoting := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/continue",
+		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusSeeOther, continueVoting.Code)
+	managerAfterContinue := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
+	assert.Contains(t, managerAfterContinue.Body.String(), "Закончили: 0 из 3")
+	assert.Contains(t, managerAfterContinue.Body.String(), "Я закончил")
+
+	finish := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/finish",
+		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusSeeOther, finish.Code)
+	discussion := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{admin})
+	assert.Contains(t, discussion.Body.String(), "board-vote-total")
+	assert.Contains(t, discussion.Body.String(), `class="board-vote-total board-vote-total--empty"`)
+	assert.Contains(t, discussion.Body.String(), "recipient-vote-total")
+	assert.Contains(t, discussion.Body.String(), `class="recipient-vote-total recipient-vote-total--empty"`)
+	assert.Contains(t, discussion.Body.String(), `class="recipient-vote-total" aria-label="Голоса"`)
+	assert.Regexp(t, `class="recipient-vote-total" aria-label="Голоса">(?s:.*?)1\s*</span>`, discussion.Body.String())
+	assert.Less(t, strings.Index(discussion.Body.String(), "class=\"board-theme\""), strings.Index(discussion.Body.String(), "standalone"))
+	var votes int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", retro.ID).Scan(&votes))
+	assert.Zero(t, votes)
+	assert.NotContains(t, discussion.Body.String(), "Осталось голосов")
+}
+
 func kudosPairKey(secret, retroID string, senderID, recipientID domain.ID) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	_, _ = mac.Write([]byte("kudos-pair|" + retroID + "|" + string(senderID) + "|" + string(recipientID)))
@@ -203,6 +418,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	assert.NotContains(t, initialBoard.Body.String(), "0 карточек")
 	assert.NotContains(t, initialBoard.Body.String(), "Карточек собрано:")
 	assert.Contains(t, initialBoard.Body.String(), "Пока ничего нет")
+	assert.NotContains(t, initialBoard.Body.String(), "grouping-submit-form")
 	assert.NotContains(t, initialBoard.Body.String(), `class="breadcrumbs"`)
 	require.Contains(t, initialBoard.Body.String(), `role="tablist"`, "empty kudos column should hide its zero count")
 	require.Equal(t, 3, strings.Count(initialBoard.Body.String(), `role="tab"`), "empty kudos column should hide its zero count")
@@ -229,7 +445,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	for _, target := range []string{`id="board-column-live-`, `id="retro-phase-live"`, `id="retro-board-action"`} {
 		assert.Contains(t, fragment.Body.String(), target, "board update fragment")
 	}
-	assert.Equal(t, 9, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
+	assert.Equal(t, 10, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
 	body := "Скрытый текст обратной связи"
 	cardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {body}}
 	added := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), []*http.Cookie{participantCookie})
@@ -335,7 +551,8 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	revealedFragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
 	require.NotContains(t, revealedFragment.Body.String(), "<textarea", "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
 	require.NotContains(t, revealedFragment.Body.String(), `class="column-owned"`, "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
-	assert.Equal(t, 11, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
+	assert.Equal(t, 12, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
+	assert.Contains(t, revealedFragment.Body.String(), "grouping-submit-form")
 	response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), ownCookies)
 	assert.Equal(t, http.StatusNotFound, response.Code, "card submission after reveal")
 }
@@ -362,7 +579,8 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.Contains(t, facilitatorBoard.Body.String(), "Написали участников: 0 из 2", "facilitator should see the collapsed collection table above their board columns")
 	require.NotContains(t, ordinaryBoard.Body.String(), `id="collection-summary"`, "ordinary participants should see the columns without the facilitator summary")
 	require.Contains(t, ordinaryBoard.Body.String(), `id="board-columns"`, "ordinary participants should see the columns without the facilitator summary")
-	require.Contains(t, ordinaryBoard.Body.String(), `id="grouping-submit-form"`, "participant grouping form should be ready for an SSE transition after reveal")
+	require.Contains(t, ordinaryBoard.Body.String(), `id="grouping-submit-container"`, "participant grouping container should be ready for an SSE transition after reveal")
+	require.NotContains(t, ordinaryBoard.Body.String(), `id="grouping-submit-form"`, "grouping form must not render before reveal")
 	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{admin})
 	require.Contains(t, adminBoard.Body.String(), `id="collection-summary"`, "administrator should see the collection summary without rendered board tabs or panels")
 	require.Contains(t, adminBoard.Body.String(), "Идёт сбор. Карточки и kudos откроются после раскрытия.", "administrator should see the collection summary without rendered board tabs or panels")
@@ -453,7 +671,8 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 		require.Equal(t, http.StatusSeeOther, response.Code, "add card %q: %d %s", item.body, response.Code, response.Body.String())
 	}
 	collectionBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
-	require.Contains(t, collectionBoard.Body.String(), `id="grouping-submit-form"`, "collect-phase board should be ready to enable grouping after the SSE phase transition")
+	require.Contains(t, collectionBoard.Body.String(), `id="grouping-submit-container"`, "collect-phase board should retain the OOB grouping container")
+	require.NotContains(t, collectionBoard.Body.String(), `id="grouping-submit-form"`, "collect-phase board should not render grouping controls")
 	require.NotContains(t, collectionBoard.Body.String(), `data-group-drag=`, "grouping must not be enabled before reveal")
 	var firstID, secondID string
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM cards WHERE retro_id=? AND body='First grouped card'`, retroID).Scan(&firstID), "find first card")
@@ -503,7 +722,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	assert.NotContains(t, adminBoard.Body.String(), `class="board-theme-title-save"`, "administrator should not receive the title save action")
 	assert.NotContains(t, adminBoard.Body.String(), `class="compact-actions group-card-actions"`, "administrator should not receive group removal actions")
 
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='voting' WHERE id=?`, retroID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='voting', votes_per_column=3 WHERE id=?`, retroID)
 	require.NoError(t, err, "move fixture to a non-grouping revealed phase")
 	readOnlyBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{alice})
 	assert.Contains(t, readOnlyBoard.Body.String(), `class="board-theme-title-readonly"`, "participant should see a read-only group title outside grouping")

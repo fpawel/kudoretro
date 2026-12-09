@@ -192,6 +192,18 @@ func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
 	withTimeout("reveal retrospective", func(ctx context.Context) error {
 		return retroRepository.RevealCards(ctx, "team", retroID, func(_ []domain.ID) error { return nil })
 	})
+	withTimeout("start voting", func(ctx context.Context) error {
+		return retroRepository.StartVoting(ctx, "team", retroID, 3)
+	})
+	withTimeout("cast vote", func(ctx context.Context) error {
+		return retroRepository.ChangeVote(ctx, "team", retroID, "sender", "anonymous-voter-key", app.VoteEntry{Kind: app.VoteCard, ID: "card-retain"}, true)
+	})
+	withTimeout("mark voting done", func(ctx context.Context) error {
+		return retroRepository.SetVotingDone(ctx, "team", retroID, "sender", true)
+	})
+	withTimeout("finish voting", func(ctx context.Context) error {
+		return retroRepository.FinishVoting(ctx, "team", retroID)
+	})
 	withTimeout("update member", func(ctx context.Context) error {
 		return teamRepository.UpdateMember(ctx, "team", "sender", "Sender Updated", "sender-updated@example.com")
 	})

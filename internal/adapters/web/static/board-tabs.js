@@ -1,4 +1,6 @@
 (() => {
+  let selectedVotingBudget = "";
+
   const tabs = () => [...document.querySelectorAll("#board-tab-list [role='tab']")];
 
   const selectTab = (tab, focus = false) => {
@@ -36,6 +38,12 @@
     selectTab(tab);
   });
 
+  document.addEventListener("change", (event) => {
+    if (event.target.matches("#voting-budget")) {
+      selectedVotingBudget = event.target.value;
+    }
+  });
+
   document.addEventListener("keydown", (event) => {
     const current = event.target.closest("#board-tab-list [role='tab']");
     if (!current) return;
@@ -54,7 +62,15 @@
   });
 
   window.addEventListener("hashchange", () => syncFromHash());
-  document.addEventListener("htmx:oobAfterSwap", () => syncFromHash());
+  document.addEventListener("htmx:oobAfterSwap", () => {
+    syncFromHash();
+    const budget = document.getElementById("voting-budget");
+    if (budget) {
+      if (selectedVotingBudget) budget.value = selectedVotingBudget;
+    } else {
+      selectedVotingBudget = "";
+    }
+  });
   document.addEventListener("DOMContentLoaded", () => {
     const url = new URL(window.location.href);
     const focusKudos = url.hash === "#tab-kudos" && url.searchParams.get("focus") === "kudos";

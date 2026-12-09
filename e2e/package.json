@@ -1,0 +1,11 @@
+{
+  "name": "kudoretro-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:voting": "node voting.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.60.0"
+  }
+}

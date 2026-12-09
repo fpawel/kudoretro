@@ -24,12 +24,12 @@ WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id)
   AND r.phase = 'grouping' AND c.kind = 'regular' AND t.id = sqlc.arg(theme_id);
 
 -- name: ListThemes :many
-SELECT id, retro_id, column_id, title, position
+SELECT id, retro_id, column_id, title, position, vote_count
 FROM themes WHERE retro_id = sqlc.arg(retro_id)
 ORDER BY position, id;
 
 -- name: ListThemeCards :many
-SELECT tc.theme_id, c.id, c.retro_id, c.column_id, c.body, c.position
+SELECT tc.theme_id, c.id, c.retro_id, c.column_id, c.body, c.position, c.vote_count
 FROM theme_cards tc
 JOIN cards c ON c.retro_id = tc.retro_id AND c.id = tc.card_id
 WHERE tc.retro_id = sqlc.arg(retro_id)

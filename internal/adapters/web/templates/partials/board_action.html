@@ -1,6 +1,9 @@
 {{define "retro-board-action"}}
 <div
-  class="board-heading-action"
+  class="board-heading-action{{if or
+    (and .CanManage (or (eq .Board.Retro.Phase "collect") (eq .Board.Retro.Phase "grouping") (eq .Board.Retro.Phase "voting")))
+    (and .CanVote (eq .Board.Retro.Phase "voting"))
+  }} board-heading-action--active{{end}}"
   id="retro-board-action"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
@@ -14,6 +17,59 @@
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="primary" type="submit">Раскрыть карточки</button>
     </form>
+  {{end}}
+  {{if and .CanManage (eq .Board.Retro.Phase "grouping")}}
+    <form
+      class="voting-start-form"
+      method="post"
+      action="/retrospectives/{{.Board.Retro.ID}}/voting/start"
+      hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/start"
+      hx-confirm="Начать голосование?"
+    >
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label for="voting-budget">Голосов на колонку</label>
+      <select id="voting-budget" name="budget">
+        {{range $budget := voteBudgets}}
+          <option value="{{$budget}}" {{if eq $budget 3}}selected{{end}}>{{$budget}}</option>
+        {{end}}
+      </select>
+      <button class="primary" type="submit">Начать голосование</button>
+    </form>
+  {{end}}
+  {{if and .CanManage (eq .Board.Retro.Phase "voting")}}
+    <form method="post" action="/retrospectives/{{.Board.Retro.ID}}/voting/finish"
+      hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/finish" hx-confirm="Завершить голосование?">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="primary" type="submit">Завершить голосование</button>
+    </form>
+  {{end}}
+  {{if eq .Board.Retro.Phase "voting"}}
+    <div class="voting-progress" id="voting-progress">
+      <p>Закончили: {{.VotingDoneCount}} из {{.VotingParticipants}}</p>
+      {{if .CanManage}}
+        {{if .VotingNotDone}}
+          <details class="voting-not-done">
+            <summary>Кто ещё не закончил ({{len .VotingNotDone}})</summary>
+            <ul class="voting-not-done-list" {{if gt (len .VotingNotDone) 8}}data-scroll="true"{{end}}>
+              {{range $member := .VotingNotDone}}
+                <li>
+                  {{template "member-avatar" (avatar $member "sm" "")}}
+                  <span>{{$member.DisplayName}}</span>
+                </li>
+              {{end}}
+            </ul>
+          </details>
+        {{end}}
+      {{end}}
+      {{if .CanVote}}
+        <form class="compact-actions" method="post"
+          action="/retrospectives/{{.Board.Retro.ID}}/voting/{{if .VotingDone}}continue{{else}}done{{end}}"
+          hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/{{if .VotingDone}}continue{{else}}done{{end}}">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <button type="submit">{{if .VotingDone}}Продолжить голосование{{else}}Я закончил{{end}}</button>
+        </form>
+      {{end}}
+    </div>
   {{end}}
 </div>
 {{end}}

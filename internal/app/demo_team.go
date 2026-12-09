@@ -100,6 +100,10 @@ type DemoRetroService interface {
 	RevealWithSeed(context.Context, domain.ID, domain.ID, int64, map[domain.ID]string) error
 	Group(context.Context, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
+	StartVoting(context.Context, domain.ID, domain.ID, int) error
+	Vote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
+	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
+	FinishVoting(context.Context, domain.ID, domain.ID) error
 }
 
 func NewDemoTeamService(teams TeamService, logins *LoginService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
@@ -244,7 +248,7 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 
 func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.ID, members []Member) error {
 	random := mathrand.New(mathrand.NewSource(demoRandomSeed)) //nolint:gosec // Фиксированный seed нужен для воспроизводимого демо, не для секретов.
-	for index, title := range []string{"Спринт 1", "Спринт 2", "Спринт 3"} {
+	for index, title := range []string{"Спринт 1", "Спринт 2", "Спринт 3", "Спринт 4", "Спринт 5"} {
 		facilitator := members[index%len(members)]
 		retro, err := s.retros.Create(ctx, teamID, title, facilitator.ID)
 		if err != nil {
@@ -263,7 +267,7 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 				regularColumns = append(regularColumns, column)
 			}
 		}
-		if index < 2 {
+		if index < 2 || index >= 3 {
 			stableOrder, err := s.seedPastRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random)
 			if err != nil {
 				return fmt.Errorf("fill %s: %w", title, err)
@@ -271,15 +275,96 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 			if err := s.retros.RevealWithSeed(ctx, teamID, retro.ID, demoRandomSeed+int64(index), stableOrder); err != nil {
 				return fmt.Errorf("reveal %s: %w", title, err)
 			}
-			if index == 0 && len(regularColumns) > 0 {
+			if (index == 0 || index == 4) && len(regularColumns) > 0 {
 				if err := s.seedGrouping(ctx, teamID, retro.ID, regularColumns[0].ID); err != nil {
 					return fmt.Errorf("group cards in %s: %w", title, err)
+				}
+			}
+			if index >= 3 {
+				if err := s.seedVoting(ctx, teamID, retro.ID, members, index == 4); err != nil {
+					return fmt.Errorf("seed voting in %s: %w", title, err)
 				}
 			}
 			continue
 		}
 		if err := s.seedCurrentRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random); err != nil {
 			return fmt.Errorf("fill current retro: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.ID, members []Member, finish bool) error {
+	board, err := s.retros.Board(ctx, teamID, retroID)
+	if err != nil {
+		return fmt.Errorf("load voting demo board: %w", err)
+	}
+	itemsByColumn := make(map[domain.ID][]VoteEntry)
+	grouped := make(map[domain.ID]bool)
+	for _, theme := range board.Themes {
+		itemsByColumn[theme.ColumnID] = append(itemsByColumn[theme.ColumnID], VoteEntry{Kind: VoteTheme, ID: theme.ID})
+		for _, card := range theme.Cards {
+			grouped[card.ID] = true
+		}
+	}
+	for _, card := range board.Cards {
+		if !grouped[card.ID] {
+			itemsByColumn[card.ColumnID] = append(itemsByColumn[card.ColumnID], VoteEntry{Kind: VoteCard, ID: card.ID})
+		}
+	}
+	if len(itemsByColumn) == 0 {
+		return nil
+	}
+	if err := s.retros.StartVoting(ctx, teamID, retroID, 3); err != nil {
+		return fmt.Errorf("start demo voting: %w", err)
+	}
+	var recipients []domain.ID
+	recipientSeen := make(map[domain.ID]bool)
+	for kudosIndex := range board.Kudos {
+		kudos := &board.Kudos[kudosIndex]
+		if !recipientSeen[kudos.RecipientMemberID] {
+			recipientSeen[kudos.RecipientMemberID] = true
+			recipients = append(recipients, kudos.RecipientMemberID)
+		}
+	}
+	for memberIndex, member := range members {
+		if memberIndex >= 6 {
+			break
+		}
+		for columnIndex, column := range board.Columns {
+			if column.Kind != domain.ColumnRegular || (memberIndex+columnIndex)%2 != 0 {
+				continue
+			}
+			items := itemsByColumn[column.ID]
+			if len(items) == 0 {
+				continue
+			}
+			entry := items[(memberIndex+columnIndex)%len(items)]
+			if err := s.retros.Vote(ctx, teamID, retroID, member.ID, entry, true); err != nil {
+				return fmt.Errorf("cast demo column vote: %w", err)
+			}
+		}
+		if len(recipients) > 0 && memberIndex%2 == 0 {
+			for offset := range recipients {
+				recipient := recipients[(memberIndex+offset)%len(recipients)]
+				if recipient == member.ID {
+					continue
+				}
+				if err := s.retros.Vote(ctx, teamID, retroID, member.ID, VoteEntry{Kind: VoteRecipient, ID: recipient}, true); err != nil {
+					return fmt.Errorf("cast demo kudos vote: %w", err)
+				}
+				break
+			}
+		}
+		if memberIndex < 2 {
+			if err := s.retros.SetVotingDone(ctx, teamID, retroID, member.ID, true); err != nil {
+				return fmt.Errorf("mark demo voter done: %w", err)
+			}
+		}
+	}
+	if finish {
+		if err := s.retros.FinishVoting(ctx, teamID, retroID); err != nil {
+			return fmt.Errorf("finish demo voting: %w", err)
 		}
 	}
 	return nil

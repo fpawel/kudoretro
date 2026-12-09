@@ -1,7 +1,4 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const form = document.getElementById("grouping-submit-form");
-  if (!form) return;
-
   let dragged = null;
   let highlighted = null;
   let titleDrafts = new Map();
@@ -55,6 +52,8 @@ document.addEventListener("DOMContentLoaded", () => {
     clearHighlight();
     if (!dropIsAllowed(target)) return;
     event.preventDefault();
+    const form = document.getElementById("grouping-submit-form");
+    if (!form) return;
     form.elements.namedItem("source_kind").value = dragged.kind;
     form.elements.namedItem("source_id").value = dragged.id;
     form.elements.namedItem("target_kind").value = target.dataset.groupDrop;
