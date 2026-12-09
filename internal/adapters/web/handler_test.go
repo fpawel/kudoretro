@@ -636,10 +636,12 @@ func TestAdminRosterHeadingAndEmptyState(t *testing.T) {
 
 	filled := serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, filled.Code)
-	assert.Contains(t, filled.Body.String(), `<h1 id="active-roster-title">Участники (1)</h1>`)
+	assert.Contains(t, filled.Body.String(), `<h1 id="active-roster-title">Активные участники (1)</h1>`)
 	assert.Contains(t, filled.Body.String(), `aria-label="Добавить участников"`)
 	assert.Contains(t, filled.Body.String(), `title="Добавить участников"`)
 	assert.Contains(t, filled.Body.String(), `href="/admin/members/new"`)
+	assert.Regexp(t, `(?s)<header class="roster-heading">.*?href="/admin/members/new".*?</header>`, filled.Body.String())
+	assert.Equal(t, 1, strings.Count(filled.Body.String(), `href="/admin/members/new"`))
 
 	newMember := serve(t, h.handler, http.MethodGet, "/admin/members/new", "", []*http.Cookie{adminCookie})
 	formBody := newMember.Body.String()
@@ -652,11 +654,24 @@ func TestAdminRosterHeadingAndEmptyState(t *testing.T) {
 
 	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID))
 	empty := serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{adminCookie})
-	assert.Contains(t, empty.Body.String(), `<h1 id="active-roster-title">Участники (0)</h1>`)
-	assert.Contains(t, empty.Body.String(), "Участников ещё нет")
+	assert.Contains(t, empty.Body.String(), `<h1 id="active-roster-title">Активные участники (0)</h1>`)
+	assert.Contains(t, empty.Body.String(), "Нет активных участников")
+	assert.NotContains(t, empty.Body.String(), "Участников ещё нет")
 	assert.Contains(t, empty.Body.String(), `aria-label="Добавить участников"`)
 	assert.Contains(t, empty.Body.String(), `href="/admin/members/new"`)
-	assert.Contains(t, empty.Body.String(), "Архив")
+	assert.Regexp(t, `(?s)<header class="roster-heading">.*?href="/admin/members/new".*?</header>`, empty.Body.String())
+	assert.Equal(t, 1, strings.Count(empty.Body.String(), `href="/admin/members/new"`))
+	assert.Contains(t, empty.Body.String(), "Архив (1)")
+
+	newTeam, newTeamPassword := createTeam(t, h.teams, "Empty roster team")
+	newTeamAdmin := loginAdmin(t, h.handler, newTeam.Name, newTeamPassword)
+	newTeamRoster := serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{newTeamAdmin})
+	assert.Contains(t, newTeamRoster.Body.String(), `<h1 id="active-roster-title">Активные участники (0)</h1>`)
+	assert.Contains(t, newTeamRoster.Body.String(), "Участников ещё нет")
+	assert.NotContains(t, newTeamRoster.Body.String(), "Нет активных участников")
+	assert.NotContains(t, newTeamRoster.Body.String(), "Архив (")
+	assert.Regexp(t, `(?s)<header class="roster-heading">.*?href="/admin/members/new".*?</header>`, newTeamRoster.Body.String())
+	assert.Equal(t, 1, strings.Count(newTeamRoster.Body.String(), `href="/admin/members/new"`))
 }
 
 func TestAdminCanEditMembersAndEmailChangeInvalidatesLoginLinks(t *testing.T) {
