@@ -612,7 +612,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if operationErr != nil {
 		require.NoError(t, operationErr)
 	}
-	otherTeam, _ := createTestTeam(t, sqlite.NewTeamRepository(h.db), "Other Team")
+	otherTeam, _ := createTeam(t, h.teams, "Other Team")
 	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other Person", "other@example.com")
 	if err != nil {
 		require.NoError(t, err)
@@ -960,7 +960,7 @@ func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {
 	assert.Equal(t, http.StatusSeeOther, board.Code, "board without session")
 	stream := serve(t, h.handler, http.MethodGet, "/retrospectives/"+retroID+"/events", "", nil)
 	assert.Equal(t, http.StatusUnauthorized, stream.Code, "SSE without session")
-	otherTeam, _ := createTestTeam(t, sqlite.NewTeamRepository(h.db), "Other Team")
+	otherTeam, _ := createTeam(t, h.teams, "Other Team")
 	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other", "other@example.com")
 	require.NoError(t, err, "create other member")
 	otherCookie, _ := participantSession(t, &h, otherTeam.ID, otherMember.ID)

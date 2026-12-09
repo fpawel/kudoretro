@@ -89,6 +89,13 @@ func TestMemberDisplayNamesAreUniqueAcrossActiveRoster(t *testing.T) {
 	require.ErrorIs(t, service.UpdateMemberName(context.Background(), "team", first.ID, strings.Repeat("a", 101)), ErrInvalidDisplayName)
 }
 
+func TestNewTeamServiceRequiresPasswordHasher(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "app: password hasher is required", func() {
+		NewTeamService(nil, nil)
+	})
+}
+
 func TestResetAdminPasswordUsesInjectedHasher(t *testing.T) {
 	t.Parallel()
 	repository := &loginTestRepository{team: Team{ID: "team", Name: "Team", AdminPasswordHash: "old-hash"}}

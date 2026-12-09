@@ -1,6 +1,11 @@
 package app
 
 import (
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -10,14 +15,17 @@ import (
 
 func TestPasswordHasherVerifiesHashesUsingStoredIterationCount(t *testing.T) {
 	t.Parallel()
-	productionHasher := NewPasswordHasher()
+	productionHasher := NewPBKDF2PasswordHasher()
 	productionHash, err := productionHasher.Hash("correct horse battery staple")
 	require.NoError(t, err, "hash password with production iteration count")
 	assert.True(t, strings.HasPrefix(productionHash, "pbkdf2-sha256$600000$"), "production hash should use 600,000 iterations")
 
-	testHash, err := NewTestPasswordHasher().Hash("correct horse battery staple")
-	require.NoError(t, err, "hash password with test iteration count")
-	assert.True(t, strings.HasPrefix(testHash, "pbkdf2-sha256$1$"), "test hash should use one iteration")
+	salt := make([]byte, 16)
+	_, err = rand.Read(salt)
+	require.NoError(t, err, "generate salt for compatibility hash")
+	key, err := pbkdf2.Key(sha256.New, "correct horse battery staple", salt, 1, 32)
+	require.NoError(t, err, "derive compatibility hash")
+	testHash := fmt.Sprintf("pbkdf2-sha256$1$%s$%s", base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
 
 	assert.True(t, productionHasher.Verify(testHash, "correct horse battery staple"), "production verifier should read the stored test iteration count")
 	assert.True(t, productionHasher.Verify(productionHash, "correct horse battery staple"), "production verifier should read the stored production iteration count")

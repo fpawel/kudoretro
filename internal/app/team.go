@@ -37,35 +37,35 @@ type Team struct {
 	CreatedAt         time.Time
 }
 
-// PasswordHasher хранит число итераций для новых хэшей паролей.
-type PasswordHasher struct {
-	iterations int
+// PasswordHasher создаёт и проверяет хэши паролей.
+type PasswordHasher interface {
+	Hash(password string) (string, error)
+	Verify(encoded, password string) bool
 }
 
-// NewPasswordHasher создаёт хешер с боевым числом итераций.
-func NewPasswordHasher() PasswordHasher {
-	return PasswordHasher{iterations: passwordIterations}
+// PBKDF2PasswordHasher использует PBKDF2 с фиксированной стоимостью для новых хэшей.
+type PBKDF2PasswordHasher struct{}
+
+// NewPBKDF2PasswordHasher создаёт боевой хешер паролей.
+func NewPBKDF2PasswordHasher() PBKDF2PasswordHasher {
+	return PBKDF2PasswordHasher{}
 }
 
 // Hash создаёт хэш пароля с солью и итерациями этого хешера.
-func (h PasswordHasher) Hash(password string) (string, error) {
+func (PBKDF2PasswordHasher) Hash(password string) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate password salt: %w", err)
 	}
-	iterations := h.iterations
-	if iterations < 1 {
-		iterations = passwordIterations
-	}
-	key, err := pbkdf2.Key(sha256.New, password, salt, iterations, 32)
+	key, err := pbkdf2.Key(sha256.New, password, salt, passwordIterations, 32)
 	if err != nil {
 		return "", fmt.Errorf("derive password hash: %w", err)
 	}
-	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", iterations, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
+	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", passwordIterations, base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
 // Verify проверяет пароль, используя число итераций из сохранённого хэша.
-func (PasswordHasher) Verify(encoded, password string) bool {
+func (PBKDF2PasswordHasher) Verify(encoded, password string) bool {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
 		return false
@@ -121,6 +121,9 @@ type TeamService struct {
 }
 
 func NewTeamService(repository TeamRepository, hasher PasswordHasher) TeamService {
+	if hasher == nil {
+		panic("app: password hasher is required")
+	}
 	return TeamService{repository: repository, hasher: hasher}
 }
 

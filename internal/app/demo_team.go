@@ -81,17 +81,10 @@ type DemoTeamResult struct {
 }
 
 type DemoTeamService struct {
-	teams   DemoTeamManager
+	teams   TeamService
 	logins  *LoginService
 	avatars DemoAvatarUploader
 	retros  DemoRetroService
-}
-
-// DemoTeamManager предоставляет операции ростера, нужные для создания демо-команды.
-type DemoTeamManager interface {
-	CreateTeam(context.Context, string) (Team, string, error)
-	FindTeamByName(context.Context, string) (Team, error)
-	AddMember(context.Context, domain.ID, string, string) (Member, error)
 }
 
 // DemoAvatarUploader загружает сгенерированный аватар через обычный путь обработки.
@@ -107,7 +100,7 @@ type DemoRetroService interface {
 	RevealWithSeed(context.Context, domain.ID, domain.ID, int64, map[domain.ID]string) error
 }
 
-func NewDemoTeamService(teams DemoTeamManager, logins *LoginService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
+func NewDemoTeamService(teams TeamService, logins *LoginService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
 	return DemoTeamService{teams: teams, logins: logins, avatars: avatars, retros: retros}
 }
 

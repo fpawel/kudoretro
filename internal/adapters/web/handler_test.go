@@ -3,10 +3,11 @@ package web_test
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -38,14 +39,6 @@ type mailCall struct {
 	Language  string
 	NewEmail  string
 }
-
-const (
-	testAdminPassword = "test-password"
-	testHashPieceA    = "MDEyMzQ1Njc4OWFiY2RlZg"
-	testHashPieceB    = "bqbm/HAVeKUOuXe8pIQvt3Pbpek/GA8FXLXfptrrbbw"
-	testHashPieceC    = "ZmVkY2JhOTg3NjU0MzIxMA"
-	testHashPieceD    = "XLn5fP3PyXiJehX0ezNumPwUR4vywRHO91W9RyNbrWU"
-)
 
 type fakeMailer struct {
 	mu      sync.Mutex
@@ -490,14 +483,14 @@ func TestAdminPasswordResetInvalidatesExistingSession(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	oldCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
-	repository := sqlite.NewTeamRepository(h.db)
-	require.NoError(t, repository.UpdateAdminPassword(context.Background(), h.team.ID, testResetPasswordHash()), "reset admin password hash")
+	newPassword, err := h.teams.ResetAdminPassword(context.Background(), h.team.Name)
+	require.NoError(t, err, "reset admin password")
 	response := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{oldCookie})
 	assert.Equal(t, http.StatusSeeOther, response.Code)
 	assert.Equal(t, "/admin/login", response.Header().Get("Location"))
 	page := serve(t, h.handler, http.MethodGet, "/admin/login", "", nil)
 	loginCookie := findCookie(t, page, "kudoretro_session")
-	form := url.Values{"team": {h.team.Name}, "password": {testAdminPassword}, "csrf": {csrfValueFrom(t, page.Body.String())}}
+	form := url.Values{"team": {h.team.Name}, "password": {newPassword}, "csrf": {csrfValueFrom(t, page.Body.String())}}
 	response = serve(t, h.handler, http.MethodPost, "/admin/login", form.Encode(), []*http.Cookie{loginCookie})
 	assert.Equal(t, http.StatusSeeOther, response.Code)
 	assert.Equal(t, "/admin", response.Header().Get("Location"))
@@ -759,57 +752,49 @@ type harness struct {
 }
 
 func newTestTeamService(repository app.TeamRepository) app.TeamService {
-	return app.NewTeamService(repository, app.NewPasswordHasher())
+	return app.NewTeamService(repository, testPasswordHasher{})
 }
 
-func createTestTeam(t *testing.T, repository app.TeamRepository, name string) (team app.Team, password string) {
+type testPasswordHasher struct{}
+
+func (testPasswordHasher) Hash(password string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", fmt.Errorf("generate test password salt: %w", err)
+	}
+	sum := testPasswordDigest(salt, password)
+	return "test-sha256$" + hex.EncodeToString(salt) + "$" + hex.EncodeToString(sum[:]), nil
+}
+
+func (testPasswordHasher) Verify(encoded, password string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 3 || parts[0] != "test-sha256" {
+		return false
+	}
+	salt, err := hex.DecodeString(parts[1])
+	if err != nil || len(salt) != 16 {
+		return false
+	}
+	want, err := hex.DecodeString(parts[2])
+	if err != nil || len(want) != sha256.Size {
+		return false
+	}
+	sum := testPasswordDigest(salt, password)
+	return hmac.Equal(sum[:], want)
+}
+
+func testPasswordDigest(salt []byte, password string) [sha256.Size]byte {
+	input := make([]byte, len(salt)+len(password))
+	copy(input, salt)
+	copy(input[len(salt):], password)
+	return sha256.Sum256(input)
+}
+
+func createTeam(t *testing.T, teams app.TeamService, name string) (team app.Team, password string) {
 	t.Helper()
-	team = app.Team{
-		ID: domain.NewID(), Name: name,
-		AdminPasswordHash: testAdminPasswordHash(),
-		CreatedAt:         time.Now().UTC(),
-	}
-	require.NoError(t, repository.CreateTeam(context.Background(), team), "create test team")
-	return team, testAdminPassword
-}
-
-func testAdminPasswordHash() string {
-	return fmt.Sprintf("pbkdf2-sha256$1$%s$%s", testHashPieceA, testHashPieceB)
-}
-
-func testResetPasswordHash() string {
-	return fmt.Sprintf("pbkdf2-sha256$1$%s$%s", testHashPieceC, testHashPieceD)
-}
-
-type testDemoTeamManager struct {
-	repository app.TeamRepository
-}
-
-func newTestDemoTeamManager(repository app.TeamRepository) testDemoTeamManager {
-	return testDemoTeamManager{repository: repository}
-}
-
-func (manager testDemoTeamManager) CreateTeam(ctx context.Context, name string) (app.Team, string, error) {
-	if _, err := manager.repository.FindTeamByName(ctx, name); err == nil {
-		return app.Team{}, "", app.ErrTeamAlreadyExists
-	} else if !errors.Is(err, app.ErrNotFound) {
-		return app.Team{}, "", err
-	}
-	team := app.Team{
-		ID: domain.NewID(), Name: name, AdminPasswordHash: testAdminPasswordHash(), CreatedAt: time.Now().UTC(),
-	}
-	if err := manager.repository.CreateTeam(ctx, team); err != nil {
-		return app.Team{}, "", err
-	}
-	return team, testAdminPassword, nil
-}
-
-func (manager testDemoTeamManager) FindTeamByName(ctx context.Context, name string) (app.Team, error) {
-	return manager.repository.FindTeamByName(ctx, name)
-}
-
-func (manager testDemoTeamManager) AddMember(ctx context.Context, teamID domain.ID, name, email string) (app.Member, error) {
-	return newTestTeamService(manager.repository).AddMember(ctx, teamID, name, email)
+	returnValue, password, err := teams.CreateTeam(context.Background(), name)
+	require.NoError(t, err, "create test team through team service")
+	return returnValue, password
 }
 
 func newHarness(t *testing.T, mailer app.LoginMailer) harness {
@@ -821,7 +806,8 @@ func newHarness(t *testing.T, mailer app.LoginMailer) harness {
 	require.NoError(t, sqlite.Migrate(ctx, db), "migrate database")
 	repository := sqlite.NewTeamRepository(db)
 	teams := newTestTeamService(repository)
-	team, password := createTestTeam(t, repository, "Example Team")
+	team, password, err := teams.CreateTeam(ctx, "Example Team")
+	require.NoError(t, err, "create team through team service")
 	member, err := teams.AddMember(ctx, team.ID, "Alice", " Alice@Example.com ")
 	require.NoError(t, err, "create member")
 	logins := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
@@ -992,7 +978,7 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 	assert.Equal(t, "jpeg", format)
 	assert.Equal(t, image.Point{X: 256, Y: 256}, image.Point{X: config.Width, Y: config.Height})
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", nil).Code)
-	otherTeam, _ := createTestTeam(t, sqlite.NewTeamRepository(h.db), "Other avatar team")
+	otherTeam, _ := createTeam(t, h.teams, "Other avatar team")
 	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other Person", "other@example.com")
 	require.NoError(t, err)
 	otherCookie, _ := participantSession(t, &h, otherTeam.ID, otherMember.ID)

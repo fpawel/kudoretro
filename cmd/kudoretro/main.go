@@ -80,7 +80,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		return fmt.Errorf("migrate database: %w", operationErr)
 	}
 	teamRepository := sqlite.NewTeamRepository(db)
-	service := app.NewTeamService(teamRepository, app.NewPasswordHasher())
+	service := app.NewTeamService(teamRepository, app.NewPBKDF2PasswordHasher())
 	if command == "create" {
 		team, password, operationErr := service.CreateTeam(ctx, *name)
 		if operationErr != nil {
@@ -176,7 +176,7 @@ func run() error {
 	}()
 
 	repository := sqlite.NewTeamRepository(db)
-	teamService := app.NewTeamService(repository, app.NewPasswordHasher())
+	teamService := app.NewTeamService(repository, app.NewPBKDF2PasswordHasher())
 	var mailer app.LoginMailer = app.DisabledMailer{}
 	if cfg.SMTPHost != "" {
 		mailer, err = smtpadapter.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom, cfg.BaseURL)
