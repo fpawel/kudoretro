@@ -123,7 +123,7 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 	}
 	for i := range kudos {
 		item := kudos[i]
-		board.Kudos = append(board.Kudos, mapKudos(item.ID, item.RetroID, item.ColumnID, item.RecipientMemberID, item.DisplayName, item.RecipientColor, item.Message, item.Position))
+		board.Kudos = append(board.Kudos, mapKudos(item.ID, item.RetroID, item.ColumnID, item.RecipientMemberID, item.DisplayName, item.RecipientColor, item.Message, item.Position, item.VoteCount))
 	}
 	themes, err := q.ListThemes(ctx, string(retroID))
 	if err != nil {
@@ -337,7 +337,7 @@ func (r RetroRepository) ListOwnedKudos(ctx context.Context, teamID, retroID dom
 	for i := range rows {
 		row := rows[i]
 		items = append(items, mapKudos(row.ID, row.RetroID, row.ColumnID, row.RecipientMemberID,
-			row.DisplayName, row.RecipientColor, row.Message, row.Position))
+			row.DisplayName, row.RecipientColor, row.Message, row.Position, row.VoteCount))
 	}
 	return items, nil
 }
@@ -873,37 +873,83 @@ func (r RetroRepository) ChangeVote(ctx context.Context, teamID, retroID, member
 	if !validMember {
 		return app.ErrNotFound
 	}
-	var validEntry bool
+	var columnID domain.ID
 	switch entry.Kind {
 	case app.VoteCard:
-		validEntry, err = q.ValidateVotingCard(ctx, sqlcgen.ValidateVotingCardParams{TeamID: string(teamID), RetroID: string(retroID), CardID: string(entry.ID)})
+		id, queryErr := q.ValidateVotingCard(ctx, sqlcgen.ValidateVotingCardParams{TeamID: string(teamID), RetroID: string(retroID), CardID: string(entry.ID)})
+		if errors.Is(queryErr, sql.ErrNoRows) {
+			return app.ErrNotFound
+		}
+		if queryErr != nil {
+			return fmt.Errorf("validate voting card: %w", queryErr)
+		}
+		columnID = domain.ID(id)
 	case app.VoteTheme:
-		validEntry, err = q.ValidateVotingTheme(ctx, sqlcgen.ValidateVotingThemeParams{TeamID: string(teamID), RetroID: string(retroID), ThemeID: string(entry.ID)})
+		id, queryErr := q.ValidateVotingTheme(ctx, sqlcgen.ValidateVotingThemeParams{TeamID: string(teamID), RetroID: string(retroID), ThemeID: string(entry.ID)})
+		if errors.Is(queryErr, sql.ErrNoRows) {
+			return app.ErrNotFound
+		}
+		if queryErr != nil {
+			return fmt.Errorf("validate voting group: %w", queryErr)
+		}
+		columnID = domain.ID(id)
+	case app.VoteRecipient:
+		valid, queryErr := q.ValidateVotingKudosRecipient(ctx, sqlcgen.ValidateVotingKudosRecipientParams{
+			MemberID: string(memberID), RecipientID: string(entry.ID), TeamID: string(teamID), RetroID: string(retroID),
+		})
+		if queryErr != nil {
+			return fmt.Errorf("validate kudos vote recipient: %w", queryErr)
+		}
+		if !valid {
+			return app.ErrNotFound
+		}
 	default:
 		return app.ErrNotFound
 	}
-	if err != nil {
-		return fmt.Errorf("validate voting entry: %w", err)
-	}
-	if !validEntry {
-		return app.ErrNotFound
-	}
-	if add {
-		budget, err := q.GetVotingBudget(ctx, sqlcgen.GetVotingBudgetParams{TeamID: string(teamID), RetroID: string(retroID)})
-		if err != nil {
-			return fmt.Errorf("load voting budget: %w", err)
+	if entry.Kind == app.VoteRecipient {
+		if add {
+			budget, queryErr := q.GetVotingBudget(ctx, sqlcgen.GetVotingBudgetParams{TeamID: string(teamID), RetroID: string(retroID)})
+			if queryErr != nil {
+				return fmt.Errorf("load kudos vote budget: %w", queryErr)
+			}
+			recipients, queryErr := q.CountEligibleKudosRecipients(ctx, sqlcgen.CountEligibleKudosRecipientsParams{TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID)})
+			if queryErr != nil {
+				return fmt.Errorf("count eligible kudos recipients: %w", queryErr)
+			}
+			used, queryErr := q.CountOwnKudosVotes(ctx, sqlcgen.CountOwnKudosVotesParams{RetroID: string(retroID), VoterKey: voterKey})
+			if queryErr != nil {
+				return fmt.Errorf("count participant kudos votes: %w", queryErr)
+			}
+			limit := min(int(budget), int(recipients))
+			if used >= int64(limit) {
+				return app.ErrVoteBudgetExceeded
+			}
+			rows, queryErr := q.InsertKudosVote(ctx, sqlcgen.InsertKudosVoteParams{RetroID: string(retroID), VoterKey: voterKey, RecipientID: string(entry.ID)})
+			if operationErr := requireAffectedRow(rows, queryErr); operationErr != nil {
+				return fmt.Errorf("insert kudos vote: %w", operationErr)
+			}
+		} else {
+			rows, queryErr := q.DeleteKudosVote(ctx, sqlcgen.DeleteKudosVoteParams{RetroID: string(retroID), VoterKey: voterKey, RecipientID: string(entry.ID)})
+			if operationErr := requireAffectedRow(rows, queryErr); operationErr != nil {
+				return fmt.Errorf("delete kudos vote: %w", operationErr)
+			}
 		}
-		used, err := q.GetVoteTotal(ctx, sqlcgen.GetVoteTotalParams{RetroID: string(retroID), VoterKey: voterKey})
-		if err != nil {
-			return fmt.Errorf("count participant votes: %w", err)
+	} else if add {
+		budget, queryErr := q.GetVotingBudget(ctx, sqlcgen.GetVotingBudgetParams{TeamID: string(teamID), RetroID: string(retroID)})
+		if queryErr != nil {
+			return fmt.Errorf("load column vote budget: %w", queryErr)
+		}
+		used, queryErr := q.GetVoteTotal(ctx, sqlcgen.GetVoteTotalParams{RetroID: string(retroID), VoterKey: voterKey, ColumnID: string(columnID)})
+		if queryErr != nil {
+			return fmt.Errorf("count participant column votes: %w", queryErr)
 		}
 		if used >= budget {
 			return app.ErrVoteBudgetExceeded
 		}
-		if err := changeVoteCount(ctx, q, retroID, voterKey, entry, true); err != nil {
+		if err := changeVoteCount(ctx, q, retroID, columnID, voterKey, entry, true); err != nil {
 			return err
 		}
-	} else if err := changeVoteCount(ctx, q, retroID, voterKey, entry, false); err != nil {
+	} else if err := changeVoteCount(ctx, q, retroID, columnID, voterKey, entry, false); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -912,73 +958,37 @@ func (r RetroRepository) ChangeVote(ctx context.Context, teamID, retroID, member
 	return nil
 }
 
-func changeVoteCount(ctx context.Context, q *sqlcgen.Queries, retroID domain.ID, voterKey string, entry app.VoteEntry, add bool) error {
+func changeVoteCount(ctx context.Context, q *sqlcgen.Queries, retroID, columnID domain.ID, voterKey string, entry app.VoteEntry, add bool) error {
 	if entry.Kind == app.VoteCard {
-		params := sqlcgen.GetCardVoteParams{RetroID: string(retroID), VoterKey: voterKey, CardID: sql.NullString{String: string(entry.ID), Valid: true}}
-		count, err := q.GetCardVote(ctx, params)
-		if errors.Is(err, sql.ErrNoRows) {
-			if !add {
-				return app.ErrNotFound
-			}
-			if operationErr := q.InsertCardVote(ctx, sqlcgen.InsertCardVoteParams(params)); operationErr != nil {
-				return fmt.Errorf("insert card vote: %w", operationErr)
-			}
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("load card vote: %w", err)
+		params := sqlcgen.InsertCardVoteParams{
+			RetroID: string(retroID), VoterKey: voterKey, ColumnID: string(columnID),
+			CardID: sql.NullString{String: string(entry.ID), Valid: true},
 		}
 		if add {
-			rows, operationErr := q.IncrementCardVote(ctx, sqlcgen.IncrementCardVoteParams(params))
-			if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
-				return fmt.Errorf("increment card vote: %w", operationErr)
+			if err := q.InsertCardVote(ctx, params); err != nil {
+				return fmt.Errorf("insert card vote: %w", err)
 			}
 			return nil
 		}
-		if count == 1 {
-			rows, operationErr := q.DeleteCardVote(ctx, sqlcgen.DeleteCardVoteParams(params))
-			if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
-				return fmt.Errorf("delete card vote: %w", operationErr)
-			}
-			return nil
-		}
-		rows, operationErr := q.DecrementCardVote(ctx, sqlcgen.DecrementCardVoteParams(params))
-		if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
-			return fmt.Errorf("decrement card vote: %w", operationErr)
+		rows, err := q.DeleteCardVote(ctx, sqlcgen.DeleteCardVoteParams{RetroID: params.RetroID, VoterKey: params.VoterKey, CardID: params.CardID})
+		if operationErr := requireAffectedRow(rows, err); operationErr != nil {
+			return fmt.Errorf("delete card vote: %w", operationErr)
 		}
 		return nil
 	}
-	params := sqlcgen.GetThemeVoteParams{RetroID: string(retroID), VoterKey: voterKey, ThemeID: sql.NullString{String: string(entry.ID), Valid: true}}
-	count, err := q.GetThemeVote(ctx, params)
-	if errors.Is(err, sql.ErrNoRows) {
-		if !add {
-			return app.ErrNotFound
-		}
-		if operationErr := q.InsertThemeVote(ctx, sqlcgen.InsertThemeVoteParams(params)); operationErr != nil {
-			return fmt.Errorf("insert group vote: %w", operationErr)
-		}
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("load theme vote: %w", err)
+	params := sqlcgen.InsertThemeVoteParams{
+		RetroID: string(retroID), VoterKey: voterKey, ColumnID: string(columnID),
+		ThemeID: sql.NullString{String: string(entry.ID), Valid: true},
 	}
 	if add {
-		rows, operationErr := q.IncrementThemeVote(ctx, sqlcgen.IncrementThemeVoteParams(params))
-		if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
-			return fmt.Errorf("increment group vote: %w", operationErr)
+		if err := q.InsertThemeVote(ctx, params); err != nil {
+			return fmt.Errorf("insert group vote: %w", err)
 		}
 		return nil
 	}
-	if count == 1 {
-		rows, operationErr := q.DeleteThemeVote(ctx, sqlcgen.DeleteThemeVoteParams(params))
-		if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
-			return fmt.Errorf("delete group vote: %w", operationErr)
-		}
-		return nil
-	}
-	rows, operationErr := q.DecrementThemeVote(ctx, sqlcgen.DecrementThemeVoteParams(params))
-	if operationErr = requireAffectedRow(rows, operationErr); operationErr != nil {
-		return fmt.Errorf("decrement group vote: %w", operationErr)
+	rows, err := q.DeleteThemeVote(ctx, sqlcgen.DeleteThemeVoteParams{RetroID: params.RetroID, VoterKey: params.VoterKey, ThemeID: params.ThemeID})
+	if operationErr := requireAffectedRow(rows, err); operationErr != nil {
+		return fmt.Errorf("delete group vote: %w", operationErr)
 	}
 	return nil
 }
@@ -1012,14 +1022,17 @@ func (r RetroRepository) SetVotingDone(ctx context.Context, teamID, retroID, mem
 
 func (r RetroRepository) VotingStatus(ctx context.Context, teamID, retroID, memberID domain.ID, voterKey string, includeNames bool) (app.VotingStatus, error) {
 	q := sqlcgen.New(r.db)
-	budget, queryErr := q.GetVotingBudget(ctx, sqlcgen.GetVotingBudgetParams{TeamID: string(teamID), RetroID: string(retroID)})
-	if errors.Is(queryErr, sql.ErrNoRows) {
+	budget, err := q.GetVotingBudget(ctx, sqlcgen.GetVotingBudgetParams{TeamID: string(teamID), RetroID: string(retroID)})
+	if errors.Is(err, sql.ErrNoRows) {
 		return app.VotingStatus{}, app.ErrNotFound
 	}
-	if queryErr != nil {
-		return app.VotingStatus{}, fmt.Errorf("load voting budget: %w", queryErr)
+	if err != nil {
+		return app.VotingStatus{}, fmt.Errorf("load voting budget: %w", err)
 	}
-	status := app.VotingStatus{Budget: int(budget), OwnVotes: make(map[app.VoteEntry]int)}
+	status := app.VotingStatus{
+		Budget: int(budget), UsedByColumn: make(map[domain.ID]int),
+		OwnVotes: make(map[app.VoteEntry]int), OwnKudosVotes: make(map[domain.ID]bool),
+	}
 	if voterKey != "" {
 		rows, queryErr := q.ListOwnVotes(ctx, sqlcgen.ListOwnVotesParams{RetroID: string(retroID), VoterKey: voterKey})
 		if queryErr != nil {
@@ -1027,10 +1040,27 @@ func (r RetroRepository) VotingStatus(ctx context.Context, teamID, retroID, memb
 		}
 		for _, row := range rows {
 			entry := app.VoteEntry{Kind: app.VoteEntryKind(row.Kind), ID: domain.ID(row.EntryID)}
-			status.OwnVotes[entry] = int(row.Count)
-			status.Used += int(row.Count)
+			status.OwnVotes[entry] = 1
+			status.UsedByColumn[domain.ID(row.ColumnID)]++
 		}
+		kudosVotes, queryErr := q.ListOwnKudosVotes(ctx, sqlcgen.ListOwnKudosVotesParams{RetroID: string(retroID), VoterKey: voterKey})
+		if queryErr != nil {
+			return app.VotingStatus{}, fmt.Errorf("list participant kudos votes: %w", queryErr)
+		}
+		for _, recipientID := range kudosVotes {
+			status.OwnKudosVotes[domain.ID(recipientID)] = true
+		}
+		used, queryErr := q.CountOwnKudosVotes(ctx, sqlcgen.CountOwnKudosVotesParams{RetroID: string(retroID), VoterKey: voterKey})
+		if queryErr != nil {
+			return app.VotingStatus{}, fmt.Errorf("count participant kudos votes: %w", queryErr)
+		}
+		status.KudosUsed = int(used)
 	}
+	recipients, err := q.CountEligibleKudosRecipients(ctx, sqlcgen.CountEligibleKudosRecipientsParams{TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID)})
+	if err != nil {
+		return app.VotingStatus{}, fmt.Errorf("count eligible kudos recipients: %w", err)
+	}
+	status.KudosBudget = min(status.Budget, int(recipients))
 	done, err := q.CountVotingDone(ctx, string(retroID))
 	if err != nil {
 		return app.VotingStatus{}, fmt.Errorf("count completed participants: %w", err)
@@ -1046,9 +1076,9 @@ func (r RetroRepository) VotingStatus(ctx context.Context, teamID, retroID, memb
 	}
 	status.IsDone = isDone
 	if includeNames {
-		rows, err := q.ListVotingNotDone(ctx, sqlcgen.ListVotingNotDoneParams{TeamID: string(teamID), RetroID: string(retroID)})
-		if err != nil {
-			return app.VotingStatus{}, fmt.Errorf("list participants who have not finished voting: %w", err)
+		rows, queryErr := q.ListVotingNotDone(ctx, sqlcgen.ListVotingNotDoneParams{TeamID: string(teamID), RetroID: string(retroID)})
+		if queryErr != nil {
+			return app.VotingStatus{}, fmt.Errorf("list participants who have not finished voting: %w", queryErr)
 		}
 		for _, row := range rows {
 			status.NotDoneMembers = append(status.NotDoneMembers, app.Member{ID: domain.ID(row.ID), DisplayName: row.DisplayName})
@@ -1080,8 +1110,14 @@ func (r RetroRepository) FinishVoting(ctx context.Context, teamID, retroID domai
 	if operationErr := q.StoreThemeVoteCounts(ctx, string(retroID)); operationErr != nil {
 		return fmt.Errorf("store group vote totals: %w", operationErr)
 	}
+	if operationErr := q.StoreKudosVoteTotals(ctx, string(retroID)); operationErr != nil {
+		return fmt.Errorf("store kudos vote totals: %w", operationErr)
+	}
 	if operationErr := q.DeleteRetroVotes(ctx, string(retroID)); operationErr != nil {
 		return fmt.Errorf("delete votes after voting: %w", operationErr)
+	}
+	if operationErr := q.DeleteRetroKudosVotes(ctx, string(retroID)); operationErr != nil {
+		return fmt.Errorf("delete kudos votes after voting: %w", operationErr)
 	}
 	if operationErr := q.DeleteVotingDone(ctx, string(retroID)); operationErr != nil {
 		return fmt.Errorf("delete voting completion marks: %w", operationErr)
@@ -1096,11 +1132,11 @@ func (r RetroRepository) FinishVoting(ctx context.Context, teamID, retroID domai
 	return nil
 }
 
-func mapKudos(id, retroID, columnID, recipientID, recipientName, recipientColor, message string, position sql.NullInt64) domain.Kudos {
+func mapKudos(id, retroID, columnID, recipientID, recipientName, recipientColor, message string, position sql.NullInt64, voteCount int64) domain.Kudos {
 	return domain.Kudos{
 		ID: domain.ID(id), RetroID: domain.ID(retroID), ColumnID: domain.ID(columnID),
 		RecipientMemberID: domain.ID(recipientID), RecipientName: recipientName, RecipientColor: recipientColor,
-		Message: message, Position: int(position.Int64),
+		Message: message, Position: int(position.Int64), VoteCount: int(voteCount),
 	}
 }
 

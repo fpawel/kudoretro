@@ -24,10 +24,10 @@
       hx-confirm="Начать голосование?"
     >
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label for="voting-budget">Голосов на участника</label>
+      <label for="voting-budget">Голосов на колонку</label>
       <select id="voting-budget" name="budget">
         {{range $budget := voteBudgets}}
-          <option value="{{$budget}}" {{if eq $budget $.SuggestedVoteBudget}}selected{{end}}>{{$budget}}</option>
+          <option value="{{$budget}}" {{if eq $budget 3}}selected{{end}}>{{$budget}}</option>
         {{end}}
       </select>
       <button class="primary" type="submit">Начать голосование</button>
@@ -51,7 +51,6 @@
         {{end}}
       {{end}}
       {{if .CanVote}}
-        <p>Осталось голосов: {{.VoteRemaining}} из {{.VoteBudget}}</p>
         <form class="compact-actions" method="post"
           action="/retrospectives/{{.Board.Retro.ID}}/voting/{{if .VotingDone}}continue{{else}}done{{end}}"
           hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/{{if .VotingDone}}continue{{else}}done{{end}}">

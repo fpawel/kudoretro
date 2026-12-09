@@ -53,7 +53,11 @@
     </svg>
   {{end}}
   <span>{{$column.Title}}</span>
-  <span class="board-tab-count" {{if eq $count 0}}hidden{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
+  {{if $data.CanVote}}
+    <small class="board-tab-vote-remaining">осталось {{if eq $column.Kind "kudos"}}{{$data.KudosVoteRemaining}}{{else}}{{index $data.VoteRemaining $column.ID}}{{end}}</small>
+  {{else}}
+    <span class="board-tab-count" {{if eq $count 0}}hidden{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
+  {{end}}
 </button>
 {{end}}
 

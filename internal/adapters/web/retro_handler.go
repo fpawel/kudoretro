@@ -71,15 +71,18 @@ type boardPageData struct {
 	CanGroup             bool
 	CanVote              bool
 	VoteBudget           int
-	VoteUsed             int
-	VoteRemaining        int
+	VoteRemaining        map[domain.ID]int
 	OwnVotes             map[app.VoteEntry]int
+	OwnKudosVotes        map[domain.ID]bool
+	KudosVoteBudget      int
+	KudosVoteUsed        int
+	KudosVoteRemaining   int
 	VotingDone           bool
 	VotingDoneCount      int
 	VotingParticipants   int
 	VotingNotDone        []app.Member
-	SuggestedVoteBudget  int
 	Role                 string
+	UserID               domain.ID
 	UserName             string
 	UserAvatar           app.Member
 	OOB                  bool
@@ -97,19 +100,22 @@ type boardCardTemplateData struct {
 	Card         domain.Card
 	ThemeID      domain.ID
 	OwnVoteCount int
+	Remaining    int
 }
 
 type boardThemeTemplateData struct {
 	Data         boardPageData
 	Theme        domain.Theme
 	OwnVoteCount int
+	Remaining    int
 }
 
 type voteControlsTemplateData struct {
-	Data  boardPageData
-	Kind  string
-	ID    domain.ID
-	Count int
+	Data      boardPageData
+	Kind      string
+	ID        domain.ID
+	Count     int
+	Remaining int
 }
 
 type boardColumnTemplateData struct {
@@ -126,12 +132,19 @@ type recipientSelectTemplateData struct {
 }
 
 type kudosRecipientGroup struct {
-	MemberID domain.ID
-	Name     string
-	Color    string
-	Count    int
-	Items    []domain.Kudos
-	Avatar   app.Member
+	MemberID  domain.ID
+	Name      string
+	Color     string
+	Count     int
+	VoteCount int
+	OwnVote   bool
+	Items     []domain.Kudos
+	Avatar    app.Member
+}
+
+type kudosRecipientCardTemplateData struct {
+	Data  boardPageData
+	Group kudosRecipientGroup
 }
 
 type kudosEditDraft struct {
@@ -462,7 +475,7 @@ func (h *Handler) changeVote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := app.VoteEntryKind(r.PathValue("kind"))
-	if kind != app.VoteCard && kind != app.VoteTheme {
+	if kind != app.VoteCard && kind != app.VoteTheme && kind != app.VoteRecipient {
 		http.NotFound(w, r)
 		return
 	}
@@ -1074,7 +1087,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard) (boardPageData, error) {
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: sess.Role == "participant" && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -1153,37 +1166,50 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		})
 	}
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
-	if board.Retro.Phase == domain.PhaseGrouping || board.Retro.Phase == domain.PhaseVoting {
-		itemCount := len(board.Themes)
-		for _, items := range data.ColumnItems {
-			itemCount += countStandaloneCards(items)
-		}
-		data.SuggestedVoteBudget = app.SuggestedVoteBudget(itemCount)
-	}
 	if board.Retro.Phase == domain.PhaseVoting {
 		data.CanVote = sess.Role == "participant"
 		status, statusErr := h.retros.VotingStatus(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID, sess.Role == "participant", data.CanManage)
 		if statusErr != nil {
 			return boardPageData{}, statusErr
 		}
-		data.VoteBudget, data.VoteUsed = status.Budget, status.Used
-		data.VoteRemaining = status.Budget - status.Used
-		if data.VoteRemaining < 0 {
-			data.VoteRemaining = 0
-		}
+		data.VoteBudget = status.Budget
 		data.OwnVotes = status.OwnVotes
+		data.OwnKudosVotes = status.OwnKudosVotes
+		for _, column := range board.Columns {
+			if column.Kind == domain.ColumnRegular {
+				data.VoteRemaining[column.ID] = max(0, status.Budget-status.UsedByColumn[column.ID])
+			}
+		}
+		data.KudosVoteBudget, data.KudosVoteUsed = status.KudosBudget, status.KudosUsed
+		data.KudosVoteRemaining = max(0, status.KudosBudget-status.KudosUsed)
 		data.VotingDoneCount, data.VotingParticipants = status.Done, status.Participants
 		data.VotingNotDone = status.NotDoneMembers
 		data.VotingDone = status.IsDone
 	}
 	for columnID, groups := range data.KudosGroups {
 		for i := range groups {
+			groups[i].OwnVote = data.OwnKudosVotes[groups[i].MemberID]
+			for itemIndex := range groups[i].Items {
+				groups[i].VoteCount = groups[i].Items[itemIndex].VoteCount
+				break
+			}
 			for _, member := range members {
 				if member.ID == groups[i].MemberID {
 					groups[i].Avatar = member
 					break
 				}
 			}
+		}
+		if board.Retro.Phase == domain.PhaseDiscussion {
+			sort.Slice(groups, func(left, right int) bool {
+				if groups[left].VoteCount != groups[right].VoteCount {
+					return groups[left].VoteCount > groups[right].VoteCount
+				}
+				if groups[left].Count != groups[right].Count {
+					return groups[left].Count > groups[right].Count
+				}
+				return groups[left].Name < groups[right].Name
+			})
 		}
 		data.KudosGroups[columnID] = groups
 	}
@@ -1236,16 +1262,6 @@ func boardItemVoteCount(item *boardColumnItem) int {
 		return 0
 	}
 	return *count
-}
-
-func countStandaloneCards(items []boardColumnItem) int {
-	count := 0
-	for index := range items {
-		if !items[index].IsTheme {
-			count++
-		}
-	}
-	return count
 }
 
 func boardTabKey(column domain.RetroColumn) string {

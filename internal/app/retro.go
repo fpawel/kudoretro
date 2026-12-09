@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"math"
 	"math/big"
 	mathrand "math/rand"
 	"sort"
@@ -39,8 +38,9 @@ type GroupingEntry struct {
 type VoteEntryKind string
 
 const (
-	VoteCard  VoteEntryKind = "card"
-	VoteTheme VoteEntryKind = "theme"
+	VoteCard      VoteEntryKind = "card"
+	VoteTheme     VoteEntryKind = "theme"
+	VoteRecipient VoteEntryKind = "recipient"
 )
 
 type VoteEntry struct {
@@ -50,10 +50,13 @@ type VoteEntry struct {
 
 type VotingStatus struct {
 	Budget         int
-	Used           int
+	UsedByColumn   map[domain.ID]int
+	OwnVotes       map[VoteEntry]int
+	OwnKudosVotes  map[domain.ID]bool
+	KudosBudget    int
+	KudosUsed      int
 	Done           int
 	Participants   int
-	OwnVotes       map[VoteEntry]int
 	NotDoneMembers []Member
 	IsDone         bool
 }
@@ -352,17 +355,6 @@ func (s RetroService) UpdateGroupTitle(ctx context.Context, teamID, retroID, the
 	return nil
 }
 
-func SuggestedVoteBudget(items int) int {
-	budget := int(math.Round(float64(items) / 3))
-	if budget < 1 {
-		return 1
-	}
-	if budget > 5 {
-		return 5
-	}
-	return budget
-}
-
 func (s RetroService) StartVoting(ctx context.Context, teamID, retroID domain.ID, budget int) error {
 	if budget < 1 || budget > 10 {
 		return ErrInvalidVoteBudget
@@ -375,7 +367,7 @@ func (s RetroService) StartVoting(ctx context.Context, teamID, retroID domain.ID
 }
 
 func (s RetroService) Vote(ctx context.Context, teamID, retroID, memberID domain.ID, entry VoteEntry, add bool) error {
-	if (entry.Kind != VoteCard && entry.Kind != VoteTheme) || entry.ID == "" {
+	if (entry.Kind != VoteCard && entry.Kind != VoteTheme && entry.Kind != VoteRecipient) || entry.ID == "" {
 		return ErrInvalidVote
 	}
 	if err := s.repository.ChangeVote(ctx, teamID, retroID, memberID, s.voteKey(retroID, memberID), entry, add); err != nil {

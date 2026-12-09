@@ -13,9 +13,14 @@
   {{end}}
 >
   {{if and $data.CanVote (eq $data.Board.Retro.Phase "voting") (not .ThemeID)}}
-    {{template "vote-controls" (voteControls $data "card" $card.ID .OwnVoteCount)}}
+    {{template "vote-controls" (voteControls $data "card" $card.ID .OwnVoteCount .Remaining)}}
   {{else if and (eq $data.Board.Retro.Phase "discussion") $card.VoteCount}}
-    <span class="board-vote-total" aria-label="Голоса">{{$card.VoteCount}}</span>
+    <span class="board-vote-total" aria-label="Голоса">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />
+      </svg>
+      {{ $card.VoteCount }}
+    </span>
   {{end}}
   <p>{{$card.Body}}</p>
   {{if and $data.CanGroup .ThemeID}}

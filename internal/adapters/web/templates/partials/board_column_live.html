@@ -10,6 +10,11 @@
   {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
 
+  {{if and $data.CanVote (eq $column.Kind "regular")}}
+    <p class="voting-column-budget">Осталось голосов: {{index $data.VoteRemaining $column.ID}} из {{$data.VoteBudget}}</p>
+  {{else if and $data.CanVote (eq $column.Kind "kudos")}}
+    <p class="voting-column-budget">Осталось голосов: {{$data.KudosVoteRemaining}} из {{$data.KudosVoteBudget}}</p>
+  {{end}}
   {{if eq $data.Board.Retro.Phase "collect"}}
     {{if eq $count 0}}<p class="board-closed">Пока ничего нет</p>{{end}}
   {{else if eq $column.Kind "regular"}}
@@ -26,7 +31,7 @@
     {{if index $data.KudosGroups $column.ID}}
       <div class="kudos-recipient-grid">
         {{range index $data.KudosGroups $column.ID}}
-          {{template "kudos-recipient-card" .}}
+          {{template "kudos-recipient-card" (kudosRecipientCard $data .)}}
         {{end}}
       </div>
     {{else}}

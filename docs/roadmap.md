@@ -12,18 +12,13 @@ Participant profiles: participants can change their name and request an email ch
 
 Stage 5, Grouping: participants can group cards by dragging cards within a column, edit group titles, and remove cards. Kudos stay outside manual grouping.
 
-Stage 5, Voting: facilitators can start and finish card and group voting, participants have a private vote budget and reversible completion marks, and results become visible in Discussion. Kudos votes and reactions remain for the next PR.
+Stage 5, Voting: participants get a separate vote budget for each regular column, can cast one like per card or group, and can vote for kudos recipients within the kudos column budget. The facilitator or an administrator can start and finish voting, participants can change votes until it ends, and results become visible in Discussion. Card and group results sort by vote count, then by the random order persisted once in the database.
 
-## Next: Stage 5, Kudos votes and reactions
+## Next: Stage 5, Kudos reactions
 
-- Support the phases Collection, Grouping, Voting, Discussion, and Results. The facilitator or an administrator can skip Grouping and start Voting directly after revealing the board.
-- Add separate kudos-recipient voting with a budget of two votes per participant, at most one vote for each recipient, no self-votes, and only for people who received kudos in the retro. Store these votes in `kudos_votes` and do not reveal who voted for whom.
-- Sort cards and groups for Discussion by vote count, then by the random order persisted once in the database. Reloads and SSE refreshes keep the same tie-break order.
 - Add a fixed set of positive reactions to individual kudos messages only: 👏, ❤️, 🔥, and 😂. Reactions are available from Voting through Results; each participant can have one reaction of each type per message, and clicking it again removes it. Participants cannot react to kudos addressed to themselves. There are no negative reactions or other reaction types.
 - Store reactions in `kudos_reactions` using an HMAC key derived from the retro, participant, kudos message, and reaction type, without storing a participant ID. During Voting, show each participant only their own reactions and hide all counts. Reveal nonzero counts to everyone from Discussion onward. Reactions do not affect votes or kudos ordering, and their counts remain available in Results and future exports.
-- Keep board updates on the single `/fragment` request with `hx-swap-oob`; updates must preserve input drafts. Grouping, votes, completion state, kudos votes, and reactions all refresh through the same board event.
-- Extend `team seed-demo` with partial kudos votes and reactions. Future board phases and features must also be represented in the demo data.
-- Update `migrations/00001_initial.sql` and `schema/schema.sql` together and keep the schema equivalence test passing.
+- Refresh reactions through the existing single `/fragment` request with `hx-swap-oob`, preserving input drafts, and extend `team seed-demo` with partial reactions.
 
 ## Stage 6: Discussion and results
 

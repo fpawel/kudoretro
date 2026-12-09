@@ -299,33 +299,61 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 	if err != nil {
 		return fmt.Errorf("load voting demo board: %w", err)
 	}
-	items := make([]VoteEntry, 0, len(board.Themes)+len(board.Cards))
+	itemsByColumn := make(map[domain.ID][]VoteEntry)
 	grouped := make(map[domain.ID]bool)
 	for _, theme := range board.Themes {
-		items = append(items, VoteEntry{Kind: VoteTheme, ID: theme.ID})
+		itemsByColumn[theme.ColumnID] = append(itemsByColumn[theme.ColumnID], VoteEntry{Kind: VoteTheme, ID: theme.ID})
 		for _, card := range theme.Cards {
 			grouped[card.ID] = true
 		}
 	}
 	for _, card := range board.Cards {
 		if !grouped[card.ID] {
-			items = append(items, VoteEntry{Kind: VoteCard, ID: card.ID})
+			itemsByColumn[card.ColumnID] = append(itemsByColumn[card.ColumnID], VoteEntry{Kind: VoteCard, ID: card.ID})
 		}
 	}
-	if len(items) == 0 {
+	if len(itemsByColumn) == 0 {
 		return nil
 	}
 	if err := s.retros.StartVoting(ctx, teamID, retroID, 3); err != nil {
 		return fmt.Errorf("start demo voting: %w", err)
 	}
+	var recipients []domain.ID
+	recipientSeen := make(map[domain.ID]bool)
+	for kudosIndex := range board.Kudos {
+		kudos := &board.Kudos[kudosIndex]
+		if !recipientSeen[kudos.RecipientMemberID] {
+			recipientSeen[kudos.RecipientMemberID] = true
+			recipients = append(recipients, kudos.RecipientMemberID)
+		}
+	}
 	for memberIndex, member := range members {
 		if memberIndex >= 6 {
 			break
 		}
-		for voteIndex := 0; voteIndex < 1+memberIndex%2; voteIndex++ {
-			entry := items[(memberIndex+voteIndex)%len(items)]
+		for columnIndex, column := range board.Columns {
+			if column.Kind != domain.ColumnRegular || (memberIndex+columnIndex)%2 != 0 {
+				continue
+			}
+			items := itemsByColumn[column.ID]
+			if len(items) == 0 {
+				continue
+			}
+			entry := items[(memberIndex+columnIndex)%len(items)]
 			if err := s.retros.Vote(ctx, teamID, retroID, member.ID, entry, true); err != nil {
-				return fmt.Errorf("cast demo vote: %w", err)
+				return fmt.Errorf("cast demo column vote: %w", err)
+			}
+		}
+		if len(recipients) > 0 && memberIndex%2 == 0 {
+			for offset := range recipients {
+				recipient := recipients[(memberIndex+offset)%len(recipients)]
+				if recipient == member.ID {
+					continue
+				}
+				if err := s.retros.Vote(ctx, teamID, retroID, member.ID, VoteEntry{Kind: VoteRecipient, ID: recipient}, true); err != nil {
+					return fmt.Errorf("cast demo kudos vote: %w", err)
+				}
+				break
 			}
 		}
 		if memberIndex < 2 {

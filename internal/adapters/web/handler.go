@@ -263,13 +263,16 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 			return ownedKudosTemplateData{Data: data, Kudos: kudos}
 		},
 		"boardCard": func(data boardPageData, card domain.Card, themeID domain.ID) boardCardTemplateData {
-			return boardCardTemplateData{Data: data, Card: card, ThemeID: themeID, OwnVoteCount: data.OwnVotes[app.VoteEntry{Kind: app.VoteCard, ID: card.ID}]}
+			return boardCardTemplateData{Data: data, Card: card, ThemeID: themeID, OwnVoteCount: data.OwnVotes[app.VoteEntry{Kind: app.VoteCard, ID: card.ID}], Remaining: data.VoteRemaining[card.ColumnID]}
 		},
 		"boardTheme": func(data boardPageData, theme domain.Theme) boardThemeTemplateData {
-			return boardThemeTemplateData{Data: data, Theme: theme, OwnVoteCount: data.OwnVotes[app.VoteEntry{Kind: app.VoteTheme, ID: theme.ID}]}
+			return boardThemeTemplateData{Data: data, Theme: theme, OwnVoteCount: data.OwnVotes[app.VoteEntry{Kind: app.VoteTheme, ID: theme.ID}], Remaining: data.VoteRemaining[theme.ColumnID]}
 		},
-		"voteControls": func(data boardPageData, kind string, id domain.ID, count int) voteControlsTemplateData {
-			return voteControlsTemplateData{Data: data, Kind: kind, ID: id, Count: count}
+		"voteControls": func(data boardPageData, kind string, id domain.ID, count, remaining int) voteControlsTemplateData {
+			return voteControlsTemplateData{Data: data, Kind: kind, ID: id, Count: count, Remaining: remaining}
+		},
+		"kudosRecipientCard": func(data boardPageData, group kudosRecipientGroup) kudosRecipientCardTemplateData {
+			return kudosRecipientCardTemplateData{Data: data, Group: group}
 		},
 		"voteBudgets": func() []int { return []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10} },
 		"recipientSelectData": func(data boardPageData, selected domain.ID, fieldID, fieldError string, allowSelectedNoted bool) recipientSelectTemplateData {

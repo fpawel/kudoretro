@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -24,11 +25,13 @@ func TestVotingBudgetIsAtomicAndVotesAreErasedAfterDiscussionStarts(t *testing.T
 	require.NoError(t, Migrate(ctx, db))
 	insertVotingFixture(t, db, "retro", "collect")
 	var unstartedBudget sql.NullInt64
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT votes_per_participant FROM retrospectives WHERE id='retro'").Scan(&unstartedBudget))
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT votes_per_column FROM retrospectives WHERE id='retro'").Scan(&unstartedBudget))
 	assert.False(t, unstartedBudget.Valid)
 	r := NewRetroRepository(db)
 	require.NoError(t, r.CreateCard(ctx, "member", "quota-a", &domain.Card{ID: "card-a", RetroID: "retro", ColumnID: "regular", Body: "A", OwnerTag: "owner-a"}))
 	require.NoError(t, r.CreateCard(ctx, "member", "quota-b", &domain.Card{ID: "card-b", RetroID: "retro", ColumnID: "regular", Body: "B", OwnerTag: "owner-b"}))
+	_, err = db.ExecContext(ctx, "INSERT INTO cards (id, retro_id, column_id, body, position) VALUES ('card-c', 'retro', 'regular-other', 'C', 0)")
+	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, "UPDATE retrospectives SET phase='grouping' WHERE id='retro'")
 	require.NoError(t, err)
 	require.NoError(t, r.StartVoting(ctx, "team", "retro", 1))
@@ -58,8 +61,12 @@ func TestVotingBudgetIsAtomicAndVotesAreErasedAfterDiscussionStarts(t *testing.T
 	assert.Equal(t, 1, limited)
 	status, err := r.VotingStatus(ctx, "team", "retro", "member", "opaque-voter-key", false)
 	require.NoError(t, err)
-	assert.Equal(t, 1, status.Used)
+	assert.Equal(t, 1, status.UsedByColumn["regular"])
 	assert.Equal(t, 1, status.Budget)
+	require.NoError(t, r.ChangeVote(ctx, "team", "retro", "member", "opaque-voter-key", app.VoteEntry{Kind: app.VoteCard, ID: "card-c"}, true))
+	status, err = r.VotingStatus(ctx, "team", "retro", "member", "opaque-voter-key", false)
+	require.NoError(t, err)
+	assert.Equal(t, 1, status.UsedByColumn["regular-other"])
 
 	require.NoError(t, r.FinishVoting(ctx, "team", "retro"))
 	var voteRows int
@@ -67,9 +74,9 @@ func TestVotingBudgetIsAtomicAndVotesAreErasedAfterDiscussionStarts(t *testing.T
 	assert.Zero(t, voteRows)
 	board, err := r.GetRetroBoard(ctx, "team", "retro")
 	require.NoError(t, err)
-	require.Len(t, board.Cards, 2)
+	require.Len(t, board.Cards, 3)
 	assert.NotNil(t, board.Cards[0].VoteCount)
-	assert.Equal(t, 1, *board.Cards[0].VoteCount+*board.Cards[1].VoteCount)
+	assert.Equal(t, 2, *board.Cards[0].VoteCount+*board.Cards[1].VoteCount+*board.Cards[2].VoteCount)
 }
 
 func TestVotingRejectsGroupedCardsKudosAndInvalidPhases(t *testing.T) {
@@ -94,14 +101,61 @@ func TestVotingRejectsGroupedCardsKudosAndInvalidPhases(t *testing.T) {
 	require.NoError(t, r.ChangeVote(ctx, "team", "retro", "member", "key", themeVote, true))
 	status, err := r.VotingStatus(ctx, "team", "retro", "member", "key", false)
 	require.NoError(t, err)
-	assert.Equal(t, 2, status.OwnVotes[themeVote])
+	assert.Equal(t, 1, status.OwnVotes[themeVote])
 	require.NoError(t, r.ChangeVote(ctx, "team", "retro", "member", "key", themeVote, false))
 	status, err = r.VotingStatus(ctx, "team", "retro", "member", "key", false)
 	require.NoError(t, err)
-	assert.Equal(t, 1, status.OwnVotes[themeVote])
+	assert.Zero(t, status.OwnVotes[themeVote])
 	_, err = db.ExecContext(ctx, "UPDATE retrospectives SET phase='discussion' WHERE id='retro'")
 	require.NoError(t, err)
 	require.ErrorIs(t, r.ChangeVote(ctx, "team", "retro", "member", "key", app.VoteEntry{Kind: app.VoteTheme, ID: "theme"}, true), app.ErrNotFound)
+}
+
+func TestKudosRecipientVotesUseSmallEligibleBudgetAndBecomeTotals(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "kudos-votes.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, Migrate(ctx, db))
+	insertVotingFixture(t, db, "retro", "voting")
+	for position, member := range []struct{ id, email string }{
+		{id: "recipient-a", email: "a@example.com"},
+		{id: "recipient-b", email: "b@example.com"},
+		{id: "no-kudos", email: "c@example.com"},
+	} {
+		_, err = db.ExecContext(ctx, "INSERT INTO team_members (id, team_id, display_name, email, position) VALUES (?, 'team', ?, ?, ?)", member.id, member.id, member.email, position+1)
+		require.NoError(t, err)
+	}
+	for index, recipient := range []string{"member", "recipient-a", "recipient-a", "recipient-b"} {
+		_, err = db.ExecContext(ctx, `INSERT INTO kudos (id, team_id, retro_id, column_id, recipient_member_id, message, position)
+VALUES (?, 'team', 'retro', 'kudos', ?, 'thanks', ?)`, fmt.Sprintf("kudos-%d", index), recipient, index)
+		require.NoError(t, err)
+	}
+	r := NewRetroRepository(db)
+	status, err := r.VotingStatus(ctx, "team", "retro", "member", "voter-key", false)
+	require.NoError(t, err)
+	assert.Equal(t, 3, status.Budget)
+	assert.Equal(t, 2, status.KudosBudget)
+	require.ErrorIs(t, r.ChangeVote(ctx, "team", "retro", "member", "voter-key", app.VoteEntry{Kind: app.VoteRecipient, ID: "member"}, true), app.ErrNotFound)
+	require.ErrorIs(t, r.ChangeVote(ctx, "team", "retro", "member", "voter-key", app.VoteEntry{Kind: app.VoteRecipient, ID: "no-kudos"}, true), app.ErrNotFound)
+	recipientA := app.VoteEntry{Kind: app.VoteRecipient, ID: "recipient-a"}
+	recipientB := app.VoteEntry{Kind: app.VoteRecipient, ID: "recipient-b"}
+	require.NoError(t, r.ChangeVote(ctx, "team", "retro", "member", "voter-key", recipientA, true))
+	require.ErrorIs(t, r.ChangeVote(ctx, "team", "retro", "member", "voter-key", recipientA, true), app.ErrNotFound)
+	require.NoError(t, r.ChangeVote(ctx, "team", "retro", "member", "voter-key", recipientB, true))
+	status, err = r.VotingStatus(ctx, "team", "retro", "member", "voter-key", false)
+	require.NoError(t, err)
+	assert.True(t, status.OwnKudosVotes[domain.ID("recipient-a")])
+	assert.True(t, status.OwnKudosVotes[domain.ID("recipient-b")])
+	assert.Equal(t, 2, status.KudosUsed)
+	require.NoError(t, r.FinishVoting(ctx, "team", "retro"))
+	var voteRows int
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM kudos_votes WHERE retro_id='retro'").Scan(&voteRows))
+	assert.Zero(t, voteRows)
+	var recipientATotal int
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT vote_count FROM kudos_vote_totals WHERE retro_id='retro' AND recipient_member_id='recipient-a'").Scan(&recipientATotal))
+	assert.Equal(t, 1, recipientATotal)
 }
 
 func insertVotingFixture(t *testing.T, db *sql.DB, retroID, phase string) {
@@ -111,8 +165,8 @@ func insertVotingFixture(t *testing.T, db *sql.DB, retroID, phase string) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, "INSERT INTO team_members (id, team_id, display_name, email, position) VALUES ('member', 'team', 'Member', 'member@example.com', 0)")
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, "INSERT INTO retrospectives (id, team_id, title, phase, votes_per_participant, facilitator_member_id, created_at) VALUES (?, 'team', 'Retro', ?, CASE WHEN ?='voting' THEN 3 ELSE NULL END, 'member', ?)", retroID, phase, phase, formatTime(time.Now()))
+	_, err = db.ExecContext(ctx, "INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at) VALUES (?, 'team', 'Retro', ?, CASE WHEN ?='voting' THEN 3 ELSE NULL END, 'member', ?)", retroID, phase, phase, formatTime(time.Now()))
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, "INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES ('regular', ?, 'Regular', 'regular', 0), ('kudos', ?, 'Kudos', 'kudos', 1)", retroID, retroID)
+	_, err = db.ExecContext(ctx, "INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES ('regular', ?, 'Regular', 'regular', 0), ('regular-other', ?, 'Other', 'regular', 1), ('kudos', ?, 'Kudos', 'kudos', 2)", retroID, retroID, retroID)
 	require.NoError(t, err)
 }

@@ -21,6 +21,43 @@ func (q *Queries) CountActiveVotingMembers(ctx context.Context, teamID string) (
 	return column_1, err
 }
 
+const countEligibleKudosRecipients = `-- name: CountEligibleKudosRecipients :one
+SELECT CAST(count(DISTINCT k.recipient_member_id) AS INTEGER)
+FROM kudos k JOIN retrospectives r ON r.id = k.retro_id
+WHERE r.team_id = ?1 AND r.id = ?2 AND r.phase = 'voting'
+  AND k.recipient_member_id <> ?3
+`
+
+type CountEligibleKudosRecipientsParams struct {
+	TeamID   string
+	RetroID  string
+	MemberID string
+}
+
+func (q *Queries) CountEligibleKudosRecipients(ctx context.Context, arg CountEligibleKudosRecipientsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countEligibleKudosRecipients, arg.TeamID, arg.RetroID, arg.MemberID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countOwnKudosVotes = `-- name: CountOwnKudosVotes :one
+SELECT CAST(count(*) AS INTEGER) FROM kudos_votes
+WHERE retro_id = ?1 AND voter_key = ?2
+`
+
+type CountOwnKudosVotesParams struct {
+	RetroID  string
+	VoterKey string
+}
+
+func (q *Queries) CountOwnKudosVotes(ctx context.Context, arg CountOwnKudosVotesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOwnKudosVotes, arg.RetroID, arg.VoterKey)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countVotingDone = `-- name: CountVotingDone :one
 SELECT CAST(count(*) AS INTEGER) FROM voting_done WHERE retro_id = ?1
 `
@@ -32,62 +69,8 @@ func (q *Queries) CountVotingDone(ctx context.Context, retroID string) (int64, e
 	return column_1, err
 }
 
-const countVotingItems = `-- name: CountVotingItems :one
-SELECT CAST(
-    (SELECT count(*) FROM themes t0 WHERE t0.retro_id = ?1) +
-    (SELECT count(*) FROM cards c
-     JOIN retro_columns rc ON rc.retro_id = c.retro_id AND rc.id = c.column_id AND rc.kind = 'regular'
-     WHERE c.retro_id = ?1
-       AND NOT EXISTS (SELECT 1 FROM theme_cards tc WHERE tc.retro_id = c.retro_id AND tc.card_id = c.id))
-    AS INTEGER
-)
-`
-
-func (q *Queries) CountVotingItems(ctx context.Context, retroID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countVotingItems, retroID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const decrementCardVote = `-- name: DecrementCardVote :execrows
-UPDATE votes SET count = count - 1 WHERE retro_id = ?1 AND voter_key = ?2 AND card_id = ?3 AND count > 1
-`
-
-type DecrementCardVoteParams struct {
-	RetroID  string
-	VoterKey string
-	CardID   sql.NullString
-}
-
-func (q *Queries) DecrementCardVote(ctx context.Context, arg DecrementCardVoteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, decrementCardVote, arg.RetroID, arg.VoterKey, arg.CardID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const decrementThemeVote = `-- name: DecrementThemeVote :execrows
-UPDATE votes SET count = count - 1 WHERE retro_id = ?1 AND voter_key = ?2 AND theme_id = ?3 AND count > 1
-`
-
-type DecrementThemeVoteParams struct {
-	RetroID  string
-	VoterKey string
-	ThemeID  sql.NullString
-}
-
-func (q *Queries) DecrementThemeVote(ctx context.Context, arg DecrementThemeVoteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, decrementThemeVote, arg.RetroID, arg.VoterKey, arg.ThemeID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const deleteCardVote = `-- name: DeleteCardVote :execrows
-DELETE FROM votes WHERE retro_id = ?1 AND voter_key = ?2 AND card_id = ?3 AND count = 1
+DELETE FROM votes WHERE retro_id = ?1 AND voter_key = ?2 AND card_id = ?3
 `
 
 type DeleteCardVoteParams struct {
@@ -104,6 +87,34 @@ func (q *Queries) DeleteCardVote(ctx context.Context, arg DeleteCardVoteParams) 
 	return result.RowsAffected()
 }
 
+const deleteKudosVote = `-- name: DeleteKudosVote :execrows
+DELETE FROM kudos_votes WHERE retro_id = ?1 AND voter_key = ?2
+  AND recipient_member_id = ?3
+`
+
+type DeleteKudosVoteParams struct {
+	RetroID     string
+	VoterKey    string
+	RecipientID string
+}
+
+func (q *Queries) DeleteKudosVote(ctx context.Context, arg DeleteKudosVoteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteKudosVote, arg.RetroID, arg.VoterKey, arg.RecipientID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteRetroKudosVotes = `-- name: DeleteRetroKudosVotes :exec
+DELETE FROM kudos_votes WHERE retro_id = ?1
+`
+
+func (q *Queries) DeleteRetroKudosVotes(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroKudosVotes, retroID)
+	return err
+}
+
 const deleteRetroVotes = `-- name: DeleteRetroVotes :exec
 DELETE FROM votes WHERE retro_id = ?1
 `
@@ -114,7 +125,7 @@ func (q *Queries) DeleteRetroVotes(ctx context.Context, retroID string) error {
 }
 
 const deleteThemeVote = `-- name: DeleteThemeVote :execrows
-DELETE FROM votes WHERE retro_id = ?1 AND voter_key = ?2 AND theme_id = ?3 AND count = 1
+DELETE FROM votes WHERE retro_id = ?1 AND voter_key = ?2 AND theme_id = ?3
 `
 
 type DeleteThemeVoteParams struct {
@@ -158,59 +169,26 @@ func (q *Queries) FinishVoting(ctx context.Context, arg FinishVotingParams) (int
 	return result.RowsAffected()
 }
 
-const getCardVote = `-- name: GetCardVote :one
-SELECT count FROM votes WHERE retro_id = ?1 AND voter_key = ?2 AND card_id = ?3
-`
-
-type GetCardVoteParams struct {
-	RetroID  string
-	VoterKey string
-	CardID   sql.NullString
-}
-
-func (q *Queries) GetCardVote(ctx context.Context, arg GetCardVoteParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getCardVote, arg.RetroID, arg.VoterKey, arg.CardID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const getThemeVote = `-- name: GetThemeVote :one
-SELECT count FROM votes WHERE retro_id = ?1 AND voter_key = ?2 AND theme_id = ?3
-`
-
-type GetThemeVoteParams struct {
-	RetroID  string
-	VoterKey string
-	ThemeID  sql.NullString
-}
-
-func (q *Queries) GetThemeVote(ctx context.Context, arg GetThemeVoteParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getThemeVote, arg.RetroID, arg.VoterKey, arg.ThemeID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const getVoteTotal = `-- name: GetVoteTotal :one
-SELECT CAST(COALESCE(sum(count), 0) AS INTEGER) FROM votes
-WHERE retro_id = ?1 AND voter_key = ?2
+SELECT CAST(count(*) AS INTEGER) FROM votes
+WHERE retro_id = ?1 AND voter_key = ?2 AND column_id = ?3
 `
 
 type GetVoteTotalParams struct {
 	RetroID  string
 	VoterKey string
+	ColumnID string
 }
 
 func (q *Queries) GetVoteTotal(ctx context.Context, arg GetVoteTotalParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getVoteTotal, arg.RetroID, arg.VoterKey)
+	row := q.db.QueryRowContext(ctx, getVoteTotal, arg.RetroID, arg.VoterKey, arg.ColumnID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
 }
 
 const getVotingBudget = `-- name: GetVotingBudget :one
-SELECT CAST(votes_per_participant AS INTEGER) FROM retrospectives
+SELECT CAST(votes_per_column AS INTEGER) FROM retrospectives
 WHERE team_id = ?1 AND id = ?2 AND phase = 'voting'
 `
 
@@ -221,13 +199,13 @@ type GetVotingBudgetParams struct {
 
 func (q *Queries) GetVotingBudget(ctx context.Context, arg GetVotingBudgetParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, getVotingBudget, arg.TeamID, arg.RetroID)
-	var votes_per_participant int64
-	err := row.Scan(&votes_per_participant)
-	return votes_per_participant, err
+	var votes_per_column int64
+	err := row.Scan(&votes_per_column)
+	return votes_per_column, err
 }
 
 const getVotingRetro = `-- name: GetVotingRetro :one
-SELECT phase, votes_per_participant FROM retrospectives
+SELECT phase, votes_per_column FROM retrospectives
 WHERE team_id = ?1 AND id = ?2
 `
 
@@ -237,80 +215,80 @@ type GetVotingRetroParams struct {
 }
 
 type GetVotingRetroRow struct {
-	Phase               string
-	VotesPerParticipant sql.NullInt64
+	Phase          string
+	VotesPerColumn sql.NullInt64
 }
 
 func (q *Queries) GetVotingRetro(ctx context.Context, arg GetVotingRetroParams) (GetVotingRetroRow, error) {
 	row := q.db.QueryRowContext(ctx, getVotingRetro, arg.TeamID, arg.RetroID)
 	var i GetVotingRetroRow
-	err := row.Scan(&i.Phase, &i.VotesPerParticipant)
+	err := row.Scan(&i.Phase, &i.VotesPerColumn)
 	return i, err
 }
 
-const incrementCardVote = `-- name: IncrementCardVote :execrows
-UPDATE votes SET count = count + 1 WHERE retro_id = ?1 AND voter_key = ?2 AND card_id = ?3
-`
-
-type IncrementCardVoteParams struct {
-	RetroID  string
-	VoterKey string
-	CardID   sql.NullString
-}
-
-func (q *Queries) IncrementCardVote(ctx context.Context, arg IncrementCardVoteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, incrementCardVote, arg.RetroID, arg.VoterKey, arg.CardID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const incrementThemeVote = `-- name: IncrementThemeVote :execrows
-UPDATE votes SET count = count + 1 WHERE retro_id = ?1 AND voter_key = ?2 AND theme_id = ?3
-`
-
-type IncrementThemeVoteParams struct {
-	RetroID  string
-	VoterKey string
-	ThemeID  sql.NullString
-}
-
-func (q *Queries) IncrementThemeVote(ctx context.Context, arg IncrementThemeVoteParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, incrementThemeVote, arg.RetroID, arg.VoterKey, arg.ThemeID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const insertCardVote = `-- name: InsertCardVote :exec
-INSERT INTO votes (retro_id, voter_key, card_id, theme_id, count) VALUES (?1, ?2, ?3, NULL, 1)
+INSERT INTO votes (retro_id, voter_key, column_id, card_id, theme_id)
+VALUES (?1, ?2, ?3, ?4, NULL)
+ON CONFLICT DO NOTHING
 `
 
 type InsertCardVoteParams struct {
 	RetroID  string
 	VoterKey string
+	ColumnID string
 	CardID   sql.NullString
 }
 
 func (q *Queries) InsertCardVote(ctx context.Context, arg InsertCardVoteParams) error {
-	_, err := q.db.ExecContext(ctx, insertCardVote, arg.RetroID, arg.VoterKey, arg.CardID)
+	_, err := q.db.ExecContext(ctx, insertCardVote,
+		arg.RetroID,
+		arg.VoterKey,
+		arg.ColumnID,
+		arg.CardID,
+	)
 	return err
 }
 
+const insertKudosVote = `-- name: InsertKudosVote :execrows
+INSERT INTO kudos_votes (retro_id, voter_key, recipient_member_id)
+VALUES (?1, ?2, ?3)
+ON CONFLICT DO NOTHING
+`
+
+type InsertKudosVoteParams struct {
+	RetroID     string
+	VoterKey    string
+	RecipientID string
+}
+
+func (q *Queries) InsertKudosVote(ctx context.Context, arg InsertKudosVoteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertKudosVote, arg.RetroID, arg.VoterKey, arg.RecipientID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const insertThemeVote = `-- name: InsertThemeVote :exec
-INSERT INTO votes (retro_id, voter_key, card_id, theme_id, count) VALUES (?1, ?2, NULL, ?3, 1)
+INSERT INTO votes (retro_id, voter_key, column_id, card_id, theme_id)
+VALUES (?1, ?2, ?3, NULL, ?4)
+ON CONFLICT DO NOTHING
 `
 
 type InsertThemeVoteParams struct {
 	RetroID  string
 	VoterKey string
+	ColumnID string
 	ThemeID  sql.NullString
 }
 
 func (q *Queries) InsertThemeVote(ctx context.Context, arg InsertThemeVoteParams) error {
-	_, err := q.db.ExecContext(ctx, insertThemeVote, arg.RetroID, arg.VoterKey, arg.ThemeID)
+	_, err := q.db.ExecContext(ctx, insertThemeVote,
+		arg.RetroID,
+		arg.VoterKey,
+		arg.ColumnID,
+		arg.ThemeID,
+	)
 	return err
 }
 
@@ -330,9 +308,42 @@ func (q *Queries) IsVotingDone(ctx context.Context, arg IsVotingDoneParams) (boo
 	return exists, err
 }
 
+const listOwnKudosVotes = `-- name: ListOwnKudosVotes :many
+SELECT recipient_member_id FROM kudos_votes
+WHERE retro_id = ?1 AND voter_key = ?2
+`
+
+type ListOwnKudosVotesParams struct {
+	RetroID  string
+	VoterKey string
+}
+
+func (q *Queries) ListOwnKudosVotes(ctx context.Context, arg ListOwnKudosVotesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listOwnKudosVotes, arg.RetroID, arg.VoterKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var recipient_member_id string
+		if err := rows.Scan(&recipient_member_id); err != nil {
+			return nil, err
+		}
+		items = append(items, recipient_member_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwnVotes = `-- name: ListOwnVotes :many
 SELECT CAST(CASE WHEN card_id IS NOT NULL THEN 'card' ELSE 'theme' END AS TEXT) AS kind,
-       CAST(COALESCE(card_id, theme_id) AS TEXT) AS entry_id, count
+       CAST(COALESCE(card_id, theme_id) AS TEXT) AS entry_id, column_id
 FROM votes WHERE retro_id = ?1 AND voter_key = ?2
 `
 
@@ -342,9 +353,9 @@ type ListOwnVotesParams struct {
 }
 
 type ListOwnVotesRow struct {
-	Kind    string
-	EntryID string
-	Count   int64
+	Kind     string
+	EntryID  string
+	ColumnID string
 }
 
 func (q *Queries) ListOwnVotes(ctx context.Context, arg ListOwnVotesParams) ([]ListOwnVotesRow, error) {
@@ -356,7 +367,7 @@ func (q *Queries) ListOwnVotes(ctx context.Context, arg ListOwnVotesParams) ([]L
 	items := []ListOwnVotesRow{}
 	for rows.Next() {
 		var i ListOwnVotesRow
-		if err := rows.Scan(&i.Kind, &i.EntryID, &i.Count); err != nil {
+		if err := rows.Scan(&i.Kind, &i.EntryID, &i.ColumnID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -433,7 +444,7 @@ func (q *Queries) MarkVotingDone(ctx context.Context, arg MarkVotingDoneParams) 
 }
 
 const startVoting = `-- name: StartVoting :execrows
-UPDATE retrospectives SET phase = 'voting', votes_per_participant = ?1
+UPDATE retrospectives SET phase = 'voting', votes_per_column = ?1
 WHERE team_id = ?2 AND id = ?3 AND phase = 'grouping'
 `
 
@@ -452,7 +463,7 @@ func (q *Queries) StartVoting(ctx context.Context, arg StartVotingParams) (int64
 }
 
 const storeCardVoteCounts = `-- name: StoreCardVoteCounts :exec
-UPDATE cards SET vote_count = CAST(COALESCE((SELECT sum(v.count) FROM votes v WHERE v.retro_id = cards.retro_id AND v.card_id = cards.id), 0) AS INTEGER)
+UPDATE cards SET vote_count = CAST(COALESCE((SELECT count(*) FROM votes v WHERE v.retro_id = cards.retro_id AND v.card_id = cards.id), 0) AS INTEGER)
 WHERE cards.retro_id = ?1
 `
 
@@ -461,8 +472,20 @@ func (q *Queries) StoreCardVoteCounts(ctx context.Context, retroID string) error
 	return err
 }
 
+const storeKudosVoteTotals = `-- name: StoreKudosVoteTotals :exec
+INSERT INTO kudos_vote_totals (retro_id, recipient_member_id, vote_count)
+SELECT kv.retro_id, kv.recipient_member_id, CAST(count(*) AS INTEGER)
+FROM kudos_votes kv WHERE kv.retro_id = ?1
+GROUP BY kv.retro_id, kv.recipient_member_id
+`
+
+func (q *Queries) StoreKudosVoteTotals(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, storeKudosVoteTotals, retroID)
+	return err
+}
+
 const storeThemeVoteCounts = `-- name: StoreThemeVoteCounts :exec
-UPDATE themes SET vote_count = CAST(COALESCE((SELECT sum(v.count) FROM votes v WHERE v.retro_id = themes.retro_id AND v.theme_id = themes.id), 0) AS INTEGER)
+UPDATE themes SET vote_count = CAST(COALESCE((SELECT count(*) FROM votes v WHERE v.retro_id = themes.retro_id AND v.theme_id = themes.id), 0) AS INTEGER)
 WHERE themes.retro_id = ?1
 `
 
@@ -493,12 +516,12 @@ func (q *Queries) UnmarkVotingDone(ctx context.Context, arg UnmarkVotingDonePara
 }
 
 const validateVotingCard = `-- name: ValidateVotingCard :one
-SELECT EXISTS(SELECT 1 FROM cards c
+SELECT CAST(c.column_id AS TEXT) FROM cards c
 JOIN retrospectives r ON r.id = c.retro_id
 JOIN retro_columns rc ON rc.retro_id = c.retro_id AND rc.id = c.column_id AND rc.kind = 'regular'
 WHERE r.team_id = ?1 AND r.id = ?2 AND r.phase = 'voting'
   AND c.id = ?3
-  AND NOT EXISTS (SELECT 1 FROM theme_cards tc WHERE tc.retro_id = c.retro_id AND tc.card_id = c.id))
+  AND NOT EXISTS (SELECT 1 FROM theme_cards tc WHERE tc.retro_id = c.retro_id AND tc.card_id = c.id)
 `
 
 type ValidateVotingCardParams struct {
@@ -507,8 +530,36 @@ type ValidateVotingCardParams struct {
 	CardID  string
 }
 
-func (q *Queries) ValidateVotingCard(ctx context.Context, arg ValidateVotingCardParams) (bool, error) {
+func (q *Queries) ValidateVotingCard(ctx context.Context, arg ValidateVotingCardParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, validateVotingCard, arg.TeamID, arg.RetroID, arg.CardID)
+	var c_column_id string
+	err := row.Scan(&c_column_id)
+	return c_column_id, err
+}
+
+const validateVotingKudosRecipient = `-- name: ValidateVotingKudosRecipient :one
+SELECT EXISTS(SELECT 1 FROM retrospectives r
+JOIN team_members voter ON voter.team_id = r.team_id AND voter.id = ?1 AND voter.archived_at IS NULL
+JOIN team_members recipient ON recipient.team_id = r.team_id AND recipient.id = ?2
+WHERE r.team_id = ?3 AND r.id = ?4 AND r.phase = 'voting'
+  AND recipient.id <> voter.id
+  AND EXISTS (SELECT 1 FROM kudos k WHERE k.retro_id = r.id AND k.recipient_member_id = recipient.id))
+`
+
+type ValidateVotingKudosRecipientParams struct {
+	MemberID    string
+	RecipientID string
+	TeamID      string
+	RetroID     string
+}
+
+func (q *Queries) ValidateVotingKudosRecipient(ctx context.Context, arg ValidateVotingKudosRecipientParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, validateVotingKudosRecipient,
+		arg.MemberID,
+		arg.RecipientID,
+		arg.TeamID,
+		arg.RetroID,
+	)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -534,10 +585,10 @@ func (q *Queries) ValidateVotingMember(ctx context.Context, arg ValidateVotingMe
 }
 
 const validateVotingTheme = `-- name: ValidateVotingTheme :one
-SELECT EXISTS(SELECT 1 FROM themes t
+SELECT CAST(t.column_id AS TEXT) FROM themes t
 JOIN retrospectives r ON r.id = t.retro_id
 JOIN retro_columns rc ON rc.retro_id = t.retro_id AND rc.id = t.column_id AND rc.kind = 'regular'
-WHERE r.team_id = ?1 AND r.id = ?2 AND r.phase = 'voting' AND t.id = ?3)
+WHERE r.team_id = ?1 AND r.id = ?2 AND r.phase = 'voting' AND t.id = ?3
 `
 
 type ValidateVotingThemeParams struct {
@@ -546,9 +597,9 @@ type ValidateVotingThemeParams struct {
 	ThemeID string
 }
 
-func (q *Queries) ValidateVotingTheme(ctx context.Context, arg ValidateVotingThemeParams) (bool, error) {
+func (q *Queries) ValidateVotingTheme(ctx context.Context, arg ValidateVotingThemeParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, validateVotingTheme, arg.TeamID, arg.RetroID, arg.ThemeID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+	var t_column_id string
+	err := row.Scan(&t_column_id)
+	return t_column_id, err
 }

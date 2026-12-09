@@ -1,7 +1,9 @@
 -- name: ListRevealedKudos :many
 SELECT k.id, k.retro_id, k.column_id, k.recipient_member_id, m.display_name,
-       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS recipient_color, k.message, k.position
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS recipient_color, k.message, k.position,
+       CAST(COALESCE(v.vote_count, 0) AS INTEGER) AS vote_count
 FROM kudos k JOIN team_members m ON m.team_id = sqlc.arg(team_id) AND m.id = k.recipient_member_id
+LEFT JOIN kudos_vote_totals v ON v.retro_id = k.retro_id AND v.recipient_member_id = k.recipient_member_id
 WHERE k.retro_id = sqlc.arg(retro_id) ORDER BY k.position, k.id;
 
 -- name: KudosCollectionAllowed :one
@@ -30,7 +32,8 @@ ORDER BY k.id;
 
 -- name: ListOwnedKudos :many
 SELECT k.id, k.retro_id, k.column_id, k.recipient_member_id, m.display_name,
-       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS recipient_color, k.message, k.position
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS recipient_color, k.message, k.position,
+       CAST(0 AS INTEGER) AS vote_count
 FROM kudos k JOIN retrospectives r ON r.id = k.retro_id
 JOIN team_members m ON m.id = k.recipient_member_id AND m.team_id = r.team_id
 WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id) AND r.phase = 'collect'

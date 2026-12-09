@@ -183,11 +183,13 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	require.NoError(t, err)
 	board, err := h.retros.Board(context.Background(), h.team.ID, retro.ID)
 	require.NoError(t, err)
-	var column domain.ID
+	var column, kudosColumn domain.ID
 	for _, candidate := range board.Columns {
-		if candidate.Kind == domain.ColumnRegular {
+		if candidate.Kind == domain.ColumnRegular && column == "" {
 			column = candidate.ID
-			break
+		}
+		if candidate.Kind == domain.ColumnKudos {
+			kudosColumn = candidate.ID
 		}
 	}
 	var cards []domain.Card
@@ -197,6 +199,8 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 		cards = append(cards, card)
 		h.advance(app.CreationInterval)
 	}
+	_, err = h.retros.AddKudos(context.Background(), h.member.ID, retro.ID, kudosColumn, bob.ID, "Thanks for the review")
+	require.NoError(t, err)
 	require.NoError(t, h.retros.Reveal(context.Background(), h.team.ID, retro.ID))
 	require.NoError(t, h.retros.Group(context.Background(), h.team.ID, retro.ID,
 		app.GroupingEntry{Kind: app.GroupingCard, ID: cards[0].ID},
@@ -205,7 +209,7 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, grouped.Themes, 1)
 	groupingPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{admin})
-	assert.Contains(t, groupingPage.Body.String(), "option value=\"1\" selected")
+	assert.Contains(t, groupingPage.Body.String(), "option value=\"3\" selected")
 
 	facilitatorCookie, facilitatorCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
 	start := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/start",
@@ -225,21 +229,27 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, hex.EncodeToString(voteMAC.Sum(nil)), voterKey)
 	assert.NotContains(t, voterKey, string(h.member.ID))
+	kudosVotePath := "/retrospectives/" + string(retro.ID) + "/votes/recipient/" + string(bob.ID) + "/add"
+	recipientVoteResponse := serve(t, h.handler, http.MethodPost, kudosVotePath, url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusSeeOther, recipientVoteResponse.Code)
 
 	facilitatorBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusOK, facilitatorBoard.Code)
 	assert.Contains(t, facilitatorBoard.Body.String(), "Осталось голосов: 0 из 1")
-	assert.Contains(t, facilitatorBoard.Body.String(), "Ваши голоса")
+	assert.Contains(t, facilitatorBoard.Body.String(), `title="Убрать голос"`)
+	assert.NotContains(t, facilitatorBoard.Body.String(), "recipient-vote-total")
 	assert.NotContains(t, facilitatorBoard.Body.String(), "board-vote-total")
 	assert.NotContains(t, facilitatorBoard.Body.String(), "grouping-submit-form")
 	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{admin})
 	require.Equal(t, http.StatusOK, adminBoard.Code)
 	assert.NotContains(t, adminBoard.Body.String(), "board-vote-total")
-	assert.NotContains(t, adminBoard.Body.String(), "Ваши голоса")
+	assert.NotContains(t, adminBoard.Body.String(), `title="Убрать голос"`)
+	assert.NotContains(t, adminBoard.Body.String(), "recipient-vote-total")
 	assert.NotContains(t, adminBoard.Body.String(), "Осталось голосов")
 	adminFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID)+"/fragment", "", []*http.Cookie{admin})
 	assert.NotContains(t, adminFragment.Body.String(), "board-vote-total")
-	assert.NotContains(t, adminFragment.Body.String(), "Ваши голоса")
+	assert.NotContains(t, adminFragment.Body.String(), `title="Убрать голос"`)
+	assert.NotContains(t, adminFragment.Body.String(), "recipient-vote-total")
 	adminVote := serve(t, h.handler, http.MethodPost, votePath, url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}.Encode(), []*http.Cookie{admin})
 	assert.Equal(t, http.StatusSeeOther, adminVote.Code)
 	assert.NotContains(t, adminVote.Header().Get("Location"), "/retrospectives/")
@@ -248,16 +258,17 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, h.retros.Vote(context.Background(), foreignTeam.ID, retro.ID, foreignMember.ID,
 		app.VoteEntry{Kind: app.VoteTheme, ID: grouped.Themes[0].ID}, true), app.ErrNotFound)
-	kudosVote := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/votes/kudos/recipient/add",
+	invalidKudosVote := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/votes/kudos/recipient/add",
 		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
-	assert.Equal(t, http.StatusNotFound, kudosVote.Code)
+	assert.Equal(t, http.StatusNotFound, invalidKudosVote.Code)
 	bobCookie, _ := participantSession(t, &h, h.team.ID, bob.ID)
 	bobBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{bobCookie})
-	assert.NotContains(t, bobBoard.Body.String(), "Ваши голоса\">1</span>")
+	assert.Contains(t, bobBoard.Body.String(), `title="Нравится"`)
 	assert.NotContains(t, bobBoard.Body.String(), "board-vote-total")
+	assert.NotContains(t, bobBoard.Body.String(), `class="kudos-vote-control`)
 	bobFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID)+"/fragment", "", []*http.Cookie{bobCookie})
 	assert.NotContains(t, bobFragment.Body.String(), "board-vote-total")
-	assert.NotContains(t, bobFragment.Body.String(), "Ваши голоса\">1</span>")
+	assert.Contains(t, bobFragment.Body.String(), `title="Нравится"`)
 
 	done := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/done",
 		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
@@ -280,6 +291,8 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, finish.Code)
 	discussion := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{admin})
 	assert.Contains(t, discussion.Body.String(), "board-vote-total")
+	assert.Contains(t, discussion.Body.String(), "recipient-vote-total")
+	assert.Contains(t, discussion.Body.String(), "1</span>")
 	assert.Less(t, strings.Index(discussion.Body.String(), "class=\"board-theme\""), strings.Index(discussion.Body.String(), "standalone"))
 	var votes int
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", retro.ID).Scan(&votes))
@@ -621,7 +634,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	assert.NotContains(t, adminBoard.Body.String(), `class="board-theme-title-save"`, "administrator should not receive the title save action")
 	assert.NotContains(t, adminBoard.Body.String(), `class="compact-actions group-card-actions"`, "administrator should not receive group removal actions")
 
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='voting', votes_per_participant=3 WHERE id=?`, retroID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='voting', votes_per_column=3 WHERE id=?`, retroID)
 	require.NoError(t, err, "move fixture to a non-grouping revealed phase")
 	readOnlyBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{alice})
 	assert.Contains(t, readOnlyBoard.Body.String(), `class="board-theme-title-readonly"`, "participant should see a read-only group title outside grouping")

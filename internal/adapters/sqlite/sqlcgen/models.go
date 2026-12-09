@@ -61,6 +61,18 @@ type KudosPair struct {
 	PairKey string
 }
 
+type KudosVote struct {
+	RetroID           string
+	VoterKey          string
+	RecipientMemberID string
+}
+
+type KudosVoteTotal struct {
+	RetroID           string
+	RecipientMemberID string
+	VoteCount         int64
+}
+
 type LoginToken struct {
 	TokenHash string
 	MemberID  string
@@ -88,7 +100,7 @@ type Retrospective struct {
 	TeamID              string
 	Title               string
 	Phase               string
-	VotesPerParticipant sql.NullInt64
+	VotesPerColumn      sql.NullInt64
 	FacilitatorMemberID string
 	CreatedAt           string
 }
@@ -128,9 +140,9 @@ type ThemeCard struct {
 type Vote struct {
 	RetroID  string
 	VoterKey string
+	ColumnID string
 	CardID   sql.NullString
 	ThemeID  sql.NullString
-	Count    int64
 }
 
 type VotingDone struct {

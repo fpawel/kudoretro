@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,17 +56,31 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 	_, insertErr = db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, owner_tag) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-b", "text", "token")
 	require.Error(t, insertErr, "insert card with a column from another retro")
 
-	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, count) VALUES (?, ?, ?)`, "retro-team-a", "anonymous-key", 1)
+	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id) VALUES (?, ?, ?)`, "retro-team-a", "anonymous-key", "regular-team-a")
 	require.Error(t, insertErr, "insert vote without a target")
 
 	_, err = db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, owner_tag) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-a", "text", "token")
 	require.NoError(t, err, "insert card")
-	_, err = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, card_id, count) VALUES (?, ?, ?, ?)`, "retro-team-a", "anonymous-key", "card-a", 1)
+	_, err = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, card_id) VALUES (?, ?, ?, ?)`, "retro-team-a", "anonymous-key", "regular-team-a", "card-a")
 	require.NoError(t, err, "insert vote")
-	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, theme_id, count) VALUES (?, ?, ?, ?)`, "retro-team-a", "anonymous-key", "theme-team-a", 1)
-	require.Error(t, insertErr, "a voter key cannot store a card and theme vote on duplicate row")
-	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, card_id, count) VALUES (?, ?, ?, ?)`, "retro-team-a", "anonymous-key", "card-a", 1)
+	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, card_id) VALUES (?, ?, ?, ?)`, "retro-team-a", "anonymous-key", "regular-team-a", "card-a")
 	require.Error(t, insertErr, "duplicate vote for the same card")
+	columns, err := db.QueryContext(ctx, `PRAGMA table_info(votes)`)
+	require.NoError(t, err, "read votes columns")
+	defer func() { assert.NoError(t, columns.Close()) }()
+	voteColumns := make([]string, 0, 5)
+	for columns.Next() {
+		var cid, notNull, primaryKey int
+		var name, dataType string
+		var defaultValue sql.NullString
+		require.NoError(t, columns.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey))
+		voteColumns = append(voteColumns, name)
+	}
+	require.NoError(t, columns.Err(), "iterate votes columns")
+	assert.Contains(t, voteColumns, "voter_key")
+	assert.Contains(t, voteColumns, "column_id")
+	assert.NotContains(t, voteColumns, "count")
+	assert.NotContains(t, voteColumns, "member_id")
 
 	var foreignKeys int
 	require.NoError(t, db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&foreignKeys), "read foreign_keys pragma")

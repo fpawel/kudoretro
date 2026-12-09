@@ -1425,11 +1425,65 @@ button.nav-logout-link:hover {
   position: relative;
 }
 
-.board-vote-controls {
+.board-vote-controls,
+.kudos-vote-control {
   position: absolute;
   inset-block-start: 0.45rem;
   inset-inline-end: 0.55rem;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  margin: 0;
+}
+
+.board-vote-controls button,
+.kudos-vote-control button {
+  display: grid;
+  width: 1.65rem;
+  height: 1.65rem;
+  min-width: 1.65rem;
+  min-height: 1.65rem;
+  place-items: center;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--pico-muted-color);
+  line-height: 1;
+}
+
+.board-vote-controls button svg,
+.kudos-vote-control button svg,
+.board-vote-total svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.board-vote-controls.is-selected button,
+.kudos-vote-control.is-selected button {
+  border-color: var(--pico-primary);
+  color: var(--pico-primary);
+}
+
+.board-vote-controls.is-selected button svg,
+.kudos-vote-control.is-selected button svg {
+  fill: currentColor;
+}
+
+.board-vote-controls button:disabled,
+.kudos-vote-control button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.board-vote-total {
+  position: absolute;
+  inset-block-start: 0.45rem;
+  inset-inline-end: 0.65rem;
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -1437,24 +1491,39 @@ button.nav-logout-link:hover {
   font-size: 0.8rem;
 }
 
-.board-vote-controls form,
-.board-vote-controls button {
-  margin: 0;
+.board-vote-total svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  color: var(--pico-primary);
+  fill: currentColor;
 }
 
-.board-vote-controls button {
-  min-width: 1.5rem;
-  min-height: 1.5rem;
-  padding: 0;
-  line-height: 1;
+.board-tab-vote-remaining {
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: var(--pico-secondary-background);
+  color: var(--pico-muted-color);
+  font-size: 0.7rem;
+  white-space: nowrap;
 }
 
-.board-vote-total {
-  position: absolute;
-  inset-block-start: 0.45rem;
-  inset-inline-end: 0.65rem;
+.voting-column-budget {
+  margin: 0 0 0.65rem;
   color: var(--pico-muted-color);
   font-size: 0.8rem;
+}
+
+.kudos-recipient {
+  position: relative;
+}
+
+.kudos-recipient > header {
+  padding-inline-end: 2rem;
+}
+
+.kudos-vote-control {
+  inset-block-start: 0.6rem;
+  inset-inline-end: 0.6rem;
 }
 
 .board-card--voting > p,
@@ -2051,4 +2120,21 @@ button.nav-logout-link:hover {
 
 .avatar-crop-scale-row input {
   margin: 0;
+}
+
+.recipient-vote-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-inline-start: 0.5rem;
+  color: var(--pico-muted-color);
+  font-size: 0.8rem;
+}
+
+.recipient-vote-total svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  fill: var(--pico-primary);
+  stroke: var(--pico-primary);
+  stroke-width: 1.8;
 }

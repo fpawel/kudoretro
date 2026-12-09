@@ -69,6 +69,7 @@ type Kudos struct {
 	RecipientName     string
 	RecipientColor    string
 	Message           string
+	VoteCount         int
 	OwnerTag          string
 	Position          int
 }
