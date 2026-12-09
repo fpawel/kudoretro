@@ -152,6 +152,7 @@ type pageView struct {
 	UserName   string
 	UserAvatar app.Member
 	ActiveNav  string
+	RetroTitle string
 	Auth       bool
 	IssuedURL  string
 	Data       any
@@ -1203,6 +1204,7 @@ func makePageView(name string, data any, status int) pageView {
 	case boardPageData:
 		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
+		view.RetroTitle = page.Board.Retro.Title
 		view.UserAvatar = page.UserAvatar
 		view.ActiveNav, view.UserName = "retrospectives", page.UserName
 		if page.Role == "admin" {

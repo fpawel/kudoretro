@@ -10,15 +10,14 @@
   >
     <header class="board-heading">
       <div class="board-heading-main">
-        <div class="board-heading-title">
-          <h1>{{.Data.Board.Retro.Title}}</h1>
+        <div class="board-phase-leader">
+          {{template "retro-phase-steps" .Data}}
           <small class="retro-facilitator service-note">
             <span>Ведёт</span>
             {{template "member-avatar" (avatar .Data.Facilitator "sm" "")}}
             <span>{{.Data.FacilitatorName}}</span>
           </small>
         </div>
-        {{template "retro-phase-steps" .Data}}
       </div>
       {{template "retro-board-action" .Data}}
     </header>

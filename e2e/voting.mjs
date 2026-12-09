@@ -114,6 +114,58 @@ const assertKudosMessageStyle = async (locator) => {
   assert.ok(styles.textLeft > styles.markerLeft, "message text should start after its star marker");
 };
 
+const assertRetroHeaderLayout = async page => {
+  const heading = page.locator(".site-retro-title");
+  const originalTitle = await heading.textContent();
+  const originalTitleAttribute = await heading.getAttribute("title");
+  await page.setViewportSize({ width: 1024, height: 1100 });
+  await heading.evaluate(element => {
+    const longTitle = "A deliberately long retrospective title that must shorten to leave room for the profile and logout";
+    element.textContent = longTitle;
+    element.title = longTitle;
+  });
+  const styles = await heading.evaluate(element => {
+    const headingStyle = getComputedStyle(element);
+    const phaseSteps = document.querySelector("#retro-phase-live .phase-steps").getBoundingClientRect();
+    const facilitator = document.querySelector(".retro-facilitator").getBoundingClientRect();
+    const user = document.querySelector(".site-user-name").getBoundingClientRect();
+    const logout = document.querySelector(".nav-logout-link").getBoundingClientRect();
+    return {
+      current: element.getAttribute("aria-current"),
+      separator: document.querySelector(".site-retro-title-separator")?.textContent,
+      textOverflow: headingStyle.textOverflow,
+      whiteSpace: headingStyle.whiteSpace,
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+      fontSize: headingStyle.fontSize,
+      navFontSize: getComputedStyle(document.querySelector(".site-nav a")).fontSize,
+      fontWeight: headingStyle.fontWeight,
+      phaseCenter: phaseSteps.top + phaseSteps.height / 2,
+      facilitatorCenter: facilitator.top + facilitator.height / 2,
+      phaseRight: phaseSteps.right,
+      facilitatorLeft: facilitator.left,
+      userRight: user.right,
+      logoutRight: logout.right,
+      viewportWidth: window.innerWidth,
+      boardHeadingHasTitle: document.querySelector(".board-heading h1") !== null,
+    };
+  });
+  assert.equal(styles.current, "page", "retro title should be marked as the current page");
+  assert.equal(styles.separator.trim(), "/", "retro title should follow a muted slash separator");
+  assert.equal(styles.textOverflow, "ellipsis", "long retro title should use an ellipsis");
+  assert.equal(styles.whiteSpace, "nowrap", "retro title should remain on one navigation line");
+  assert.ok(styles.scrollWidth > styles.clientWidth, "test title should be shortened at 1024px");
+  assert.equal(styles.fontSize, styles.navFontSize, "retro title should use navigation-sized text");
+  assert.equal(styles.fontWeight, "700", "retro title should use semibold emphasis");
+  assert.ok(Math.abs(styles.phaseCenter - styles.facilitatorCenter) < 2, "phase steps and facilitator should share a centered row");
+  assert.ok(styles.phaseRight < styles.facilitatorLeft, "phase steps should be left of the facilitator");
+  assert.ok(styles.userRight <= styles.viewportWidth && styles.logoutRight <= styles.viewportWidth, "profile and logout should remain visible");
+  assert.equal(styles.boardHeadingHasTitle, false, "retro title should not be repeated above the board");
+  await heading.evaluate((element, title) => { element.textContent = title; }, originalTitle);
+  await heading.evaluate((element, title) => { element.title = title; }, originalTitleAttribute);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
 const login = async loginURL => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
@@ -293,6 +345,7 @@ const screenshotScenario = async memberLoginURL => {
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await assertRetroHeaderLayout(page);
     await assertVoteColor(cardZero, "--pico-muted-color");
     await assertVoteColor(groupZero, "--pico-muted-color");
     await assertVoteColor(recipientZero, "--pico-muted-color");

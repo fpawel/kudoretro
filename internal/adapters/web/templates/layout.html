@@ -39,9 +39,15 @@
               <li>
                 <a
                   href="/retrospectives"
-                  {{if eq .ActiveNav "retrospectives"}}aria-current="page"{{end}}
+                  {{if and (eq .ActiveNav "retrospectives") (not .RetroTitle)}}aria-current="page"{{end}}
                 >Ретро</a>
               </li>
+              {{if .RetroTitle}}
+                <li class="site-retro-title-separator" aria-hidden="true">/</li>
+                <li class="site-retro-title-item">
+                  <h1 class="site-retro-title" aria-current="page" title="{{.RetroTitle}}">{{.RetroTitle}}</h1>
+                </li>
+              {{end}}
               {{if eq .Role "admin"}}
                 <li>
                   <a
