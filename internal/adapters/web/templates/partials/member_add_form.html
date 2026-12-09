@@ -1,8 +1,12 @@
 {{define "member-add-form"}}
 <article class="form-card">
-  <p>Добавьте одного или нескольких участников в ростер.</p>
   <form id="add-members-form" method="post" action="/admin/members">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <header class="page-heading">
+      <h1>Добавить участников</h1>
+      <button class="primary" type="submit">Добавить</button>
+    </header>
+    <p>Добавьте одного или нескольких участников в ростер.</p>
     <label for="members">Список участников</label>
     <textarea
       id="members"

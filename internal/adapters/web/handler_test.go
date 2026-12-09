@@ -182,9 +182,16 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 			if test.name == "participant" {
 				assert.Contains(t, body, `class="site-user-name" href="/profile" title="Alice"`, "participant name should link to the profile")
 				assert.Contains(t, body, "Alice</a>", "participant name should link to the profile")
+				assert.Contains(t, body, "Все ретро", "/team should render the retro catalog directly")
+				assert.NotContains(t, body, "Вход выполнен. Доски ретро появятся здесь")
 			}
 			if test.name == "admin" {
 				assert.Contains(t, body, `<span class="site-user-name">Администратор</span>`, "admin name should be plain text")
+				assert.Contains(t, body, `href="/admin/members"`)
+				assert.Contains(t, body, `aria-current="page"`)
+				assert.Less(t, strings.Index(body, `href="/admin/members"`), strings.Index(body, `data-theme-toggle`))
+				assert.Less(t, strings.Index(body, `data-theme-toggle`), strings.Index(body, `Администратор</span>`))
+				assert.Less(t, strings.Index(body, `Администратор</span>`), strings.Index(body, `class="nav-logout-link"`))
 			}
 		})
 	}
@@ -198,6 +205,8 @@ func TestProfileIsParticipantOnlyAndEmailFormRequiresSMTP(t *testing.T) {
 	page := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{participant})
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Body.String(), "Профиль")
+	assert.Contains(t, page.Body.String(), `<h1 class="visually-hidden">Профиль</h1>`)
+	assert.NotContains(t, page.Body.String(), `<h1>Профиль</h1>`)
 	assert.Contains(t, page.Body.String(), `value="Alice"`)
 	assert.Contains(t, page.Body.String(), `value="alice@example.com"`)
 	assert.Contains(t, page.Body.String(), `class="profile-avatar-picker"`)
@@ -618,6 +627,36 @@ func TestAdminBulkRosterAndManualLoginLink(t *testing.T) {
 	assert.NotContains(t, manual.Body.String(), `onclick=`)
 	token := tokenFromLink(t, link)
 	assert.Equal(t, http.StatusSeeOther, postLoginConsume(t, h.handler, token).Code)
+}
+
+func TestAdminRosterHeadingAndEmptyState(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	adminCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
+
+	filled := serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, filled.Code)
+	assert.Contains(t, filled.Body.String(), `<h1 id="active-roster-title">Участники (1)</h1>`)
+	assert.Contains(t, filled.Body.String(), `aria-label="Добавить участников"`)
+	assert.Contains(t, filled.Body.String(), `title="Добавить участников"`)
+	assert.Contains(t, filled.Body.String(), `href="/admin/members/new"`)
+
+	newMember := serve(t, h.handler, http.MethodGet, "/admin/members/new", "", []*http.Cookie{adminCookie})
+	formBody := newMember.Body.String()
+	assert.Equal(t, http.StatusOK, newMember.Code)
+	require.Contains(t, formBody, `<form id="add-members-form"`)
+	require.Contains(t, formBody, `<h1>Добавить участников</h1>`)
+	require.Contains(t, formBody, `type="submit">Добавить</button>`)
+	assert.Less(t, strings.Index(formBody, `<form id="add-members-form"`), strings.Index(formBody, `<h1>Добавить участников</h1>`))
+	assert.Less(t, strings.Index(formBody, `<h1>Добавить участников</h1>`), strings.Index(formBody, `type="submit">Добавить</button>`))
+
+	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID))
+	empty := serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{adminCookie})
+	assert.Contains(t, empty.Body.String(), `<h1 id="active-roster-title">Участники (0)</h1>`)
+	assert.Contains(t, empty.Body.String(), "Участников ещё нет")
+	assert.Contains(t, empty.Body.String(), `aria-label="Добавить участников"`)
+	assert.Contains(t, empty.Body.String(), `href="/admin/members/new"`)
+	assert.Contains(t, empty.Body.String(), "Архив")
 }
 
 func TestAdminCanEditMembersAndEmailChangeInvalidatesLoginLinks(t *testing.T) {

@@ -1090,7 +1090,8 @@ img.member-avatar {
   white-space: nowrap;
 }
 
-.site-nav a[aria-current="page"] {
+.site-nav a[aria-current="page"],
+.site-user-nav a[aria-current="page"] {
   color: var(--pico-primary);
   font-weight: 700;
   text-decoration: underline;
@@ -1103,6 +1104,7 @@ img.member-avatar {
 
 .site-user-nav {
   margin-left: auto !important;
+  flex: 0 0 auto;
 }
 
 .site-user-nav > li {
@@ -1110,7 +1112,10 @@ img.member-avatar {
   padding-inline: 0;
 }
 
-.site-user-nav > li:nth-child(2) {
+.site-user-nav > li.site-user-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   max-width: 16rem;
 }
 
@@ -1190,13 +1195,60 @@ button.nav-logout-link:hover {
 }
 
 .profile-card {
-	width: min(100%, 26.25rem);
-	margin-inline: auto;
+  width: min(100%, 26.25rem);
+  margin-inline: auto;
+  margin-block: 0;
 }
 
 .section-title {
   margin-block: 1.5rem 0.75rem;
   font-size: 1.2rem;
+}
+
+.retro-list-heading,
+.roster-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-block: 0 0.75rem;
+}
+
+.retro-list-heading h1,
+.roster-heading h1 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.compact-icon-link {
+  box-sizing: border-box;
+  width: 2.25rem;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  place-items: center;
+  margin: 0;
+}
+
+.compact-icon-link[role="button"] {
+  display: grid;
+  padding: 0.35rem;
+  line-height: 1;
+  text-decoration: none;
+}
+
+.compact-icon-link svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.member-roster-empty {
+  align-items: center;
 }
 
 .empty-state {
@@ -1226,6 +1278,7 @@ button.nav-logout-link:hover {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
+  margin-block: 0 1rem;
   border-inline-start: 0.35rem solid var(--pico-primary);
 }
 

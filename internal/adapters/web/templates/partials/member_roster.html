@@ -1,12 +1,17 @@
 {{define "member-roster"}}
 <section aria-labelledby="active-roster-title">
-  <h2 id="active-roster-title" class="section-title">Активные участники</h2>
+  <header class="roster-heading">
+    <h1 id="active-roster-title">Участники ({{len .ActiveMembers}})</h1>
+    {{if .ActiveMembers}}
+      {{template "member-add-action" .}}
+    {{end}}
+  </header>
   {{if .ActiveMembers}}
     {{template "active-roster-table" .}}
   {{else}}
-    <article class="empty-state">
+    <article class="empty-state member-roster-empty">
       <p>Участников ещё нет.</p>
-      <a href="/admin/members/new">Добавить первых участников</a>
+      {{template "member-add-action" .}}
     </article>
   {{end}}
 </section>

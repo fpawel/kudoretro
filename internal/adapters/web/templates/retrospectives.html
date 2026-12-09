@@ -4,11 +4,6 @@
     {{template "page-heading" (heading "Новое ретро" "" "")}}
     {{template "new-retro-form" .Data}}
   {{else}}
-    {{if eq .Role "admin"}}
-      {{template "page-heading" (heading "Ретро" "Новое ретро" "/retrospectives/new")}}
-    {{else}}
-      {{template "page-heading" (heading "Ретро" "" "")}}
-    {{end}}
     {{template "current-retro" .Data}}
     {{template "retro-list" .Data}}
   {{end}}

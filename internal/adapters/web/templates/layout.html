@@ -48,18 +48,18 @@
                   <h1 class="site-retro-title" aria-current="page" title="{{.RetroTitle}}">{{.RetroTitle}}</h1>
                 </li>
               {{end}}
-              {{if eq .Role "admin"}}
-                <li>
-                  <a
-                    href="/admin/members"
-                    {{if eq .ActiveNav "members"}}aria-current="page"{{end}}
-                  >Участники</a>
-                </li>
-              {{end}}
             </ul>
           {{end}}
         {{end}}
         <ul class="site-user-nav{{if .Auth}} site-user-nav--auth{{end}}">
+          {{if and .Role (eq .Role "admin")}}
+            <li>
+              <a
+                href="/admin/members"
+                {{if eq .ActiveNav "members"}}aria-current="page"{{end}}
+              >Участники</a>
+            </li>
+          {{end}}
           <li>
             <button
               class="theme-toggle"
@@ -88,7 +88,7 @@
             </button>
           </li>
           {{if .Role}}
-            <li>
+            <li class="site-user-identity">
               {{if eq .Role "participant"}}
                 {{template "member-avatar" (avatar .UserAvatar "sm" "")}}
                 <a class="site-user-name" href="/profile" title="{{.UserName}}">{{.UserName}}</a>
