@@ -8,7 +8,7 @@
       <h3>{{$group.Name}}</h3>
       <span class="recipient-kudos-count">{{kudosCount $group.Count "ru"}}</span>
       {{if eq $data.Board.Retro.Phase "discussion"}}
-        <span class="recipient-vote-total" aria-label="Голоса">
+        <span class="recipient-vote-total{{if eq $group.VoteCount 0}} recipient-vote-total--empty{{end}}" aria-label="Голоса">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />
           </svg>

@@ -7,7 +7,9 @@
   --retro-vote-badge-color: #374151;
   --retro-vote-badge-empty-background: #d1d5db;
   --retro-vote-badge-empty-color: #4b5563;
-  --retro-entry-surface: color-mix(in srgb, var(--pico-card-background-color), white 4%);
+  --retro-entry-surface: color-mix(in srgb, var(--pico-card-background-color) 96%, var(--pico-contrast));
+  --retro-group-surface: color-mix(in srgb, var(--pico-card-background-color) 92%, var(--pico-contrast));
+  --retro-entry-border: color-mix(in srgb, var(--pico-muted-border-color) 76%, var(--pico-contrast));
   --retro-positive-accent: #247846;
   --retro-improve-accent: #a45b00;
   --phase-collect-color: #075985;
@@ -241,14 +243,20 @@ input[readonly] {
   justify-content: space-between;
 }
 
-.board-card {
-  margin: 0;
-  padding: 0.75rem 1rem;
-  border: 0;
-  border-inline-start: 3px solid var(--retro-positive-accent);
+.board-card,
+.board-theme,
+.kudos-recipient,
+.board-column .owned-item {
+  border: 1px solid var(--retro-entry-border);
   border-radius: var(--pico-border-radius);
   background: var(--retro-entry-surface);
   box-shadow: none;
+}
+
+.board-card {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-inline-start: 3px solid var(--retro-positive-accent);
   overflow-wrap: anywhere;
   margin-block-end: 0.5rem;
 }
@@ -267,7 +275,7 @@ input[readonly] {
 
 .board-column .board-card,
 .board-column .owned-item {
-  border: 0;
+  border-color: var(--retro-entry-border);
   border-inline-start: 3px solid var(--retro-column-accent);
   background: var(--retro-entry-surface);
   border-radius: var(--pico-border-radius);
@@ -1464,11 +1472,8 @@ button.nav-logout-link:hover {
   align-self: start;
   margin: 0;
   padding: 0.65rem 0.75rem;
-  border: 1px solid var(--pico-muted-border-color);
   border-inline-start: 3px solid var(--retro-column-accent);
-  border-radius: var(--pico-border-radius);
-  background: var(--pico-card-background-color);
-  box-shadow: none;
+  background: var(--retro-group-surface);
 }
 
 .board-card,
@@ -1570,10 +1575,14 @@ button.nav-logout-link:hover {
   font-size: 0.8rem;
 }
 
+.board-vote-total--empty {
+  color: var(--pico-muted-color);
+}
+
 .board-vote-total svg {
   width: 0.95rem;
   height: 0.95rem;
-  color: var(--retro-like);
+  color: currentColor;
   fill: currentColor;
 }
 
@@ -1801,7 +1810,7 @@ button.nav-logout-link:hover {
   position: relative;
   margin: 0;
   padding: 0.65rem 0.75rem;
-  border: 0;
+  border-color: var(--retro-entry-border);
   background: var(--retro-entry-surface);
   box-shadow: none;
 }
@@ -2022,6 +2031,7 @@ button.nav-logout-link:hover {
   align-self: start;
   margin: 0;
   padding: 0.75rem;
+  border-inline-start: 3px solid var(--retro-accent);
   overflow-wrap: anywhere;
 }
 
@@ -2257,10 +2267,15 @@ button.nav-logout-link:hover {
   font-size: 0.8rem;
 }
 
+.recipient-vote-total--empty {
+  color: var(--pico-muted-color);
+}
+
 .recipient-vote-total svg {
   width: 0.9rem;
   height: 0.9rem;
-  fill: var(--retro-like);
-  stroke: var(--retro-like);
+  color: currentColor;
+  fill: currentColor;
+  stroke: currentColor;
   stroke-width: 1.8;
 }

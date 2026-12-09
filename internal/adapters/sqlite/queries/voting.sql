@@ -100,7 +100,11 @@ WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id) AND r.phase = 
   AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL);
 
 -- name: CountVotingDone :one
-SELECT CAST(count(*) AS INTEGER) FROM voting_done WHERE retro_id = sqlc.arg(retro_id);
+SELECT CAST(count(*) AS INTEGER)
+FROM voting_done d
+JOIN retrospectives r ON r.id = d.retro_id
+JOIN team_members m ON m.team_id = r.team_id AND m.id = d.member_id
+WHERE d.retro_id = sqlc.arg(retro_id) AND m.archived_at IS NULL;
 
 -- name: IsVotingDone :one
 SELECT EXISTS(SELECT 1 FROM voting_done WHERE retro_id = sqlc.arg(retro_id) AND member_id = sqlc.arg(member_id));

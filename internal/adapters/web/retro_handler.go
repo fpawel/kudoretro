@@ -436,7 +436,16 @@ func (h *Handler) startVoting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	if !h.canManageRetro(r, &sess, retroID) {
+	canManage, err := h.canManageRetro(r, &sess, retroID)
+	if errors.Is(err, app.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w, r, "Failed to authorize voting start", err)
+		return
+	}
+	if !canManage {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -458,7 +467,16 @@ func (h *Handler) finishVoting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	if !h.canManageRetro(r, &sess, retroID) {
+	canManage, err := h.canManageRetro(r, &sess, retroID)
+	if errors.Is(err, app.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w, r, "Failed to authorize voting completion", err)
+		return
+	}
+	if !canManage {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -504,15 +522,18 @@ func (h *Handler) setVotingDone(w http.ResponseWriter, r *http.Request) {
 	respondToGroupingMutation(w, r, retroID)
 }
 
-func (h *Handler) canManageRetro(r *http.Request, sess *session, retroID domain.ID) bool {
+func (h *Handler) canManageRetro(r *http.Request, sess *session, retroID domain.ID) (bool, error) {
 	if sess.Role == "admin" {
-		return true
+		return true, nil
 	}
 	if sess.Role != "participant" {
-		return false
+		return false, nil
 	}
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
-	return err == nil && board.Retro.FacilitatorMemberID == sess.MemberID
+	if err != nil {
+		return false, err
+	}
+	return board.Retro.FacilitatorMemberID == sess.MemberID, nil
 }
 
 func (h *Handler) votingMutationError(w http.ResponseWriter, r *http.Request, retroID domain.ID, cause error) {

@@ -44,6 +44,72 @@ func boardTabSelected(markup, key string) bool {
 	return tab.MatchString(markup) && match != "" && !strings.Contains(match, " hidden")
 }
 
+type retroBoardErrorRepository struct {
+	app.RetroRepository
+	err error
+}
+
+func (r retroBoardErrorRepository) GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error) {
+	return domain.RetroBoard{}, r.err
+}
+
+func handlerWithRetroRepository(t *testing.T, h *harness, repository app.RetroRepository) http.Handler {
+	t.Helper()
+	retros := app.NewRetroService(repository, h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(time.Now))
+	handler, err := webadapter.NewHandler(h.teams, h.logins, h.profiles,
+		app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros, h.events, testCookieSecret, "http://example.test")
+	require.NoError(t, err)
+	return handler
+}
+
+func TestVotingMutationDistinguishesPermissionAndBoardErrors(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Voter", "bob-voter@example.com")
+	require.NoError(t, err)
+	retro, err := h.retros.Create(context.Background(), h.team.ID, "Voting authorization", h.member.ID)
+	require.NoError(t, err)
+
+	facilitatorCookie, facilitatorCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	bobCookie, bobCSRF := participantSession(t, &h, h.team.ID, bob.ID)
+	paths := []struct {
+		path string
+		form url.Values
+	}{
+		{path: "/retrospectives/" + string(retro.ID) + "/voting/start", form: url.Values{"csrf": {facilitatorCSRF}, "budget": {"3"}}},
+		{path: "/retrospectives/" + string(retro.ID) + "/voting/finish", form: url.Values{"csrf": {facilitatorCSRF}}},
+	}
+
+	failingHandler := handlerWithRetroRepository(t, &h, retroBoardErrorRepository{
+		RetroRepository: sqlite.NewRetroRepository(h.db),
+		err:             sql.ErrConnDone,
+	})
+	for _, test := range paths {
+		response := serve(t, failingHandler, http.MethodPost, test.path, test.form.Encode(), []*http.Cookie{facilitatorCookie})
+		assert.Equal(t, http.StatusInternalServerError, response.Code, test.path)
+	}
+
+	for _, test := range paths {
+		form := url.Values{"csrf": {bobCSRF}}
+		if strings.HasSuffix(test.path, "/start") {
+			form.Set("budget", "3")
+		}
+		response := serve(t, h.handler, http.MethodPost, test.path, form.Encode(), []*http.Cookie{bobCookie})
+		assert.Equal(t, http.StatusForbidden, response.Code, test.path)
+	}
+
+	for _, action := range []struct {
+		path string
+		form url.Values
+	}{
+		{path: "/retrospectives/missing/voting/start", form: url.Values{"csrf": {facilitatorCSRF}, "budget": {"3"}}},
+		{path: "/retrospectives/missing/voting/finish", form: url.Values{"csrf": {facilitatorCSRF}}},
+	} {
+		response := serve(t, h.handler, http.MethodPost, action.path, action.form.Encode(), []*http.Cookie{facilitatorCookie})
+		assert.Equal(t, http.StatusNotFound, response.Code, action.path)
+	}
+}
+
 func assertNoEditTokenCookie(t *testing.T, response *httptest.ResponseRecorder) {
 	t.Helper()
 	for _, cookie := range response.Result().Cookies() {
@@ -178,6 +244,8 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Voter", "bob-voter@example.com")
 	require.NoError(t, err)
+	carol, err := h.teams.AddMember(context.Background(), h.team.ID, "Carol Voter", "carol-voter@example.com")
+	require.NoError(t, err)
 	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
 	retro, err := h.retros.Create(context.Background(), h.team.ID, "Voting phase", h.member.ID)
 	require.NoError(t, err)
@@ -200,6 +268,9 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 		h.advance(app.CreationInterval)
 	}
 	_, err = h.retros.AddKudos(context.Background(), h.member.ID, retro.ID, kudosColumn, bob.ID, "Thanks for the review")
+	require.NoError(t, err)
+	h.advance(app.CreationInterval)
+	_, err = h.retros.AddKudos(context.Background(), h.member.ID, retro.ID, kudosColumn, carol.ID, "Thanks for the support")
 	require.NoError(t, err)
 	require.NoError(t, h.retros.Reveal(context.Background(), h.team.ID, retro.ID))
 	require.NoError(t, h.retros.Group(context.Background(), h.team.ID, retro.ID,
@@ -267,7 +338,17 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	bobBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{bobCookie})
 	assert.Contains(t, bobBoard.Body.String(), `title="Нравится"`)
 	assert.NotContains(t, bobBoard.Body.String(), "board-vote-total")
-	assert.NotContains(t, bobBoard.Body.String(), `class="kudos-vote-control`)
+	bobKudosBoard := bobBoard.Body.String()
+	kudosPanelStart := strings.Index(bobKudosBoard, `id="panel-kudos"`)
+	require.NotEqual(t, -1, kudosPanelStart)
+	bobRecipientOffset := strings.Index(bobKudosBoard[kudosPanelStart:], "<h3>Bob Voter</h3>")
+	require.NotEqual(t, -1, bobRecipientOffset)
+	bobArticleOffset := strings.LastIndex(bobKudosBoard[kudosPanelStart:kudosPanelStart+bobRecipientOffset], `<article class="kudos-recipient">`)
+	require.NotEqual(t, -1, bobArticleOffset)
+	bobRecipientStart := bobArticleOffset + kudosPanelStart
+	bobRecipientEnd := strings.Index(bobKudosBoard[bobRecipientStart:], "</article>") + bobRecipientStart
+	require.Greater(t, bobRecipientEnd, bobRecipientStart)
+	assert.NotContains(t, bobKudosBoard[bobRecipientStart:bobRecipientEnd], `class="kudos-vote-control`)
 	bobFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID)+"/fragment", "", []*http.Cookie{bobCookie})
 	assert.NotContains(t, bobFragment.Body.String(), "board-vote-total")
 	assert.Contains(t, bobFragment.Body.String(), `title="Нравится"`)
@@ -276,17 +357,18 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusSeeOther, done.Code)
 	managerAfterDone := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
-	assert.Contains(t, managerAfterDone.Body.String(), "Кто ещё не закончил (1)")
+	assert.Contains(t, managerAfterDone.Body.String(), "Кто ещё не закончил (2)")
 	assert.Contains(t, managerAfterDone.Body.String(), "Bob Voter")
+	assert.Contains(t, managerAfterDone.Body.String(), "Carol Voter")
 	assert.Contains(t, managerAfterDone.Body.String(), `class="member-avatar member-avatar--sm"`)
 	bobBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{bobCookie})
 	assert.NotContains(t, bobBoard.Body.String(), "Кто ещё не закончил")
-	assert.Contains(t, bobBoard.Body.String(), "Закончили: 1 из 2")
+	assert.Contains(t, bobBoard.Body.String(), "Закончили: 1 из 3")
 	continueVoting := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/continue",
 		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusSeeOther, continueVoting.Code)
 	managerAfterContinue := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
-	assert.Contains(t, managerAfterContinue.Body.String(), "Закончили: 0 из 2")
+	assert.Contains(t, managerAfterContinue.Body.String(), "Закончили: 0 из 3")
 	assert.Contains(t, managerAfterContinue.Body.String(), "Я закончил")
 
 	finish := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/finish",
@@ -294,8 +376,11 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, finish.Code)
 	discussion := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{admin})
 	assert.Contains(t, discussion.Body.String(), "board-vote-total")
+	assert.Contains(t, discussion.Body.String(), `class="board-vote-total board-vote-total--empty"`)
 	assert.Contains(t, discussion.Body.String(), "recipient-vote-total")
-	assert.Contains(t, discussion.Body.String(), "1</span>")
+	assert.Contains(t, discussion.Body.String(), `class="recipient-vote-total recipient-vote-total--empty"`)
+	assert.Contains(t, discussion.Body.String(), `class="recipient-vote-total" aria-label="Голоса"`)
+	assert.Regexp(t, `class="recipient-vote-total" aria-label="Голоса">(?s:.*?)1\s*</span>`, discussion.Body.String())
 	assert.Less(t, strings.Index(discussion.Body.String(), "class=\"board-theme\""), strings.Index(discussion.Body.String(), "standalone"))
 	var votes int
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", retro.ID).Scan(&votes))

@@ -271,6 +271,12 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 		"voteControls": func(data boardPageData, kind string, id domain.ID, count, remaining int) voteControlsTemplateData {
 			return voteControlsTemplateData{Data: data, Kind: kind, ID: id, Count: count, Remaining: remaining}
 		},
+		"voteCount": func(count *int) int {
+			if count == nil {
+				return 0
+			}
+			return *count
+		},
 		"kudosRecipientCard": func(data boardPageData, group kudosRecipientGroup) kudosRecipientCardTemplateData {
 			return kudosRecipientCardTemplateData{Data: data, Group: group}
 		},

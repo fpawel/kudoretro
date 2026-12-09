@@ -59,7 +59,11 @@ func (q *Queries) CountOwnKudosVotes(ctx context.Context, arg CountOwnKudosVotes
 }
 
 const countVotingDone = `-- name: CountVotingDone :one
-SELECT CAST(count(*) AS INTEGER) FROM voting_done WHERE retro_id = ?1
+SELECT CAST(count(*) AS INTEGER)
+FROM voting_done d
+JOIN retrospectives r ON r.id = d.retro_id
+JOIN team_members m ON m.team_id = r.team_id AND m.id = d.member_id
+WHERE d.retro_id = ?1 AND m.archived_at IS NULL
 `
 
 func (q *Queries) CountVotingDone(ctx context.Context, retroID string) (int64, error) {
