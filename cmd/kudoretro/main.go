@@ -224,17 +224,7 @@ func waitForHTTPServerShutdown(ctx context.Context, shutdownDone <-chan struct{}
 	select {
 	case <-shutdownDone:
 		return nil
-	default:
-	}
-	select {
-	case <-shutdownDone:
-		return nil
 	case <-ctx.Done():
-		select {
-		case <-shutdownDone:
-			return nil
-		default:
-			return fmt.Errorf("wait for HTTP server shutdown before stopping login queue: %w", ctx.Err())
-		}
+		return fmt.Errorf("wait for HTTP server shutdown before stopping login queue: %w", ctx.Err())
 	}
 }
