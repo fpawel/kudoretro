@@ -193,6 +193,7 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 	}
 	mailer := &loginTestMailer{calls: make(chan struct{}, 1)}
 	service := NewLoginService(repository, mailer, NewLoginRateLimiter())
+	startLoginServiceForTest(t, service)
 	released := false
 	releaseLookup := func() {
 		if !released {
@@ -200,12 +201,7 @@ func TestRequestEmailLoginDoesNotCallSenderSynchronously(t *testing.T) {
 			released = true
 		}
 	}
-	t.Cleanup(func() {
-		releaseLookup()
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		assert.NoError(t, service.Shutdown(ctx), "shutdown login service")
-	})
+	t.Cleanup(releaseLookup)
 
 	started := time.Now()
 	require.NoError(t, service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://retro.example.com", "en"), "RequestEmailLogin")
@@ -232,6 +228,7 @@ func TestFullLoginQueueDoesNotBlock(t *testing.T) {
 	t.Parallel()
 	repository := &loginTestRepository{team: Team{ID: "team-id"}, member: Member{ID: "member-id"}, lookupStarted: make(chan struct{}, 1), continueLookup: make(chan struct{})}
 	service := NewLoginService(repository, &loginTestMailer{calls: make(chan struct{}, 128)}, NewLoginRateLimiter())
+	stopLoginService := startLoginServiceForTest(t, service)
 	require.NoError(t, service.enqueue(context.Background(), &loginRequest{}), "fill queue with first request")
 	select {
 	case <-repository.lookupStarted:
@@ -247,7 +244,23 @@ func TestFullLoginQueueDoesNotBlock(t *testing.T) {
 	require.NoError(t, service.RequestEmailLogin(context.Background(), "Example", "alice@example.com", "192.0.2.1", "https://example.test", "en"), "request email login with full queue")
 	assert.LessOrEqual(t, time.Since(started), 100*time.Millisecond, "request with full queue should not block")
 	close(repository.continueLookup)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	assert.NoError(t, service.Shutdown(ctx), "shutdown login service")
+	stopLoginService()
+}
+
+func TestLoginServiceStopDrainsQueuedEmails(t *testing.T) {
+	t.Parallel()
+	repository := &loginTestRepository{
+		team:   Team{ID: "team-id", Name: "Example"},
+		member: Member{ID: "member-id", TeamID: "team-id", Email: "alice@example.com"},
+	}
+	mailer := &loginTestMailer{calls: make(chan struct{}, 2)}
+	service := NewLoginService(repository, mailer, NewLoginRateLimiter())
+	for i := 0; i < 2; i++ {
+		require.NoError(t, service.enqueue(context.Background(), &loginRequest{
+			teamName: "Example", email: "alice@example.com", baseURL: "https://example.test",
+		}), "enqueue email %d", i)
+	}
+	stop := startLoginServiceForTest(t, service)
+	stop()
+	assert.Len(t, mailer.calls, 2, "Stop should wait until queued messages are delivered")
 }

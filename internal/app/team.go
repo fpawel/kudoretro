@@ -331,6 +331,7 @@ type LoginService struct {
 	queue      chan loginRequest
 	queueMu    sync.Mutex
 	stopped    bool
+	runStarted bool
 	done       chan struct{}
 }
 
@@ -346,12 +347,61 @@ type loginRequest struct {
 }
 
 func NewLoginService(repository TeamRepository, mailer LoginMailer, limiter *LoginRateLimiter) *LoginService {
-	service := &LoginService{
+	return &LoginService{
 		repository: repository, mailer: mailer, limiter: limiter,
 		queue: make(chan loginRequest, 64), done: make(chan struct{}),
 	}
-	go service.runWorker()
-	return service
+}
+
+// Name возвращает имя компонента очереди писем.
+func (*LoginService) Name() string { return "login_email_worker" }
+
+// Run обрабатывает очередь писем до её закрытия, в том числе дренируя её после отмены контекста.
+func (s *LoginService) Run(ctx context.Context) error {
+	s.queueMu.Lock()
+	if s.runStarted {
+		s.queueMu.Unlock()
+		return errLoginWorkerAlreadyRun
+	}
+	s.runStarted = true
+	s.queueMu.Unlock()
+	defer close(s.done)
+	deliveryCtx := context.WithoutCancel(ctx)
+
+	for {
+		select {
+		case request, ok := <-s.queue:
+			if !ok {
+				return nil
+			}
+			s.deliverEmail(deliveryCtx, &request)
+		case <-ctx.Done():
+			for request := range s.queue {
+				s.deliverEmail(deliveryCtx, &request)
+			}
+			return nil
+		}
+	}
+}
+
+// Stop закрывает очередь и ждёт, пока все уже принятые письма будут обработаны.
+func (s *LoginService) Stop(ctx context.Context) error {
+	s.queueMu.Lock()
+	if !s.stopped {
+		s.stopped = true
+		close(s.queue)
+	}
+	runStarted := s.runStarted
+	s.queueMu.Unlock()
+	if !runStarted {
+		return nil
+	}
+	select {
+	case <-s.done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait for login worker shutdown: %w", ctx.Err())
+	}
 }
 
 func (s *LoginService) EmailEnabled() bool { return s.mailer.Enabled() }
@@ -378,35 +428,26 @@ func (s *LoginService) EnqueueEmailChangedNotification(ctx context.Context, memb
 	return s.enqueueRequired(ctx, &loginRequest{kind: emailJobChangedNotification, memberID: memberID, email: oldEmail, newEmail: newEmail})
 }
 
-func (s *LoginService) runWorker() {
-	defer close(s.done)
-	for request := range s.queue {
-		s.deliverEmail(&request)
-	}
-}
-
-func (s *LoginService) deliverEmail(request *loginRequest) {
+func (s *LoginService) deliverEmail(ctx context.Context, request *loginRequest) {
 	if request.kind == emailJobChangeConfirmation {
-		s.deliverEmailChangeConfirmation(request)
+		s.deliverEmailChangeConfirmation(ctx, request)
 		return
 	}
 	if request.kind == emailJobChangedNotification {
-		s.deliverEmailChangedNotification(request)
+		s.deliverEmailChangedNotification(ctx, request)
 		return
 	}
-	s.deliverEmailLoginLink(request)
+	s.deliverEmailLoginLink(ctx, request)
 }
 
-func (s *LoginService) deliverEmailChangeConfirmation(request *loginRequest) {
-	ctx := context.Background()
+func (s *LoginService) deliverEmailChangeConfirmation(ctx context.Context, request *loginRequest) {
 	if err := s.mailer.SendEmailChangeConfirmation(ctx, request.email, request.link); err != nil {
 		reason := redactRecipient(err.Error(), request.email)
 		slog.ErrorContext(ctx, "Failed to send email change confirmation", "member_id", request.memberID, "reason", reason)
 	}
 }
 
-func (s *LoginService) deliverEmailChangedNotification(request *loginRequest) {
-	ctx := context.Background()
+func (s *LoginService) deliverEmailChangedNotification(ctx context.Context, request *loginRequest) {
 	if err := s.mailer.SendEmailChangedNotification(ctx, request.email, request.newEmail); err != nil {
 		reason := redactRecipient(err.Error(), request.email)
 		reason = redactRecipient(reason, request.newEmail)
@@ -414,8 +455,7 @@ func (s *LoginService) deliverEmailChangedNotification(request *loginRequest) {
 	}
 }
 
-func (s *LoginService) deliverEmailLoginLink(request *loginRequest) {
-	ctx := context.Background()
+func (s *LoginService) deliverEmailLoginLink(ctx context.Context, request *loginRequest) {
 	team, err := s.repository.FindTeamByName(ctx, request.teamName)
 	if errors.Is(err, ErrNotFound) {
 		return
@@ -471,21 +511,6 @@ func (s *LoginService) enqueueRequired(ctx context.Context, request *loginReques
 	default:
 		slog.WarnContext(ctx, "Login email queue is full")
 		return errLoginEmailQueueUnavailable
-	}
-}
-
-func (s *LoginService) Shutdown(ctx context.Context) error {
-	s.queueMu.Lock()
-	if !s.stopped {
-		s.stopped = true
-		close(s.queue)
-	}
-	s.queueMu.Unlock()
-	select {
-	case <-s.done:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("wait for login worker shutdown: %w", ctx.Err())
 	}
 }
 

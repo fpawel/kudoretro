@@ -29,4 +29,5 @@ var (
 	errInvalidTeamName            = errors.New("team name must contain between 1 and 100 characters")
 	errEmailDeliveryDisabled      = errors.New("email delivery is disabled")
 	errLoginEmailQueueUnavailable = errors.New("login email queue is unavailable")
+	errLoginWorkerAlreadyRun      = errors.New("login email worker has already run")
 )

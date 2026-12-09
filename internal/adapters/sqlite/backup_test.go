@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,9 +26,11 @@ func TestBackupCreatesOpenableCopyAndRemovesTemporaryFiles(t *testing.T) {
 	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES ('team-id', 'Example', 'hash', '2026-01-01T00:00:00Z')`)
 	require.NoError(t, err, "insert team")
 	backupDir := filepath.Join(t.TempDir(), "backups")
-	worker, err := StartBackupWorker(ctx, db, backupDir)
-	require.NoError(t, err, "StartBackupWorker")
-	require.NoError(t, worker.Shutdown(ctx), "Shutdown backup worker")
+	worker := NewBackupWorker(db, backupDir, time.Hour, time.Now)
+	runDone := runBackupWorker(ctx, t, worker)
+	waitForBackupCount(t, backupDir, 1)
+	require.NoError(t, worker.Stop(ctx), "Stop backup worker")
+	require.NoError(t, <-runDone, "Run backup worker")
 	require.NoError(t, db.Close(), "close source database")
 
 	backups, err := listBackups(backupDir)
@@ -65,9 +68,15 @@ func TestBackupRotationKeepsFourteenFiles(t *testing.T) {
 			assert.NoError(t, operationErr, "database should close")
 		}
 	}()
-	worker, err := StartBackupWorker(context.Background(), db, dir)
-	require.NoError(t, err, "StartBackupWorker")
-	require.NoError(t, worker.Shutdown(context.Background()), "Shutdown backup worker")
+	newBackup := backupPrefix + now.Format("20060102-150405") + backupSuffix
+	worker := NewBackupWorker(db, dir, time.Hour, func() time.Time { return now })
+	runDone := runBackupWorker(context.Background(), t, worker)
+	waitForBackupFile(t, dir, newBackup)
+	waitForBackupCount(t, dir, backupCopies)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	require.NoError(t, worker.Stop(ctx), "Stop backup worker")
+	require.NoError(t, <-runDone, "Run backup worker")
 	backups, err := listBackups(dir)
 	require.NoError(t, err, "list backups")
 	assert.Len(t, backups, backupCopies)
@@ -75,7 +84,7 @@ func TestBackupRotationKeepsFourteenFiles(t *testing.T) {
 
 func TestBackupCheckRunsHourlyAndCreatesAfterTwentyFourHours(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, time.Hour, backupCheckInterval)
+	assert.Equal(t, time.Hour, BackupCheckInterval)
 	ctx := context.Background()
 	startedAt := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
 	currentTime := startedAt
@@ -89,21 +98,154 @@ func TestBackupCheckRunsHourlyAndCreatesAfterTwentyFourHours(t *testing.T) {
 			assert.NoError(t, operationErr, "database should close")
 		}
 	}()
-	worker, err := startBackupWorker(ctx, db, backupDir, func() time.Time { return currentTime })
-	require.NoError(t, err, "start backup worker")
+	var nowMu sync.Mutex
+	initialCheckDone := make(chan struct{})
+	var initialCheckOnce sync.Once
+	now := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		initialCheckOnce.Do(func() { close(initialCheckDone) })
+		return currentTime
+	}
+	worker := NewBackupWorker(db, backupDir, 10*time.Millisecond, now)
+	runDone := runBackupWorker(ctx, t, worker)
 	defer func() {
-		assert.NoError(t, worker.Shutdown(ctx), "shutdown backup worker")
+		assert.NoError(t, worker.Stop(ctx), "stop backup worker")
+		assert.NoError(t, <-runDone, "Run backup worker")
 	}()
 	backups, err := listBackups(backupDir)
 	require.NoError(t, err, "list backups after startup")
 	require.Len(t, backups, 1, "startup should retain the backup from 23 hours ago")
+	select {
+	case <-initialCheckDone:
+	case <-time.After(time.Second):
+		require.FailNow(t, "initial backup age check did not run")
+	}
 
-	currentTime = startedAt.Add(backupCheckInterval)
-	worker.runBackupIfDue(ctx)
+	nowMu.Lock()
+	currentTime = startedAt.Add(BackupCheckInterval)
+	expectedBackupTime := currentTime
+	nowMu.Unlock()
+	waitForBackupCount(t, backupDir, 2)
 	backups, err = listBackups(backupDir)
 	require.NoError(t, err, "list backups after hourly check")
 	require.Len(t, backups, 2)
-	assert.Equal(t, currentTime, backups[1].timestamp)
+	assert.Equal(t, expectedBackupTime, backups[1].timestamp)
+}
+
+func TestBackupWorkerStopWaitsForCurrentBackup(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	startedAt := time.Date(2026, time.December, 7, 12, 0, 0, 0, time.UTC)
+	backupDir := t.TempDir()
+	lastBackup := backupPrefix + startedAt.Add(-23*time.Hour).Format("20060102-150405") + backupSuffix
+	require.NoError(t, os.WriteFile(filepath.Join(backupDir, lastBackup), []byte("previous backup"), 0o600))
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "source.db"))
+	require.NoError(t, err, "Open database")
+	defer func() { assert.NoError(t, db.Close(), "close database") }()
+
+	var nowMu sync.Mutex
+	currentTime := startedAt
+	var calls int
+	backupStarted := make(chan struct{})
+	releaseBackup := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseBackup) }) }
+	defer release()
+	now := func() time.Time {
+		nowMu.Lock()
+		calls++
+		call := calls
+		value := currentTime
+		nowMu.Unlock()
+		if call == 3 {
+			close(backupStarted)
+			<-releaseBackup
+		}
+		return value
+	}
+	worker := NewBackupWorker(db, backupDir, 10*time.Millisecond, now)
+	runDone := runBackupWorker(ctx, t, worker)
+	// Дождаться первичной проверки времени, затем продвинуть его до границы суток.
+	deadline := time.After(time.Second)
+	for {
+		nowMu.Lock()
+		initialCheckDone := calls >= 1
+		nowMu.Unlock()
+		if initialCheckDone {
+			break
+		}
+		select {
+		case <-deadline:
+			require.FailNow(t, "initial backup check did not start")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	nowMu.Lock()
+	currentTime = startedAt.Add(time.Hour)
+	nowMu.Unlock()
+	select {
+	case <-backupStarted:
+	case <-time.After(time.Second):
+		require.FailNow(t, "scheduled backup did not start")
+	}
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- worker.Stop(context.Background()) }()
+	select {
+	case err := <-stopDone:
+		require.FailNow(t, "Stop returned while the backup was still running", err)
+	case <-time.After(10 * time.Millisecond):
+	}
+	release()
+	require.NoError(t, <-stopDone, "Stop should wait for backup completion")
+	require.NoError(t, <-runDone, "Run should stop cleanly")
+}
+
+func runBackupWorker(ctx context.Context, t *testing.T, worker *BackupWorker) <-chan error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- worker.Run(ctx) }()
+	return done
+}
+
+func waitForBackupCount(t *testing.T, dir string, count int) {
+	t.Helper()
+	deadline := time.NewTimer(2 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer deadline.Stop()
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(dir); err == nil {
+			backups, listErr := listBackups(dir)
+			require.NoError(t, listErr, "list backups while waiting")
+			if len(backups) == count {
+				return
+			}
+		}
+		select {
+		case <-deadline.C:
+			require.FailNow(t, "timed out waiting for backups")
+		case <-ticker.C:
+		}
+	}
+}
+
+func waitForBackupFile(t *testing.T, dir, filename string) {
+	t.Helper()
+	deadline := time.NewTimer(2 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer deadline.Stop()
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(filepath.Join(dir, filename)); err == nil {
+			return
+		}
+		select {
+		case <-deadline.C:
+			require.FailNow(t, "timed out waiting for backup", filename)
+		case <-ticker.C:
+		}
+	}
 }
 
 func TestIntegrityCheckRejectsCorruptDatabase(t *testing.T) {

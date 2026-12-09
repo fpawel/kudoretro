@@ -21,6 +21,7 @@ import (
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/config"
 	"github.com/fpawel/kudoretro/internal/domain"
+	"github.com/fpawel/lifecycle"
 )
 
 var (
@@ -96,13 +97,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		if operationErr != nil {
 			return fmt.Errorf("load demo configuration: %w", operationErr)
 		}
-		//nolint:contextcheck // Фоновая очередь дренируется через Shutdown и не должна зависеть от контекста команды.
 		logins := app.NewLoginService(teamRepository, app.DisabledMailer{}, app.NewLoginRateLimiter())
-		defer func() {
-			shutdownCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			defer cancel()
-			returnErr = errors.Join(returnErr, logins.Shutdown(shutdownCtx))
-		}()
 		retroService := app.NewRetroService(sqlite.NewRetroRepository(db), service, discardRetroEvents{}, demoConfig.CookieSecret, app.NewUnlimitedCreationLimiter())
 		avatarService := app.NewAvatarService(service, teamRepository)
 		result, operationErr := app.NewDemoTeamService(service, logins, avatarService, retroService).Create(ctx, *name, *members, demoConfig.BaseURL)
@@ -141,19 +136,33 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	defer func() {
+	db, err := sqlite.Open(ctx, cfg.DatabasePath)
+	if err != nil {
 		if operationErr := lock.Close(); operationErr != nil {
 			slog.ErrorContext(ctx, "Failed to release database lock", "reason", operationErr)
 		}
-	}()
-
-	db, err := sqlite.Open(ctx, cfg.DatabasePath)
-	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	defer func() {
+	resourcesClosed := false
+	closeResources := func() error {
+		if resourcesClosed {
+			return nil
+		}
+		resourcesClosed = true
+		var closeErrors []error
 		if operationErr := db.Close(); operationErr != nil {
-			slog.ErrorContext(ctx, "Failed to close database", "reason", operationErr)
+			closeErrors = append(closeErrors, fmt.Errorf("close database: %w", operationErr))
+		}
+		if operationErr := lock.Close(); operationErr != nil {
+			closeErrors = append(closeErrors, fmt.Errorf("release database lock: %w", operationErr))
+		}
+		return errors.Join(closeErrors...)
+	}
+	defer func() {
+		if !resourcesClosed {
+			if operationErr := closeResources(); operationErr != nil {
+				slog.ErrorContext(ctx, "Failed to close database resources", "reason", operationErr)
+			}
 		}
 	}()
 	if operationErr := sqlite.VerifyIntegrity(ctx, db); operationErr != nil {
@@ -163,17 +172,7 @@ func run() error {
 	if operationErr := sqlite.Migrate(ctx, db); operationErr != nil {
 		return fmt.Errorf("migrate database: %w", operationErr)
 	}
-	backupWorker, err := sqlite.StartBackupWorker(ctx, db, cfg.BackupDir)
-	if err != nil {
-		return fmt.Errorf("start database backups: %w", err)
-	}
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if operationErr := backupWorker.Shutdown(shutdownCtx); operationErr != nil {
-			slog.ErrorContext(shutdownCtx, "Failed to stop SQLite backup worker", "reason", operationErr)
-		}
-	}()
+	backupWorker := sqlite.NewBackupWorker(db, cfg.BackupDir, sqlite.BackupCheckInterval, time.Now)
 
 	repository := sqlite.NewTeamRepository(db)
 	teamService := app.NewTeamService(repository, app.NewPBKDF2PasswordHasher())
@@ -187,22 +186,8 @@ func run() error {
 	loginService := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
 	profileService := app.NewProfileService(teamService, repository, loginService, app.NewEmailChangeRateLimiter())
 	avatarService := app.NewAvatarService(teamService, repository)
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if operationErr := loginService.Shutdown(shutdownCtx); operationErr != nil {
-			slog.ErrorContext(shutdownCtx, "Failed to drain participant login email queue", "reason", operationErr)
-		}
-	}()
 	events := sseadapter.NewHub()
 	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events, cfg.CookieSecret, app.NewCreationRateLimiter(time.Now))
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if shadowErr202 := events.Shutdown(shutdownCtx); shadowErr202 != nil {
-			slog.ErrorContext(shutdownCtx, "Failed to stop retrospective event streams", "reason", shadowErr202)
-		}
-	}()
 	handler, err := webadapter.NewHandler(teamService, loginService, profileService, avatarService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
 	if err != nil {
 		return fmt.Errorf("create HTTP handler: %w", err)
@@ -213,31 +198,31 @@ func run() error {
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	serverErrors := make(chan error, 1)
-	go func() {
-		serverErrors <- server.ListenAndServe()
-	}()
-	slog.InfoContext(ctx, "HTTP server started", "addr", cfg.HTTPAddr)
-
-	select {
-	case err := <-serverErrors:
-		if errors.Is(err, http.ErrServerClosed) {
+	group := lifecycle.NewGroup(10 * time.Second)
+	group.RegisterComponent(backupWorker)
+	group.RegisterComponent(loginService)
+	group.RegisterComponent(events)
+	group.RegisterComponent(lifecycle.NewComponent("http_server", func(componentCtx context.Context) error {
+		slog.InfoContext(componentCtx, "HTTP server started", "addr", cfg.HTTPAddr)
+		serveErr := server.ListenAndServe()
+		if errors.Is(serveErr, http.ErrServerClosed) {
 			return nil
 		}
-		return fmt.Errorf("serve HTTP: %w", err)
-	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := events.Shutdown(shutdownCtx); err != nil {
-			slog.ErrorContext(shutdownCtx, "Failed to stop retrospective event streams", "reason", err)
-		}
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shut down HTTP server: %w", err)
-		}
-		if err := <-serverErrors; err != nil && !errors.Is(err, http.ErrServerClosed) {
-			return fmt.Errorf("serve HTTP: %w", err)
-		}
-		slog.InfoContext(shutdownCtx, "HTTP server stopped")
-		return nil
+		return fmt.Errorf("serve HTTP: %w", serveErr)
+	}, server.Shutdown))
+	return runLifecycleGroup(ctx, group, closeResources)
+}
+
+func runLifecycleGroup(ctx context.Context, group *lifecycle.Group, closeResources func() error) error {
+	groupErr := group.Run(ctx)
+	if errors.Is(groupErr, lifecycle.ErrInterrupted) {
+		groupErr = nil
 	}
+	if groupErr != nil {
+		groupErr = fmt.Errorf("run application components: %w", groupErr)
+	}
+	if err := closeResources(); err != nil {
+		return errors.Join(groupErr, fmt.Errorf("close application resources: %w", err))
+	}
+	return groupErr
 }

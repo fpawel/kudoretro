@@ -75,12 +75,8 @@ func newProfileTestServices(t *testing.T) (*profileTestRepository, *LoginService
 	mailer := &profileTestMailer{calls: make(chan profileTestMail, 32)}
 	teams := newTestTeamService(repository)
 	logins := NewLoginService(repository, mailer, NewLoginRateLimiter())
+	startLoginServiceForTest(t, logins)
 	profiles := NewProfileService(teams, repository, logins, NewEmailChangeRateLimiter())
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		assert.NoError(t, logins.Shutdown(ctx), "shutdown profile test email worker")
-	})
 	return repository, logins, profiles, mailer, member
 }
 
