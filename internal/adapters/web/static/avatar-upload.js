@@ -135,18 +135,18 @@ document.addEventListener("DOMContentLoaded", () => {
     zoom = Number(scaleInput.value);
     updateCrop();
   });
-  stage.addEventListener("pointerdown", (event) => {
+  stage.addEventListener("mousedown", (event) => {
+    if (event.button !== 0) return;
     drag = { x: event.clientX, y: event.clientY, offsetX, offsetY };
-    stage.setPointerCapture(event.pointerId);
+    event.preventDefault();
   });
-  stage.addEventListener("pointermove", (event) => {
+  document.addEventListener("mousemove", (event) => {
     if (!drag) return;
     offsetX = drag.offsetX + event.clientX - drag.x;
     offsetY = drag.offsetY + event.clientY - drag.y;
     updateCrop();
   });
-  stage.addEventListener("pointerup", () => { drag = null; });
-  stage.addEventListener("pointercancel", () => { drag = null; });
+  document.addEventListener("mouseup", () => { drag = null; });
   stage.addEventListener("keydown", (event) => {
     const step = event.shiftKey ? 20 : 5;
     if (event.key === "ArrowLeft") offsetX -= step;
@@ -160,5 +160,4 @@ document.addEventListener("DOMContentLoaded", () => {
     zoom = Number(scaleInput.value);
     updateCrop();
   });
-  window.addEventListener("resize", () => { if (!panel.hidden && naturalWidth) updateCrop(); });
 });
