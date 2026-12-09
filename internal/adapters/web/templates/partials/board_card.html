@@ -7,10 +7,9 @@
     data-group-drop="card"
     data-group-id="{{$card.ID}}"
     data-column-id="{{$card.ColumnID}}"
-    {{if not .ThemeID}}
-      draggable="true"
-      data-group-drag="card"
-    {{end}}
+    draggable="true"
+    data-group-drag="card"
+    {{if .ThemeID}}data-theme-id="{{.ThemeID}}"{{end}}
   {{end}}
 >
   <p>{{$card.Body}}</p>

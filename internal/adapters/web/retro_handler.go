@@ -847,7 +847,7 @@ func (h *Handler) groupRetroEntries(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	source := app.GroupingEntry{Kind: app.GroupingEntryKind(r.FormValue("source_kind")), ID: domain.ID(r.FormValue("source_id"))}
 	target := app.GroupingEntry{Kind: app.GroupingEntryKind(r.FormValue("target_kind")), ID: domain.ID(r.FormValue("target_id"))}
-	if _, err := h.retros.Group(r.Context(), sess.TeamID, retroID, source, target); err != nil {
+	if err := h.retros.Group(r.Context(), sess.TeamID, retroID, source, target); err != nil {
 		groupingMutationError(w, r, "Failed to group retrospective cards", err)
 		return
 	}

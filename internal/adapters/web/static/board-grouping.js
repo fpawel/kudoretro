@@ -15,6 +15,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const targetKind = target.dataset.groupDrop;
     if (dragged.kind === "theme") return targetKind === "theme" && dragged.id !== target.dataset.groupId;
     if (targetKind === "card" && dragged.id === target.dataset.groupId) return false;
+    if (targetKind === "theme" && dragged.themeID === target.dataset.groupId) return false;
+    if (targetKind === "card" && dragged.themeID && dragged.themeID === target.dataset.themeId) return false;
     return targetKind === "card" || targetKind === "theme";
   };
 
@@ -24,7 +26,8 @@ document.addEventListener("DOMContentLoaded", () => {
     dragged = {
       kind: source.dataset.groupDrag,
       id: source.dataset.groupId,
-      columnID: source.dataset.columnId
+      columnID: source.dataset.columnId,
+      themeID: source.dataset.themeId || ""
     };
     event.dataTransfer.setData("text/plain", `${dragged.kind}:${dragged.id}`);
     event.dataTransfer.effectAllowed = "move";

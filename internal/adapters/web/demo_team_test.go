@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/fpawel/kudoretro/internal/adapters/sqlite"
@@ -54,6 +55,13 @@ func TestDemoTeamSeedContainsPastAndCollectingRetros(t *testing.T) {
 	groupingBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[0].id))
 	require.NoError(t, err, "load demo grouping board")
 	require.Len(t, groupingBoard.Themes, 3, "demo grouping retro should contain three groups")
+	adminCookie := loginAdmin(t, h.handler, result.Team.Name, result.Password)
+	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+seeded[0].id, "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, adminBoard.Code, "administrator should view the demo grouping board")
+	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-readonly board-theme-title-readonly--untitled"`, "untitled groups should have a muted read-only label")
+	assert.NotContains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should not receive grouping targets")
+	assert.NotContains(t, adminBoard.Body.String(), `data-group-drag=`, "administrator should not receive grouping drag handles")
+	assert.NotContains(t, adminBoard.Body.String(), `data-group-title`, "administrator should not receive group title forms")
 	var namedGroups int
 	for _, theme := range groupingBoard.Themes {
 		assert.GreaterOrEqual(t, len(theme.Cards), 2, "demo group must contain multiple cards")

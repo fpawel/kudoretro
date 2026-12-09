@@ -13,22 +13,14 @@
   {{if eq $data.Board.Retro.Phase "collect"}}
     {{if eq $count 0}}<p class="board-closed">Пока ничего нет</p>{{end}}
   {{else if eq $column.Kind "regular"}}
-    {{if eq $data.Board.Retro.Phase "grouping"}}
-      {{range index $data.ColumnItems $column.ID}}
-        {{if .IsTheme}}
-          {{template "board-theme" (boardTheme $data .Theme)}}
-        {{else}}
-          {{template "board-card" (boardCard $data .Card "")}}
-        {{end}}
+    {{range index $data.ColumnItems $column.ID}}
+      {{if .IsTheme}}
+        {{template "board-theme" (boardTheme $data .Theme)}}
       {{else}}
-        <p>В эту колонку ничего не написали</p>
+        {{template "board-card" (boardCard $data .Card "")}}
       {{end}}
     {{else}}
-      {{range index $data.CardGroups $column.ID}}
-        {{template "board-card" (boardCard $data . "")}}
-      {{else}}
-        <p>В эту колонку ничего не написали</p>
-      {{end}}
+      <p>В эту колонку ничего не написали</p>
     {{end}}
   {{else}}
     {{if index $data.KudosGroups $column.ID}}

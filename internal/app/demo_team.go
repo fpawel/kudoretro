@@ -98,7 +98,7 @@ type DemoRetroService interface {
 	AddCard(context.Context, domain.ID, domain.ID, domain.ID, string) (domain.Card, error)
 	AddKudos(context.Context, domain.ID, domain.ID, domain.ID, domain.ID, string) (domain.Kudos, error)
 	RevealWithSeed(context.Context, domain.ID, domain.ID, int64, map[domain.ID]string) error
-	Group(context.Context, domain.ID, domain.ID, GroupingEntry, GroupingEntry) (domain.ID, error)
+	Group(context.Context, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 }
 
@@ -297,14 +297,29 @@ func (s DemoTeamService) seedGrouping(ctx context.Context, teamID, retroID, colu
 		}
 	}
 	for index := 0; index+1 < len(cards) && index < 6; index += 2 {
-		groupID, err := s.retros.Group(ctx, teamID, retroID,
+		if err := s.retros.Group(ctx, teamID, retroID,
 			GroupingEntry{Kind: GroupingCard, ID: cards[index].ID},
 			GroupingEntry{Kind: GroupingCard, ID: cards[index+1].ID},
-		)
-		if err != nil {
+		); err != nil {
 			return fmt.Errorf("create demo group: %w", err)
 		}
 		if index == 0 {
+			groupedBoard, err := s.retros.Board(ctx, teamID, retroID)
+			if err != nil {
+				return fmt.Errorf("find demo group for title: %w", err)
+			}
+			var groupID domain.ID
+			for _, theme := range groupedBoard.Themes {
+				for _, card := range theme.Cards {
+					if card.ID == cards[index].ID {
+						groupID = theme.ID
+						break
+					}
+				}
+			}
+			if groupID == "" {
+				return ErrNotFound
+			}
 			if err := s.retros.UpdateGroupTitle(ctx, teamID, retroID, groupID, "Упростили релизный процесс"); err != nil {
 				return fmt.Errorf("name demo group: %w", err)
 			}

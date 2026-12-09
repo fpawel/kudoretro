@@ -289,19 +289,16 @@ func (s RetroService) CollectionProgress(ctx context.Context, retroID domain.ID)
 	return s.repository.CollectionProgress(ctx, retroID)
 }
 
-func (s RetroService) Group(ctx context.Context, teamID, retroID domain.ID, source, target GroupingEntry) (domain.ID, error) {
+func (s RetroService) Group(ctx context.Context, teamID, retroID domain.ID, source, target GroupingEntry) error {
 	if !validGroupingEntry(source) || !validGroupingEntry(target) || source == target || (source.Kind == GroupingTheme && target.Kind == GroupingCard) {
-		return "", ErrInvalidGrouping
+		return ErrInvalidGrouping
 	}
 	groupID := domain.NewID()
 	if err := s.repository.GroupEntries(ctx, teamID, retroID, groupID, source, target); err != nil {
-		return "", err
+		return err
 	}
 	s.publish(ctx, retroID)
-	if target.Kind == GroupingTheme {
-		return target.ID, nil
-	}
-	return groupID, nil
+	return nil
 }
 
 func (s RetroService) RemoveCardFromGroup(ctx context.Context, teamID, retroID, themeID, cardID domain.ID) error {

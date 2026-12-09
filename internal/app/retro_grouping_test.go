@@ -77,16 +77,10 @@ func TestRetroServiceGroupingTransitions(t *testing.T) {
 			repository := &groupingTestRepository{}
 			events := &groupingTestEvents{}
 			service := NewRetroService(repository, TeamService{}, events, "secret", NewCreationRateLimiter(time.Now))
-			groupID, err := service.Group(context.Background(), "team", "retro", test.source, test.target)
-			require.NoError(t, err)
+			require.NoError(t, service.Group(context.Background(), "team", "retro", test.source, test.target))
 			assert.Equal(t, test.source, repository.source)
 			assert.Equal(t, test.target, repository.target)
-			if test.target.Kind == GroupingTheme {
-				assert.Equal(t, test.target.ID, groupID)
-			} else {
-				assert.NotEmpty(t, repository.groupID)
-				assert.Equal(t, repository.groupID, groupID)
-			}
+			assert.NotEmpty(t, repository.groupID)
 			assert.Equal(t, 1, events.published)
 		})
 	}
@@ -132,7 +126,7 @@ func TestRetroServiceRejectsInvalidGroupingAndUnavailablePhase(t *testing.T) {
 			repository := &groupingTestRepository{groupErr: test.err}
 			events := &groupingTestEvents{}
 			service := NewRetroService(repository, TeamService{}, events, "secret", NewCreationRateLimiter(time.Now))
-			_, err := service.Group(context.Background(), "team", "retro", test.source, test.target)
+			err := service.Group(context.Background(), "team", "retro", test.source, test.target)
 			require.ErrorIs(t, err, test.err)
 			if errors.Is(test.err, ErrInvalidGrouping) {
 				assert.Zero(t, repository.groupCalls, "invalid entries should be rejected before persistence")

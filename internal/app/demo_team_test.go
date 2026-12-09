@@ -59,8 +59,8 @@ func (r *demoTestRetros) RevealWithSeed(_ context.Context, _, retroID domain.ID,
 	}
 	return nil
 }
-func (*demoTestRetros) Group(context.Context, domain.ID, domain.ID, GroupingEntry, GroupingEntry) (domain.ID, error) {
-	return domain.NewID(), nil
+func (*demoTestRetros) Group(context.Context, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error {
+	return nil
 }
 func (*demoTestRetros) UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error {
 	return nil
