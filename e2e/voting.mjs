@@ -45,26 +45,182 @@ const assertVoteColor = async (locator, cssVariable) => {
   assert.equal(colors.iconFill, colors.actual, "vote heart fill should match the number color");
 };
 
-const assertEntryBoundary = async (locator, parentSelector) => {
-  const styles = await locator.evaluate((element, parentSelector) => {
+const assertEntryBoundary = async locator => {
+  const styles = await locator.evaluate(element => {
     const entryStyle = getComputedStyle(element);
-    const parentStyle = getComputedStyle(document.querySelector(parentSelector));
+    const backgroundColor = entryStyle.backgroundColor;
+    const alphaMatch = backgroundColor.startsWith("rgba(")
+      ? backgroundColor.match(/,\s*([\d.]+)\s*\)$/)
+      : backgroundColor.match(/\/\s*([\d.]+)(%)?\s*\)$/);
+    const backgroundAlpha = alphaMatch
+      ? Number(alphaMatch[1]) / (alphaMatch[2] ? 100 : 1)
+      : 1;
+    const containingGroup = element.closest(".board-theme-cards")?.closest(".board-theme");
+    const panel = containingGroup ?? element.closest(".board-column-live");
+    if (!panel || panel.closest(".board-tab-panel")?.hidden) {
+      throw new Error("entry must belong to a visible board panel");
+    }
+    let backing = panel;
+    while (backing) {
+      const color = getComputedStyle(backing).backgroundColor;
+      if (color !== "rgba(0, 0, 0, 0)" && color !== "transparent") break;
+      backing = backing.parentElement;
+    }
+    if (!backing) throw new Error("could not find the visible backing surface for entry");
     return {
-      background: entryStyle.backgroundColor,
+      background: backgroundColor,
+      backgroundAlpha,
       borderColor: entryStyle.borderTopColor,
       borderStyle: entryStyle.borderTopStyle,
       borderWidth: entryStyle.borderTopWidth,
-      parentBackground: parentStyle.backgroundColor,
+      panelBackground: getComputedStyle(backing).backgroundColor,
     };
-  }, parentSelector);
+  });
+  assert.equal(styles.backgroundAlpha, 1, "entry surface should be opaque");
   assert.equal(styles.borderWidth, "1px", "entry should have a thin perimeter border");
   assert.equal(styles.borderStyle, "solid", "entry perimeter should be visible without hover");
   assert.notEqual(styles.borderColor, styles.background, "entry border should differ from its surface");
-  assert.notEqual(styles.background, styles.parentBackground, "entry surface should differ from its panel");
+  assert.notEqual(styles.background, styles.panelBackground, "entry surface should differ from its visible panel");
+};
+
+const assertKudosMessageStyle = async (locator) => {
+  const styles = await locator.evaluate(element => {
+    const marker = element.querySelector(".kudos-message-marker");
+    const text = element.querySelector(":scope > span");
+    const recipient = element.closest(".kudos-recipient");
+    const rgb = value => {
+      const channels = value.match(/[\d.]+/g).slice(0, 3).map(Number);
+      return value.startsWith("color(srgb ") ? channels : channels.map(channel => channel / 255);
+    };
+    const luminance = color => {
+      const channels = rgb(color).map(channel => {
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    };
+    const markerStyle = getComputedStyle(marker);
+    const messageStyle = getComputedStyle(element);
+    const recipientStyle = getComputedStyle(recipient);
+    const colorProbe = document.createElement("span");
+    colorProbe.style.color = "var(--phase-collect-color)";
+    document.body.append(colorProbe);
+    const expectedColor = getComputedStyle(colorProbe).color;
+    colorProbe.remove();
+    const messageBox = text.getBoundingClientRect();
+    const markerBox = marker.getBoundingClientRect();
+    return {
+      markerColor: markerStyle.stroke,
+      expectedColor,
+      markerFill: markerStyle.fill,
+      background: messageStyle.backgroundColor,
+      contrast: (() => {
+        const foreground = luminance(markerStyle.stroke);
+        const background = luminance(messageStyle.backgroundColor);
+        return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+      })(),
+      messageBorder: messageStyle.borderInlineStartWidth,
+      recipientBorder: recipientStyle.borderInlineStartWidth,
+      gridColumns: messageStyle.gridTemplateColumns,
+      textLeft: messageBox.left,
+      markerLeft: markerBox.left,
+    };
+  });
+  assert.equal(styles.markerColor, styles.expectedColor, "kudos message star should use the current phase blue");
+  assert.equal(styles.markerFill, "none", "kudos message star should remain outlined");
+  assert.ok(styles.contrast >= 4.5, `kudos message star should contrast with its card (${styles.contrast.toFixed(2)}:1, ${styles.markerColor} on ${styles.background})`);
+  assert.equal(styles.messageBorder, "0px", "individual kudos messages should not have a colored stripe");
+  assert.equal(styles.recipientBorder, "3px", "recipient card should retain its purple accent stripe");
+  assert.notEqual(styles.gridColumns, "none", "message marker and text should align in grid columns");
+  assert.ok(styles.textLeft > styles.markerLeft, "message text should start after its star marker");
+};
+
+const assertRetroHeaderLayout = async page => {
+  const heading = page.locator(".site-retro-title");
+  const originalTitle = await heading.textContent();
+  const originalTitleAttribute = await heading.getAttribute("title");
+  const facilitatorName = page.locator(".retro-facilitator > span:last-child");
+  const originalFacilitatorName = await facilitatorName.textContent();
+  const originalFacilitatorTitle = await facilitatorName.getAttribute("title");
+  await page.setViewportSize({ width: 1024, height: 1100 });
+  await heading.evaluate(element => {
+    const longTitle = "A deliberately long retrospective title that must shorten to leave room for the profile and logout";
+    element.textContent = longTitle;
+    element.title = longTitle;
+  });
+  await facilitatorName.evaluate(element => {
+    const longName = "Елена Морозова с исключительно длинным полным именем ведущего ретроспективы";
+    element.textContent = longName;
+    element.title = longName;
+  });
+  const styles = await heading.evaluate(element => {
+    const headingStyle = getComputedStyle(element);
+    const phaseSteps = document.querySelector("#retro-phase-live .phase-steps").getBoundingClientRect();
+    const lastPhase = document.querySelector("#retro-phase-live .phase-steps li:last-child").getBoundingClientRect();
+    const facilitator = document.querySelector(".retro-facilitator").getBoundingClientRect();
+    const leaderName = document.querySelector(".retro-facilitator > span:last-child");
+    const leaderNameStyle = getComputedStyle(leaderName);
+    const leaderNameBox = leaderName.getBoundingClientRect();
+    const user = document.querySelector(".site-user-name").getBoundingClientRect();
+    const logout = document.querySelector(".nav-logout-link").getBoundingClientRect();
+    return {
+      current: element.getAttribute("aria-current"),
+      separator: document.querySelector(".site-retro-title-separator")?.textContent,
+      textOverflow: headingStyle.textOverflow,
+      whiteSpace: headingStyle.whiteSpace,
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+      fontSize: headingStyle.fontSize,
+      navFontSize: getComputedStyle(document.querySelector(".site-nav a")).fontSize,
+      fontWeight: headingStyle.fontWeight,
+      phaseCenter: phaseSteps.top + phaseSteps.height / 2,
+      facilitatorCenter: facilitator.top + facilitator.height / 2,
+      phaseRight: lastPhase.right,
+      facilitatorLeft: facilitator.left,
+      facilitatorRight: facilitator.right,
+      nameRight: leaderNameBox.right,
+      nameClientWidth: leaderName.clientWidth,
+      nameScrollWidth: leaderName.scrollWidth,
+      nameOverflow: leaderNameStyle.textOverflow,
+      nameWhiteSpace: leaderNameStyle.whiteSpace,
+      nameTitle: leaderName.title,
+      facilitatorLabel: document.querySelector(".retro-facilitator > span:first-child").textContent,
+      hasAvatar: document.querySelector(".retro-facilitator .member-avatar") !== null,
+      boardHeadingRight: document.querySelector(".board-phase-leader").getBoundingClientRect().right,
+      userRight: user.right,
+      logoutRight: logout.right,
+      viewportWidth: window.innerWidth,
+      boardHeadingHasTitle: document.querySelector(".board-heading h1") !== null,
+    };
+  });
+  assert.equal(styles.current, "page", "retro title should be marked as the current page");
+  assert.equal(styles.separator.trim(), "/", "retro title should follow a muted slash separator");
+  assert.equal(styles.textOverflow, "ellipsis", "long retro title should use an ellipsis");
+  assert.equal(styles.whiteSpace, "nowrap", "retro title should remain on one navigation line");
+  assert.ok(styles.scrollWidth > styles.clientWidth, "test title should be shortened at 1024px");
+  assert.equal(styles.fontSize, styles.navFontSize, "retro title should use navigation-sized text");
+  assert.equal(styles.fontWeight, "700", "retro title should use semibold emphasis");
+  assert.ok(Math.abs(styles.phaseCenter - styles.facilitatorCenter) < 2, "phase steps and facilitator should share a centered row");
+  assert.ok(styles.phaseRight < styles.facilitatorLeft, "last phase should end left of the facilitator");
+  assert.ok(styles.nameScrollWidth > styles.nameClientWidth, "long facilitator name should be shortened");
+  assert.equal(styles.nameOverflow, "ellipsis", "facilitator name should truncate with an ellipsis");
+  assert.equal(styles.nameWhiteSpace, "nowrap", "facilitator name should stay on one line");
+  assert.equal(styles.nameTitle, "Елена Морозова с исключительно длинным полным именем ведущего ретроспективы", "full facilitator name should remain available on hover");
+  assert.equal(styles.facilitatorLabel, "Ведёт", "facilitator label should remain visible");
+  assert.equal(styles.hasAvatar, true, "facilitator avatar should remain visible");
+  assert.ok(styles.nameRight <= styles.facilitatorRight && styles.facilitatorRight <= styles.boardHeadingRight, "facilitator name should stay inside the board");
+  assert.ok(styles.userRight <= styles.viewportWidth && styles.logoutRight <= styles.viewportWidth, "profile and logout should remain visible");
+  assert.equal(styles.boardHeadingHasTitle, false, "retro title should not be repeated above the board");
+  await heading.evaluate((element, title) => { element.textContent = title; }, originalTitle);
+  await heading.evaluate((element, title) => { element.title = title; }, originalTitleAttribute);
+  await facilitatorName.evaluate((element, name) => { element.textContent = name; }, originalFacilitatorName);
+  await facilitatorName.evaluate((element, title) => { element.title = title; }, originalFacilitatorTitle);
+  await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
 const login = async loginURL => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+  context.setDefaultTimeout(10000);
+  context.setDefaultNavigationTimeout(15000);
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   const page = await context.newPage();
   sessions.push({ context, page });
@@ -186,6 +342,14 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const resultOrder = await resultPanel.locator(".board-column-live > :is(.board-card, .board-theme)").evaluateAll((items, texts) => items.findIndex(item => item.classList.contains("board-card") && item.textContent.includes(texts.cardText)) < items.findIndex(item => item.classList.contains("board-theme") && item.textContent.includes(texts.groupedCardText)), { cardText, groupedCardText });
   assert.equal(resultOrder, true, "card with two likes should appear before the group with zero");
   await expect(resultPanel.locator(".board-vote-controls")).toHaveCount(0);
+
+  const participantResultPanel = second.locator(`#${panelID}`);
+  await expect(participantResultPanel.locator(".board-column-live > .board-card").filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
+  await expect(participantResultPanel.locator(".board-theme").filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("0");
+  await second.locator("#tab-kudos").click();
+  await expect(second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
+  await expect(second.locator(".board-vote-controls, .kudos-vote-control")).toHaveCount(0);
+
   await leader.reload();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
   await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
@@ -194,6 +358,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
 
 const screenshotScenario = async memberLoginURL => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+  context.setDefaultTimeout(10000);
+  context.setDefaultNavigationTimeout(15000);
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   const page = await context.newPage();
   sessions.push({ context, page });
@@ -224,14 +390,6 @@ const screenshotScenario = async memberLoginURL => {
   const group = visiblePanel.locator(".board-theme").first();
   await expect(standaloneCard).toBeVisible();
 
-  await page.locator("#tab-kudos").click();
-  const kudosPanel = page.locator("#panel-kudos");
-  const recipientZero = kudosPanel.locator(".recipient-vote-total--empty").first();
-  const recipientPositive = kudosPanel.locator(".recipient-vote-total:not(.recipient-vote-total--empty)").first();
-  await expect(recipientZero).toBeVisible();
-  await expect(recipientPositive).toBeVisible();
-  const recipientCard = kudosPanel.locator(".kudos-recipient").first();
-  await firstRegularTab.click();
   await mkdir(artifacts, { recursive: true });
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
@@ -240,17 +398,31 @@ const screenshotScenario = async memberLoginURL => {
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await assertRetroHeaderLayout(page);
     await assertVoteColor(cardZero, "--pico-muted-color");
     await assertVoteColor(groupZero, "--pico-muted-color");
-    await assertVoteColor(recipientZero, "--pico-muted-color");
     await assertVoteColor(cardPositive, "--retro-like");
     await assertVoteColor(groupPositive, "--retro-like");
-    await assertVoteColor(recipientPositive, "--retro-like");
-    await assertEntryBoundary(standaloneCard, "body");
-    await assertEntryBoundary(group, "body");
-    await assertEntryBoundary(groupedCard, ".board-theme");
-    await assertEntryBoundary(recipientCard, "body");
+    await assertEntryBoundary(standaloneCard);
+    await assertEntryBoundary(group);
+    await assertEntryBoundary(groupedCard);
     await visiblePanel.screenshot({ path: path.join(artifacts, `voting-${theme}.png`) });
+
+    await page.locator("#tab-kudos").click();
+    const kudosPanel = page.locator("#panel-kudos");
+    const recipientZero = kudosPanel.locator(".recipient-vote-total--empty").first();
+    const recipientPositive = kudosPanel.locator(".recipient-vote-total:not(.recipient-vote-total--empty)").first();
+    await expect(recipientZero).toBeVisible();
+    await expect(recipientPositive).toBeVisible();
+    await assertVoteColor(recipientZero, "--pico-muted-color");
+    await assertVoteColor(recipientPositive, "--retro-like");
+    const recipientCard = kudosPanel.locator(".kudos-recipient").first();
+    const kudosMessage = recipientCard.locator(".kudos-messages li").first();
+    await expect(kudosMessage.locator(".kudos-message-marker[aria-hidden=\"true\"]")).toBeVisible();
+    await assertEntryBoundary(recipientCard);
+    await assertKudosMessageStyle(kudosMessage);
+    await kudosPanel.screenshot({ path: path.join(artifacts, `voting-kudos-${theme}.png`) });
+    await firstRegularTab.click();
   }
 };
 

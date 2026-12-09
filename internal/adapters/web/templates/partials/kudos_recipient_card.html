@@ -20,7 +20,19 @@
   </header>
   <ul class="kudos-messages">
     {{range $group.Items}}
-      <li>{{.Message}}</li>
+      <li>
+        <svg
+          class="kudos-message-marker"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <path
+            d="m12 2 2.8 6 6.7.8-4.9 4.7 1.3 6.6-5.9-3.3-5.9 3.3 1.3-6.6-4.9-4.7 6.7-.8L12 2Z"
+          />
+        </svg>
+        <span>{{.Message}}</span>
+      </li>
     {{end}}
   </ul>
 </article>

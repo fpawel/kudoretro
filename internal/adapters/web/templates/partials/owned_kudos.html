@@ -12,26 +12,21 @@
       <input type="hidden" name="csrf" value="{{$data.CSRF}}">
       {{template "kudos-recipient-select" (recipientSelectData $data (editRecipient $draft $kudos.RecipientMemberID) (printf "kudos-recipient-%s" $kudos.ID) $draft.RecipientError true)}}
       <label class="visually-hidden" for="kudos-message-{{$kudos.ID}}">Текст kudos</label>
-      <textarea
-        id="kudos-message-{{$kudos.ID}}"
-        name="message"
-        aria-label="Текст kudos"
-        aria-invalid="{{if $draft.MessageError}}true{{else}}false{{end}}"
-        rows="2"
-        required
-        maxlength="500"
-      >{{if $draft.Present}}{{$draft.Message}}{{else}}{{$kudos.Message}}{{end}}</textarea>
+      <div class="owned-edit-field-row">
+        <textarea
+          id="kudos-message-{{$kudos.ID}}"
+          name="message"
+          aria-label="Текст kudos"
+          aria-invalid="{{if $draft.MessageError}}true{{else}}false{{end}}"
+          rows="2"
+          required
+          maxlength="500"
+        >{{if $draft.Present}}{{$draft.Message}}{{else}}{{$kudos.Message}}{{end}}</textarea>
+        {{template "owned-entry-edit-actions" (printf "/retrospectives/%s#tab-kudos" $data.Board.Retro.ID)}}
+      </div>
       {{if $draft.MessageError}}
         <small class="owned-entry-error" role="alert">{{$draft.MessageError}}</small>
       {{end}}
-      <div class="compact-actions">
-        <button class="secondary outline" type="submit">Сохранить</button>
-        <a
-          class="secondary outline"
-          role="button"
-          href="/retrospectives/{{$data.Board.Retro.ID}}#tab-kudos"
-        >Отмена</a>
-      </div>
     </form>
   {{else}}
     <div class="owned-kudos-heading">

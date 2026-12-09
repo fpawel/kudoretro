@@ -1,15 +1,8 @@
 {{define "admin.html"}}
   {{template "layout-start" .}}
   {{if .Data.NewMember}}
-    {{template "page-heading" (headingSubmit "Добавить участников" "Добавить" "add-members-form")}}
     {{template "member-add-form" .Data}}
   {{else}}
-    {{template "page-heading" (headingCount
-      "Участники"
-      "Добавить участников"
-      "/admin/members/new"
-      (len .Data.ActiveMembers)
-    )}}
     {{template "member-roster" .Data}}
   {{end}}
   {{template "layout-end" .}}

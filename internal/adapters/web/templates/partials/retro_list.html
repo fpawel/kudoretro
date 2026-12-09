@@ -1,6 +1,27 @@
 {{define "retro-list"}}
 <section aria-labelledby="all-retros-title">
-  <h2 id="all-retros-title" class="section-title">Все ретро</h2>
+  <header class="retro-list-heading">
+    <h1 id="all-retros-title">Все ретро</h1>
+    {{if eq .Role "admin"}}
+      <a
+        class="compact-icon-link retro-create-button secondary outline"
+        role="button"
+        href="/retrospectives/new"
+        aria-label="Создать ретро"
+        title="Создать ретро"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="M12 5v14M5 12h14"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-width="2"
+          />
+        </svg>
+      </a>
+    {{end}}
+  </header>
   {{if .Retros}}
     <div class="retro-table-wrap">
       <table class="retro-table">
@@ -31,9 +52,7 @@
   {{else}}
     <article class="empty-state">
       <p>Ретро ещё нет.</p>
-      {{if eq .Role "admin"}}
-        <a href="/retrospectives/new">Создать первое</a>
-      {{else}}
+      {{if ne .Role "admin"}}
         <span>Попросите администратора создать первое.</span>
       {{end}}
     </article>
