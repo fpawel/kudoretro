@@ -1,4 +1,4 @@
-.PHONY: demo-team sqlc sqlc-check e2e-voting
+.PHONY: demo-team sqlc sqlc-check e2e-auth e2e-voting
 
 demo-team:
 	docker compose exec kudoretro /usr/local/bin/kudoretro team seed-demo --name "$(or $(NAME),Demo Team)" --members "$(or $(MEMBERS),10)"
@@ -8,6 +8,11 @@ sqlc:
 
 sqlc-check:
 	go tool -modfile=tools/go.mod sqlc diff
+
+e2e-auth:
+	npm --prefix e2e ci --no-audit --no-fund
+	cd e2e && npx playwright install chromium
+	node e2e/auth.mjs
 
 e2e-voting:
 	npm --prefix e2e ci --no-audit --no-fund

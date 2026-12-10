@@ -167,18 +167,7 @@ func (h *Handler) avatarImage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	switch sess.Role {
-	case "admin":
-		if operationErr := h.teams.ValidateAdminSession(r.Context(), sess.TeamID, sess.PasswordFingerprint); operationErr != nil {
-			http.NotFound(w, r)
-			return
-		}
-	case "participant":
-		if _, operationErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID); operationErr != nil {
-			http.NotFound(w, r)
-			return
-		}
-	default:
+	if (sess.Role != "admin" && sess.Role != "participant") || h.validateAccountSession(r.Context(), &sess) != nil {
 		http.NotFound(w, r)
 		return
 	}

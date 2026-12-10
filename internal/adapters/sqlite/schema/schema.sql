@@ -2,6 +2,7 @@ CREATE TABLE teams (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     admin_password_hash TEXT NOT NULL,
+    auth_mode TEXT NOT NULL DEFAULT 'legacy' CHECK (auth_mode IN ('legacy', 'password')),
     created_at TEXT NOT NULL
 ) WITHOUT ROWID;
 
@@ -15,6 +16,10 @@ CREATE TABLE team_members (
     position INTEGER NOT NULL,
     email TEXT,
     archived_at TEXT,
+    password_hash TEXT,
+    auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
+    is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
+    email_confirmed_at TEXT,
     UNIQUE (team_id, id),
     UNIQUE (team_id, email),
     CHECK ((archived_at IS NULL AND email IS NOT NULL) OR (archived_at IS NOT NULL AND email IS NULL)),
@@ -39,6 +44,27 @@ CREATE TABLE login_tokens (
 ) WITHOUT ROWID;
 
 CREATE INDEX login_tokens_by_member ON login_tokens (member_id, used_at, expires_at);
+
+CREATE UNIQUE INDEX team_members_one_active_admin
+    ON team_members (team_id) WHERE is_admin = 1 AND archived_at IS NULL;
+
+CREATE TABLE credential_codes (
+    id TEXT PRIMARY KEY,
+    team_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('activation', 'recovery', 'email-transfer')),
+    code_hash TEXT NOT NULL,
+    new_email TEXT,
+    expires_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    created_at TEXT NOT NULL,
+    CHECK ((purpose = 'email-transfer' AND new_email IS NOT NULL) OR
+           (purpose <> 'email-transfer' AND new_email IS NULL)),
+    UNIQUE (member_id, purpose),
+    FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
+CREATE INDEX credential_codes_by_expiry ON credential_codes (expires_at);
 
 CREATE TABLE email_change_requests (
     id TEXT PRIMARY KEY,

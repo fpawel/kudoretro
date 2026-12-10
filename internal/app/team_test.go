@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCredentialDeliveryErrorRedactsRecipient(t *testing.T) {
+	t.Parallel()
+	recipient := "person@example.test"
+	sentinel := errors.New("SMTP rejected person@example.test")
+	err := redactedRecipientError{err: sentinel, recipient: recipient}
+	assert.NotContains(t, err.Error(), recipient)
+	require.ErrorIs(t, err, sentinel)
+}
 
 type memberNameTestRepository struct {
 	TeamRepository
@@ -117,7 +127,7 @@ type loginTestRepository struct {
 	lookupOnce     sync.Once
 }
 
-func (*loginTestRepository) CreateTeam(context.Context, Team) error { return nil }
+func (*loginTestRepository) CreateTeam(context.Context, *Team) error { return nil }
 func (r *loginTestRepository) FindTeamByName(context.Context, string) (Team, error) {
 	if r.lookupStarted != nil {
 		r.lookupOnce.Do(func() {
@@ -173,6 +183,9 @@ type loginTestMailer struct {
 func (*loginTestMailer) Enabled() bool { return true }
 func (m *loginTestMailer) SendLoginLink(context.Context, string, string, string) error {
 	m.calls <- struct{}{}
+	return nil
+}
+func (*loginTestMailer) SendCredentialCode(context.Context, string, string, string, CredentialPurpose) error {
 	return nil
 }
 func (m *loginTestMailer) SendEmailChangeConfirmation(context.Context, string, string) error {

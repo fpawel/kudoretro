@@ -6,13 +6,8 @@
       Пространство команды для ретроспектив, анонимной обратной связи
       и благодарностей коллегам.
     </p>
-    {{if .Data.EmailEnabled}}
-      {{template "participant-login-form" .Data}}
-    {{else}}
-      <p class="service-note">
-        Вход по email отключён. Попросите администратора создать одноразовую ссылку.
-      </p>
-    {{end}}
+    {{template "participant-login-form" .Data}}
+    {{if not .Data.EmailEnabled}}<p class="service-note">Вход по паролю работает без почты. Для старых команд попросите администратора создать одноразовую ссылку.</p>{{end}}
     <a class="auth-switch" href="/admin/login">Вход для администратора</a>
   </article>
   {{template "layout-end" .}}

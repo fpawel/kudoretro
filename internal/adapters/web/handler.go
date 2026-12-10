@@ -44,6 +44,7 @@ const loginFormLifetime = 10 * time.Minute
 type Handler struct {
 	teams        app.TeamService
 	logins       *app.LoginService
+	passwordAuth app.PasswordAuthService
 	profiles     app.ProfileService
 	avatars      app.AvatarService
 	retros       app.RetroService
@@ -62,10 +63,12 @@ type session struct {
 	CSRF                string    `json:"c,omitempty"`
 	PasswordFingerprint string    `json:"p,omitempty"`
 	Expires             int64     `json:"e"`
+	AuthVersion         int64     `json:"v,omitempty"`
 }
 
 type adminPageData struct {
 	TeamName        string
+	AuthMode        app.AuthMode
 	Members         []app.Member
 	ActiveMembers   []app.Member
 	ArchivedMembers []app.Member
@@ -102,6 +105,7 @@ type profileNotice struct {
 
 type profilePageData struct {
 	TeamName      string
+	Role          string
 	Member        app.Member
 	NameDraft     string
 	HasNameDraft  bool
@@ -109,6 +113,7 @@ type profilePageData struct {
 	HasEmailDraft bool
 	CSRF          string
 	EmailEnabled  bool
+	PasswordMode  bool
 	PendingEmail  string
 	Messages      []profileNotice
 	NameError     string
@@ -130,8 +135,14 @@ type loginPageData struct {
 	Team         string
 	Email        string
 	Submit       string
+	Password     string
+	PasswordHint string
+	Recovery     string
+	LinkSubmit   string
 	Message      string
+	Error        string
 	EmailEnabled bool
+	PasswordMode bool
 }
 
 type pageMessage struct {
@@ -198,7 +209,7 @@ type phasePresentation struct {
 	Class string
 }
 
-func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.ProfileService, avatars app.AvatarService, retros app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
+func NewHandler(teams app.TeamService, logins *app.LoginService, passwordAuth app.PasswordAuthService, profiles app.ProfileService, avatars app.AvatarService, retros app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	page, err := template.New("pages").Funcs(template.FuncMap{
 		"phase":     presentPhase,
 		"phaseStep": phaseStepClass,
@@ -321,7 +332,7 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 		return nil, fmt.Errorf("parse web templates: %w", err)
 	}
 	handler := &Handler{
-		teams: teams, logins: logins, profiles: profiles, avatars: avatars, retros: retros, events: events, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
+		teams: teams, logins: logins, passwordAuth: passwordAuth, profiles: profiles, avatars: avatars, retros: retros, events: events, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
 		secureCookie: strings.HasPrefix(strings.ToLower(baseURL), "https://"),
 	}
 	mux := http.NewServeMux()
@@ -352,6 +363,7 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 	mux.HandleFunc("GET /admin/members/{id}/restore", handler.restoreMemberPage)
 	mux.HandleFunc("POST /admin/members/{id}/restore", handler.restoreMember)
 	mux.HandleFunc("POST /admin/members/{id}/login-link", handler.manualLoginLink)
+	mux.HandleFunc("POST /admin/members/{id}/activation", handler.resendActivation)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
 	mux.HandleFunc("GET /admin/members/{id}/archive/confirm", handler.confirmArchiveMemberPage)
 	mux.HandleFunc("GET /admin/retrospectives", handler.adminRetrospectives)
@@ -367,6 +379,13 @@ func NewHandler(teams app.TeamService, logins *app.LoginService, profiles app.Pr
 	mux.HandleFunc("POST /retrospectives/{id}/voting/continue", handler.setVotingDone)
 	mux.HandleFunc("GET /login", handler.participantLoginPage)
 	mux.HandleFunc("POST /login", handler.requestEmailLogin)
+	mux.HandleFunc("POST /login/recovery", handler.requestPasswordRecovery)
+	mux.HandleFunc("GET /activate/{id}", handler.credentialCodePage)
+	mux.HandleFunc("POST /activate/{id}", handler.activateAccount)
+	mux.HandleFunc("GET /recover/{id}", handler.credentialCodePage)
+	mux.HandleFunc("POST /recover/{id}", handler.recoverAccount)
+	mux.HandleFunc("GET /transfer/{id}", handler.credentialCodePage)
+	mux.HandleFunc("POST /transfer/{id}", handler.confirmEmailTransfer)
 	mux.HandleFunc("GET /login/consume/{token}", handler.consumeLoginToken)
 	mux.HandleFunc("POST /login/consume/{token}", handler.confirmLoginToken)
 	mux.HandleFunc("GET /team", handler.participantHome)
@@ -412,8 +431,22 @@ func (h *Handler) adminLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
+	if strings.TrimSpace(r.FormValue("email")) != "" {
+		account, authErr := h.passwordAuth.Authenticate(r.Context(), r.FormValue("team"), r.FormValue("email"), r.FormValue("password"), clientIP(r))
+		if authErr != nil || !account.IsAdmin {
+			if authErr != nil && !errors.Is(authErr, app.ErrInvalidCredentials) && !errors.Is(authErr, app.ErrRateLimited) {
+				internalError(w, r, "Failed to authenticate administrator", authErr)
+				return
+			}
+			h.renderStatus(r.Context(), w, "admin_login.html", map[string]string{"Error": "Неверная команда, email или пароль", "CSRF": loginSession.CSRF}, http.StatusUnauthorized)
+			return
+		}
+		h.setSessionCookie(w, r, &session{Role: "admin", TeamID: account.TeamID, MemberID: account.ID, TeamName: account.TeamName, AuthVersion: account.AuthVersion, CSRF: loginSession.CSRF, Expires: time.Now().Add(adminSessionLifetime).Unix()})
+		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+		return
+	}
 	team, err := h.teams.AuthenticateAdmin(r.Context(), r.FormValue("team"), r.FormValue("password"))
-	if err != nil {
+	if err != nil || team.AuthMode == app.AuthModePassword {
 		h.renderStatus(r.Context(), w, "admin_login.html", map[string]string{"Error": "Неверная команда или пароль", "CSRF": loginSession.CSRF}, http.StatusUnauthorized)
 		return
 	}
@@ -467,6 +500,15 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
 	sess, member, ok := h.authorizeProfilePost(w, r)
 	if !ok {
+		return
+	}
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load profile before update", err)
+		return
+	}
+	if team.AuthMode == app.AuthModePassword {
+		http.NotFound(w, r)
 		return
 	}
 	nameDraft, emailDraft := r.FormValue("display_name"), r.FormValue("email")
@@ -573,6 +615,15 @@ func (h *Handler) cancelProfileEmailChange(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load team before email change cancellation", err)
+		return
+	}
+	if team.AuthMode == app.AuthModePassword {
+		http.NotFound(w, r)
+		return
+	}
 	if err := h.profiles.CancelEmailChange(r.Context(), sess.TeamID, sess.MemberID); err != nil {
 		if errors.Is(err, app.ErrNotFound) {
 			http.NotFound(w, r)
@@ -585,10 +636,15 @@ func (h *Handler) cancelProfileEmailChange(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, sess *session, member *app.Member, nameDraft string, hasNameDraft bool, emailDraft string, hasEmailDraft bool, messages []profileNotice, status int) {
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load profile authentication mode", err)
+		return
+	}
 	data := profilePageData{
-		TeamName: sess.TeamName, Member: *member, NameDraft: nameDraft, HasNameDraft: hasNameDraft,
+		TeamName: sess.TeamName, Role: sess.Role, Member: *member, NameDraft: nameDraft, HasNameDraft: hasNameDraft,
 		EmailDraft: emailDraft, HasEmailDraft: hasEmailDraft,
-		CSRF: sess.CSRF, EmailEnabled: h.profiles.EmailChangeEnabled(), Messages: messages,
+		CSRF: sess.CSRF, EmailEnabled: h.profiles.EmailChangeEnabled(), PasswordMode: team.AuthMode == app.AuthModePassword, Messages: messages,
 	}
 	for _, message := range messages {
 		if message.IsError {
@@ -607,14 +663,18 @@ func (h *Handler) renderProfile(w http.ResponseWriter, r *http.Request, sess *se
 }
 
 func (h *Handler) profileDraftData(r *http.Request, sess *session, member *app.Member, nameDraft, emailDraft string) (profilePageData, error) {
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		return profilePageData{}, err
+	}
 	emailEnabled := h.profiles.EmailChangeEnabled()
 	if !emailEnabled {
 		emailDraft = member.Email
 	}
 	data := profilePageData{
-		TeamName: sess.TeamName, Member: *member, NameDraft: nameDraft, HasNameDraft: true,
+		TeamName: sess.TeamName, Role: sess.Role, Member: *member, NameDraft: nameDraft, HasNameDraft: true,
 		EmailDraft: emailDraft, HasEmailDraft: true, CSRF: sess.CSRF,
-		EmailEnabled: emailEnabled,
+		EmailEnabled: emailEnabled, PasswordMode: team.AuthMode == app.AuthModePassword,
 	}
 	if data.EmailEnabled {
 		pending, err := h.profiles.PendingEmailChange(r.Context(), sess.TeamID, sess.MemberID)
@@ -638,11 +698,17 @@ func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (sess
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, app.Member{}, false
 	}
-	if sess.Role == "admin" {
+	if sess.Role == "admin" && sess.MemberID == "" {
 		http.NotFound(w, r)
 		return session{}, app.Member{}, false
 	}
-	if sess.Role != "participant" {
+	if sess.Role != "participant" && sess.Role != "admin" {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, app.Member{}, false
+	}
+	err = h.validateAccountSession(r.Context(), &sess)
+	if err != nil {
+		h.clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, app.Member{}, false
 	}
@@ -653,6 +719,28 @@ func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (sess
 		return session{}, app.Member{}, false
 	}
 	return sess, member, true
+}
+
+func (h *Handler) validateAccountSession(ctx context.Context, sess *session) error {
+	team, err := h.teams.FindTeamByID(ctx, sess.TeamID)
+	if err != nil {
+		return err
+	}
+	if team.AuthMode == app.AuthModePassword {
+		account, err := h.passwordAuth.ValidateSession(ctx, sess.TeamID, sess.MemberID, sess.AuthVersion)
+		if err != nil {
+			return err
+		}
+		if account.IsAdmin != (sess.Role == "admin") {
+			return app.ErrNotFound
+		}
+		return nil
+	}
+	if sess.Role == "participant" {
+		_, err := h.teams.ValidateMemberSession(ctx, sess.TeamID, sess.MemberID)
+		return err
+	}
+	return h.teams.ValidateAdminSession(ctx, sess.TeamID, sess.PasswordFingerprint)
 }
 
 func (h *Handler) authorizeProfilePost(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
@@ -683,6 +771,11 @@ func (h *Handler) confirmProfileEmailPage(w http.ResponseWriter, r *http.Request
 		profileConfirmationError(w, r, err)
 		return
 	}
+	team, err := h.teams.FindTeamByID(r.Context(), request.TeamID)
+	if err != nil || team.AuthMode == app.AuthModePassword {
+		h.render(r.Context(), w, "email_confirm.html", emailConfirmPageData{Invalid: true})
+		return
+	}
 	csrf := randomCSRF()
 	h.setEmailConfirmCSRFCookie(w, r, csrf)
 	h.render(r.Context(), w, "email_confirm.html", emailConfirmPageData{Email: request.NewEmail, Token: r.PathValue("token"), CSRF: csrf})
@@ -703,6 +796,16 @@ func (h *Handler) confirmProfileEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.clearEmailConfirmCSRFCookie(w)
+	request, lookupErr := h.profiles.EmailChangeByToken(r.Context(), r.FormValue("token"))
+	if lookupErr != nil {
+		h.render(r.Context(), w, "email_confirm.html", emailConfirmPageData{Invalid: true})
+		return
+	}
+	team, lookupErr := h.teams.FindTeamByID(r.Context(), request.TeamID)
+	if lookupErr != nil || team.AuthMode == app.AuthModePassword {
+		h.render(r.Context(), w, "email_confirm.html", emailConfirmPageData{Invalid: true})
+		return
+	}
 	_, err = h.profiles.ConfirmEmailChange(r.Context(), r.FormValue("token"))
 	if errors.Is(err, app.ErrNotFound) {
 		h.render(r.Context(), w, "email_confirm.html", emailConfirmPageData{Invalid: true})
@@ -732,8 +835,7 @@ func (h *Handler) activeParticipantSession(r *http.Request) bool {
 	if err != nil || sess.Role != "participant" || sess.Expires <= time.Now().Unix() {
 		return false
 	}
-	_, err = h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
-	return err == nil
+	return h.validateAccountSession(r.Context(), &sess) == nil
 }
 
 func profileConfirmationError(w http.ResponseWriter, r *http.Request, err error) {
@@ -836,6 +938,54 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 		TeamName: sess.TeamName, Member: member, DisplayName: r.FormValue("display_name"),
 		Email: r.FormValue("email"), CSRF: sess.CSRF, Restore: restore,
 	}
+	team, teamErr := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if teamErr != nil {
+		internalError(w, r, "Failed to load team before member update", teamErr)
+		return
+	}
+	if team.AuthMode == app.AuthModePassword {
+		if restore {
+			http.NotFound(w, r)
+			return
+		}
+		data.Email = app.NormalizeEmail(data.Email)
+		if data.Email != member.Email {
+			if !app.ValidEmail(data.Email) {
+				data.EmailError = "Укажите корректный email"
+				h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
+				return
+			}
+			exists, checkErr := h.teams.MemberEmailExists(r.Context(), sess.TeamID, data.Email)
+			if checkErr != nil {
+				internalError(w, r, "Failed to validate member email transfer", checkErr)
+				return
+			}
+			if exists {
+				data.EmailError = "Этот email уже используется в команде"
+				h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
+				return
+			}
+			if !h.logins.EmailEnabled() {
+				data.EmailError = "Для переноса адреса требуется настроенная почта"
+				h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusServiceUnavailable)
+				return
+			}
+		}
+		if err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, member.ID, data.DisplayName); err != nil {
+			h.renderMemberSaveError(w, r, &data, err)
+			return
+		}
+		message := "Имя участника обновлено"
+		if app.NormalizeEmail(data.Email) != member.Email {
+			if err := h.passwordAuth.RequestEmailTransfer(r.Context(), sess.TeamID, member.ID, data.Email, h.baseURL); err != nil {
+				h.renderMemberSaveError(w, r, &data, err)
+				return
+			}
+			message = "Запрос переноса адреса отправлен на новый email. До подтверждения вход и восстановление работают по прежнему адресу."
+		}
+		h.renderAdminStatus(w, r, sess, message, http.StatusOK)
+		return
+	}
 	var err error
 	if restore {
 		err = h.teams.RestoreMember(r.Context(), sess.TeamID, member.ID, data.DisplayName, data.Email)
@@ -870,12 +1020,42 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 	h.renderAdminStatus(w, r, sess, message, http.StatusOK)
 }
 
+func (h *Handler) renderMemberSaveError(w http.ResponseWriter, r *http.Request, data *memberFormPageData, err error) {
+	switch {
+	case errors.Is(err, app.ErrDuplicateEmail):
+		data.EmailError = "Этот email уже используется в команде"
+		h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
+	case errors.Is(err, app.ErrDisplayNameTaken):
+		data.NameError = "Такое имя уже есть в команде"
+		h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
+	case errors.Is(err, app.ErrInvalidDisplayName):
+		data.NameError = "Имя должно содержать от 1 до 100 символов"
+		h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
+	case errors.Is(err, app.ErrInvalidEmail):
+		data.EmailError = "Укажите корректный email"
+		h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
+	case errors.Is(err, app.ErrNotFound):
+		http.NotFound(w, r)
+	default:
+		internalError(w, r, "Failed to save team member", err)
+	}
+}
+
 func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeAdminPost(w, r)
 	if !ok {
 		return
 	}
 	var messages []string
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load team before adding members", err)
+		return
+	}
+	if team.AuthMode == app.AuthModePassword && !h.logins.EmailEnabled() {
+		h.renderAdminStatus(w, r, &sess, "Для добавления участников требуется настроенная почта", http.StatusServiceUnavailable)
+		return
+	}
 	added := 0
 	for lineNumber, line := range strings.Split(r.FormValue("members"), "\n") {
 		line = strings.TrimSpace(line)
@@ -887,7 +1067,8 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 			messages = append(messages, rosterLineError(lineNumber+1, "укажите строку в формате Имя <email@example.com>"))
 			continue
 		}
-		if _, err := h.teams.AddMember(r.Context(), sess.TeamID, name, email); err != nil {
+		member, err := h.teams.AddMember(r.Context(), sess.TeamID, name, email)
+		if err != nil {
 			switch {
 			case errors.Is(err, app.ErrDuplicateEmail):
 				messages = append(messages, rosterLineError(lineNumber+1, "email уже есть в ростере"))
@@ -897,6 +1078,12 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 				messages = append(messages, rosterLineError(lineNumber+1, "проверьте имя и email"))
 			}
 			continue
+		}
+		if team.AuthMode == app.AuthModePassword {
+			if err := h.passwordAuth.CreateActivation(r.Context(), &member, h.baseURL); err != nil {
+				slog.ErrorContext(r.Context(), "Failed to queue member activation", "member_id", member.ID, "reason", err)
+				messages = append(messages, rosterLineError(lineNumber+1, "участник добавлен, но письмо активации не отправлено"))
+			}
 		}
 		added++
 	}
@@ -908,6 +1095,33 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.renderAdmin(w, r, &sess, &adminPageData{Messages: messages})
+}
+
+func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeAdminPost(w, r)
+	if !ok {
+		return
+	}
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load team before activation resend", err)
+		return
+	}
+	if team.AuthMode != app.AuthModePassword || !h.logins.EmailEnabled() {
+		http.NotFound(w, r)
+		return
+	}
+	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, domain.ID(r.PathValue("id")))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := h.passwordAuth.CreateActivation(r.Context(), &member, h.baseURL); err != nil {
+		slog.ErrorContext(r.Context(), "Failed to queue member activation", "member_id", member.ID, "reason", err)
+		h.renderAdminStatus(w, r, &sess, "Не удалось отправить письмо активации", http.StatusServiceUnavailable)
+		return
+	}
+	h.renderAdminStatus(w, r, &sess, "Письмо активации отправлено", http.StatusOK)
 }
 
 func (h *Handler) manualLoginLink(w http.ResponseWriter, r *http.Request) {
@@ -970,10 +1184,108 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	language := supportedLanguage(r.FormValue("language"))
+	if strings.TrimSpace(r.FormValue("password")) != "" {
+		account, authErr := h.passwordAuth.Authenticate(r.Context(), r.FormValue("team"), r.FormValue("email"), r.FormValue("password"), clientIP(r))
+		if authErr != nil {
+			if !errors.Is(authErr, app.ErrInvalidCredentials) && !errors.Is(authErr, app.ErrRateLimited) {
+				internalError(w, r, "Failed to authenticate participant", authErr)
+				return
+			}
+			message := "Неверная команда, email или пароль"
+			status := http.StatusUnauthorized
+			if errors.Is(authErr, app.ErrRateLimited) {
+				message = "Слишком много попыток, попробуйте позже"
+				status = http.StatusTooManyRequests
+			}
+			h.renderLoginStatus(r.Context(), w, language, message, status)
+			return
+		}
+		role := "participant"
+		if account.IsAdmin {
+			role = "admin"
+		}
+		h.setSessionCookie(w, r, &session{Role: role, TeamID: account.TeamID, MemberID: account.ID, TeamName: account.TeamName, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+		http.Redirect(w, r, "/team", http.StatusSeeOther)
+		return
+	}
 	if err := h.logins.RequestEmailLogin(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL, language); err != nil {
 		slog.WarnContext(r.Context(), "Failed to queue login email", "reason", err)
 	}
 	h.renderLogin(r.Context(), w, language, genericLoginMessage(language))
+}
+
+func (h *Handler) requestPasswordRecovery(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	if err := h.passwordAuth.RequestRecovery(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL); err != nil {
+		slog.ErrorContext(r.Context(), "Failed to queue password recovery", "reason", err)
+	}
+	h.renderLogin(r.Context(), w, supportedLanguage(r.FormValue("language")), "Если аккаунт активирован, письмо с кодом отправлено.")
+}
+
+func (h *Handler) credentialCodePage(w http.ResponseWriter, r *http.Request) {
+	purpose := "activation"
+	if strings.HasPrefix(r.URL.Path, "/recover/") {
+		purpose = "recovery"
+	} else if strings.HasPrefix(r.URL.Path, "/transfer/") {
+		purpose = "transfer"
+	}
+	h.render(r.Context(), w, "credential_code.html", map[string]string{"ID": r.PathValue("id"), "Purpose": purpose})
+}
+
+func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
+	h.redeemCredentialCode(w, r, app.CredentialActivation)
+}
+func (h *Handler) recoverAccount(w http.ResponseWriter, r *http.Request) {
+	h.redeemCredentialCode(w, r, app.CredentialRecovery)
+}
+
+func (h *Handler) confirmEmailTransfer(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	account, err := h.passwordAuth.ConfirmEmailTransfer(r.Context(), r.PathValue("id"), r.FormValue("code"), r.FormValue("current_password"), clientIP(r))
+	if err != nil {
+		message := "Ссылка или код недействительны, истекли или уже использованы"
+		if errors.Is(err, app.ErrInvalidCredentials) {
+			message = "Неверный текущий пароль"
+		}
+		if errors.Is(err, app.ErrDuplicateEmail) {
+			message = "Этот email уже используется в команде"
+		}
+		h.renderStatus(r.Context(), w, "credential_code.html", map[string]string{"ID": r.PathValue("id"), "Purpose": string(app.CredentialTransfer), "Error": message}, http.StatusBadRequest)
+		return
+	}
+	_ = account
+	http.Redirect(w, r, "/login?message=email-changed", http.StatusSeeOther)
+}
+
+func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, purpose app.CredentialPurpose) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	var account app.PasswordAccount
+	var err error
+	if purpose == app.CredentialActivation {
+		account, err = h.passwordAuth.Activate(r.Context(), r.PathValue("id"), r.FormValue("code"), r.FormValue("password"))
+	} else {
+		account, err = h.passwordAuth.Recover(r.Context(), r.PathValue("id"), r.FormValue("code"), r.FormValue("password"))
+	}
+	if err != nil {
+		text := "Код недействителен, истёк или уже использован"
+		h.renderStatus(r.Context(), w, "credential_code.html", map[string]string{"ID": r.PathValue("id"), "Purpose": string(purpose), "Error": text}, http.StatusBadRequest)
+		return
+	}
+	role := "participant"
+	if account.IsAdmin {
+		role = "admin"
+	}
+	h.setSessionCookie(w, r, &session{Role: role, TeamID: account.TeamID, MemberID: account.ID, TeamName: account.TeamName, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	http.Redirect(w, r, "/team", http.StatusSeeOther)
 }
 
 func (h *Handler) consumeLoginToken(w http.ResponseWriter, r *http.Request) {
@@ -1035,12 +1347,10 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, role string)
 		http.Redirect(w, r, loginPathForRole(role), http.StatusSeeOther)
 		return session{}, false
 	}
-	if role == "admin" {
-		if err := h.teams.ValidateAdminSession(r.Context(), sess.TeamID, sess.PasswordFingerprint); err != nil {
-			h.clearSessionCookie(w)
-			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
-			return session{}, false
-		}
+	if err := h.validateAccountSession(r.Context(), &sess); err != nil {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, loginPathForRole(sess.Role), http.StatusSeeOther)
+		return session{}, false
 	}
 	return sess, true
 }
@@ -1052,6 +1362,12 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 		return
 	}
 	pageData.TeamName = sess.TeamName
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load team authentication mode", err)
+		return
+	}
+	pageData.AuthMode = team.AuthMode
 	pageData.Members = members
 	pageData.ActiveMembers = make([]app.Member, 0, len(members))
 	pageData.ArchivedMembers = make([]app.Member, 0, len(members))
@@ -1064,7 +1380,7 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 	}
 	pageData.CSRF = sess.CSRF
 	pageData.EmailEnabled = h.logins.EmailEnabled()
-	if !pageData.EmailEnabled {
+	if !pageData.EmailEnabled && pageData.AuthMode == app.AuthModeLegacy {
 		pageData.Messages = append([]string{"Вход по email отключён. Выдавайте одноразовые ссылки из ростера."}, pageData.Messages...)
 	}
 	h.render(r.Context(), w, "admin.html", pageData)
@@ -1080,7 +1396,12 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 		internalError(w, r, "Failed to handle request", err)
 		return
 	}
-	pageData := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, EmailEnabled: h.logins.EmailEnabled(), Messages: messages}
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load team authentication mode", err)
+		return
+	}
+	pageData := adminPageData{TeamName: sess.TeamName, AuthMode: team.AuthMode, Members: members, CSRF: sess.CSRF, EmailEnabled: h.logins.EmailEnabled(), Messages: messages}
 	pageData.ActiveMembers = make([]app.Member, 0, len(members))
 	pageData.ArchivedMembers = make([]app.Member, 0, len(members))
 	for _, member := range members {
@@ -1090,7 +1411,7 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 			pageData.ArchivedMembers = append(pageData.ArchivedMembers, member)
 		}
 	}
-	if !pageData.EmailEnabled {
+	if !pageData.EmailEnabled && pageData.AuthMode == app.AuthModeLegacy {
 		pageData.Messages = append([]string{"Вход по email отключён. Выдавайте одноразовые ссылки из ростера."}, pageData.Messages...)
 	}
 	h.renderStatus(r.Context(), w, "admin.html", pageData, status)
@@ -1102,12 +1423,21 @@ func (h *Handler) renderLogin(ctx context.Context, w http.ResponseWriter, langua
 	h.render(ctx, w, "login.html", data)
 }
 
+func (h *Handler) renderLoginStatus(ctx context.Context, w http.ResponseWriter, language, message string, status int) {
+	data := h.loginData(language, "")
+	data.Error = message
+	w.Header().Set("Cache-Control", "no-store")
+	h.renderStatus(ctx, w, "login.html", data, status)
+}
+
 func (h *Handler) loginData(language, message string) loginPageData {
 	data := loginPageData{Language: language, Message: message, EmailEnabled: h.logins.EmailEnabled()}
 	if language == "ru" {
-		data.Title, data.Team, data.Email, data.Submit = "Вход в команду", "Команда", "Email", "Получить ссылку для входа"
+		data.Title, data.Team, data.Email, data.Submit, data.Password, data.LinkSubmit = "Вход в команду", "Команда", "Email", "Войти", "Пароль", "Получить ссылку для входа"
+		data.Recovery = "Восстановить пароль"
 	} else {
-		data.Title, data.Team, data.Email, data.Submit = "Sign in to your team", "Team", "Email", "Send sign-in link"
+		data.Title, data.Team, data.Email, data.Submit, data.Password, data.LinkSubmit = "Sign in to your team", "Team", "Email", "Sign in", "Password", "Get a sign-in link"
+		data.Recovery = "Reset password"
 	}
 	return data
 }
@@ -1226,7 +1556,7 @@ func makePageView(name string, data any, status int) pageView {
 			addMessage(message, true)
 		}
 	case profilePageData:
-		view.Title, view.TeamName, view.Role, view.CSRF = "Профиль · KudoRetro", page.TeamName, "participant", page.CSRF
+		view.Title, view.TeamName, view.Role, view.CSRF = "Профиль · KudoRetro", page.TeamName, page.Role, page.CSRF
 		view.CSRFMeta, view.WithHTMX = page.CSRF, true
 		view.UserName = page.Member.DisplayName
 		view.UserAvatar = page.Member

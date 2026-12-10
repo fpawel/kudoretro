@@ -115,11 +115,11 @@ func (r *demoTestRepository) DeleteAvatar(_ context.Context, teamID, memberID do
 	return nil
 }
 
-func (r *demoTestRepository) CreateTeam(_ context.Context, team Team) error {
+func (r *demoTestRepository) CreateTeam(_ context.Context, team *Team) error {
 	if _, exists := r.teams[team.Name]; exists {
 		return ErrTeamAlreadyExists
 	}
-	r.teams[team.Name] = team
+	r.teams[team.Name] = *team
 	return nil
 }
 func (r *demoTestRepository) FindTeamByName(_ context.Context, name string) (Team, error) {
@@ -207,6 +207,10 @@ type demoTestMailer struct {
 
 func (*demoTestMailer) Enabled() bool { return true }
 func (m *demoTestMailer) SendLoginLink(context.Context, string, string, string) error {
+	m.sent.Add(1)
+	return nil
+}
+func (m *demoTestMailer) SendCredentialCode(context.Context, string, string, string, CredentialPurpose) error {
 	m.sent.Add(1)
 	return nil
 }

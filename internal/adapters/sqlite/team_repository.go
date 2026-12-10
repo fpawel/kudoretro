@@ -28,7 +28,7 @@ func NewTeamRepository(db *sql.DB) TeamRepository {
 	return TeamRepository{db: db}
 }
 
-func (r TeamRepository) CreateTeam(ctx context.Context, team app.Team) error {
+func (r TeamRepository) CreateTeam(ctx context.Context, team *app.Team) error {
 	err := sqlcgen.New(r.db).CreateTeam(ctx, sqlcgen.CreateTeamParams{
 		ID: string(team.ID), Name: team.Name, AdminPasswordHash: team.AdminPasswordHash, CreatedAt: formatTime(team.CreatedAt),
 	})
@@ -46,7 +46,7 @@ func (r TeamRepository) FindTeamByName(ctx context.Context, name string) (app.Te
 	if err != nil {
 		return app.Team{}, fmt.Errorf("query team: %w", err)
 	}
-	return mapTeam(row.ID, row.Name, row.AdminPasswordHash, row.CreatedAt, "parse team creation time")
+	return mapTeam(row.ID, row.Name, row.AdminPasswordHash, row.AuthMode, row.CreatedAt, "parse team creation time")
 }
 
 func (r TeamRepository) FindTeamByID(ctx context.Context, id domain.ID) (app.Team, error) {
@@ -57,7 +57,7 @@ func (r TeamRepository) FindTeamByID(ctx context.Context, id domain.ID) (app.Tea
 	if err != nil {
 		return app.Team{}, fmt.Errorf("query team by ID: %w", err)
 	}
-	return mapTeam(row.ID, row.Name, row.AdminPasswordHash, row.CreatedAt, "parse team creation time")
+	return mapTeam(row.ID, row.Name, row.AdminPasswordHash, row.AuthMode, row.CreatedAt, "parse team creation time")
 }
 
 func (r TeamRepository) UpdateAdminPassword(ctx context.Context, teamID domain.ID, passwordHash string) error {
@@ -207,6 +207,9 @@ func (r TeamRepository) ArchiveMember(ctx context.Context, teamID, memberID doma
 	if err := q.DeleteEmailChangeRequestsForMember(ctx, string(memberID)); err != nil {
 		return fmt.Errorf("delete pending email changes for archived member: %w", err)
 	}
+	if err := q.DeleteMemberCredentialCodes(ctx, string(memberID)); err != nil {
+		return fmt.Errorf("delete credential codes for archived member: %w", err)
+	}
 	if err := q.DeleteMemberAvatar(ctx, sqlcgen.DeleteMemberAvatarParams{TeamID: string(teamID), MemberID: string(memberID)}); err != nil {
 		return fmt.Errorf("delete archived member avatar: %w", err)
 	}
@@ -240,12 +243,12 @@ func (r TeamRepository) FindActiveMemberByEmail(ctx context.Context, teamID doma
 		row.Position, sql.NullString{}, row.AvatarUpdatedAt)
 }
 
-func mapTeam(id, name, passwordHash, createdAt, parseContext string) (app.Team, error) {
+func mapTeam(id, name, passwordHash, authMode, createdAt, parseContext string) (app.Team, error) {
 	parsed, err := parseTime(createdAt)
 	if err != nil {
 		return app.Team{}, fmt.Errorf("%s: %w", parseContext, err)
 	}
-	return app.Team{ID: domain.ID(id), Name: name, AdminPasswordHash: passwordHash, CreatedAt: parsed}, nil
+	return app.Team{ID: domain.ID(id), Name: name, AdminPasswordHash: passwordHash, AuthMode: app.AuthMode(authMode), CreatedAt: parsed}, nil
 }
 
 func mapMember(id, teamID, displayName, email, color string, position int64, archivedAt sql.NullString, avatarUpdatedAt string) (app.Member, error) {

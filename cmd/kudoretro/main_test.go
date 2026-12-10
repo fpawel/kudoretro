@@ -18,6 +18,9 @@ type shutdownTestMailer struct {
 func (*shutdownTestMailer) Enabled() bool { return true }
 
 func (*shutdownTestMailer) SendLoginLink(context.Context, string, string, string) error { return nil }
+func (*shutdownTestMailer) SendCredentialCode(context.Context, string, string, string, app.CredentialPurpose) error {
+	return nil
+}
 
 func (mailer *shutdownTestMailer) SendEmailChangeConfirmation(_ context.Context, email, _ string) error {
 	mailer.calls <- email

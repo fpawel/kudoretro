@@ -5,31 +5,32 @@
     <input id="team" name="team" required autocomplete="organization">
     <label for="email">{{.Email}}</label>
     <input id="email" name="email" type="email" required autocomplete="email">
+    <label for="password">{{.Password}}</label>
+    <input id="password" name="password" type="password" autocomplete="current-password">
+    {{if .Error}}<small class="field-error">{{.Error}}</small>{{end}}
     <div class="form-actions">
       <button class="primary" type="submit">{{.Submit}}</button>
+      {{if .EmailEnabled}}<button class="secondary" type="submit" name="intent" value="link">{{.LinkSubmit}}</button>{{end}}
     </div>
-    {{if not .Message}}
-      <p class="auth-hint">Если адрес есть в команде, письмо отправлено.</p>
-    {{end}}
   </form>
+  {{if .EmailEnabled}}<form method="post" action="/login/recovery">
+    <label for="recovery-team">{{.Team}}</label><input id="recovery-team" name="team" required autocomplete="organization">
+    <label for="recovery-email">{{.Email}}</label><input id="recovery-email" name="email" type="email" required autocomplete="email">
+    <input type="hidden" name="language" value="{{.Language}}">
+    <button class="secondary" type="submit">{{.Recovery}}</button>
+  </form>{{end}}
 {{end}}
 
 {{define "login.html"}}
   {{template "layout-start" .}}
   <article class="login-card">
     <h1>{{.Data.Title}}</h1>
+    {{if .Data.Message}}<p role="status">{{.Data.Message}}</p>{{end}}
+    {{template "participant-login-form" .Data}}
     {{if .Data.EmailEnabled}}
-      {{template "participant-login-form" .Data}}
+      <p class="auth-hint">Если команда ещё использует вход по ссылке, оставьте пароль пустым.</p>
     {{else}}
-      {{if eq .Data.Language "ru"}}
-        <p class="service-note">
-          Вход по email отключён. Попросите администратора создать одноразовую ссылку.
-        </p>
-      {{else}}
-        <p class="service-note">
-          Email sign-in is disabled. Ask an administrator to create a one-time link.
-        </p>
-      {{end}}
+      <p class="service-note">Вход по паролю работает без почты. Восстановление пароля временно недоступно.</p>
     {{end}}
     <a class="auth-switch" href="/admin/login">Вход администратора</a>
   </article>

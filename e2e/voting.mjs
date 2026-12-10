@@ -217,14 +217,17 @@ const assertRetroHeaderLayout = async page => {
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
-const login = async loginURL => {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+const login = async email => {
+  const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
   context.setDefaultTimeout(10000);
   context.setDefaultNavigationTimeout(15000);
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   const page = await context.newPage();
   sessions.push({ context, page });
-  await page.goto(loginURL);
+  await page.goto(`${baseURL}/login`);
+  await page.locator("#team").fill("Voting E2E");
+  await page.locator("#email").fill(email);
+  await page.locator("#password").fill("VotingE2E-Password-123");
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   await page.goto(`${baseURL}/retrospectives`);
@@ -236,9 +239,9 @@ const login = async loginURL => {
 };
 
 const groupingScenario = async (memberLogins, facilitatorName) => {
-  const facilitatorURL = memberLogins.get(facilitatorName);
-  assert.ok(facilitatorURL, `missing facilitator login for ${facilitatorName}`);
-  const leader = await login(facilitatorURL);
+  const facilitatorEmail = memberLogins.get(facilitatorName);
+  assert.ok(facilitatorEmail, `missing facilitator account for ${facilitatorName}`);
+  const leader = await login(facilitatorEmail);
 
   const kudosNames = await leader.locator(".kudos-recipient h3").allTextContents();
   const firstName = kudosNames.map(name => name.trim()).find(name => name !== facilitatorName);
@@ -356,14 +359,17 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   return usedNames;
 };
 
-const screenshotScenario = async memberLoginURL => {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+const screenshotScenario = async memberEmail => {
+  const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
   context.setDefaultTimeout(10000);
   context.setDefaultNavigationTimeout(15000);
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   const page = await context.newPage();
   sessions.push({ context, page });
-  await page.goto(memberLoginURL);
+  await page.goto(`${baseURL}/login`);
+  await page.locator("#team").fill("Voting E2E");
+  await page.locator("#email").fill(memberEmail);
+  await page.locator("#password").fill("VotingE2E-Password-123");
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   await page.goto(`${baseURL}/retrospectives`);
@@ -439,10 +445,10 @@ try {
   };
   const binaryPath = path.join(temporaryDirectory, "kudoretro");
   execFileSync("/usr/local/go/bin/go", ["build", "-o", binaryPath, "./cmd/kudoretro"], { cwd: root, env, stdio: "inherit" });
-  const seedOutput = execFileSync(binaryPath, ["team", "seed-demo", "--name", "Voting E2E", "--members", "10"], { cwd: root, env, encoding: "utf8" });
+  const seedOutput = execFileSync(binaryPath, ["team", "seed-demo", "--name", "Voting E2E", "--members", "10", "--password-auth"], { cwd: root, env, encoding: "utf8" });
   const facilitatorName = "Анна Смирнова";
-  const memberLogins = new Map([...seedOutput.matchAll(/^(.+)\t(.+)$/gm)].map(([, name, url]) => [name.trim(), url.trim()]));
-  assert.equal(memberLogins.size, 10, "seed-demo should create ten independent participant logins");
+  const memberLogins = new Map([...seedOutput.matchAll(/^(.+)\t(member\d+@kudoretro\.test)$/gm)].map(([, name, email]) => [name.trim(), email.trim()]));
+  assert.equal(memberLogins.size, 10, "seed-demo should create ten independent password accounts");
 
   application = spawn(binaryPath, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
   application.stdout.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });

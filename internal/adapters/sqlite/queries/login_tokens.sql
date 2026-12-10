@@ -6,8 +6,9 @@ VALUES (sqlc.arg(token_hash), sqlc.arg(member_id), sqlc.arg(expires_at));
 UPDATE login_tokens SET used_at = sqlc.arg(used_at)
 WHERE token_hash = sqlc.arg(token_hash) AND used_at IS NULL AND expires_at > sqlc.arg(now)
   AND EXISTS (
-    SELECT 1 FROM team_members WHERE team_members.id = login_tokens.member_id
+    SELECT 1 FROM team_members JOIN teams ON teams.id = team_members.team_id WHERE team_members.id = login_tokens.member_id
       AND team_members.archived_at IS NULL AND team_members.email IS NOT NULL
+      AND teams.auth_mode = 'legacy'
   );
 
 -- name: GetLoginTokenMember :one
