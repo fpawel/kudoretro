@@ -1133,6 +1133,58 @@ img.member-avatar {
   margin: 0;
 }
 
+.team-switcher {
+  position: relative;
+}
+
+.team-switcher > summary {
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.team-switcher > summary::-webkit-details-marker {
+  display: none;
+}
+
+.team-switcher-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  display: grid;
+  min-width: max-content;
+  max-width: 32rem;
+  gap: 0.25rem;
+  padding: 0.4rem;
+  border: 1px solid var(--pico-dropdown-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-dropdown-background-color);
+  box-shadow: var(--pico-dropdown-box-shadow);
+}
+
+.team-switcher-list form {
+  margin: 0;
+}
+
+.team-switcher-list button {
+  width: 100%;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--pico-dropdown-color);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.team-switcher-list button:hover,
+.team-switcher-list button:focus-visible {
+  background: var(--pico-dropdown-hover-background-color);
+  color: var(--pico-dropdown-color);
+}
+
 button.nav-logout-link {
   width: auto;
   margin: 0;
