@@ -1,14 +1,8 @@
 {{define "member_form.html"}}
   {{template "layout-start" .}}
-  <header class="page-heading">
-    {{if .Data.Restore}}
-      <h1>Восстановить участника</h1>
-    {{else}}
-      <h1>Изменить участника</h1>
-    {{end}}
-  </header>
+  <header class="page-heading"><h1>Изменить участника</h1></header>
   <article class="form-card">
-    {{if and (not .Data.Restore) .Data.Member.AvatarUpdatedAt}}
+    {{if .Data.Member.AvatarUpdatedAt}}
       <section class="member-avatar-admin">
         {{template "member-avatar" (avatar .Data.Member "md" .Data.Member.DisplayName)}}
         <form method="post" action="/admin/members/{{.Data.Member.ID}}/avatar/delete">
@@ -17,48 +11,16 @@
         </form>
       </section>
     {{end}}
-    <form
-      method="post"
-      action="/admin/members/{{.Data.Member.ID}}/{{if .Data.Restore}}restore{{else}}edit{{end}}"
-    >
+    <form method="post" action="/admin/members/{{.Data.Member.ID}}/edit">
       <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
       <label for="display-name">Имя</label>
-      <input
-        id="display-name"
-        name="display_name"
-        value="{{.Data.DisplayName}}"
-        maxlength="100"
-        required
-        autocomplete="name"
-        {{if .Data.NameError}}aria-invalid="true" aria-describedby="member-name-error"{{end}}
-      >
-      {{if .Data.NameError}}
-        <small id="member-name-error" class="field-error">{{.Data.NameError}}</small>
-      {{end}}
+      <input id="display-name" name="display_name" value="{{.Data.DisplayName}}" maxlength="100" required autocomplete="name" {{if .Data.NameError}}aria-invalid="true" aria-describedby="member-name-error"{{end}}>
+      {{if .Data.NameError}}<small id="member-name-error" class="field-error">{{.Data.NameError}}</small>{{end}}
       <label for="member-email">Email</label>
-      <input
-        id="member-email"
-        name="email"
-        type="email"
-        value="{{.Data.Email}}"
-        required
-        autocomplete="email"
-        {{if .Data.EmailError}}aria-invalid="true" aria-describedby="member-email-error"{{end}}
-      >
-      {{if .Data.EmailError}}
-        <small id="member-email-error" class="field-error">{{.Data.EmailError}}</small>
-      {{end}}
-      {{if .Data.Restore}}
-        <small>Участник вернётся в активный ростер с указанным email.</small>
-      {{else}}
-        <small>При смене email неиспользованные ссылки входа перестанут работать.</small>
-      {{end}}
+      <input id="member-email" type="email" value="{{.Data.Member.Email}}" readonly>
+      <small class="service-note">Email участника не меняется. При смене адреса создайте новую учётную запись.</small>
       <div class="form-actions">
-        {{if .Data.Restore}}
-          <button class="primary" type="submit">Восстановить</button>
-        {{else}}
-          <button class="primary" type="submit">Сохранить</button>
-        {{end}}
+        <button class="primary" type="submit">Сохранить</button>
         <a class="secondary outline" role="button" href="/admin/members">Отмена</a>
       </div>
     </form>

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/stretchr/testify/assert"
@@ -29,7 +28,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 		retroID := "retro-" + teamID
 		regularColumnID := "regular-" + teamID
 		kudosColumnID := "kudos-" + teamID
-		_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES (?, ?, ?, ?)`, teamID, teamID, "hash", "2026-01-01T00:00:00Z")
+		_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, created_at) VALUES (?, ?, ?)`, teamID, teamID, "hash", "2026-01-01T00:00:00Z")
 		require.NoError(t, err, "insert team")
 		_, err = db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES (?, ?, ?, ?, ?)`, memberID, teamID, memberID, memberID+"@example.com", 0)
 		require.NoError(t, err, "insert member")
@@ -95,41 +94,6 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 	assert.Equal(t, "wal", journalMode)
 }
 
-func TestMemberEmailChangesAndArchiveDeletePendingRequests(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "profile.db"))
-	require.NoError(t, err, "open profile database")
-	t.Cleanup(func() { _ = db.Close() })
-	require.NoError(t, Migrate(ctx, db), "migrate profile database")
-	if _, err := db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES ('team', 'Team', 'hash', ?)`, "2026-01-01T00:00:00Z"); err != nil {
-		require.NoError(t, err)
-	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES ('member', 'team', 'Member', 'member@example.com', 0)`); err != nil {
-		require.NoError(t, err)
-	}
-	repository := NewTeamRepository(db)
-	request := app.EmailChangeRequest{
-		ID: "request", TeamID: "team", MemberID: "member", NewEmail: "new@example.com",
-		TokenHash: "hash-one", ExpiresAt: time.Now().Add(time.Hour), CreatedAt: time.Now(),
-	}
-	require.NoError(t, repository.CreateEmailChangeRequest(ctx, &request), "create email change request")
-	request.ID, request.TokenHash = "replacement", "hash-replacement"
-	require.NoError(t, repository.CreateEmailChangeRequest(ctx, &request), "replace email change request")
-	var tokenHash string
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT token_hash FROM email_change_requests WHERE member_id = 'member'`).Scan(&tokenHash))
-	assert.Equal(t, "hash-replacement", tokenHash)
-	require.NoError(t, repository.UpdateMember(ctx, "team", "member", "Member", "updated@example.com"), "update member")
-	var count int
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM email_change_requests WHERE member_id = 'member'`).Scan(&count))
-	assert.Zero(t, count)
-	request.ID, request.TokenHash = "request-two", "hash-two"
-	require.NoError(t, repository.CreateEmailChangeRequest(ctx, &request), "create pending email change")
-	require.NoError(t, repository.ArchiveMember(ctx, "team", "member", time.Now()), "archive member")
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM email_change_requests WHERE member_id = 'member'`).Scan(&count))
-	assert.Zero(t, count)
-}
-
 func TestMigrateDoesNotCreateSequentialIDColumns(t *testing.T) {
 	t.Parallel()
 	db, err := Open(context.Background(), filepath.Join(t.TempDir(), "kudoretro.db"))
@@ -153,7 +117,4 @@ func TestMigrateDoesNotCreateSequentialIDColumns(t *testing.T) {
 	assert.NotContains(t, strings.ToLower(votesSQL), "created_at")
 	assert.Contains(t, strings.ToLower(votesSQL), "voter_key")
 	assert.NotContains(t, strings.ToLower(votesSQL), "member_id")
-	var tokenHashType string
-	require.NoError(t, db.QueryRowContext(context.Background(), `SELECT type FROM pragma_table_info('login_tokens') WHERE name = 'token_hash'`).Scan(&tokenHashType), "read login token key type")
-	assert.Equal(t, "TEXT", tokenHashType)
 }

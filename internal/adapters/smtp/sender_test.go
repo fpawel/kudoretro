@@ -10,22 +10,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func TestLoginMessageHasRussianAndEnglishTextAndHTMLWithoutTracking(t *testing.T) {
+func TestCredentialCodeMessageHasRussianAndEnglishTextWithoutTracking(t *testing.T) {
 	t.Parallel()
 	from := mail.Address{Name: "KudoRetro", Address: "no-reply@example.com"}
 	for _, test := range []struct {
 		language string
 		contains string
 	}{
-		{language: "ru", contains: "Чтобы войти в KudoRetro"},
-		{language: "en", contains: "To sign in to KudoRetro"},
+		{language: "ru", contains: "Введите код, чтобы активировать аккаунт и задать пароль."},
+		{language: "en", contains: "Введите код, чтобы активировать аккаунт и задать пароль."},
 	} {
-		message, err := loginMessage(from, "member@example.com", "https://retro.example.com/login/consume/token", test.language)
-		require.NoError(t, err, "loginMessage(%q)", test.language)
+		message, err := credentialCodeMessage(from, "member@example.com", "https://retro.example.com/activate?request=request-id", "ABC123", app.CredentialActivation)
+		require.NoError(t, err, "credentialCodeMessage(%q)", test.language)
 		parsed, err := mail.ReadMessage(strings.NewReader(string(message)))
 		require.NoError(t, err, "parse %s email", test.language)
 		mediaType, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
@@ -47,7 +48,8 @@ func TestLoginMessageHasRussianAndEnglishTextAndHTMLWithoutTracking(t *testing.T
 			body, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, part))
 			require.NoError(t, err, "decode MIME part")
 			assert.Contains(t, string(body), test.contains, "%s MIME part translation", test.language)
-			assert.Contains(t, string(body), "https://retro.example.com/login/consume/token", "%s MIME part login link", test.language)
+			assert.Contains(t, string(body), "https://retro.example.com/activate?request=request-id", "%s MIME part activation link", test.language)
+			assert.Contains(t, string(body), "ABC123")
 			assert.NotContains(t, strings.ToLower(string(body)), "<img", "%s email should not contain images", test.language)
 			assert.NotContains(t, strings.ToLower(string(body)), "tracking", "%s email should not contain tracking", test.language)
 			partCount++
@@ -56,21 +58,15 @@ func TestLoginMessageHasRussianAndEnglishTextAndHTMLWithoutTracking(t *testing.T
 	}
 }
 
-func TestEmailChangeMessagesContainConfirmationLinkAndNotification(t *testing.T) {
+func TestRecoveryCredentialMessageExplainsOneTimeCode(t *testing.T) {
 	t.Parallel()
 	from := mail.Address{Name: "KudoRetro", Address: "no-reply@example.com"}
-	link := "https://retro.example.com/profile/email/confirm/secret-token"
-	confirmation, err := emailChangeConfirmationMessage(from, "new@example.com", link)
-	require.NoError(t, err, "emailChangeConfirmationMessage")
-	confirmationText := decodeMessageParts(t, confirmation)
-	assert.Contains(t, confirmationText, "Подтвердите новый email в KudoRetro")
-	assert.Contains(t, confirmationText, link)
-	assert.Contains(t, confirmationText, `href="`+link+`"`)
-	notification, err := emailChangedNotificationMessage(from, "old@example.com", "new@example.com")
-	require.NoError(t, err, "emailChangedNotificationMessage")
-	got := decodeMessageParts(t, notification)
-	assert.Contains(t, got, "Email вашего профиля в KudoRetro изменён на new@example.com")
-	assert.Contains(t, got, "обратитесь к администратору команды")
+	message, err := credentialCodeMessage(from, "member@example.com", "https://retro.example.com/password/recover?request=abc", "XYZ789", app.CredentialRecovery)
+	require.NoError(t, err)
+	got := decodeMessageParts(t, message)
+	assert.Contains(t, got, "задать новый пароль")
+	assert.Contains(t, got, "XYZ789")
+	assert.Contains(t, got, "https://retro.example.com/password/recover?request=abc")
 }
 
 func decodeMessageParts(t *testing.T, message []byte) string {

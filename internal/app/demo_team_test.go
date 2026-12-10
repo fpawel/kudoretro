@@ -5,9 +5,7 @@ import (
 	"context"
 	"fmt"
 	"image"
-	"net/url"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,7 +17,6 @@ import (
 type demoTestRepository struct {
 	teams   map[string]Team
 	members map[domain.ID]Member
-	tokens  map[string]demoTestToken
 	avatars map[string]Avatar
 }
 
@@ -88,14 +85,8 @@ func (r *demoTestRetros) FinishVoting(_ context.Context, _, retroID domain.ID) e
 	return nil
 }
 
-type demoTestToken struct {
-	memberID domain.ID
-	expires  time.Time
-	used     bool
-}
-
 func newDemoTestRepository() *demoTestRepository {
-	return &demoTestRepository{teams: map[string]Team{}, members: map[domain.ID]Member{}, tokens: map[string]demoTestToken{}, avatars: map[string]Avatar{}}
+	return &demoTestRepository{teams: map[string]Team{}, members: map[domain.ID]Member{}, avatars: map[string]Avatar{}}
 }
 
 func demoAvatarKey(teamID, memberID domain.ID) string { return string(teamID) + ":" + string(memberID) }
@@ -187,79 +178,29 @@ func (r *demoTestRepository) FindActiveMemberByEmail(_ context.Context, teamID d
 	}
 	return Member{}, ErrNotFound
 }
-func (r *demoTestRepository) CreateLoginToken(_ context.Context, memberID domain.ID, tokenHash string, expiresAt time.Time) error {
-	r.tokens[tokenHash] = demoTestToken{memberID: memberID, expires: expiresAt}
-	return nil
-}
-func (r *demoTestRepository) ConsumeLoginToken(_ context.Context, tokenHash string, now time.Time) (Member, error) {
-	token, exists := r.tokens[tokenHash]
-	if !exists || token.used || !now.Before(token.expires) {
-		return Member{}, ErrNotFound
-	}
-	token.used = true
-	r.tokens[tokenHash] = token
-	return r.members[token.memberID], nil
-}
-
-type demoTestMailer struct {
-	sent atomic.Int32
-}
-
-func (*demoTestMailer) Enabled() bool { return true }
-func (m *demoTestMailer) SendLoginLink(context.Context, string, string, string) error {
-	m.sent.Add(1)
-	return nil
-}
-func (m *demoTestMailer) SendCredentialCode(context.Context, string, string, string, CredentialPurpose) error {
-	m.sent.Add(1)
-	return nil
-}
-func (m *demoTestMailer) SendEmailChangeConfirmation(context.Context, string, string) error {
-	m.sent.Add(1)
-	return nil
-}
-func (m *demoTestMailer) SendEmailChangedNotification(context.Context, string, string) error {
-	m.sent.Add(1)
-	return nil
-}
-
-func TestDemoTeamCreatesMembersAndWorkingOneTimeLinks(t *testing.T) {
+func TestDemoTeamCreatesMembersAndRejectsDuplicateName(t *testing.T) {
 	t.Parallel()
 	repository := newDemoTestRepository()
 	teams := newTestTeamService(repository)
-	mailer := &demoTestMailer{}
-	logins := NewLoginService(repository, mailer, NewLoginRateLimiter())
 	retros := &demoTestRetros{}
 
 	const memberCount = 5
 	avatars := NewAvatarService(teams, repository)
-	result, err := NewDemoTeamService(teams, logins, avatars, retros).Create(context.Background(), "Demo team", memberCount, "https://retro.example.test")
-	require.NoError(t, err, "create demo team")
-	require.NotEmpty(t, result.Password, "demo team result has password, expected members, and three retrospectives")
-	require.Len(t, result.Members, memberCount, "demo team result has password, expected members, and three retrospectives")
-	require.Len(t, retros.retrospectives, 5, "demo team result has password, expected members, and five retrospectives")
+	result, err := NewDemoTeamService(teams, avatars, retros).Create(context.Background(), "Demo team", memberCount)
+	require.NoError(t, err)
+	require.Len(t, result.Members, memberCount)
+	require.Len(t, retros.retrospectives, 5)
 	seenNames := make(map[string]bool)
 	seenEmails := make(map[string]bool)
 	for index, memberLogin := range result.Members {
 		assert.NotContains(t, seenNames, memberLogin.Name, "demo member names should be unique")
 		seenNames[memberLogin.Name] = true
 		email := fmt.Sprintf("member%02d@kudoretro.test", index+1)
-		assert.False(t, seenEmails[email], "demo emails should be unique")
+		assert.NotContains(t, seenEmails, email, "demo emails should be unique")
 		assert.True(t, strings.HasSuffix(email, ".test"), "demo email must use the .test domain")
 		seenEmails[email] = true
-		parsed, parseErr := url.Parse(memberLogin.URL)
-		require.NoError(t, parseErr, "parse demo login link")
-		require.Equal(t, "retro.example.test", parsed.Host)
-		require.True(t, strings.HasPrefix(parsed.Path, "/login/consume/"), "demo link should point to token consumption")
-		token := strings.TrimPrefix(parsed.Path, "/login/consume/")
-		member, consumeErr := logins.ConsumeLoginToken(context.Background(), token)
-		require.NoError(t, consumeErr, "consume demo login link for %s", memberLogin.Name)
-		assert.Equal(t, memberLogin.Name, member.DisplayName)
-		assert.Equal(t, email, member.Email)
-		_, consumeErr = logins.ConsumeLoginToken(context.Background(), token)
-		require.ErrorIs(t, consumeErr, ErrNotFound)
+		assert.Equal(t, email, memberLogin.Email)
 	}
-	assert.Zero(t, mailer.sent.Load(), "seed-demo must not send email")
 	assert.Len(t, repository.avatars, memberCount-memberCount/5)
 	uniqueAvatars := make(map[string]bool)
 	for _, avatar := range repository.avatars {
@@ -273,7 +214,7 @@ func TestDemoTeamCreatesMembersAndWorkingOneTimeLinks(t *testing.T) {
 	}
 
 	beforeMembers := len(repository.members)
-	_, err = NewDemoTeamService(teams, logins, avatars, retros).Create(context.Background(), "Demo team", memberCount, "https://retro.example.test")
+	_, err = NewDemoTeamService(teams, avatars, retros).Create(context.Background(), "Demo team", memberCount)
 	require.ErrorIs(t, err, ErrTeamAlreadyExists)
 	assert.Len(t, repository.teams, 1)
 	assert.Len(t, repository.members, beforeMembers)

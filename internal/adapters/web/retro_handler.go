@@ -249,12 +249,12 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 	sess, err := h.verifySession(cookie.Value)
 	if err != nil {
-		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 	switch sess.Role {
@@ -267,7 +267,7 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	default:
-		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
 	afterID := domain.ID(r.URL.Query().Get("after"))
@@ -335,12 +335,12 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 	} else {
 		cookie, cookieErr := r.Cookie(sessionCookieName)
 		if cookieErr != nil {
-			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
 		verified, verifyErr := h.verifySession(cookie.Value)
 		if verifyErr != nil {
-			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
 		switch verified.Role {
@@ -359,7 +359,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 				facilitatorID = board.Retro.FacilitatorMemberID
 			}
 		default:
-			http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
 	}
@@ -1028,7 +1028,7 @@ func (h *Handler) groupRetroEntries(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if sess.MemberID == "" {
+	if sess.Role != "participant" || sess.MemberID == "" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -1047,7 +1047,7 @@ func (h *Handler) removeCardFromGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if sess.MemberID == "" {
+	if sess.Role != "participant" || sess.MemberID == "" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -1064,7 +1064,7 @@ func (h *Handler) updateGroupTitle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if sess.MemberID == "" {
+	if sess.Role != "participant" || sess.MemberID == "" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -1129,7 +1129,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard) (boardPageData, error) {
 	hasMember := sess.MemberID != ""
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -1384,7 +1384,7 @@ func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (sessio
 	}
 	if err := h.validateAccountSession(r.Context(), &sess); err != nil {
 		h.clearSessionCookie(w)
-		http.Redirect(w, r, loginPathForRole(sess.Role), http.StatusSeeOther)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false
 	}
 	if err := h.retros.AuthorizeTeam(r.Context(), sess.TeamID, domain.ID(r.PathValue("id"))); err != nil {

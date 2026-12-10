@@ -115,8 +115,8 @@ func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
 	require.NoError(t, Migrate(setupCtx, db), "migrate sqlite database")
 
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
-	_, err = db.ExecContext(setupCtx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES (?, ?, ?, ?)`,
-		"team", "Team", "hash", formatTime(now))
+	_, err = db.ExecContext(setupCtx, `INSERT INTO teams (id, name, created_at) VALUES (?, ?, ?)`,
+		"team", "Team", formatTime(now))
 	require.NoError(t, err, "insert team fixture")
 	for position, member := range []struct {
 		id, name, email string
@@ -204,34 +204,12 @@ func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
 	withTimeout("finish voting", func(ctx context.Context) error {
 		return retroRepository.FinishVoting(ctx, "team", retroID)
 	})
-	withTimeout("update member", func(ctx context.Context) error {
-		return teamRepository.UpdateMember(ctx, "team", "sender", "Sender Updated", "sender-updated@example.com")
-	})
-	withTimeout("restore member", func(ctx context.Context) error {
-		return teamRepository.RestoreMember(ctx, "team", "archived", "Restored", "restored@example.com")
-	})
+
 	withTimeout("archive member", func(ctx context.Context) error {
 		return teamRepository.ArchiveMember(ctx, "team", "to-archive", now)
 	})
 	withTimeout("save avatar", func(ctx context.Context) error {
 		return teamRepository.SaveAvatar(ctx, "team", "sender", []byte("avatar"), now)
-	})
-	withTimeout("create login token", func(ctx context.Context) error {
-		return teamRepository.CreateLoginToken(ctx, "sender", "login-token-hash", now.Add(time.Hour))
-	})
-	withTimeout("consume login token", func(ctx context.Context) error {
-		_, err := teamRepository.ConsumeLoginToken(ctx, "login-token-hash", now.Add(time.Minute))
-		return err
-	})
-	withTimeout("create email change request", func(ctx context.Context) error {
-		return teamRepository.CreateEmailChangeRequest(ctx, &app.EmailChangeRequest{
-			ID: "email-request", TeamID: "team", MemberID: "sender", NewEmail: "sender-final@example.com",
-			TokenHash: "email-token", CreatedAt: now, ExpiresAt: now.Add(time.Hour),
-		})
-	})
-	withTimeout("confirm email change", func(ctx context.Context) error {
-		_, err := teamRepository.ConfirmEmailChange(ctx, "email-token", now.Add(time.Minute))
-		return err
 	})
 }
 
@@ -243,7 +221,7 @@ func TestIncrementQuotaRejectsTheFirstEntryBeyondTheLimit(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	require.NoError(t, Migrate(ctx, db), "migrate quota test database")
 
-	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES ('team', 'Team', 'hash', '2026-01-01T00:00:00Z')`)
+	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', '2026-01-01T00:00:00Z')`)
 	require.NoError(t, err, "insert team fixture")
 	_, err = db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES ('member', 'team', 'Member', 'member@example.com', 0)`)
 	require.NoError(t, err, "insert member fixture")
@@ -426,7 +404,7 @@ func newGroupingRepositoryFixture(t *testing.T) groupingRepositoryFixture {
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "grouping.db"))
 	require.NoError(t, err, "open grouping database")
 	require.NoError(t, Migrate(ctx, db), "migrate grouping database")
-	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES ('team', 'Team', 'hash', '2026-01-01T00:00:00Z')`)
+	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', '2026-01-01T00:00:00Z')`)
 	require.NoError(t, err, "create team fixture")
 	for index, id := range []string{"member-a", "member-b", "member-c", "member-d", "member-e", "member-other"} {
 		_, err = db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES (?, 'team', ?, ?, ?)`,

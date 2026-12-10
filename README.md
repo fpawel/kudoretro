@@ -33,23 +33,23 @@ To restore a backup, stop the service, replace `kudoretro.db` with the selected 
 
 ## First setup
 
-Create a team from the CLI. The first administrator receives an activation code by email and sets a password:
+Create a team from the CLI. The first administrator is created as a roster member and receives a one-time activation code. If SMTP is configured, the code is emailed; it is also printed once by the command so the first account can be activated without SMTP:
 
 ```sh
-docker compose run --rm kudoretro team create --name "Example Team" --email "admin@example.com"
+docker compose run --rm kudoretro team create --name "Example Team" --admin-name "Alex Example" --admin-email "admin@example.com"
 ```
 
-Configure SMTP before creating the first team. Participants and the administrator activate accounts from an email code, then sign in with team name, email, and password. Password sign-in does not require SMTP. Recovery codes go only to the currently confirmed email; without SMTP, ask the administrator for help. Administrators can add people from the roster with rows like `Anna Example <anna@example.com>`, change names, and start an email transfer. The account owner confirms the transfer with the current password and the code sent to the new address. Until confirmation, the old address remains active for sign-in and recovery. If the owner cannot confirm, archive the old membership and add a new one. Administrators cannot set another person's password or issue password-account sign-in links.
+Open `/activate`, enter the team, email, activation code, and choose a password. Activation codes expire after 24 hours. Participants added by an administrator receive their own activation code. Every account, including administrators, signs in through `/login` with team name, email, and password. Password sign-in does not require SMTP. Recovery codes are sent only to the account's confirmed email; without SMTP, ask the administrator to archive the account and add a replacement if the mailbox is unavailable.
 
-Existing teams keep their current sign-in mode until they are explicitly migrated. For one test team, `kudoretro team migrate-password-auth --name "Example Team" --email "admin@example.com"` sends activation codes to active members and invalidates outstanding one-time links. Bulk migration is a later task.
+Passwords must be at least 12 characters and must not be among the built-in list of common passwords. Administrators can change member names, but email addresses cannot be changed. If an address is wrong or no longer available, archive the membership and add a new one. Administrators cannot set or view another person's password or retrieve their activation code.
 
-For a local walkthrough, start Docker Compose and run `make demo-team NAME="Demo Team" MEMBERS=10`. It creates a separate demo team with sample retrospectives and prints the administrator password plus one-time participant links. The links expire after 15 minutes and are printed to the terminal; the command never sends email. Open each participant link in a separate browser profile or an incognito window to explore the board as different people.
+For a local walkthrough, run `make demo-team NAME="Demo Team" MEMBERS=10`. It creates a separate demo team with sample retrospectives and prints test account names, emails, and passwords. Use a separate browser profile or private window for each account.
 
-Participants can upload or remove a profile photo from **Profile**. In password-auth teams, name and email are read-only to participants; administrators manage names and initiate confirmed email transfers from the roster.
+Participants can upload or remove a profile photo from **Profile**. Name and email are read-only to the account owner; administrators manage member names from the roster.
 
 Create a retrospective from <http://localhost:8080/retrospectives/new> and choose a facilitator from the active roster. The administrator and participants open <http://localhost:8080/retrospectives> to find the current board and retro history. During collection, everyone sees only card counts; card text stays hidden until an administrator ends collection. The reveal order is saved and shared across clients. Board changes are sent over SSE.
 
-Configure SMTP values in `.env` to send activation, recovery, and email-transfer codes. Codes expire after 30 minutes and can be used once. Participant sessions last 90 days and are invalidated after a password reset.
+Configure SMTP values in `.env` to send activation and recovery codes. Codes can be used once and expire automatically. Sessions last 8 hours and are invalidated after a password reset.
 
 For local development without an external mail provider, set `SMTP_HOST=mailpit`, `SMTP_PORT=1025`, `SMTP_FROM=no-reply@example.com`, and leave `SMTP_USER` and `SMTP_PASSWORD` empty. Start both services with:
 
@@ -61,9 +61,9 @@ Open Mailpit at <http://localhost:8025> to inspect test messages. Unencrypted SM
 
 ## Browser checks
 
-Install Node.js and Chromium once with `cd e2e && npm ci && npx playwright install chromium`, then run `make e2e-auth` or `make e2e-voting`. Each target uses a temporary SQLite database. `e2e-auth` also starts an isolated Mailpit container and checks activation, password sign-in without SMTP, recovery, sessions, permissions, and email transfer. `e2e-voting` seeds password test accounts and uses a separate browser context for each participant. Failures save Playwright traces in `e2e/artifacts/`. These checks are manual and are not part of `go test` or the regular build.
+Install Node.js and Chromium once with `cd e2e && npm ci && npx playwright install chromium`, then run `make e2e-auth` or `make e2e-voting`. Each target uses a temporary SQLite database. `e2e-auth` also starts an isolated Mailpit container and checks activation, password sign-in without SMTP, recovery, session revocation, and permissions. `e2e-voting` seeds password test accounts and uses a separate browser context for each participant. Failures save Playwright traces in `e2e/artifacts/`. These checks are manual and are not part of `go test` or the regular build.
 
-For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro team create --name "Example Team" --email "admin@example.com"`; the same environment is used by the server.
+For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro team create --name "Example Team" --admin-name "Alex Example" --admin-email "admin@example.com"`; the same environment is used by the server.
 
 ## Configuration
 
@@ -75,7 +75,7 @@ For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro te
 | `BACKUP_DIR` | `/data/backups` | Directory for daily SQLite backups |
 | `COOKIE_SECRET` | Required | Secret of at least 32 bytes for signing cookies |
 | `BASE_URL` | Empty | Public absolute URL used when generating links; set this to the HTTPS address in production |
-| `SMTP_HOST` | Empty | SMTP server host; without SMTP, password sign-in stays available but activation, recovery, and email-transfer codes cannot be sent |
+| `SMTP_HOST` | Empty | SMTP server host; without SMTP, password sign-in stays available but activation and recovery codes cannot be sent |
 | `SMTP_PORT` | Empty | SMTP server port; `465` for implicit TLS, `587` for STARTTLS, or a local test port |
 | `SMTP_USER` | Empty | SMTP username; configure with `SMTP_PASSWORD` |
 | `SMTP_PASSWORD` | Empty | SMTP password |

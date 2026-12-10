@@ -19,9 +19,8 @@ type TeamRepository struct {
 }
 
 var (
-	_ app.TeamRepository    = TeamRepository{}
-	_ app.ProfileRepository = TeamRepository{}
-	_ app.AvatarRepository  = TeamRepository{}
+	_ app.TeamRepository   = TeamRepository{}
+	_ app.AvatarRepository = TeamRepository{}
 )
 
 func NewTeamRepository(db *sql.DB) TeamRepository {
@@ -29,9 +28,7 @@ func NewTeamRepository(db *sql.DB) TeamRepository {
 }
 
 func (r TeamRepository) CreateTeam(ctx context.Context, team *app.Team) error {
-	err := sqlcgen.New(r.db).CreateTeam(ctx, sqlcgen.CreateTeamParams{
-		ID: string(team.ID), Name: team.Name, AdminPasswordHash: team.AdminPasswordHash, CreatedAt: formatTime(team.CreatedAt),
-	})
+	err := sqlcgen.New(r.db).CreateTeam(ctx, sqlcgen.CreateTeamParams{ID: string(team.ID), Name: team.Name, CreatedAt: formatTime(team.CreatedAt)})
 	if err != nil {
 		return fmt.Errorf("insert team: %w", err)
 	}
@@ -46,7 +43,7 @@ func (r TeamRepository) FindTeamByName(ctx context.Context, name string) (app.Te
 	if err != nil {
 		return app.Team{}, fmt.Errorf("query team: %w", err)
 	}
-	return mapTeam(row.ID, row.Name, row.AdminPasswordHash, row.AuthMode, row.CreatedAt, "parse team creation time")
+	return mapTeam(row.ID, row.Name, row.CreatedAt)
 }
 
 func (r TeamRepository) FindTeamByID(ctx context.Context, id domain.ID) (app.Team, error) {
@@ -57,15 +54,7 @@ func (r TeamRepository) FindTeamByID(ctx context.Context, id domain.ID) (app.Tea
 	if err != nil {
 		return app.Team{}, fmt.Errorf("query team by ID: %w", err)
 	}
-	return mapTeam(row.ID, row.Name, row.AdminPasswordHash, row.AuthMode, row.CreatedAt, "parse team creation time")
-}
-
-func (r TeamRepository) UpdateAdminPassword(ctx context.Context, teamID domain.ID, passwordHash string) error {
-	count, err := sqlcgen.New(r.db).UpdateAdminPassword(ctx, sqlcgen.UpdateAdminPasswordParams{PasswordHash: passwordHash, TeamID: string(teamID)})
-	if operationErr := requireAffectedRow(count, err); operationErr != nil {
-		return fmt.Errorf("update administrator password hash: %w", operationErr)
-	}
-	return nil
+	return mapTeam(row.ID, row.Name, row.CreatedAt)
 }
 
 func (r TeamRepository) ListMembers(ctx context.Context, teamID domain.ID) ([]app.Member, error) {
@@ -107,77 +96,12 @@ func (r TeamRepository) CreateMember(ctx context.Context, member *app.Member) er
 	return nil
 }
 
-func (r TeamRepository) UpdateMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin member update: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := sqlcgen.New(tx)
-	currentEmail, err := q.GetActiveMemberEmail(ctx, sqlcgen.GetActiveMemberEmailParams{TeamID: string(teamID), MemberID: string(memberID)})
-	if errors.Is(err, sql.ErrNoRows) {
-		return app.ErrNotFound
-	}
-	if err != nil {
-		return fmt.Errorf("load member before update: %w", err)
-	}
-	count, err := q.UpdateMember(ctx, sqlcgen.UpdateMemberParams{
-		DisplayName: displayName, Email: textParam(email), TeamID: string(teamID), MemberID: string(memberID),
-	})
-	if isDuplicateMemberEmail(err) {
-		return app.ErrDuplicateEmail
-	}
-	if operationErr := requireAffectedRow(count, err); operationErr != nil {
-		return operationErr
-	}
-	if currentEmail.String != email {
-		if err := q.DeleteUnusedLoginTokens(ctx, string(memberID)); err != nil {
-			return fmt.Errorf("invalidate member login tokens after email change: %w", err)
-		}
-		if err := q.DeleteEmailChangeRequestsForMember(ctx, string(memberID)); err != nil {
-			return fmt.Errorf("delete pending email changes after administrator update: %w", err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit member update: %w", err)
-	}
-	return nil
-}
-
 func (r TeamRepository) UpdateMemberName(ctx context.Context, teamID, memberID domain.ID, displayName string) error {
 	count, err := sqlcgen.New(r.db).UpdateMemberName(ctx, sqlcgen.UpdateMemberNameParams{
 		DisplayName: displayName, TeamID: string(teamID), MemberID: string(memberID),
 	})
 	if operationErr := requireAffectedRow(count, err); operationErr != nil {
 		return operationErr
-	}
-	return nil
-}
-
-func (r TeamRepository) RestoreMember(ctx context.Context, teamID, memberID domain.ID, displayName, email string) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin member restore: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := sqlcgen.New(tx)
-	count, err := q.RestoreMember(ctx, sqlcgen.RestoreMemberParams{
-		DisplayName: displayName, Email: textParam(email), TeamID: string(teamID), MemberID: string(memberID),
-	})
-	if isDuplicateMemberEmail(err) {
-		return app.ErrDuplicateEmail
-	}
-	if operationErr := requireAffectedRow(count, err); operationErr != nil {
-		return operationErr
-	}
-	if err := q.DeleteUnusedLoginTokens(ctx, string(memberID)); err != nil {
-		return fmt.Errorf("invalidate restored member login tokens: %w", err)
-	}
-	if err := q.DeleteEmailChangeRequestsForMember(ctx, string(memberID)); err != nil {
-		return fmt.Errorf("delete pending email changes for restored member: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit member restore: %w", err)
 	}
 	return nil
 }
@@ -200,12 +124,6 @@ func (r TeamRepository) ArchiveMember(ctx context.Context, teamID, memberID doma
 	})
 	if operationErr := requireAffectedRow(count, err); operationErr != nil {
 		return operationErr
-	}
-	if err := q.ExpireLoginTokens(ctx, sqlcgen.ExpireLoginTokensParams{UsedAt: textParam(archived), MemberID: string(memberID)}); err != nil {
-		return fmt.Errorf("invalidate member login tokens: %w", err)
-	}
-	if err := q.DeleteEmailChangeRequestsForMember(ctx, string(memberID)); err != nil {
-		return fmt.Errorf("delete pending email changes for archived member: %w", err)
 	}
 	if err := q.DeleteMemberCredentialCodes(ctx, string(memberID)); err != nil {
 		return fmt.Errorf("delete credential codes for archived member: %w", err)
@@ -231,24 +149,12 @@ func (r TeamRepository) FindActiveMember(ctx context.Context, teamID, memberID d
 		row.Position, sql.NullString{}, row.AvatarUpdatedAt)
 }
 
-func (r TeamRepository) FindActiveMemberByEmail(ctx context.Context, teamID domain.ID, email string) (app.Member, error) {
-	row, err := sqlcgen.New(r.db).FindActiveMemberByEmail(ctx, sqlcgen.FindActiveMemberByEmailParams{TeamID: string(teamID), Email: textParam(email)})
-	if errors.Is(err, sql.ErrNoRows) {
-		return app.Member{}, app.ErrNotFound
-	}
-	if err != nil {
-		return app.Member{}, fmt.Errorf("query member by email: %w", err)
-	}
-	return mapMember(row.ID, row.TeamID, row.DisplayName, row.Email.String, row.AvatarColor,
-		row.Position, sql.NullString{}, row.AvatarUpdatedAt)
-}
-
-func mapTeam(id, name, passwordHash, authMode, createdAt, parseContext string) (app.Team, error) {
+func mapTeam(id, name, createdAt string) (app.Team, error) {
 	parsed, err := parseTime(createdAt)
 	if err != nil {
-		return app.Team{}, fmt.Errorf("%s: %w", parseContext, err)
+		return app.Team{}, fmt.Errorf("parse team creation time: %w", err)
 	}
-	return app.Team{ID: domain.ID(id), Name: name, AdminPasswordHash: passwordHash, AuthMode: app.AuthMode(authMode), CreatedAt: parsed}, nil
+	return app.Team{ID: domain.ID(id), Name: name, CreatedAt: parsed}, nil
 }
 
 func mapMember(id, teamID, displayName, email, color string, position int64, archivedAt sql.NullString, avatarUpdatedAt string) (app.Member, error) {
@@ -325,201 +231,6 @@ func (r TeamRepository) FindAvatar(ctx context.Context, teamID, memberID domain.
 func (r TeamRepository) DeleteAvatar(ctx context.Context, teamID, memberID domain.ID) error {
 	if err := sqlcgen.New(r.db).DeleteMemberAvatar(ctx, sqlcgen.DeleteMemberAvatarParams{TeamID: string(teamID), MemberID: string(memberID)}); err != nil {
 		return fmt.Errorf("delete member avatar: %w", err)
-	}
-	return nil
-}
-
-func (r TeamRepository) CreateLoginToken(ctx context.Context, memberID domain.ID, tokenHash string, expiresAt time.Time) error {
-	if err := sqlcgen.New(r.db).CreateLoginToken(ctx, sqlcgen.CreateLoginTokenParams{
-		TokenHash: tokenHash, MemberID: string(memberID), ExpiresAt: formatTime(expiresAt),
-	}); err != nil {
-		return fmt.Errorf("insert login token: %w", err)
-	}
-	return nil
-}
-
-func (r TeamRepository) ConsumeLoginToken(ctx context.Context, tokenHash string, consumedAt time.Time) (app.Member, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return app.Member{}, fmt.Errorf("begin token consumption: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := sqlcgen.New(tx)
-	consumed := formatTime(consumedAt)
-	count, err := q.ConsumeLoginToken(ctx, sqlcgen.ConsumeLoginTokenParams{UsedAt: textParam(consumed), TokenHash: tokenHash, Now: consumed})
-	if operationErr := requireAffectedRow(count, err); operationErr != nil {
-		if errors.Is(operationErr, app.ErrNotFound) {
-			return app.Member{}, app.ErrNotFound
-		}
-		return app.Member{}, fmt.Errorf("mark login token as used: %w", operationErr)
-	}
-	row, err := q.GetLoginTokenMember(ctx, tokenHash)
-	if err != nil {
-		return app.Member{}, fmt.Errorf("load token member: %w", err)
-	}
-	member := app.Member{
-		ID: domain.ID(row.ID), TeamID: domain.ID(row.TeamID), DisplayName: row.DisplayName,
-		Email: row.Email.String, AvatarColor: row.AvatarColor, Position: int(row.Position),
-	}
-	if err := tx.Commit(); err != nil {
-		return app.Member{}, fmt.Errorf("commit token consumption: %w", err)
-	}
-	return member, nil
-}
-
-func (r TeamRepository) CreateEmailChangeRequest(ctx context.Context, request *app.EmailChangeRequest) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin email change request: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := sqlcgen.New(tx)
-	createdAt := formatTime(request.CreatedAt)
-	active, err := q.IsActiveMemberForEmailChange(ctx, sqlcgen.IsActiveMemberForEmailChangeParams{
-		TeamID: string(request.TeamID), MemberID: string(request.MemberID),
-	})
-	if err != nil {
-		return fmt.Errorf("check active member for email change: %w", err)
-	}
-	if !active {
-		return app.ErrNotFound
-	}
-	occupied, err := q.IsEmailOccupiedByAnotherMember(ctx, sqlcgen.IsEmailOccupiedByAnotherMemberParams{
-		TeamID: string(request.TeamID), Email: textParam(request.NewEmail), MemberID: string(request.MemberID),
-	})
-	if err != nil {
-		return fmt.Errorf("check email change address availability: %w", err)
-	}
-	if occupied {
-		return app.ErrDuplicateEmail
-	}
-	if err := q.DeleteExpiredEmailChangeRequests(ctx, createdAt); err != nil {
-		return fmt.Errorf("delete expired email change requests: %w", err)
-	}
-	if err := q.DeleteMemberEmailChangeRequests(ctx, sqlcgen.DeleteMemberEmailChangeRequestsParams{
-		TeamID: string(request.TeamID), MemberID: string(request.MemberID),
-	}); err != nil {
-		return fmt.Errorf("replace previous email change request: %w", err)
-	}
-	if err := q.CreateEmailChangeRequest(ctx, sqlcgen.CreateEmailChangeRequestParams{
-		ID: string(request.ID), TeamID: string(request.TeamID), MemberID: string(request.MemberID),
-		NewEmail: request.NewEmail, TokenHash: request.TokenHash,
-		ExpiresAt: formatTime(request.ExpiresAt), CreatedAt: createdAt,
-	}); err != nil {
-		return fmt.Errorf("insert email change request: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit email change request: %w", err)
-	}
-	return nil
-}
-
-func (r TeamRepository) PendingEmailChange(ctx context.Context, teamID, memberID domain.ID, now time.Time) (app.EmailChangeRequest, error) {
-	row, err := sqlcgen.New(r.db).GetPendingEmailChangeByMember(ctx, sqlcgen.GetPendingEmailChangeByMemberParams{
-		TeamID: string(teamID), MemberID: string(memberID), Now: formatTime(now),
-	})
-	return mapEmailChangeRequest(&row, err)
-}
-
-func (r TeamRepository) EmailChangeByToken(ctx context.Context, tokenHash string, now time.Time) (app.EmailChangeRequest, error) {
-	row, err := sqlcgen.New(r.db).GetPendingEmailChangeByToken(ctx, sqlcgen.GetPendingEmailChangeByTokenParams{
-		TokenHash: tokenHash, Now: formatTime(now),
-	})
-	return mapEmailChangeRequest(&row, err)
-}
-
-func mapEmailChangeRequest(row *sqlcgen.EmailChangeRequest, err error) (app.EmailChangeRequest, error) {
-	if errors.Is(err, sql.ErrNoRows) {
-		return app.EmailChangeRequest{}, app.ErrNotFound
-	}
-	if err != nil {
-		return app.EmailChangeRequest{}, fmt.Errorf("query pending email change: %w", err)
-	}
-	expiresAt, err := parseTime(row.ExpiresAt)
-	if err != nil {
-		return app.EmailChangeRequest{}, fmt.Errorf("parse email change expiration: %w", err)
-	}
-	createdAt, err := parseTime(row.CreatedAt)
-	if err != nil {
-		return app.EmailChangeRequest{}, fmt.Errorf("parse email change creation time: %w", err)
-	}
-	return app.EmailChangeRequest{
-		ID: domain.ID(row.ID), TeamID: domain.ID(row.TeamID), MemberID: domain.ID(row.MemberID),
-		NewEmail: row.NewEmail, TokenHash: row.TokenHash, ExpiresAt: expiresAt, CreatedAt: createdAt,
-	}, nil
-}
-
-func (r TeamRepository) ConfirmEmailChange(ctx context.Context, tokenHash string, confirmedAt time.Time) (app.EmailChangeResult, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return app.EmailChangeResult{}, fmt.Errorf("begin email confirmation: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := sqlcgen.New(tx)
-	requestRow, err := q.GetEmailChangeForConfirmation(ctx, sqlcgen.GetEmailChangeForConfirmationParams{
-		TokenHash: tokenHash, Now: formatTime(confirmedAt),
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return app.EmailChangeResult{}, app.ErrNotFound
-	}
-	if err != nil {
-		return app.EmailChangeResult{}, fmt.Errorf("load email change confirmation: %w", err)
-	}
-	request := app.EmailChangeRequest{TeamID: domain.ID(requestRow.TeamID), MemberID: domain.ID(requestRow.MemberID), NewEmail: requestRow.NewEmail}
-	occupied, err := q.IsConfirmedEmailOccupied(ctx, sqlcgen.IsConfirmedEmailOccupiedParams{
-		TeamID: requestRow.TeamID, MemberID: requestRow.MemberID, Email: textParam(requestRow.NewEmail),
-	})
-	if err != nil {
-		return app.EmailChangeResult{}, fmt.Errorf("check confirmed email availability: %w", err)
-	}
-	if occupied {
-		return app.EmailChangeResult{}, app.ErrDuplicateEmail
-	}
-	oldEmailValue, err := q.GetActiveMemberEmailForUpdate(ctx, sqlcgen.GetActiveMemberEmailForUpdateParams{
-		TeamID: requestRow.TeamID, MemberID: requestRow.MemberID,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return app.EmailChangeResult{}, app.ErrNotFound
-		}
-		return app.EmailChangeResult{}, fmt.Errorf("load current member email: %w", err)
-	}
-	count, err := q.SetMemberEmail(ctx, sqlcgen.SetMemberEmailParams{
-		Email: textParam(request.NewEmail), TeamID: requestRow.TeamID, MemberID: requestRow.MemberID,
-	})
-	if isDuplicateMemberEmail(err) {
-		return app.EmailChangeResult{}, app.ErrDuplicateEmail
-	}
-	if operationErr := requireAffectedRow(count, err); operationErr != nil {
-		return app.EmailChangeResult{}, operationErr
-	}
-	if operationErr := q.DeleteEmailChangeRequestsForMember(ctx, requestRow.MemberID); operationErr != nil {
-		return app.EmailChangeResult{}, fmt.Errorf("delete confirmed email change requests: %w", operationErr)
-	}
-	if operationErr := q.DeleteUnusedLoginTokens(ctx, requestRow.MemberID); operationErr != nil {
-		return app.EmailChangeResult{}, fmt.Errorf("invalidate login tokens after email confirmation: %w", operationErr)
-	}
-	memberRow, err := q.GetMemberAfterEmailConfirmation(ctx, sqlcgen.GetMemberAfterEmailConfirmationParams{
-		TeamID: requestRow.TeamID, MemberID: requestRow.MemberID,
-	})
-	if err != nil {
-		return app.EmailChangeResult{}, fmt.Errorf("load member after email confirmation: %w", err)
-	}
-	member := app.Member{
-		ID: domain.ID(memberRow.ID), TeamID: domain.ID(memberRow.TeamID), DisplayName: memberRow.DisplayName,
-		Email: memberRow.Email.String, AvatarColor: memberRow.AvatarColor, Position: int(memberRow.Position),
-	}
-	if err := tx.Commit(); err != nil {
-		return app.EmailChangeResult{}, fmt.Errorf("commit email confirmation: %w", err)
-	}
-	return app.EmailChangeResult{Member: member, OldEmail: oldEmailValue.String, NewEmail: request.NewEmail}, nil
-}
-
-func (r TeamRepository) CancelEmailChange(ctx context.Context, teamID, memberID domain.ID) error {
-	if err := sqlcgen.New(r.db).DeleteMemberEmailChangeRequests(ctx, sqlcgen.DeleteMemberEmailChangeRequestsParams{
-		TeamID: string(teamID), MemberID: string(memberID),
-	}); err != nil {
-		return fmt.Errorf("cancel email change request: %w", err)
 	}
 	return nil
 }

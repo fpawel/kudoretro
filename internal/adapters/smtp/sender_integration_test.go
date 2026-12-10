@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -45,8 +46,8 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 			require.NoError(t, err, "NewSender")
 			sender.address = listener.Addr().String()
 			sender.tlsRoots = roots
-			if err := sender.SendLoginLink(context.Background(), "member@example.com", "https://retro.example.com/login/consume/test-token", "en"); err != nil {
-				require.NoError(t, err, "SendLoginLink on port %d", port)
+			if err := sender.SendCredentialCode(context.Background(), "member@example.com", "https://retro.example.com/activate?request=test", "CODE123", app.CredentialActivation); err != nil {
+				require.NoError(t, err, "SendCredentialCode on port %d", port)
 			}
 			select {
 			case got := <-helo:
@@ -57,7 +58,7 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 			select {
 			case got := <-message:
 				assert.Contains(t, got, "To: member@example.com")
-				assert.True(t, emailContainsLoginLink(t, got), "SMTP email should contain the login link")
+				assert.True(t, emailContainsCredentialCode(t, got), "SMTP email should contain the activation code")
 			case err := <-serverErr:
 				require.NoError(t, err, "test SMTP server")
 			case <-time.After(2 * time.Second):
@@ -91,7 +92,7 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 		sender, err := NewSender("mailpit", 1025, "", "", "no-reply@example.com", "http://localhost:8080")
 		require.NoError(t, err, "NewSender for Mailpit")
 		sender.address = listener.Addr().String()
-		require.NoError(t, sender.SendLoginLink(context.Background(), "member@example.com", "https://retro.example.com/login/consume/test-token", "en"), "SendLoginLink to local Mailpit")
+		require.NoError(t, sender.SendCredentialCode(context.Background(), "member@example.com", "https://retro.example.com/activate?request=test", "CODE123", app.CredentialActivation), "SendCredentialCode to local Mailpit")
 		select {
 		case got := <-helo:
 			assert.Equal(t, "example.com", got)
@@ -100,7 +101,7 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 		}
 		select {
 		case got := <-message:
-			assert.True(t, emailContainsLoginLink(t, got), "local SMTP email should contain the login link")
+			assert.True(t, emailContainsCredentialCode(t, got), "local SMTP email should contain activation code")
 		case err := <-serverErr:
 			require.NoError(t, err, "test SMTP server")
 		case <-time.After(2 * time.Second):
@@ -114,7 +115,7 @@ func TestSenderDeliversThroughImplicitTLS465AndStartTLS587(t *testing.T) {
 	})
 }
 
-func emailContainsLoginLink(t *testing.T, raw string) bool {
+func emailContainsCredentialCode(t *testing.T, raw string) bool {
 	t.Helper()
 	message, err := mail.ReadMessage(strings.NewReader(raw))
 	require.NoError(t, err, "parse SMTP email")
@@ -129,7 +130,7 @@ func emailContainsLoginLink(t *testing.T, raw string) bool {
 		require.NoError(t, err, "read SMTP email MIME part")
 		body, err := io.ReadAll(base64.NewDecoder(base64.StdEncoding, part))
 		require.NoError(t, err, "decode SMTP email MIME part")
-		if strings.Contains(string(body), "https://retro.example.com/login/consume/test-token") {
+		if strings.Contains(string(body), "CODE123") {
 			return true
 		}
 	}

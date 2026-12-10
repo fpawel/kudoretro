@@ -24,14 +24,14 @@ import (
 )
 
 var (
-	errUnencryptedRemoteSMTP                 = errors.New("unencrypted SMTP is allowed only for localhost, 127.0.0.1, or mailpit")
-	errSMTPHostRequired                      = errors.New("SMTP host is required")
-	errSMTPBaseURLHost                       = errors.New("parse BASE_URL host for SMTP EHLO")
-	errSMTPFromDomainLocal                   = errors.New("SMTP_FROM address must include a domain for local BASE_URL")
-	errSMTPStartTLSRequired                  = errors.New("SMTP server does not advertise STARTTLS on port 587")
-	errSMTPAuthRequiresTLS                   = errors.New("SMTP authentication requires TLS")
-	errSMTPFromDomain                        = errors.New("SMTP_FROM address must include a domain")
-	_                        app.LoginMailer = (*Sender)(nil)
+	errUnencryptedRemoteSMTP                      = errors.New("unencrypted SMTP is allowed only for localhost, 127.0.0.1, or mailpit")
+	errSMTPHostRequired                           = errors.New("SMTP host is required")
+	errSMTPBaseURLHost                            = errors.New("parse BASE_URL host for SMTP EHLO")
+	errSMTPFromDomainLocal                        = errors.New("SMTP_FROM address must include a domain for local BASE_URL")
+	errSMTPStartTLSRequired                       = errors.New("SMTP server does not advertise STARTTLS on port 587")
+	errSMTPAuthRequiresTLS                        = errors.New("SMTP authentication requires TLS")
+	errSMTPFromDomain                             = errors.New("SMTP_FROM address must include a domain")
+	_                        app.CredentialMailer = (*Sender)(nil)
 )
 
 type Sender struct {
@@ -86,15 +86,15 @@ func isLocalSMTPHost(host string) bool {
 
 func (*Sender) Enabled() bool { return true }
 
-func (s *Sender) SendLoginLink(ctx context.Context, recipient, link, language string) error {
-	message, err := loginMessage(s.from, recipient, link, language)
+func (s *Sender) SendCredentialCode(ctx context.Context, recipient, link, code string, purpose app.CredentialPurpose) error {
+	message, err := credentialCodeMessage(s.from, recipient, link, code, purpose)
 	if err != nil {
 		return err
 	}
 	return s.sendMessage(ctx, recipient, message)
 }
 
-func (s *Sender) SendCredentialCode(ctx context.Context, recipient, link, code string, purpose app.CredentialPurpose) error {
+func credentialCodeMessage(from mail.Address, recipient, link, code string, purpose app.CredentialPurpose) ([]byte, error) {
 	title := "Активируйте аккаунт KudoRetro"
 	intro := "Введите код, чтобы активировать аккаунт и задать пароль."
 	switch purpose {
@@ -102,48 +102,18 @@ func (s *Sender) SendCredentialCode(ctx context.Context, recipient, link, code s
 	case app.CredentialRecovery:
 		title = "Восстановление пароля KudoRetro"
 		intro = "Введите код, чтобы задать новый пароль."
-	case app.CredentialTransfer:
-		title = "Подтверждение нового email KudoRetro"
-		intro = "Введите код, чтобы подтвердить новый адрес."
 	}
-	body := intro + " Код действует 30 минут:\n\n" + code + "\n\n" + link + "\n\nЕсли вы не запрашивали это действие, проигнорируйте письмо."
+	body := intro + " Код действует 24 часа:\n\n" + code + "\n\n" + link + "\n\nЕсли вы не запрашивали это действие, проигнорируйте письмо."
 	htmlBody := `<p>` + html.EscapeString(intro) + `</p><p><strong>` + html.EscapeString(code) + `</strong></p><p><a href="` + html.EscapeString(link) + `">Продолжить</a></p><p>Если вы не запрашивали это действие, проигнорируйте письмо.</p>`
-	message, err := emailMessage(s.from, recipient, title, body, htmlBody)
+	message, err := emailMessage(from, recipient, title, body, htmlBody)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return s.sendMessage(ctx, recipient, message)
+	return message, nil
 }
 
 func (s *Sender) EnqueueCredentialCode(ctx context.Context, _ domain.ID, recipient, link, code string, purpose app.CredentialPurpose) error {
 	return s.SendCredentialCode(ctx, recipient, link, code, purpose)
-}
-
-func (s *Sender) SendEmailChangeConfirmation(ctx context.Context, recipient, link string) error {
-	message, err := emailChangeConfirmationMessage(s.from, recipient, link)
-	if err != nil {
-		return err
-	}
-	return s.sendMessage(ctx, recipient, message)
-}
-
-func emailChangeConfirmationMessage(from mail.Address, recipient, link string) ([]byte, error) {
-	return emailMessage(from, recipient, "Подтвердите новый email в KudoRetro",
-		"Подтвердите новый email в KudoRetro, открыв ссылку в течение 24 часов:\n\n"+link+"\n\nЕсли вы не запрашивали смену email, проигнорируйте это письмо.",
-		`<p>Подтвердите новый email в KudoRetro в течение 24 часов:</p><p><a href="`+html.EscapeString(link)+`">Подтвердить email</a></p><p>Если кнопка не работает, откройте ссылку:</p><p>`+html.EscapeString(link)+`</p><p>Если вы не запрашивали смену email, проигнорируйте это письмо.</p>`)
-}
-
-func (s *Sender) SendEmailChangedNotification(ctx context.Context, recipient, newEmail string) error {
-	message, err := emailChangedNotificationMessage(s.from, recipient, newEmail)
-	if err != nil {
-		return err
-	}
-	return s.sendMessage(ctx, recipient, message)
-}
-
-func emailChangedNotificationMessage(from mail.Address, recipient, newEmail string) ([]byte, error) {
-	body := "Email вашего профиля в KudoRetro изменён на " + newEmail + ". Если это были не вы, обратитесь к администратору команды."
-	return emailMessage(from, recipient, "Email вашего профиля в KudoRetro изменён", body, `<p>`+html.EscapeString(body)+`</p>`)
 }
 
 func (s *Sender) sendMessage(ctx context.Context, recipient string, message []byte) error {
@@ -219,20 +189,6 @@ func (s *Sender) tlsConfig() *tls.Config {
 		config.RootCAs = s.tlsRoots
 	}
 	return config
-}
-
-func loginMessage(from mail.Address, recipient, link, language string) ([]byte, error) {
-	var subject, textBody, htmlBody string
-	if strings.EqualFold(language, "ru") {
-		subject = "Вход в KudoRetro"
-		textBody = "Чтобы войти в KudoRetro, откройте ссылку в течение 15 минут:\n\n" + link + "\n\nЕсли вы не запрашивали вход, проигнорируйте это письмо."
-		htmlBody = `<p>Чтобы войти в KudoRetro, откройте ссылку в течение 15 минут:</p><p><a href="` + html.EscapeString(link) + `">Войти в KudoRetro</a></p><p>Если кнопка не работает, откройте ссылку:</p><p>` + html.EscapeString(link) + `</p><p>Если вы не запрашивали вход, проигнорируйте это письмо.</p>`
-	} else {
-		subject = "Sign in to KudoRetro"
-		textBody = "To sign in to KudoRetro, open this link within 15 minutes:\n\n" + link + "\n\nIf you did not request this link, you can ignore this email."
-		htmlBody = `<p>To sign in to KudoRetro, open this link within 15 minutes:</p><p><a href="` + html.EscapeString(link) + `">Sign in to KudoRetro</a></p><p>If the button does not work, open this link:</p><p>` + html.EscapeString(link) + `</p><p>If you did not request this link, you can ignore this email.</p>`
-	}
-	return emailMessage(from, recipient, subject, textBody, htmlBody)
 }
 
 func emailMessage(from mail.Address, recipient, subject, textBody, htmlBody string) ([]byte, error) {

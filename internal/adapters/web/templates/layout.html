@@ -106,24 +106,11 @@
         </ul>
       </nav>
     </header>
-    {{if or .Messages .IssuedURL}}
+    {{if .Messages}}
       <section class="container page-messages" aria-label="Уведомления">
         {{range .Messages}}
           <article class="feedback feedback--{{.Kind}}" role="{{.Role}}">
             {{.Text}}
-          </article>
-        {{end}}
-        {{if .IssuedURL}}
-          <article class="feedback feedback--success issued-link">
-            <p>Одноразовая ссылка входа. Скопируйте её и передайте участнику.</p>
-            <label for="issued-login-url">Ссылка входа</label>
-            <input id="issued-login-url" readonly value="{{.IssuedURL}}" data-copy-link-field>
-            <button
-              type="button"
-              class="secondary outline"
-              data-copy-link
-            >Скопировать</button>
-            <small data-copy-link-status aria-live="polite"></small>
           </article>
         {{end}}
       </section>

@@ -36,38 +36,12 @@ func (q *Queries) ActivateMemberPassword(ctx context.Context, arg ActivateMember
 	return result.RowsAffected()
 }
 
-const confirmMemberEmailTransfer = `-- name: ConfirmMemberEmailTransfer :execrows
-UPDATE team_members SET email = ?1, email_confirmed_at = ?2,
-    auth_version = auth_version + 1
-WHERE team_id = ?3 AND id = ?4 AND archived_at IS NULL AND email_confirmed_at IS NOT NULL
-`
-
-type ConfirmMemberEmailTransferParams struct {
-	Email       sql.NullString
-	ConfirmedAt sql.NullString
-	TeamID      string
-	MemberID    string
-}
-
-func (q *Queries) ConfirmMemberEmailTransfer(ctx context.Context, arg ConfirmMemberEmailTransferParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, confirmMemberEmailTransfer,
-		arg.Email,
-		arg.ConfirmedAt,
-		arg.TeamID,
-		arg.MemberID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const createCredentialCode = `-- name: CreateCredentialCode :exec
-INSERT INTO credential_codes (id, team_id, member_id, purpose, code_hash, new_email, expires_at, attempts, created_at)
+INSERT INTO credential_codes (id, team_id, member_id, purpose, code_hash, expires_at, attempts, created_at)
 VALUES (?1, ?2, ?3, ?4, ?5,
-        ?6, ?7, 0, ?8)
+        ?6, 0, ?7)
 ON CONFLICT(member_id, purpose) DO UPDATE SET
-    id = excluded.id, code_hash = excluded.code_hash, new_email = excluded.new_email,
+    id = excluded.id, code_hash = excluded.code_hash,
     expires_at = excluded.expires_at, attempts = 0, created_at = excluded.created_at
 `
 
@@ -77,7 +51,6 @@ type CreateCredentialCodeParams struct {
 	MemberID  string
 	Purpose   string
 	CodeHash  string
-	NewEmail  sql.NullString
 	ExpiresAt string
 	CreatedAt string
 }
@@ -89,7 +62,6 @@ func (q *Queries) CreateCredentialCode(ctx context.Context, arg CreateCredential
 		arg.MemberID,
 		arg.Purpose,
 		arg.CodeHash,
-		arg.NewEmail,
 		arg.ExpiresAt,
 		arg.CreatedAt,
 	)
@@ -119,8 +91,8 @@ func (q *Queries) CreatePasswordAuthAdmin(ctx context.Context, arg CreatePasswor
 }
 
 const createPasswordAuthTeam = `-- name: CreatePasswordAuthTeam :exec
-INSERT INTO teams (id, name, admin_password_hash, auth_mode, created_at)
-VALUES (?1, ?2, '!password-auth!', 'password', ?3)
+INSERT INTO teams (id, name, created_at)
+VALUES (?1, ?2, ?3)
 `
 
 type CreatePasswordAuthTeamParams struct {
@@ -177,18 +149,8 @@ func (q *Queries) DeleteMemberCredentialCodes(ctx context.Context, memberID stri
 	return err
 }
 
-const deleteTeamLoginTokens = `-- name: DeleteTeamLoginTokens :exec
-DELETE FROM login_tokens WHERE member_id IN (SELECT id FROM team_members WHERE team_id = ?1)
-`
-
-func (q *Queries) DeleteTeamLoginTokens(ctx context.Context, teamID string) error {
-	_, err := q.db.ExecContext(ctx, deleteTeamLoginTokens, teamID)
-	return err
-}
-
 const findCredentialCode = `-- name: FindCredentialCode :one
-SELECT id, team_id, member_id, purpose, code_hash, CAST(COALESCE(new_email, '') AS TEXT) AS new_email,
-       expires_at, attempts
+SELECT id, team_id, member_id, purpose, code_hash, expires_at, attempts
 FROM credential_codes
 WHERE id = ?1 AND purpose = ?2
 `
@@ -204,7 +166,6 @@ type FindCredentialCodeRow struct {
 	MemberID  string
 	Purpose   string
 	CodeHash  string
-	NewEmail  string
 	ExpiresAt string
 	Attempts  int64
 }
@@ -218,7 +179,45 @@ func (q *Queries) FindCredentialCode(ctx context.Context, arg FindCredentialCode
 		&i.MemberID,
 		&i.Purpose,
 		&i.CodeHash,
-		&i.NewEmail,
+		&i.ExpiresAt,
+		&i.Attempts,
+	)
+	return i, err
+}
+
+const findCredentialCodeByMember = `-- name: FindCredentialCodeByMember :one
+SELECT c.id, c.team_id, c.member_id, c.purpose, c.code_hash, c.expires_at, c.attempts
+FROM credential_codes c
+JOIN team_members m ON m.team_id = c.team_id AND m.id = c.member_id
+WHERE c.team_id = ?1 AND c.member_id = ?2
+  AND c.purpose = ?3 AND m.archived_at IS NULL
+`
+
+type FindCredentialCodeByMemberParams struct {
+	TeamID   string
+	MemberID string
+	Purpose  string
+}
+
+type FindCredentialCodeByMemberRow struct {
+	ID        string
+	TeamID    string
+	MemberID  string
+	Purpose   string
+	CodeHash  string
+	ExpiresAt string
+	Attempts  int64
+}
+
+func (q *Queries) FindCredentialCodeByMember(ctx context.Context, arg FindCredentialCodeByMemberParams) (FindCredentialCodeByMemberRow, error) {
+	row := q.db.QueryRowContext(ctx, findCredentialCodeByMember, arg.TeamID, arg.MemberID, arg.Purpose)
+	var i FindCredentialCodeByMemberRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.MemberID,
+		&i.Purpose,
+		&i.CodeHash,
 		&i.ExpiresAt,
 		&i.Attempts,
 	)
@@ -230,7 +229,7 @@ SELECT m.id, m.team_id, t.name AS team_name, m.display_name, m.email,
        CAST(COALESCE(m.password_hash, '') AS TEXT) AS password_hash,
        m.auth_version, m.is_admin, CAST(COALESCE(m.email_confirmed_at, '') AS TEXT) AS email_confirmed_at
 FROM team_members m JOIN teams t ON t.id = m.team_id
-WHERE t.name = ?1 AND t.auth_mode = 'password' AND m.email = ?2 AND m.archived_at IS NULL
+WHERE t.name = ?1 AND m.email = ?2 AND m.archived_at IS NULL
 `
 
 type FindPasswordAccountParams struct {
@@ -367,30 +366,18 @@ func (q *Queries) SetDemoPasswordCredentials(ctx context.Context, arg SetDemoPas
 }
 
 const setPasswordAuthAdministrator = `-- name: SetPasswordAuthAdministrator :execrows
-UPDATE team_members SET is_admin = CASE WHEN id = ?1 THEN 1 ELSE 0 END,
+UPDATE team_members SET is_admin = 1,
     auth_version = auth_version + 1
-WHERE team_id = ?2 AND archived_at IS NULL
+WHERE team_id = ?1 AND id = ?2 AND archived_at IS NULL
 `
 
 type SetPasswordAuthAdministratorParams struct {
-	AdminMemberID string
 	TeamID        string
+	AdminMemberID string
 }
 
 func (q *Queries) SetPasswordAuthAdministrator(ctx context.Context, arg SetPasswordAuthAdministratorParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setPasswordAuthAdministrator, arg.AdminMemberID, arg.TeamID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setTeamAuthMode = `-- name: SetTeamAuthMode :execrows
-UPDATE teams SET auth_mode = 'password' WHERE id = ?1
-`
-
-func (q *Queries) SetTeamAuthMode(ctx context.Context, teamID string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setTeamAuthMode, teamID)
+	result, err := q.db.ExecContext(ctx, setPasswordAuthAdministrator, arg.TeamID, arg.AdminMemberID)
 	if err != nil {
 		return 0, err
 	}

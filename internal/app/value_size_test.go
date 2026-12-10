@@ -15,7 +15,6 @@ func TestImmutableServicesAndRepositoriesFitByValue(t *testing.T) {
 	require.Less(t, unsafe.Sizeof(app.PBKDF2PasswordHasher{}), uintptr(maxValueSize))
 	require.Less(t, unsafe.Sizeof(app.TeamService{}), uintptr(maxValueSize))
 	require.Less(t, unsafe.Sizeof(app.RetroService{}), uintptr(maxValueSize))
-	require.Less(t, unsafe.Sizeof(app.ProfileService{}), uintptr(maxValueSize))
 	require.Less(t, unsafe.Sizeof(app.DemoTeamService{}), uintptr(maxValueSize))
 	require.Less(t, unsafe.Sizeof(app.AvatarService{}), uintptr(maxValueSize))
 	require.Less(t, unsafe.Sizeof(sqlite.TeamRepository{}), uintptr(maxValueSize))

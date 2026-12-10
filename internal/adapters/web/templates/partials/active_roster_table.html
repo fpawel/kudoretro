@@ -25,12 +25,6 @@
                 role="button"
                 href="/admin/members/{{.ID}}/edit"
               >Изменить</a>
-              {{if ne $.AuthMode "password"}}
-                <form method="post" action="/admin/members/{{.ID}}/login-link">
-                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                  <button class="secondary outline" type="submit">Ссылка входа</button>
-                </form>
-              {{end}}
               <a
                 class="secondary outline"
                 role="button"

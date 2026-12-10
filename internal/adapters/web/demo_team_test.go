@@ -24,8 +24,8 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 		testCookieSecret,
 		app.NewUnlimitedCreationLimiter(),
 	)
-	result, err := app.NewDemoTeamService(h.teams, h.logins, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
-		context.Background(), "Seeded Demo", 10, "http://example.test",
+	result, err := app.NewDemoTeamService(h.teams, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
+		context.Background(), "Seeded Demo", 10,
 	)
 	require.NoError(t, err, "create seeded demo team")
 	require.Len(t, result.Members, 10)
@@ -70,13 +70,17 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	groupingBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[0].id))
 	require.NoError(t, err, "load demo grouping board")
 	require.Len(t, groupingBoard.Themes, 3, "demo grouping retro should contain three groups")
-	adminCookie := loginAdmin(t, h.handler, result.Team.Name, result.Password)
+	seededMembers, err := h.teams.ListMembers(context.Background(), result.Team.ID)
+	require.NoError(t, err)
+	const demoPassword = "VotingE2E-Password-123" //nolint:gosec // Локальные учётные данные нужны для проверки входа в демо-команду.
+	require.NoError(t, h.passwordAuth.ConfigureDemoTeamCredentials(context.Background(), result.Team.ID, seededMembers[0].ID, demoPassword))
+	adminCookie := loginPassword(t, h.handler, result.Team.Name, seededMembers[0].Email, demoPassword)
 	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+seeded[0].id, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, adminBoard.Code, "administrator should view the demo grouping board")
 	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-readonly board-theme-title-readonly--untitled"`, "untitled groups should have a muted read-only label")
 	assert.NotContains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should not receive grouping targets")
 	assert.NotContains(t, adminBoard.Body.String(), `data-group-drag=`, "administrator should not receive grouping drag handles")
-	assert.NotContains(t, adminBoard.Body.String(), `data-group-title`, "administrator should not receive group title forms")
+	assert.NotContains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should not receive group title forms")
 	var namedGroups int
 	for _, theme := range groupingBoard.Themes {
 		assert.GreaterOrEqual(t, len(theme.Cards), 2, "demo group must contain multiple cards")
@@ -172,8 +176,8 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	require.NoError(t, queryErr)
 	assert.Equal(t, 6, activeEntryKeys)
 
-	secondResult, err := app.NewDemoTeamService(h.teams, h.logins, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
-		context.Background(), "Seeded Demo 2", 10, "http://example.test",
+	secondResult, err := app.NewDemoTeamService(h.teams, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
+		context.Background(), "Seeded Demo 2", 10,
 	)
 	require.NoError(t, err, "create second seeded demo team")
 	for _, title := range []string{"Спринт 1", "Спринт 2"} {
