@@ -7,9 +7,10 @@
     <form
       class="owned-entry-edit"
       method="post"
-      action="/retrospectives/{{$data.Board.Retro.ID}}/cards/{{$card.ID}}/edit"
+      action="/retrospectives/{{$data.Board.Retro.ID}}/cards/update"
     >
       <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+      <input type="hidden" name="entry_id" value="{{$card.ID}}">
       <label class="visually-hidden" for="edit-card-{{$card.ID}}">Текст карточки</label>
       <div class="owned-edit-field-row">
         <textarea
@@ -30,24 +31,24 @@
     <div class="owned-item-row">
       <p class="owned-item-text">{{$card.Body}}</p>
       <div class="owned-item-actions">
-        <a
-          class="owned-icon-button"
-          href="/retrospectives/{{$data.Board.Retro.ID}}?edit={{$card.ID}}#tab-{{$card.ColumnID}}"
-          aria-label="Изменить карточку"
-          title="Изменить карточку"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z" />
-            <path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z" />
-          </svg>
-        </a>
+        <form method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/cards/edit">
+          <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+          <input type="hidden" name="entry_id" value="{{$card.ID}}">
+          <button class="owned-icon-button" type="submit" aria-label="Изменить карточку" title="Изменить карточку">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z" />
+              <path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z" />
+            </svg>
+          </button>
+        </form>
         <form
           method="post"
-          action="/retrospectives/{{$data.Board.Retro.ID}}/cards/{{$card.ID}}/delete"
-          hx-post="/retrospectives/{{$data.Board.Retro.ID}}/cards/{{$card.ID}}/delete"
+          action="/retrospectives/{{$data.Board.Retro.ID}}/cards/delete"
+          hx-post="/retrospectives/{{$data.Board.Retro.ID}}/cards/delete"
           hx-confirm="Удалить карточку?"
         >
           <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+          <input type="hidden" name="entry_id" value="{{$card.ID}}">
           <button
             class="owned-icon-button owned-delete"
             type="submit"

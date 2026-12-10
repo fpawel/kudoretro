@@ -292,13 +292,13 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
 
   await first.locator(`#tab-${columnID}`).click();
   const firstPanel = first.locator(`#${panelID}`);
-  const groupLike = firstPanel.locator(`.board-theme form[action*="/votes/theme/${groupID}/"] button`);
+  const groupLike = firstPanel.locator(`.board-theme form[data-entry-kind="theme"][data-entry-id="${groupID}"] button`);
   await groupLike.click();
   await expect(groupLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
   await expect(first.locator(`#tab-${columnID} .board-tab-vote-remaining`)).toHaveText("осталось 0");
   const neighborColumnID = await leader.locator('#board-tab-list [role="tab"][data-column-id]').nth(0).getAttribute("data-column-id");
   await expect(first.locator(`#tab-${neighborColumnID} .board-tab-vote-remaining`)).toHaveText("осталось 1");
-  await expect(second.locator(`#${panelID} .board-theme form[action*="/votes/theme/${groupID}/"] button`)).toHaveAttribute("aria-label", "Нравится");
+  await expect(second.locator(`#${panelID} .board-theme form[data-entry-kind="theme"][data-entry-id="${groupID}"] button`)).toHaveAttribute("aria-label", "Нравится");
 
   await groupLike.click();
   const cardText = separateCardText;

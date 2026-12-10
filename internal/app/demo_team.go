@@ -93,13 +93,13 @@ type DemoAvatarUploader interface {
 type DemoRetroService interface {
 	Create(context.Context, domain.ID, string, domain.ID) (domain.Retrospective, error)
 	Board(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
-	AddCard(context.Context, domain.ID, domain.ID, domain.ID, string) (domain.Card, error)
-	AddKudos(context.Context, domain.ID, domain.ID, domain.ID, domain.ID, string) (domain.Kudos, error)
+	AddCard(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, string) (domain.Card, error)
+	AddKudos(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, string) (domain.Kudos, error)
 	RevealWithSeed(context.Context, domain.ID, domain.ID, int64, map[domain.ID]string) error
 	Group(context.Context, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 	StartVoting(context.Context, domain.ID, domain.ID, int) error
-	Vote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
+	Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
 	FinishVoting(context.Context, domain.ID, domain.ID) error
 }
@@ -331,7 +331,7 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 				continue
 			}
 			entry := items[(memberIndex+columnIndex)%len(items)]
-			if err := s.retros.Vote(ctx, teamID, retroID, member.ID, entry, true); err != nil {
+			if err := s.retros.Vote(ctx, PersonalKey{}, teamID, retroID, member.ID, entry, true); err != nil {
 				return fmt.Errorf("cast demo column vote: %w", err)
 			}
 		}
@@ -341,7 +341,7 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 				if recipient == member.ID {
 					continue
 				}
-				if err := s.retros.Vote(ctx, teamID, retroID, member.ID, VoteEntry{Kind: VoteRecipient, ID: recipient}, true); err != nil {
+				if err := s.retros.Vote(ctx, PersonalKey{}, teamID, retroID, member.ID, VoteEntry{Kind: VoteRecipient, ID: recipient}, true); err != nil {
 					return fmt.Errorf("cast demo kudos vote: %w", err)
 				}
 				break
@@ -414,7 +414,7 @@ func (s DemoTeamService) seedPastRetro(ctx context.Context, retroID domain.ID, c
 			member := members[memberIndex]
 			body := demoCardTexts[textIndex%len(demoCardTexts)]
 			textIndex++
-			card, err := s.retros.AddCard(ctx, member.ID, retroID, column.ID, body)
+			card, err := s.retros.AddCard(ctx, PersonalKey{}, member.ID, retroID, column.ID, body)
 			if err != nil {
 				return nil, fmt.Errorf("add card in column %s: %w", column.ID, err)
 			}
@@ -454,7 +454,7 @@ func (s DemoTeamService) seedPastKudos(ctx context.Context, retroID, kudosColumn
 					continue
 				}
 				message := demoKudosTexts[textIndex%len(demoKudosTexts)]
-				kudos, err := s.retros.AddKudos(ctx, sender.ID, retroID, kudosColumn, recipient.ID, message)
+				kudos, err := s.retros.AddKudos(ctx, PersonalKey{}, sender.ID, retroID, kudosColumn, recipient.ID, message)
 				if err != nil {
 					return fmt.Errorf("add kudos for member %s: %w", recipient.ID, err)
 				}
@@ -495,7 +495,7 @@ func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID
 			cardCount = 0
 		}
 		for count := 0; count < cardCount; count++ {
-			if _, err := s.retros.AddCard(ctx, member.ID, retroID, column.ID, demoCardTexts[textIndex%len(demoCardTexts)]); err != nil {
+			if _, err := s.retros.AddCard(ctx, PersonalKey{}, member.ID, retroID, column.ID, demoCardTexts[textIndex%len(demoCardTexts)]); err != nil {
 				return fmt.Errorf("add current card: %w", err)
 			}
 			textIndex++
@@ -508,13 +508,13 @@ func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID
 	kudosCount := min(MaxKudosPerMember, activeCount-1)
 	for index := 1; index <= kudosCount; index++ {
 		recipient := active[index%activeCount]
-		if _, err := s.retros.AddKudos(ctx, first.ID, retroID, kudosColumn, recipient.ID, demoKudosTexts[index%len(demoKudosTexts)]); err != nil {
+		if _, err := s.retros.AddKudos(ctx, PersonalKey{}, first.ID, retroID, kudosColumn, recipient.ID, demoKudosTexts[index%len(demoKudosTexts)]); err != nil {
 			return fmt.Errorf("add current kudos: %w", err)
 		}
 	}
 	for index := 1; index < activeCount; index++ {
 		sender, recipient := &active[index], first
-		if _, err := s.retros.AddKudos(ctx, sender.ID, retroID, kudosColumn, recipient.ID, demoKudosTexts[(index+3)%len(demoKudosTexts)]); err != nil {
+		if _, err := s.retros.AddKudos(ctx, PersonalKey{}, sender.ID, retroID, kudosColumn, recipient.ID, demoKudosTexts[(index+3)%len(demoKudosTexts)]); err != nil {
 			return fmt.Errorf("add current kudos: %w", err)
 		}
 	}

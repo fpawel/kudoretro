@@ -11,6 +11,7 @@ import (
 type Account struct {
 	ID               string
 	Email            string
+	KeySalt          []byte
 	PasswordHash     sql.NullString
 	EmailConfirmedAt sql.NullString
 	AuthVersion      int64

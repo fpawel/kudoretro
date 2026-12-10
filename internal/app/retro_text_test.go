@@ -105,8 +105,8 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 	t.Run("card create", func(t *testing.T) {
 		t.Parallel()
 		repo := &textTestRepository{}
-		service := NewRetroService(repo, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
-		_, err := service.AddCard(context.Background(), "member", "retro-card-create", "column", input)
+		service := NewRetroService(repo, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+		_, err := service.AddCard(context.Background(), PersonalKey{}, "member", "retro-card-create", "column", input)
 		require.NoError(t, err, "AddCard")
 		assert.Equal(t, want, repo.cardBody)
 	})
@@ -114,16 +114,16 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 	t.Run("card update", func(t *testing.T) {
 		t.Parallel()
 		repo := &textTestRepository{}
-		service := NewRetroService(repo, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
-		require.NoError(t, service.UpdateOwnedCard(context.Background(), "member", "retro", "card", input), "UpdateOwnedCard")
+		service := NewRetroService(repo, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+		require.NoError(t, service.UpdateOwnedCard(context.Background(), PersonalKey{}, "member", "retro", "card", input), "UpdateOwnedCard")
 		assert.Equal(t, want, repo.cardBody)
 	})
 
 	t.Run("kudos create", func(t *testing.T) {
 		t.Parallel()
 		repo := &textTestRepository{}
-		service := NewRetroService(repo, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
-		_, err := service.AddKudos(context.Background(), "sender", "retro-kudos-create", "column", "recipient", input)
+		service := NewRetroService(repo, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+		_, err := service.AddKudos(context.Background(), PersonalKey{}, "sender", "retro-kudos-create", "column", "recipient", input)
 		require.NoError(t, err, "AddKudos")
 		assert.Equal(t, want, repo.kudosText)
 	})
@@ -131,8 +131,8 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 	t.Run("kudos update", func(t *testing.T) {
 		t.Parallel()
 		repo := &textTestRepository{}
-		service := NewRetroService(repo, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
-		require.NoError(t, service.UpdateOwnedKudos(context.Background(), "sender", "retro", "kudos", "recipient", input), "UpdateOwnedKudos")
+		service := NewRetroService(repo, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+		require.NoError(t, service.UpdateOwnedKudos(context.Background(), PersonalKey{}, "sender", "retro", "kudos", "recipient", input), "UpdateOwnedKudos")
 		assert.Equal(t, want, repo.kudosText)
 	})
 }
@@ -144,24 +144,24 @@ func TestEntryTextRejectsBlankAfterNormalization(t *testing.T) {
 		call func(RetroService) error
 	}{
 		{name: "card create", call: func(s RetroService) error {
-			_, err := s.AddCard(context.Background(), "member", "retro", "column", " \r\n \t\n")
+			_, err := s.AddCard(context.Background(), PersonalKey{}, "member", "retro", "column", " \r\n \t\n")
 			return err
 		}},
 		{name: "card update", call: func(s RetroService) error {
-			return s.UpdateOwnedCard(context.Background(), "member", "retro", "card", " \r\n \t\n")
+			return s.UpdateOwnedCard(context.Background(), PersonalKey{}, "member", "retro", "card", " \r\n \t\n")
 		}},
 		{name: "kudos create", call: func(s RetroService) error {
-			_, err := s.AddKudos(context.Background(), "sender", "retro", "column", "recipient", " \r\n \t\n")
+			_, err := s.AddKudos(context.Background(), PersonalKey{}, "sender", "retro", "column", "recipient", " \r\n \t\n")
 			return err
 		}},
 		{name: "kudos update", call: func(s RetroService) error {
-			return s.UpdateOwnedKudos(context.Background(), "sender", "retro", "kudos", "recipient", " \r\n \t\n")
+			return s.UpdateOwnedKudos(context.Background(), PersonalKey{}, "sender", "retro", "kudos", "recipient", " \r\n \t\n")
 		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			service := NewRetroService(&textTestRepository{}, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
+			service := NewRetroService(&textTestRepository{}, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
 			require.ErrorIs(t, test.call(service), ErrEmptyText)
 		})
 	}

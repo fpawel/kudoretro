@@ -90,7 +90,11 @@ func (r TeamRepository) CreateMember(ctx context.Context, member *app.Member) er
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcgen.New(tx)
-	err = q.CreateAccountIfMissing(ctx, sqlcgen.CreateAccountIfMissingParams{ID: string(member.AccountID), Email: member.Email, CreatedAt: formatTime(time.Now().UTC())})
+	salt, err := newAccountKeySalt()
+	if err != nil {
+		return err
+	}
+	err = q.CreateAccountIfMissing(ctx, sqlcgen.CreateAccountIfMissingParams{ID: string(member.AccountID), Email: member.Email, KeySalt: salt, CreatedAt: formatTime(time.Now().UTC())})
 	if err != nil {
 		return fmt.Errorf("create account if missing: %w", err)
 	}

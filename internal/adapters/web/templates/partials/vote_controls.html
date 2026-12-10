@@ -4,12 +4,16 @@
 {{$id := .ID}}
 <form
   class="board-vote-controls{{if .Count}} is-selected{{end}}"
+  data-entry-kind="{{$kind}}"
+  data-entry-id="{{$id}}"
   method="post"
-  action="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{$kind}}/{{$id}}/{{if .Count}}remove{{else}}add{{end}}"
-  hx-post="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{$kind}}/{{$id}}/{{if .Count}}remove{{else}}add{{end}}"
+  action="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{if .Count}}remove{{else}}add{{end}}"
+  hx-post="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{if .Count}}remove{{else}}add{{end}}"
   hx-swap="none"
 >
   <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+  <input type="hidden" name="kind" value="{{$kind}}">
+  <input type="hidden" name="entry_id" value="{{$id}}">
   <button
     type="submit"
     aria-label="{{if .Count}}Убрать голос{{else}}Нравится{{end}}"

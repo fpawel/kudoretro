@@ -32,7 +32,11 @@ type Team struct {
 type PasswordHasher interface {
 	Hash(password string) (string, error)
 	Verify(encoded, password string) bool
+	DerivePersonalKey(password string, salt []byte) (PersonalKey, error)
 }
+
+// PersonalKey хранит ключ анонимности в памяти и зашифрованной сессии.
+type PersonalKey [32]byte
 
 // PBKDF2PasswordHasher использует PBKDF2 с фиксированной стоимостью для новых хэшей.
 type PBKDF2PasswordHasher struct{}
@@ -73,6 +77,17 @@ func (PBKDF2PasswordHasher) Verify(encoded, password string) bool {
 	}
 	got, err := pbkdf2.Key(sha256.New, password, salt, iterations, len(want))
 	return err == nil && subtle.ConstantTimeCompare(got, want) == 1
+}
+
+// DerivePersonalKey выводит ключ анонимности отдельно от хеша пароля.
+func (PBKDF2PasswordHasher) DerivePersonalKey(password string, salt []byte) (PersonalKey, error) {
+	key, err := pbkdf2.Key(sha256.New, password, salt, passwordIterations, 32)
+	if err != nil {
+		return PersonalKey{}, fmt.Errorf("derive personal key: %w", err)
+	}
+	var result PersonalKey
+	copy(result[:], key)
+	return result, nil
 }
 
 type Member struct {

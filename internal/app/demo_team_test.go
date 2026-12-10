@@ -38,12 +38,12 @@ func (*demoTestRetros) Board(_ context.Context, teamID, retroID domain.ID) (doma
 		{ID: domain.NewID(), RetroID: retroID, Kind: domain.ColumnKudos},
 	}}, nil
 }
-func (r *demoTestRetros) AddCard(_ context.Context, _, retroID, columnID domain.ID, body string) (domain.Card, error) {
+func (r *demoTestRetros) AddCard(_ context.Context, _ PersonalKey, _, retroID, columnID domain.ID, body string) (domain.Card, error) {
 	card := domain.Card{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, Body: body}
 	r.cards = append(r.cards, card)
 	return card, nil
 }
-func (r *demoTestRetros) AddKudos(_ context.Context, _, retroID, columnID, recipientID domain.ID, message string) (domain.Kudos, error) {
+func (r *demoTestRetros) AddKudos(_ context.Context, _ PersonalKey, _, retroID, columnID, recipientID domain.ID, message string) (domain.Kudos, error) {
 	kudos := domain.Kudos{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, RecipientMemberID: recipientID, Message: message}
 	r.kudos = append(r.kudos, kudos)
 	return kudos, nil
@@ -70,7 +70,7 @@ func (r *demoTestRetros) StartVoting(_ context.Context, _, retroID domain.ID, _ 
 	}
 	return nil
 }
-func (*demoTestRetros) Vote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error {
+func (*demoTestRetros) Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error {
 	return nil
 }
 func (*demoTestRetros) SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error {

@@ -3,11 +3,15 @@ package web_test
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -73,6 +77,60 @@ func (m *fakeMailer) snapshotCalls() []mailCall {
 
 const testCookieSecret = "01234567890123456789012345678901"
 
+func TestSessionCookieIsEncryptedAndRejectsTampering(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	cookie := loginPassword(t, h.handler, h.member.Email, h.memberPassword)
+	sealed, err := base64.RawURLEncoding.DecodeString(cookie.Value)
+	require.NoError(t, err)
+	assert.NotContains(t, string(sealed), `"r":"participant"`)
+	assert.NotContains(t, string(sealed), h.member.Email)
+	personalKey := personalKeyForTest(t, &h, h.member.ID)
+	assert.False(t, bytes.Contains(sealed, personalKey[:]), "personal key must not appear in plaintext in the cookie")
+
+	loginPage := serve(t, h.handler, http.MethodGet, "/login", "", nil)
+	require.Equal(t, http.StatusOK, loginPage.Code)
+	loginCookies := loginPage.Result().Cookies()
+	require.NotEmpty(t, loginCookies)
+	loginSealed, err := base64.RawURLEncoding.DecodeString(loginCookies[0].Value)
+	require.NoError(t, err)
+	mac := hmac.New(sha256.New, []byte(testCookieSecret))
+	_, err = mac.Write([]byte("kudoretro/session-cookie/aes-256-gcm/v1"))
+	require.NoError(t, err)
+	block, err := aes.NewCipher(mac.Sum(nil))
+	require.NoError(t, err)
+	aead, err := cipher.NewGCM(block)
+	require.NoError(t, err)
+	loginPayload, err := aead.Open(nil, loginSealed[:aead.NonceSize()], loginSealed[aead.NonceSize():], []byte("kudoretro_session"))
+	require.NoError(t, err)
+	var loginSession map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(loginPayload, &loginSession))
+	assert.NotContains(t, loginSession, "k", "temporary login sessions must not contain a personal key")
+
+	replacement := byte('A')
+	if cookie.Value[len(cookie.Value)/2] == replacement {
+		replacement = 'B'
+	}
+	tampered := &http.Cookie{
+		Name: cookie.Name, Value: cookie.Value[:len(cookie.Value)/2] + string(replacement) + cookie.Value[len(cookie.Value)/2+1:],
+		Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+	}
+	response := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{tampered})
+	assert.Equal(t, http.StatusSeeOther, response.Code)
+	assert.Equal(t, "/login", response.Header().Get("Location"))
+}
+
+func TestPrivacyPageExplainsServiceOperatorLimit(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	privacy := serve(t, h.handler, http.MethodGet, "/privacy", "", nil)
+	require.Equal(t, http.StatusOK, privacy.Code)
+	assert.Contains(t, privacy.Body.String(), "Оператор, который подменяет форму или код сервиса")
+	assert.Contains(t, privacy.Body.String(), "резервных копиях")
+	login := serve(t, h.handler, http.MethodGet, "/login", "", nil)
+	assert.Contains(t, login.Body.String(), `href="/privacy"`)
+}
+
 func TestHandlerServesLandingAndSingleLoginPage(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{enabled: true})
@@ -99,7 +157,7 @@ func TestHandlerServesLandingAndSingleLoginPage(t *testing.T) {
 func TestNewHandlerRequiresMailer(t *testing.T) {
 	t.Parallel()
 	assert.PanicsWithValue(t, "web: credential mailer is required", func() {
-		_, err := webadapter.NewHandler(app.TeamService{}, nil, app.PasswordAuthService{}, app.AvatarService{}, app.RetroService{}, nil, testCookieSecret, "http://example.test")
+		_, err := webadapter.NewHandler(app.TeamService{}, nil, &app.PasswordAuthService{}, app.AvatarService{}, app.RetroService{}, nil, testCookieSecret, "http://example.test")
 		assert.NoError(t, err)
 	})
 }
@@ -107,7 +165,15 @@ func TestNewHandlerRequiresMailer(t *testing.T) {
 func TestNewHandlerRequiresEventHub(t *testing.T) {
 	t.Parallel()
 	assert.PanicsWithValue(t, "web: event hub is required", func() {
-		_, err := webadapter.NewHandler(app.TeamService{}, app.DisabledMailer{}, app.PasswordAuthService{}, app.AvatarService{}, app.RetroService{}, nil, testCookieSecret, "http://example.test")
+		_, err := webadapter.NewHandler(app.TeamService{}, app.DisabledMailer{}, &app.PasswordAuthService{}, app.AvatarService{}, app.RetroService{}, nil, testCookieSecret, "http://example.test")
+		assert.NoError(t, err)
+	})
+}
+
+func TestNewHandlerRequiresPasswordAuth(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "web: password auth service is required", func() {
+		_, err := webadapter.NewHandler(app.TeamService{}, app.DisabledMailer{}, nil, app.AvatarService{}, app.RetroService{}, nil, testCookieSecret, "http://example.test")
 		assert.NoError(t, err)
 	})
 }
@@ -469,7 +535,7 @@ func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {
 type harness struct {
 	db             *sql.DB
 	teams          app.TeamService
-	passwordAuth   app.PasswordAuthService
+	passwordAuth   *app.PasswordAuthService
 	retros         app.RetroService
 	events         *sseadapter.Hub
 	team           app.Team
@@ -515,6 +581,11 @@ func (testPasswordHasher) Verify(encoded, password string) bool {
 	}
 	sum := testPasswordDigest(salt, password)
 	return hmac.Equal(sum[:], want)
+}
+
+func (testPasswordHasher) DerivePersonalKey(password string, salt []byte) (app.PersonalKey, error) {
+	input := append(append([]byte(nil), salt...), []byte(password)...)
+	return app.PersonalKey(sha256.Sum256(input)), nil
 }
 
 func testPasswordDigest(salt []byte, password string) [sha256.Size]byte {
@@ -571,7 +642,7 @@ func newHarness(t *testing.T, mailer *fakeMailer) harness {
 	require.NoError(t, err)
 
 	events := sseadapter.NewHub()
-	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events, testCookieSecret, app.NewCreationRateLimiter(now))
+	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events, app.NewCreationRateLimiter(now))
 	var handlerMailer app.CredentialMailer = app.DisabledMailer{}
 	if mailer != nil {
 		handlerMailer = mailer

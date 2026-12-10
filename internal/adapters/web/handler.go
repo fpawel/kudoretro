@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -26,10 +28,9 @@ import (
 )
 
 var (
-	errInvalidSession          = errors.New("invalid session")
-	errInvalidSessionSignature = errors.New("invalid session signature")
-	errInvalidSessionPayload   = errors.New("invalid session payload")
-	errInvalidRosterRow        = errors.New("invalid roster row")
+	errInvalidSession        = errors.New("invalid session")
+	errInvalidSessionPayload = errors.New("invalid session payload")
+	errInvalidRosterRow      = errors.New("invalid roster row")
 	//go:embed templates/*.html templates/partials/*.html static/*
 	templateFiles embed.FS
 )
@@ -42,7 +43,7 @@ const loginFormLifetime = 10 * time.Minute
 type Handler struct {
 	teams        app.TeamService
 	mailer       app.CredentialMailer
-	passwordAuth app.PasswordAuthService
+	passwordAuth *app.PasswordAuthService
 	avatars      app.AvatarService
 	retros       app.RetroService
 	events       *sseadapter.Hub
@@ -53,14 +54,15 @@ type Handler struct {
 }
 
 type session struct {
-	Role        string    `json:"r"`
-	AccountID   domain.ID `json:"a,omitempty"`
-	TeamID      domain.ID `json:"t"`
-	MemberID    domain.ID `json:"m,omitempty"`
-	TeamName    string    `json:"n,omitempty"`
-	CSRF        string    `json:"c,omitempty"`
-	Expires     int64     `json:"e"`
-	AuthVersion int64     `json:"v,omitempty"`
+	Role        string           `json:"r"`
+	AccountID   domain.ID        `json:"a,omitempty"`
+	TeamID      domain.ID        `json:"t"`
+	MemberID    domain.ID        `json:"m,omitempty"`
+	TeamName    string           `json:"n,omitempty"`
+	CSRF        string           `json:"c,omitempty"`
+	Expires     int64            `json:"e"`
+	AuthVersion int64            `json:"v,omitempty"`
+	PersonalKey *app.PersonalKey `json:"k,omitempty"`
 }
 
 type adminPageData struct {
@@ -209,9 +211,12 @@ type phasePresentation struct {
 	Class string
 }
 
-func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth app.PasswordAuthService, avatars app.AvatarService, retros app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
+func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth *app.PasswordAuthService, avatars app.AvatarService, retros app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	if mailer == nil {
 		panic("web: credential mailer is required")
+	}
+	if passwordAuth == nil {
+		panic("web: password auth service is required")
 	}
 	if events == nil {
 		panic("web: event hub is required")
@@ -370,11 +375,12 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /admin/retrospectives/{id}/reveal", handler.revealRetrospective)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/start", handler.startVoting)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/finish", handler.finishVoting)
-	mux.HandleFunc("POST /retrospectives/{id}/votes/{kind}/{entry_id}/add", handler.changeVote)
-	mux.HandleFunc("POST /retrospectives/{id}/votes/{kind}/{entry_id}/remove", handler.changeVote)
+	mux.HandleFunc("POST /retrospectives/{id}/votes/add", handler.changeVote)
+	mux.HandleFunc("POST /retrospectives/{id}/votes/remove", handler.changeVote)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/done", handler.setVotingDone)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/continue", handler.setVotingDone)
 	mux.HandleFunc("GET /login", handler.participantLoginPage)
+	mux.HandleFunc("GET /privacy", handler.privacyPage)
 	mux.HandleFunc("POST /login", handler.requestEmailLogin)
 	mux.HandleFunc("GET /teams", handler.teamsPage)
 	mux.HandleFunc("POST /teams/select", handler.selectTeam)
@@ -387,11 +393,13 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /retrospectives/{id}", handler.retroBoard)
 	mux.HandleFunc("GET /retrospectives/{id}/fragment", handler.boardFragment)
 	mux.HandleFunc("POST /retrospectives/{id}/cards", handler.addRetroCard)
-	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/edit", handler.editRetroCard)
-	mux.HandleFunc("POST /retrospectives/{id}/cards/{card_id}/delete", handler.deleteRetroCard)
+	mux.HandleFunc("POST /retrospectives/{id}/cards/edit", handler.openRetroCardEdit)
+	mux.HandleFunc("POST /retrospectives/{id}/cards/update", handler.editRetroCard)
+	mux.HandleFunc("POST /retrospectives/{id}/cards/delete", handler.deleteRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/kudos", handler.addRetroKudos)
-	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/edit", handler.editRetroKudos)
-	mux.HandleFunc("POST /retrospectives/{id}/kudos/{kudos_id}/delete", handler.deleteRetroKudos)
+	mux.HandleFunc("POST /retrospectives/{id}/kudos/edit", handler.openRetroKudosEdit)
+	mux.HandleFunc("POST /retrospectives/{id}/kudos/update", handler.editRetroKudos)
+	mux.HandleFunc("POST /retrospectives/{id}/kudos/delete", handler.deleteRetroKudos)
 	mux.HandleFunc("POST /retrospectives/{id}/group", handler.groupRetroEntries)
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/title", handler.updateGroupTitle)
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/cards/{card_id}/remove", handler.removeCardFromGroup)
@@ -442,7 +450,10 @@ func (h *Handler) teamsPage(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
-		h.setMemberSession(w, r, &account, &memberships[0])
+		if sessionErr := h.setMemberSession(w, r, &account, &memberships[0]); sessionErr != nil {
+			internalError(w, r, "Failed to create session cookie", sessionErr)
+			return
+		}
 		http.Redirect(w, r, "/team", http.StatusSeeOther)
 		return
 	}
@@ -456,7 +467,10 @@ func (h *Handler) teamsPage(w http.ResponseWriter, r *http.Request) {
 	if csrf == "" {
 		csrf = randomCSRF()
 		sess.CSRF = csrf
-		h.setSessionCookie(w, r, &sess)
+		if err := h.setSessionCookie(w, r, &sess); err != nil {
+			internalError(w, r, "Failed to create session cookie", err)
+			return
+		}
 	}
 	currentMemberID := sess.MemberID
 	h.render(r.Context(), w, "teams.html", teamSelectionPageData{Email: account.Email, Memberships: memberships, CurrentMemberID: currentMemberID, CSRF: csrf})
@@ -490,7 +504,16 @@ func (h *Handler) selectTeam(w http.ResponseWriter, r *http.Request) {
 	for i := range memberships {
 		member := &memberships[i]
 		if member.ID == memberID {
-			h.setMemberSession(w, r, &account, member)
+			if sess.PersonalKey == nil {
+				h.clearSessionCookie(w)
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+				return
+			}
+			account.PersonalKey = *sess.PersonalKey
+			if err := h.setMemberSession(w, r, &account, member); err != nil {
+				internalError(w, r, "Failed to create session cookie", err)
+				return
+			}
 			http.Redirect(w, r, "/retrospectives", http.StatusSeeOther)
 			return
 		}
@@ -505,7 +528,7 @@ func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request) (sessio
 		return session{}, false
 	}
 	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Expires <= time.Now().Unix() || sess.AccountID == "" || (sess.Role != "team-selection" && sess.Role != "participant" && sess.Role != "admin") {
+	if err != nil || sess.Expires <= time.Now().Unix() || sess.AccountID == "" || sess.PersonalKey == nil || (sess.Role != "team-selection" && sess.Role != "participant" && sess.Role != "admin") {
 		h.clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false
@@ -513,12 +536,13 @@ func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request) (sessio
 	return sess, true
 }
 
-func (h *Handler) setMemberSession(w http.ResponseWriter, r *http.Request, account *app.PasswordAccount, member *app.Member) {
+func (h *Handler) setMemberSession(w http.ResponseWriter, r *http.Request, account *app.PasswordAccount, member *app.Member) error {
 	role := "participant"
 	if member.IsAdmin {
 		role = "admin"
 	}
-	h.setSessionCookie(w, r, &session{Role: role, AccountID: account.AccountID, TeamID: member.TeamID, MemberID: member.ID, TeamName: member.TeamName, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	key := account.PersonalKey
+	return h.setSessionCookie(w, r, &session{Role: role, AccountID: account.AccountID, TeamID: member.TeamID, MemberID: member.ID, TeamName: member.TeamName, AuthVersion: account.AuthVersion, PersonalKey: &key, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
 }
 
 func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
@@ -566,6 +590,9 @@ func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (sess
 	return sess, member, true
 }
 func (h *Handler) validateAccountSession(ctx context.Context, sess *session) error {
+	if sess.Role != "team-selection" && sess.PersonalKey == nil {
+		return errInvalidSession
+	}
 	member, err := h.passwordAuth.ValidateSession(ctx, sess.AccountID, sess.TeamID, sess.MemberID, sess.AuthVersion)
 	if err != nil {
 		return err
@@ -778,11 +805,18 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
 	csrf := randomCSRF()
-	h.setSessionCookie(w, r, &session{Role: "login", CSRF: csrf, Expires: time.Now().Add(loginFormLifetime).Unix()})
+	if err := h.setSessionCookie(w, r, &session{Role: "login", CSRF: csrf, Expires: time.Now().Add(loginFormLifetime).Unix()}); err != nil {
+		internalError(w, r, "Failed to create session cookie", err)
+		return
+	}
 	data := loginData("ru", "")
 	data.CSRF = csrf
 	w.Header().Set("Cache-Control", "no-store")
 	h.render(r.Context(), w, "login.html", data)
+}
+
+func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
+	h.render(r.Context(), w, "privacy.html", loginPageData{Language: "ru", Title: "О приватности"})
 }
 func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -806,11 +840,18 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(account.Memberships) == 1 {
-		h.setMemberSession(w, r, &account, &account.Memberships[0])
+		if err := h.setMemberSession(w, r, &account, &account.Memberships[0]); err != nil {
+			internalError(w, r, "Failed to create session cookie", err)
+			return
+		}
 		http.Redirect(w, r, "/team", http.StatusSeeOther)
 		return
 	}
-	h.setSessionCookie(w, r, &session{Role: "team-selection", AccountID: account.AccountID, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	key := account.PersonalKey
+	if err := h.setSessionCookie(w, r, &session{Role: "team-selection", AccountID: account.AccountID, AuthVersion: account.AuthVersion, PersonalKey: &key, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()}); err != nil {
+		internalError(w, r, "Failed to create session cookie", err)
+		return
+	}
 	http.Redirect(w, r, "/teams", http.StatusSeeOther)
 }
 func (h *Handler) loginFormSession(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -876,7 +917,10 @@ func (h *Handler) validCredentialForm(w http.ResponseWriter, r *http.Request) bo
 }
 func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, activation bool, id, message string, status int, codeStep bool, errorField credentialErrorField) {
 	csrf := randomCSRF()
-	h.setSessionCookie(w, r, &session{Role: "credential", CSRF: csrf, Expires: time.Now().Add(loginFormLifetime).Unix()})
+	if err := h.setSessionCookie(w, r, &session{Role: "credential", CSRF: csrf, Expires: time.Now().Add(loginFormLifetime).Unix()}); err != nil {
+		internalError(w, r, "Failed to create session cookie", err)
+		return
+	}
 	data := credentialPageData{ID: id, CodeStep: codeStep, Message: message, Email: r.FormValue("email"), CSRF: csrf}
 	switch errorField {
 	case credentialErrorNone:
@@ -936,11 +980,18 @@ func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	if len(account.Memberships) == 1 {
-		h.setMemberSession(w, r, &account, &account.Memberships[0])
+		if err := h.setMemberSession(w, r, &account, &account.Memberships[0]); err != nil {
+			internalError(w, r, "Failed to create session cookie", err)
+			return
+		}
 		http.Redirect(w, r, "/team", http.StatusSeeOther)
 		return
 	}
-	h.setSessionCookie(w, r, &session{Role: "team-selection", AccountID: account.AccountID, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	key := account.PersonalKey
+	if err := h.setSessionCookie(w, r, &session{Role: "team-selection", AccountID: account.AccountID, AuthVersion: account.AuthVersion, PersonalKey: &key, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()}); err != nil {
+		internalError(w, r, "Failed to create session cookie", err)
+		return
+	}
 	http.Redirect(w, r, "/teams", http.StatusSeeOther)
 }
 
@@ -1323,41 +1374,61 @@ func avatarColor(id domain.ID, configured string) string {
 	return palette[n]
 }
 
-func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess *session) {
-	data, _ := json.Marshal(sess) //nolint:errchkjson,errcheck // Сессионная структура содержит только JSON-совместимые скалярные поля.
-	encoded := base64.RawURLEncoding.EncodeToString(data)
-	mac := hmac.New(sha256.New, h.cookieKey)
-	_, _ = mac.Write([]byte(encoded))
-	value := encoded + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess *session) error {
+	data, err := json.Marshal(sess)
+	if err != nil {
+		return fmt.Errorf("marshal session cookie: %w", err)
+	}
+	aead, err := h.sessionAEAD()
+	if err != nil {
+		return err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return fmt.Errorf("generate session cookie nonce: %w", err)
+	}
+	sealed := aead.Seal(nonce, nonce, data, []byte(sessionCookieName))
+	value := base64.RawURLEncoding.EncodeToString(sealed)
 	expires := time.Unix(sess.Expires, 0)
 	maxAge := int(time.Until(expires).Seconds())
 	//nolint:gosec // Secure включается для HTTPS или при явной конфигурации прокси.
 	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: value, Path: "/", HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: maxAge})
+	return nil
 }
 
 func (h *Handler) verifySession(value string) (session, error) {
-	parts := strings.Split(value, ".")
-	if len(parts) != 2 {
-		return session{}, errInvalidSession
-	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return session{}, errInvalidSessionSignature
-	}
-	mac := hmac.New(sha256.New, h.cookieKey)
-	_, _ = mac.Write([]byte(parts[0]))
-	if !hmac.Equal(signature, mac.Sum(nil)) {
-		return session{}, errInvalidSessionSignature
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	sealed, err := base64.RawURLEncoding.DecodeString(value)
 	if err != nil {
 		return session{}, errInvalidSessionPayload
+	}
+	aead, err := h.sessionAEAD()
+	if err != nil || len(sealed) < aead.NonceSize()+aead.Overhead() {
+		return session{}, errInvalidSession
+	}
+	nonce, ciphertext := sealed[:aead.NonceSize()], sealed[aead.NonceSize():]
+	payload, err := aead.Open(nil, nonce, ciphertext, []byte(sessionCookieName))
+	if err != nil {
+		return session{}, errInvalidSession
 	}
 	var sess session
 	if err := json.Unmarshal(payload, &sess); err != nil {
 		return session{}, errInvalidSessionPayload
 	}
 	return sess, nil
+}
+
+func (h *Handler) sessionAEAD() (cipher.AEAD, error) {
+	mac := hmac.New(sha256.New, h.cookieKey)
+	_, _ = mac.Write([]byte("kudoretro/session-cookie/aes-256-gcm/v1"))
+	block, err := aes.NewCipher(mac.Sum(nil))
+	if err != nil {
+		return nil, fmt.Errorf("create session cookie cipher: %w", err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("create session cookie AEAD: %w", err)
+	}
+	return aead, nil
 }
 
 func (h *Handler) clearSessionCookie(w http.ResponseWriter) {

@@ -12,18 +12,24 @@ import (
 
 const activateAccountPassword = `-- name: ActivateAccountPassword :execrows
 UPDATE accounts SET password_hash = ?1,
-    email_confirmed_at = ?2, auth_version = auth_version + 1
-WHERE id = ?3 AND password_hash IS NULL
+    key_salt = ?2, email_confirmed_at = ?3, auth_version = auth_version + 1
+WHERE id = ?4 AND password_hash IS NULL
 `
 
 type ActivateAccountPasswordParams struct {
 	PasswordHash sql.NullString
+	KeySalt      []byte
 	ConfirmedAt  sql.NullString
 	AccountID    string
 }
 
 func (q *Queries) ActivateAccountPassword(ctx context.Context, arg ActivateAccountPasswordParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, activateAccountPassword, arg.PasswordHash, arg.ConfirmedAt, arg.AccountID)
+	result, err := q.db.ExecContext(ctx, activateAccountPassword,
+		arg.PasswordHash,
+		arg.KeySalt,
+		arg.ConfirmedAt,
+		arg.AccountID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -31,19 +37,25 @@ func (q *Queries) ActivateAccountPassword(ctx context.Context, arg ActivateAccou
 }
 
 const createAccountIfMissing = `-- name: CreateAccountIfMissing :exec
-INSERT INTO accounts (id, email, created_at)
-VALUES (?1, ?2, ?3)
+INSERT INTO accounts (id, email, key_salt, created_at)
+VALUES (?1, ?2, ?3, ?4)
 ON CONFLICT(email) DO NOTHING
 `
 
 type CreateAccountIfMissingParams struct {
 	ID        string
 	Email     string
+	KeySalt   []byte
 	CreatedAt string
 }
 
 func (q *Queries) CreateAccountIfMissing(ctx context.Context, arg CreateAccountIfMissingParams) error {
-	_, err := q.db.ExecContext(ctx, createAccountIfMissing, arg.ID, arg.Email, arg.CreatedAt)
+	_, err := q.db.ExecContext(ctx, createAccountIfMissing,
+		arg.ID,
+		arg.Email,
+		arg.KeySalt,
+		arg.CreatedAt,
+	)
 	return err
 }
 
@@ -131,7 +143,7 @@ func (q *Queries) DeleteCredentialCodesExpired(ctx context.Context, now string) 
 }
 
 const findAccountByEmail = `-- name: FindAccountByEmail :one
-SELECT id, email, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+SELECT id, email, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        auth_version, created_at
 FROM accounts WHERE email = ?1
@@ -140,6 +152,7 @@ FROM accounts WHERE email = ?1
 type FindAccountByEmailRow struct {
 	ID               string
 	Email            string
+	KeySalt          []byte
 	PasswordHash     string
 	EmailConfirmedAt string
 	AuthVersion      int64
@@ -152,6 +165,7 @@ func (q *Queries) FindAccountByEmail(ctx context.Context, email string) (FindAcc
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.KeySalt,
 		&i.PasswordHash,
 		&i.EmailConfirmedAt,
 		&i.AuthVersion,
@@ -161,7 +175,7 @@ func (q *Queries) FindAccountByEmail(ctx context.Context, email string) (FindAcc
 }
 
 const findAccountByID = `-- name: FindAccountByID :one
-SELECT id, email, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+SELECT id, email, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        auth_version, created_at
 FROM accounts WHERE id = ?1
@@ -170,6 +184,7 @@ FROM accounts WHERE id = ?1
 type FindAccountByIDRow struct {
 	ID               string
 	Email            string
+	KeySalt          []byte
 	PasswordHash     string
 	EmailConfirmedAt string
 	AuthVersion      int64
@@ -182,6 +197,7 @@ func (q *Queries) FindAccountByID(ctx context.Context, id string) (FindAccountBy
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.KeySalt,
 		&i.PasswordHash,
 		&i.EmailConfirmedAt,
 		&i.AuthVersion,
@@ -315,7 +331,7 @@ func (q *Queries) FindCredentialCodeByEmail(ctx context.Context, arg FindCredent
 }
 
 const findPasswordAccountByMembership = `-- name: FindPasswordAccountByMembership :one
-SELECT a.id AS account_id, a.email, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
+SELECT a.id AS account_id, a.email, a.key_salt, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        a.auth_version
 FROM team_members m
@@ -331,6 +347,7 @@ type FindPasswordAccountByMembershipParams struct {
 type FindPasswordAccountByMembershipRow struct {
 	AccountID        string
 	Email            string
+	KeySalt          []byte
 	PasswordHash     string
 	EmailConfirmedAt string
 	AuthVersion      int64
@@ -342,6 +359,7 @@ func (q *Queries) FindPasswordAccountByMembership(ctx context.Context, arg FindP
 	err := row.Scan(
 		&i.AccountID,
 		&i.Email,
+		&i.KeySalt,
 		&i.PasswordHash,
 		&i.EmailConfirmedAt,
 		&i.AuthVersion,
@@ -435,17 +453,18 @@ func (q *Queries) ListActiveAccountMemberships(ctx context.Context, accountID st
 }
 
 const resetAccountPassword = `-- name: ResetAccountPassword :execrows
-UPDATE accounts SET password_hash = ?1, auth_version = auth_version + 1
-WHERE id = ?2 AND email_confirmed_at IS NOT NULL
+UPDATE accounts SET password_hash = ?1, key_salt = ?2, auth_version = auth_version + 1
+WHERE id = ?3 AND email_confirmed_at IS NOT NULL
 `
 
 type ResetAccountPasswordParams struct {
 	PasswordHash sql.NullString
+	KeySalt      []byte
 	AccountID    string
 }
 
 func (q *Queries) ResetAccountPassword(ctx context.Context, arg ResetAccountPasswordParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, resetAccountPassword, arg.PasswordHash, arg.AccountID)
+	result, err := q.db.ExecContext(ctx, resetAccountPassword, arg.PasswordHash, arg.KeySalt, arg.AccountID)
 	if err != nil {
 		return 0, err
 	}

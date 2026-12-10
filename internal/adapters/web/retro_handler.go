@@ -516,15 +516,15 @@ func (h *Handler) changeVote(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	kind := app.VoteEntryKind(r.PathValue("kind"))
+	kind := app.VoteEntryKind(r.FormValue("kind"))
 	if kind != app.VoteCard && kind != app.VoteTheme && kind != app.VoteRecipient {
 		http.NotFound(w, r)
 		return
 	}
 	add := strings.HasSuffix(r.URL.Path, "/add")
 	retroID := domain.ID(r.PathValue("id"))
-	err := h.retros.Vote(r.Context(), sess.TeamID, retroID, sess.MemberID,
-		app.VoteEntry{Kind: kind, ID: domain.ID(r.PathValue("entry_id"))}, add)
+	err := h.retros.Vote(r.Context(), *sess.PersonalKey, sess.TeamID, retroID, sess.MemberID,
+		app.VoteEntry{Kind: kind, ID: domain.ID(r.FormValue("entry_id"))}, add)
 	if err != nil {
 		h.votingMutationError(w, r, retroID, err)
 		return
@@ -622,9 +622,6 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 	if flash := h.consumeBoardFlash(w, r, retroID); flash != "" {
 		data.Messages = []string{flash}
 	}
-	if editID := domain.ID(r.URL.Query().Get("edit")); editID != "" {
-		selectOwnedEntry(&data, editID)
-	}
 	h.renderBoard(r.Context(), w, &data, &sess)
 }
 
@@ -639,7 +636,7 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	columnID, body := domain.ID(r.FormValue("column_id")), r.FormValue("body")
-	card, err := h.retros.AddCard(r.Context(), sess.MemberID, retroID, columnID, body)
+	card, err := h.retros.AddCard(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, columnID, body)
 	if err != nil {
 		if h.renderQuotaError(w, r, &sess, retroID, err, body, columnID, "", "") {
 			return
@@ -674,7 +671,7 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 		h.renderStatusWithSession(r.Context(), w, "retro_board.html", data, http.StatusBadRequest, &sess)
 		return
 	}
-	kudos, err := h.retros.AddKudos(r.Context(), sess.MemberID, retroID, columnID, recipientID, message)
+	kudos, err := h.retros.AddKudos(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, columnID, recipientID, message)
 	if err != nil {
 		if h.renderQuotaError(w, r, &sess, retroID, err, "", "", message, recipientID) {
 			return
@@ -823,27 +820,6 @@ func selectKudosTab(data *boardPageData) {
 	}
 }
 
-func selectOwnedEntry(data *boardPageData, entryID domain.ID) {
-	if data.UserID == "" || data.Board.Retro.Phase != domain.PhaseCollect {
-		return
-	}
-	for _, card := range data.OwnCards {
-		if card.ID == entryID {
-			data.EditEntryID = entryID
-			selectBoardTabByColumnID(data, card.ColumnID)
-			return
-		}
-	}
-	for index := range data.OwnKudos {
-		kudos := &data.OwnKudos[index]
-		if kudos.ID == entryID {
-			data.EditEntryID = entryID
-			selectKudosTab(data)
-			return
-		}
-	}
-}
-
 func entryCreationError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, app.ErrNotFound) || errors.Is(err, app.ErrInvalidCard) || errors.Is(err, app.ErrInvalidRetro) {
 		http.NotFound(w, r)
@@ -861,7 +837,7 @@ func entryMutationError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (h *Handler) ownedCardColumn(r *http.Request, sess *session, retroID, cardID domain.ID) (domain.ID, error) {
-	cards, err := h.retros.OwnCards(r.Context(), sess.TeamID, retroID, sess.MemberID)
+	cards, err := h.retros.OwnCards(r.Context(), *sess.PersonalKey, sess.TeamID, retroID, sess.MemberID)
 	if err != nil {
 		return "", err
 	}
@@ -874,7 +850,7 @@ func (h *Handler) ownedCardColumn(r *http.Request, sess *session, retroID, cardI
 }
 
 func (h *Handler) ownedKudosColumn(r *http.Request, sess *session, retroID, kudosID domain.ID) (domain.ID, error) {
-	items, err := h.retros.OwnKudos(r.Context(), sess.TeamID, retroID, sess.MemberID)
+	items, err := h.retros.OwnKudos(r.Context(), *sess.PersonalKey, sess.TeamID, retroID, sess.MemberID)
 	if err != nil {
 		return "", err
 	}
@@ -895,20 +871,71 @@ func ownedEntryLookupError(w http.ResponseWriter, r *http.Request, message strin
 	internalError(w, r, message, err)
 }
 
+func (h *Handler) openRetroCardEdit(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	retroID, cardID := domain.ID(r.PathValue("id")), domain.ID(r.FormValue("entry_id"))
+	columnID, err := h.ownedCardColumn(r, &sess, retroID, cardID)
+	if err != nil {
+		ownedEntryLookupError(w, r, "Failed to find owned card", err)
+		return
+	}
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		internalError(w, r, "Failed to load board for card editing", err)
+		return
+	}
+	data, err := h.boardData(r, &sess, &board)
+	if err != nil {
+		internalError(w, r, "Failed to render board for card editing", err)
+		return
+	}
+	data.EditEntryID = cardID
+	selectBoardTabByColumnID(&data, columnID)
+	h.renderWithSession(r.Context(), w, "retro_board.html", data, &sess)
+}
+
+func (h *Handler) openRetroKudosEdit(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	retroID, kudosID := domain.ID(r.PathValue("id")), domain.ID(r.FormValue("entry_id"))
+	if _, err := h.ownedKudosColumn(r, &sess, retroID, kudosID); err != nil {
+		ownedEntryLookupError(w, r, "Failed to find owned kudos", err)
+		return
+	}
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		internalError(w, r, "Failed to load board for kudos editing", err)
+		return
+	}
+	data, err := h.boardData(r, &sess, &board)
+	if err != nil {
+		internalError(w, r, "Failed to render board for kudos editing", err)
+		return
+	}
+	data.EditEntryID = kudosID
+	selectKudosTab(&data)
+	h.renderWithSession(r.Context(), w, "retro_board.html", data, &sess)
+}
+
 func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeParticipantPost(w, r)
 	if !ok {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	kudosID := domain.ID(r.PathValue("kudos_id"))
+	kudosID := domain.ID(r.FormValue("entry_id"))
 	columnID, err := h.ownedKudosColumn(r, &sess, retroID, kudosID)
 	if err != nil {
 		ownedEntryLookupError(w, r, "Failed to find owned kudos", err)
 		return
 	}
 	recipientID, message := domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message")
-	err = h.retros.UpdateOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID, recipientID, message)
+	err = h.retros.UpdateOwnedKudos(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, kudosID, recipientID, message)
 	if err != nil {
 		if errors.Is(err, app.ErrEmptyText) {
 			renderEmptyEntryError(h, w, r, &sess, retroID, "", kudosID, "", recipientID, message)
@@ -951,7 +978,7 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	kudosID := domain.ID(r.PathValue("kudos_id"))
+	kudosID := domain.ID(r.FormValue("entry_id"))
 	columnID, err := h.ownedKudosColumn(r, &sess, retroID, kudosID)
 	if err != nil {
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
@@ -960,7 +987,7 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 		ownedEntryLookupError(w, r, "Failed to find owned kudos", err)
 		return
 	}
-	if err := h.retros.DeleteOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID); err != nil {
+	if err := h.retros.DeleteOwnedKudos(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, kudosID); err != nil {
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
 			return
 		}
@@ -978,13 +1005,13 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	retroID, cardID := domain.ID(r.PathValue("id")), domain.ID(r.PathValue("card_id"))
+	retroID, cardID := domain.ID(r.PathValue("id")), domain.ID(r.FormValue("entry_id"))
 	columnID, err := h.ownedCardColumn(r, &sess, retroID, cardID)
 	if err != nil {
 		ownedEntryLookupError(w, r, "Failed to find owned card", err)
 		return
 	}
-	if err := h.retros.UpdateOwnedCard(r.Context(), sess.MemberID, retroID, cardID, r.FormValue("body")); err != nil {
+	if err := h.retros.UpdateOwnedCard(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, cardID, r.FormValue("body")); err != nil {
 		if errors.Is(err, app.ErrEmptyText) {
 			renderEmptyEntryError(h, w, r, &sess, retroID, cardID, "", columnID, "", r.FormValue("body"))
 			return
@@ -1025,7 +1052,7 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	cardID := domain.ID(r.PathValue("card_id"))
+	cardID := domain.ID(r.FormValue("entry_id"))
 	columnID, err := h.ownedCardColumn(r, &sess, retroID, cardID)
 	if err != nil {
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
@@ -1034,7 +1061,7 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 		ownedEntryLookupError(w, r, "Failed to find owned card", err)
 		return
 	}
-	if err := h.retros.DeleteOwnedCard(r.Context(), sess.MemberID, retroID, cardID); err != nil {
+	if err := h.retros.DeleteOwnedCard(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, cardID); err != nil {
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
 			return
 		}
@@ -1235,7 +1262,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
 	if board.Retro.Phase == domain.PhaseVoting {
 		data.CanVote = hasMember
-		status, statusErr := h.retros.VotingStatus(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID, hasMember, data.CanManage)
+		status, statusErr := h.retros.VotingStatus(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID, hasMember, data.CanManage)
 		if statusErr != nil {
 			return boardPageData{}, statusErr
 		}
@@ -1289,7 +1316,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		data.KudosGroups[columnID] = groups
 	}
 	if board.Retro.Phase == domain.PhaseCollect && sess.MemberID != "" {
-		usage, err := h.retros.QuotaUsage(r.Context(), board.Retro.ID, sess.MemberID)
+		usage, err := h.retros.QuotaUsage(r.Context(), *sess.PersonalKey, board.Retro.ID, sess.MemberID)
 		if err != nil {
 			return boardPageData{}, err
 		}
@@ -1310,11 +1337,11 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 				data.KudosAvailable = data.KudosRemaining > 0
 			}
 		}
-		data.OwnCards, err = h.retros.OwnCards(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID)
+		data.OwnCards, err = h.retros.OwnCards(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
 		if err != nil {
 			return boardPageData{}, err
 		}
-		data.OwnKudos, err = h.retros.OwnKudos(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID)
+		data.OwnKudos, err = h.retros.OwnKudos(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
 		if err != nil {
 			return boardPageData{}, err
 		}

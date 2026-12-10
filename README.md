@@ -73,7 +73,7 @@ For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro te
 | `TZ` | `UTC` | Time zone used to display retrospective creation dates; for example `Europe/Moscow` |
 | `DATABASE_PATH` | `/data/kudoretro.db` | SQLite database file |
 | `BACKUP_DIR` | `/data/backups` | Directory for daily SQLite backups |
-| `COOKIE_SECRET` | Required | Secret of at least 32 bytes for signing cookies |
+| `COOKIE_SECRET` | Required | Secret of at least 32 bytes used to derive the session-cookie encryption key |
 | `BASE_URL` | Empty | Public absolute URL used when generating links; set this to the HTTPS address in production |
 | `SMTP_HOST` | Empty | SMTP server host; without SMTP, password sign-in stays available but activation and recovery codes cannot be sent |
 | `SMTP_PORT` | Empty | SMTP server port; `465` for implicit TLS, `587` for STARTTLS, or a local test port |

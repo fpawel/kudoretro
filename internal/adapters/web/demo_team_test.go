@@ -21,7 +21,6 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 		sqlite.NewRetroRepository(h.db),
 		h.teams,
 		h.events,
-		testCookieSecret,
 		app.NewUnlimitedCreationLimiter(),
 	)
 	result, err := app.NewDemoTeamService(h.teams, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
@@ -160,7 +159,7 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	}
 	var fullKudosQuota, fullCardQuota bool
 	for _, member := range members {
-		usage, usageErr := retros.QuotaUsage(context.Background(), domain.ID(seeded[2].id), member.ID)
+		usage, usageErr := retros.QuotaUsage(context.Background(), app.PersonalKey{}, domain.ID(seeded[2].id), member.ID)
 		if usageErr != nil {
 			require.NoError(t, usageErr)
 		}

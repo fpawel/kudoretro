@@ -25,8 +25,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func ownerTagForTest(retroID string, memberID, entryID domain.ID) string {
-	mac := hmac.New(sha256.New, []byte(testCookieSecret))
+func personalKeyForTest(t *testing.T, h *harness, memberID domain.ID) app.PersonalKey {
+	t.Helper()
+	member, err := h.teams.ValidateMemberSession(context.Background(), h.team.ID, memberID)
+	require.NoError(t, err)
+	account, err := sqlite.NewTeamRepository(h.db).FindPasswordAccountByMembership(context.Background(), member.TeamID, member.ID)
+	require.NoError(t, err)
+	key, err := (testPasswordHasher{}).DerivePersonalKey(h.credentials[memberID], account.KeySalt)
+	require.NoError(t, err)
+	return key
+}
+
+func ownerTagForTest(t *testing.T, h *harness, retroID string, memberID, entryID domain.ID) string {
+	t.Helper()
+	key := personalKeyForTest(t, h, memberID)
+	mac := hmac.New(sha256.New, key[:])
 	_, _ = mac.Write([]byte("owner-tag|" + retroID + "|" + string(memberID) + "|" + string(entryID)))
 	return hex.EncodeToString(mac.Sum(nil))
 }
@@ -55,7 +68,7 @@ func (r retroBoardErrorRepository) GetRetroBoard(context.Context, domain.ID, dom
 
 func handlerWithRetroRepository(t *testing.T, h *harness, repository app.RetroRepository) http.Handler {
 	t.Helper()
-	retros := app.NewRetroService(repository, h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(time.Now))
+	retros := app.NewRetroService(repository, h.teams, h.events, app.NewCreationRateLimiter(time.Now))
 	handler, err := webadapter.NewHandler(h.teams, app.DisabledMailer{}, h.passwordAuth,
 		app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros, h.events, testCookieSecret, "http://example.test")
 	require.NoError(t, err)
@@ -117,6 +130,75 @@ func assertNoEditTokenCookie(t *testing.T, response *httptest.ResponseRecorder) 
 	}
 }
 
+func TestLegacyPrivateActionIDRoutesReturnNotFound(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	paths := []string{
+		"/retrospectives/retro/votes/card/entry/add",
+		"/retrospectives/retro/votes/theme/entry/remove",
+		"/retrospectives/retro/votes/recipient/member/add",
+		"/retrospectives/retro/cards/card/edit",
+		"/retrospectives/retro/cards/card/delete",
+		"/retrospectives/retro/kudos/kudos/edit",
+		"/retrospectives/retro/kudos/kudos/delete",
+	}
+	for _, path := range paths {
+		response := serve(t, h.handler, http.MethodPost, path, "", nil)
+		assert.Equal(t, http.StatusNotFound, response.Code, path)
+	}
+}
+
+func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
+	t.Parallel()
+	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 16)}
+	h := newHarness(t, mailer)
+	ctx := context.Background()
+	oldAccount, err := h.passwordAuth.Authenticate(ctx, h.admin.Email, h.adminPassword, "127.0.0.8")
+	require.NoError(t, err)
+
+	collecting, err := h.retros.Create(ctx, h.team.ID, "Ownership reset", h.admin.ID)
+	require.NoError(t, err)
+	collectingBoard, err := h.retros.Board(ctx, h.team.ID, collecting.ID)
+	require.NoError(t, err)
+	columnID := collectingBoard.Columns[0].ID
+	_, err = h.retros.AddCard(ctx, oldAccount.PersonalKey, h.admin.ID, collecting.ID, columnID, "before reset")
+	require.NoError(t, err)
+
+	voting, err := h.retros.Create(ctx, h.team.ID, "Vote reset", h.admin.ID)
+	require.NoError(t, err)
+	votingBoard, err := h.retros.Board(ctx, h.team.ID, voting.ID)
+	require.NoError(t, err)
+	card, err := h.retros.AddCard(ctx, oldAccount.PersonalKey, h.admin.ID, voting.ID, votingBoard.Columns[0].ID, "vote before reset")
+	require.NoError(t, err)
+	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, voting.ID))
+	require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, voting.ID, 1))
+	require.NoError(t, h.retros.Vote(ctx, oldAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, true))
+
+	require.NoError(t, h.passwordAuth.RequestRecovery(ctx, h.admin.Email, "127.0.0.9", "http://example.test"))
+	calls := mailer.snapshotCalls()
+	require.NotEmpty(t, calls)
+	recovery := calls[len(calls)-1]
+	require.Equal(t, string(app.CredentialRecovery), recovery.Kind)
+	newAccount, err := h.passwordAuth.RedeemByIdentity(ctx, h.admin.Email, "127.0.0.10", app.CredentialRecovery, recovery.Code, "Replacement-Password-2026!")
+	require.NoError(t, err)
+	assert.NotEqual(t, oldAccount.PersonalKey, newAccount.PersonalKey)
+
+	oldOwned, err := h.retros.OwnCards(ctx, oldAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
+	require.NoError(t, err)
+	newOwned, err := h.retros.OwnCards(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
+	require.NoError(t, err)
+	assert.Len(t, oldOwned, 1)
+	assert.Empty(t, newOwned)
+
+	require.ErrorIs(t, h.retros.Vote(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, false), app.ErrNotFound)
+	newStatus, err := h.retros.VotingStatus(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, true, false)
+	require.NoError(t, err)
+	assert.Empty(t, newStatus.OwnVotes)
+	var storedVotes int
+	require.NoError(t, h.db.QueryRowContext(ctx, `SELECT count(*) FROM votes WHERE retro_id=?`, voting.ID).Scan(&storedVotes))
+	assert.Equal(t, 1, storedVotes, "new personal key must not remove the previous key's vote")
+}
+
 func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
@@ -163,18 +245,18 @@ func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
 	if err := h.db.QueryRowContext(context.Background(), `SELECT id, owner_tag FROM kudos WHERE retro_id=? AND message='Alice private kudos'`, retroID).Scan(&aliceKudosID, &aliceKudosOwnerTag); err != nil {
 		require.NoError(t, err)
 	}
-	require.Equal(t, aliceCardOwnerTag, ownerTagForTest(retroID, h.member.ID, domain.ID(aliceCardID)), "entry owner tags do not match the HMAC over retro, member, and entry IDs")
-	require.Equal(t, aliceKudosOwnerTag, ownerTagForTest(retroID, h.member.ID, domain.ID(aliceKudosID)), "entry owner tags do not match the HMAC over retro, member, and entry IDs")
+	require.Equal(t, aliceCardOwnerTag, ownerTagForTest(t, &h, retroID, h.member.ID, domain.ID(aliceCardID)), "entry owner tags do not match the HMAC over retro, member, and entry IDs")
+	require.Equal(t, aliceKudosOwnerTag, ownerTagForTest(t, &h, retroID, h.member.ID, domain.ID(aliceKudosID)), "entry owner tags do not match the HMAC over retro, member, and entry IDs")
 	require.NotEqual(t, aliceCardOwnerTag, aliceKudosOwnerTag, "different entries by the same participant have linked owner tags")
 
-	// A second browser for Alice carries the same signed member session and no entry token cookie.
+	// Вторая сессия Alice содержит тот же зашифрованный ключ и не использует cookie с ID записей.
 	aliceBrowserB := []*http.Cookie{aliceSession}
 	aliceBoard := serve(t, h.handler, http.MethodGet, path, "", aliceBrowserB)
 	require.Contains(t, aliceBoard.Body.String(), "Alice private card", "Alice cannot see her entries from another browser")
 	require.Contains(t, aliceBoard.Body.String(), "Alice private kudos", "Alice cannot see her entries from another browser")
-	for _, entryID := range []string{aliceCardID, aliceKudosID} {
-		ownEditPage := serve(t, h.handler, http.MethodGet, path+"?edit="+entryID, "", aliceBrowserB)
-		require.Equal(t, http.StatusOK, ownEditPage.Code, "Alice can open owned entry %s", entryID)
+	for _, edit := range []struct{ route, entryID string }{{"cards", aliceCardID}, {"kudos", aliceKudosID}} {
+		ownEditPage := serve(t, h.handler, http.MethodPost, path+"/"+edit.route+"/edit", url.Values{"csrf": {aliceCSRF}, "entry_id": {edit.entryID}}.Encode(), aliceBrowserB)
+		require.Equal(t, http.StatusOK, ownEditPage.Code, "Alice can open owned entry %s", edit.entryID)
 		require.Contains(t, ownEditPage.Body.String(), `class="owned-entry-edit"`)
 	}
 
@@ -183,19 +265,19 @@ func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
 	bobBoard := serve(t, h.handler, http.MethodGet, path, "", bobJar)
 	require.NotContains(t, bobBoard.Body.String(), "Alice private card", "Bob can see Alice's entries from the same browser jar")
 	require.NotContains(t, bobBoard.Body.String(), "Alice private kudos", "Bob can see Alice's entries from the same browser jar")
-	for _, entryID := range []string{aliceCardID, aliceKudosID, "missing-entry"} {
-		foreignEditPage := serve(t, h.handler, http.MethodGet, path+"?edit="+entryID, "", bobJar)
-		require.Equal(t, http.StatusOK, foreignEditPage.Code, "foreign or unknown edit id %s", entryID)
+	for _, edit := range []struct{ route, entryID string }{{"cards", aliceCardID}, {"kudos", aliceKudosID}, {"cards", "missing-entry"}} {
+		foreignEditPage := serve(t, h.handler, http.MethodPost, path+"/"+edit.route+"/edit", url.Values{"csrf": {bobCSRF}, "entry_id": {edit.entryID}}.Encode(), bobJar)
+		require.Equal(t, http.StatusNotFound, foreignEditPage.Code, "foreign or unknown edit id %s", edit.entryID)
 		assert.NotContains(t, foreignEditPage.Body.String(), `class="owned-entry-edit"`)
 	}
 	for _, test := range []struct {
 		endpoint string
 		form     url.Values
 	}{
-		{path + "/cards/" + aliceCardID + "/edit", url.Values{"csrf": {bobCSRF}, "body": {"Unauthorized edit"}}},
-		{path + "/cards/" + aliceCardID + "/delete", url.Values{"csrf": {bobCSRF}}},
-		{path + "/kudos/" + aliceKudosID + "/edit", url.Values{"csrf": {bobCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Unauthorized edit"}}},
-		{path + "/kudos/" + aliceKudosID + "/delete", url.Values{"csrf": {bobCSRF}}},
+		{path + "/cards/update", url.Values{"csrf": {bobCSRF}, "entry_id": {aliceCardID}, "body": {"Unauthorized edit"}}},
+		{path + "/cards/delete", url.Values{"csrf": {bobCSRF}, "entry_id": {aliceCardID}}},
+		{path + "/kudos/update", url.Values{"csrf": {bobCSRF}, "entry_id": {aliceKudosID}, "recipient_member_id": {string(carol.ID)}, "message": {"Unauthorized edit"}}},
+		{path + "/kudos/delete", url.Values{"csrf": {bobCSRF}, "entry_id": {aliceKudosID}}},
 	} {
 		response := serve(t, h.handler, http.MethodPost, test.endpoint, test.form.Encode(), bobJar)
 		assert.Equal(t, http.StatusNotFound, response.Code, "Bob action against Alice entry %s", test.endpoint)
@@ -222,19 +304,19 @@ func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
 	require.Contains(t, aliceBoard.Body.String(), "Alice private kudos", "Alice did not recover only her own entries after switching back")
 	require.NotContains(t, aliceBoard.Body.String(), "Bob private card", "Alice did not recover only her own entries after switching back")
 	require.NotContains(t, aliceBoard.Body.String(), "Bob private kudos", "Alice did not recover only her own entries after switching back")
-	response := serve(t, h.handler, http.MethodPost, path+"/cards/"+aliceCardID+"/edit", url.Values{
-		"csrf": {aliceCSRF}, "body": {"Alice edited card from another browser"},
+	response := serve(t, h.handler, http.MethodPost, path+"/cards/update", url.Values{
+		"csrf": {aliceCSRF}, "entry_id": {aliceCardID}, "body": {"Alice edited card from another browser"},
 	}.Encode(), aliceBrowserB)
 	require.Equal(t, http.StatusSeeOther, response.Code, "Alice edits own card from another browser: %s", response.Body.String())
-	response = serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", url.Values{
-		"csrf": {aliceCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Alice edited kudos from another browser"},
+	response = serve(t, h.handler, http.MethodPost, path+"/kudos/update", url.Values{
+		"csrf": {aliceCSRF}, "entry_id": {aliceKudosID}, "recipient_member_id": {string(carol.ID)}, "message": {"Alice edited kudos from another browser"},
 	}.Encode(), aliceBrowserB)
 	require.Equal(t, http.StatusSeeOther, response.Code, "Alice edits own kudos from another browser: %s", response.Body.String())
 	assert.True(t, strings.HasSuffix(response.Header().Get("Location"), "#tab-kudos"))
-	response = serve(t, h.handler, http.MethodPost, path+"/cards/"+aliceCardID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), aliceBrowserB)
+	response = serve(t, h.handler, http.MethodPost, path+"/cards/delete", url.Values{"csrf": {aliceCSRF}, "entry_id": {aliceCardID}}.Encode(), aliceBrowserB)
 	require.Equal(t, http.StatusSeeOther, response.Code, "Alice deletes own card: %s", response.Body.String())
 	assert.Equal(t, path+"#tab-"+cardColumn, response.Header().Get("Location"))
-	response = serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), aliceBrowserB)
+	response = serve(t, h.handler, http.MethodPost, path+"/kudos/delete", url.Values{"csrf": {aliceCSRF}, "entry_id": {aliceKudosID}}.Encode(), aliceBrowserB)
 	require.Equal(t, http.StatusSeeOther, response.Code, "Alice deletes own kudos: %s", response.Body.String())
 	assert.Equal(t, path+"#tab-kudos", response.Header().Get("Location"))
 }
@@ -262,15 +344,15 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	}
 	var cards []domain.Card
 	for _, body := range []string{"grouped A", "grouped B", "standalone"} {
-		card, addErr := h.retros.AddCard(context.Background(), h.member.ID, retro.ID, column, body)
+		card, addErr := h.retros.AddCard(context.Background(), app.PersonalKey{}, h.member.ID, retro.ID, column, body)
 		require.NoError(t, addErr)
 		cards = append(cards, card)
 		h.advance(app.CreationInterval)
 	}
-	_, err = h.retros.AddKudos(context.Background(), h.member.ID, retro.ID, kudosColumn, bob.ID, "Thanks for the review")
+	_, err = h.retros.AddKudos(context.Background(), app.PersonalKey{}, h.member.ID, retro.ID, kudosColumn, bob.ID, "Thanks for the review")
 	require.NoError(t, err)
 	h.advance(app.CreationInterval)
-	_, err = h.retros.AddKudos(context.Background(), h.member.ID, retro.ID, kudosColumn, carol.ID, "Thanks for the support")
+	_, err = h.retros.AddKudos(context.Background(), app.PersonalKey{}, h.member.ID, retro.ID, kudosColumn, carol.ID, "Thanks for the support")
 	require.NoError(t, err)
 	require.NoError(t, h.retros.Reveal(context.Background(), h.team.ID, retro.ID))
 	require.NoError(t, h.retros.Group(context.Background(), h.team.ID, retro.ID,
@@ -290,18 +372,20 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 		app.GroupingEntry{Kind: app.GroupingCard, ID: cards[0].ID},
 		app.GroupingEntry{Kind: app.GroupingCard, ID: cards[2].ID}), app.ErrGroupingUnavailable)
 	require.ErrorIs(t, h.retros.UpdateGroupTitle(context.Background(), h.team.ID, retro.ID, grouped.Themes[0].ID, "Frozen"), app.ErrGroupingUnavailable)
-	votePath := "/retrospectives/" + string(retro.ID) + "/votes/theme/" + string(grouped.Themes[0].ID) + "/add"
-	vote := serve(t, h.handler, http.MethodPost, votePath, url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	votePath := "/retrospectives/" + string(retro.ID) + "/votes/add"
+	vote := serve(t, h.handler, http.MethodPost, votePath, url.Values{"csrf": {facilitatorCSRF}, "kind": {"theme"}, "entry_id": {string(grouped.Themes[0].ID)}}.Encode(), []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusSeeOther, vote.Code)
 	var voterKey string
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT voter_key FROM votes WHERE retro_id=?", retro.ID).Scan(&voterKey))
-	voteMAC := hmac.New(sha256.New, []byte(testCookieSecret))
+	voteKey := personalKeyForTest(t, &h, h.member.ID)
+	assert.NotEqual(t, hex.EncodeToString(voteKey[:]), voterKey, "database must not store the personal key as a voter key")
+	voteMAC := hmac.New(sha256.New, voteKey[:])
 	_, err = voteMAC.Write([]byte("vote|" + string(retro.ID) + "|" + string(h.member.ID)))
 	require.NoError(t, err)
 	assert.Equal(t, hex.EncodeToString(voteMAC.Sum(nil)), voterKey)
 	assert.NotContains(t, voterKey, string(h.member.ID))
-	kudosVotePath := "/retrospectives/" + string(retro.ID) + "/votes/recipient/" + string(bob.ID) + "/add"
-	recipientVoteResponse := serve(t, h.handler, http.MethodPost, kudosVotePath, url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	kudosVotePath := "/retrospectives/" + string(retro.ID) + "/votes/add"
+	recipientVoteResponse := serve(t, h.handler, http.MethodPost, kudosVotePath, url.Values{"csrf": {facilitatorCSRF}, "kind": {"recipient"}, "entry_id": {string(bob.ID)}}.Encode(), []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusSeeOther, recipientVoteResponse.Code)
 
 	facilitatorBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
@@ -323,17 +407,17 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	assert.NotContains(t, adminFragment.Body.String(), "board-vote-total")
 	assert.NotContains(t, adminFragment.Body.String(), `title="Убрать голос"`)
 	assert.NotContains(t, adminFragment.Body.String(), "recipient-vote-total")
-	adminVote := serve(t, h.handler, http.MethodPost, votePath, url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}.Encode(), []*http.Cookie{admin})
+	adminVote := serve(t, h.handler, http.MethodPost, votePath, url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "kind": {"theme"}, "entry_id": {string(grouped.Themes[0].ID)}}.Encode(), []*http.Cookie{admin})
 	assert.Equal(t, http.StatusSeeOther, adminVote.Code, "administrator should vote as a roster member")
 	adminFragment = serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID)+"/fragment", "", []*http.Cookie{admin})
 	assert.Contains(t, adminFragment.Body.String(), `title="Убрать голос"`, "administrator should see their own vote in the fragment")
 	foreignTeam := createTeam(t, h.teams, "Foreign Voting Team")
 	foreignMember, err := h.teams.AddMember(context.Background(), foreignTeam.ID, "Foreign Voter", "foreign-voter@example.com")
 	require.NoError(t, err)
-	require.ErrorIs(t, h.retros.Vote(context.Background(), foreignTeam.ID, retro.ID, foreignMember.ID,
+	require.ErrorIs(t, h.retros.Vote(context.Background(), app.PersonalKey{}, foreignTeam.ID, retro.ID, foreignMember.ID,
 		app.VoteEntry{Kind: app.VoteTheme, ID: grouped.Themes[0].ID}, true), app.ErrNotFound)
-	invalidKudosVote := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/votes/kudos/recipient/add",
-		url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitatorCookie})
+	invalidKudosVote := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/votes/add",
+		url.Values{"csrf": {facilitatorCSRF}, "kind": {"kudos"}, "entry_id": {string(bob.ID)}}.Encode(), []*http.Cookie{facilitatorCookie})
 	assert.Equal(t, http.StatusNotFound, invalidKudosVote.Code)
 	bobCookie, _ := participantSession(t, &h, h.team.ID, bob.ID)
 	bobBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{bobCookie})
@@ -390,8 +474,10 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	assert.NotContains(t, discussion.Body.String(), "Осталось голосов")
 }
 
-func kudosPairKey(secret, retroID string, senderID, recipientID domain.ID) string {
-	mac := hmac.New(sha256.New, []byte(secret))
+func kudosPairKey(t *testing.T, h *harness, retroID string, senderID, recipientID domain.ID) string {
+	t.Helper()
+	key := personalKeyForTest(t, h, senderID)
+	mac := hmac.New(sha256.New, key[:])
 	_, _ = mac.Write([]byte("kudos-pair|" + retroID + "|" + string(senderID) + "|" + string(recipientID)))
 	return hex.EncodeToString(mac.Sum(nil))
 }
@@ -478,7 +564,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if err := h.db.QueryRowContext(context.Background(), `SELECT id FROM cards WHERE retro_id=? AND body=?`, retroID, body).Scan(&cardID); err != nil {
 		require.NoError(t, err)
 	}
-	cardEditPage := serve(t, h.handler, http.MethodGet, boardPath+"?edit="+cardID, "", ownCookies)
+	cardEditPage := serve(t, h.handler, http.MethodPost, boardPath+"/cards/edit", url.Values{"csrf": {participantCSRF}, "entry_id": {cardID}}.Encode(), ownCookies)
 	assert.Equal(t, http.StatusOK, cardEditPage.Code)
 	assert.Contains(t, cardEditPage.Body.String(), `class="owned-entry-edit"`)
 	assert.Contains(t, cardEditPage.Body.String(), `class="owned-entry-edit-actions"`)
@@ -487,8 +573,8 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	assert.Contains(t, cardEditPage.Body.String(), `aria-label="Отмена"`)
 	assert.Contains(t, cardEditPage.Body.String(), `title="Отмена"`)
 	assert.Contains(t, cardEditPage.Body.String(), `aria-label="Текст карточки"`)
-	emptyEdit := serve(t, h.handler, http.MethodPost, boardPath+"/cards/"+cardID+"/edit", url.Values{
-		"csrf": {participantCSRF}, "body": {"  \n  "},
+	emptyEdit := serve(t, h.handler, http.MethodPost, boardPath+"/cards/update", url.Values{
+		"csrf": {participantCSRF}, "entry_id": {cardID}, "body": {"  \n  "},
 	}.Encode(), ownCookies)
 	assert.Equal(t, http.StatusBadRequest, emptyEdit.Code)
 	assert.True(t, boardTabSelected(emptyEdit.Body.String(), columnID))
@@ -511,20 +597,20 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	if err := h.db.QueryRowContext(context.Background(), `SELECT id FROM cards WHERE retro_id=? AND body=?`, retroID, "Карточка для удаления").Scan(&thirdID); err != nil {
 		require.NoError(t, err)
 	}
-	deleted := serveWithHeaders(t, h.handler, http.MethodPost, boardPath+"/cards/"+thirdID+"/delete", url.Values{"csrf": {participantCSRF}}.Encode(), ownCookies, http.Header{"HX-Request": {"true"}})
+	deleted := serveWithHeaders(t, h.handler, http.MethodPost, boardPath+"/cards/delete", url.Values{"csrf": {participantCSRF}, "entry_id": {thirdID}}.Encode(), ownCookies, http.Header{"HX-Request": {"true"}})
 	require.Equal(t, http.StatusNoContent, deleted.Code)
 	require.Equal(t, "true", deleted.Header().Get("HX-Refresh"))
 	require.Empty(t, deleted.Header().Get("HX-Redirect"))
 	var storedOwnerTag string
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT owner_tag FROM cards WHERE retro_id = ? AND body = ?`, retroID, body).Scan(&storedOwnerTag), "read card owner tag")
-	require.Equal(t, ownerTagForTest(retroID, h.member.ID, domain.ID(cardID)), storedOwnerTag, "card owner tag does not match the HMAC over retro, member, and entry IDs")
+	require.Equal(t, ownerTagForTest(t, &h, retroID, h.member.ID, domain.ID(cardID)), storedOwnerTag, "card owner tag does not match the HMAC over retro, member, and entry IDs")
 	otherBoard := serve(t, h.handler, http.MethodGet, boardPath, "", []*http.Cookie{otherCookie})
 	require.Equal(t, http.StatusOK, otherBoard.Code, "blind collection leaked card text or missed its count: %d %s", otherBoard.Code, otherBoard.Body.String())
 	require.NotContains(t, otherBoard.Body.String(), body, "blind collection leaked card text or missed its count: %d %s", otherBoard.Code, otherBoard.Body.String())
 	require.NotContains(t, otherBoard.Body.String(), secondBody, "blind collection leaked card text or missed its count: %d %s", otherBoard.Code, otherBoard.Body.String())
 	require.True(t, hasBoardColumnCount(otherBoard.Body.String(), domain.ID(columnID), 2), "blind collection leaked card text or missed its count: %d %s", otherBoard.Code, otherBoard.Body.String())
-	editForm := url.Values{"csrf": {participantCSRF}, "body": {"Обновлённый текст"}}
-	editResponse := serve(t, h.handler, http.MethodPost, boardPath+"/cards/"+cardID+"/edit", editForm.Encode(), ownCookies)
+	editForm := url.Values{"csrf": {participantCSRF}, "entry_id": {cardID}, "body": {"Обновлённый текст"}}
+	editResponse := serve(t, h.handler, http.MethodPost, boardPath+"/cards/update", editForm.Encode(), ownCookies)
 	require.Equal(t, http.StatusSeeOther, editResponse.Code, "edit with valid token: %s", editResponse.Body.String())
 	assert.True(t, strings.HasSuffix(editResponse.Header().Get("Location"), "#tab-"+columnID), "edit card Location = %q, want column tab", editResponse.Header().Get("Location"))
 	revealForm := url.Values{"csrf": {adminCSRF}}
@@ -794,7 +880,7 @@ func TestCollectionProgressExcludesParticipantsAfterDeletingLastEntry(t *testing
 	if err := h.db.QueryRowContext(context.Background(), `SELECT id FROM cards WHERE retro_id=? AND body='Only card'`, retroID).Scan(&cardID); err != nil {
 		require.NoError(t, err)
 	}
-	deleted := serve(t, h.handler, http.MethodPost, path+"/cards/"+cardID+"/delete", url.Values{"csrf": {csrf}}.Encode(), []*http.Cookie{participant})
+	deleted := serve(t, h.handler, http.MethodPost, path+"/cards/delete", url.Values{"csrf": {csrf}, "entry_id": {cardID}}.Encode(), []*http.Cookie{participant})
 	require.Equal(t, http.StatusSeeOther, deleted.Code, "delete card: %d %s", deleted.Code, deleted.Body.String())
 	adminBoard = serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
 	require.Contains(t, adminBoard.Body.String(), "Написали участников: 0 из 2", "progress after deleting participant's only entry should return to zero: %s", adminBoard.Body.String())
@@ -873,7 +959,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	require.Equal(t, 1, used, "quota row count")
 
 	// Simulate a process restart: persistent quota must still reject a fourth card.
-	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(h.now))
+	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, app.NewCreationRateLimiter(h.now))
 	h.retros = restarted
 	h.handler, err = webadapter.NewHandler(h.teams, app.DisabledMailer{}, h.passwordAuth, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), restarted, h.events, testCookieSecret, "http://example.test")
 	if err != nil {
@@ -889,7 +975,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	if err := h.db.QueryRowContext(context.Background(), `SELECT id FROM cards WHERE retro_id=? LIMIT 1`, retroID).Scan(&cardID); err != nil {
 		require.NoError(t, err)
 	}
-	deleted := serve(t, h.handler, http.MethodPost, path+"/cards/"+cardID+"/delete", url.Values{"csrf": {participantCSRF}}.Encode(), []*http.Cookie{participant})
+	deleted := serve(t, h.handler, http.MethodPost, path+"/cards/delete", url.Values{"csrf": {participantCSRF}, "entry_id": {cardID}}.Encode(), []*http.Cookie{participant})
 	require.Equal(t, http.StatusSeeOther, deleted.Code, "delete card to free quota: %d %s", deleted.Code, deleted.Body.String())
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT used FROM entry_quota WHERE retro_id=? AND owner_key=? AND column_id=?`, retroID, ownerKey, cardColumn).Scan(&used))
 	require.Equal(t, 2, used, "quota after deletion")
@@ -1010,13 +1096,13 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if operationErr := h.db.QueryRowContext(context.Background(), `SELECT id FROM kudos WHERE retro_id=? AND message=?`, retroID, "Спасибо за помощь с релизом").Scan(&firstKudosID); operationErr != nil {
 		require.NoError(t, operationErr)
 	}
-	currentRecipientEdit := serve(t, h.handler, http.MethodGet, path+"?edit="+firstKudosID, "", []*http.Cookie{aliceCookie})
+	currentRecipientEdit := serve(t, h.handler, http.MethodPost, path+"/kudos/edit", url.Values{"csrf": {aliceCSRF}, "entry_id": {firstKudosID}}.Encode(), []*http.Cookie{aliceCookie})
 	currentRecipientOption := regexp.MustCompile(`<option[^>]*value="` + string(bob.ID) + `"[^>]*>`).FindString(currentRecipientEdit.Body.String())
 	require.NotEmpty(t, currentRecipientOption, "current kudos recipient should remain enabled and selected: %q", currentRecipientOption)
 	require.NotContains(t, currentRecipientOption, "disabled", "current kudos recipient should remain enabled and selected: %q", currentRecipientOption)
 	require.Contains(t, currentRecipientOption, "selected", "current kudos recipient should remain enabled and selected: %q", currentRecipientOption)
-	emptyKudosEdit := serve(t, h.handler, http.MethodPost, path+"/kudos/"+firstKudosID+"/edit", url.Values{
-		"csrf": {aliceCSRF}, "recipient_member_id": {string(bob.ID)}, "message": {"  \n  "},
+	emptyKudosEdit := serve(t, h.handler, http.MethodPost, path+"/kudos/update", url.Values{
+		"csrf": {aliceCSRF}, "entry_id": {firstKudosID}, "recipient_member_id": {string(bob.ID)}, "message": {"  \n  "},
 	}.Encode(), []*http.Cookie{aliceCookie})
 	require.Equal(t, http.StatusBadRequest, emptyKudosEdit.Code, "empty kudos edit should rerender with its tab selected and field error: %d %s", emptyKudosEdit.Code, emptyKudosEdit.Body.String())
 	require.True(t, boardTabSelected(emptyKudosEdit.Body.String(), "kudos"), "empty kudos edit should rerender with its tab selected and field error: %d %s", emptyKudosEdit.Code, emptyKudosEdit.Body.String())
@@ -1038,7 +1124,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if shadowErr767 := h.db.QueryRowContext(context.Background(), `SELECT id, owner_tag FROM kudos WHERE retro_id=? AND message=?`, retroID, "Спасибо за помощь с релизом").Scan(&aliceKudosID, &storedOwnerTag); shadowErr767 != nil {
 		require.NoError(t, shadowErr767)
 	}
-	require.Equal(t, ownerTagForTest(retroID, h.member.ID, domain.ID(aliceKudosID)), storedOwnerTag, "kudos owner tag does not match the HMAC over retro, member, and entry IDs")
+	require.Equal(t, ownerTagForTest(t, &h, retroID, h.member.ID, domain.ID(aliceKudosID)), storedOwnerTag, "kudos owner tag does not match the HMAC over retro, member, and entry IDs")
 	var columns []string
 	func() {
 		rows, queryErr := h.db.QueryContext(context.Background(), `SELECT * FROM kudos WHERE id=?`, aliceKudosID)
@@ -1102,9 +1188,9 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	}
 	require.NoError(t, keyRows.Err())
 	expectedPairKeys := []string{
-		kudosPairKey(testCookieSecret, retroID, h.member.ID, bob.ID),
-		kudosPairKey(testCookieSecret, retroID, bob.ID, h.member.ID),
-		kudosPairKey(testCookieSecret, retroID, carol.ID, bob.ID),
+		kudosPairKey(t, &h, retroID, h.member.ID, bob.ID),
+		kudosPairKey(t, &h, retroID, bob.ID, h.member.ID),
+		kudosPairKey(t, &h, retroID, carol.ID, bob.ID),
 	}
 	for _, expected := range expectedPairKeys {
 		assert.Contains(t, pairKeys, expected, "kudos_pair does not contain expected HMAC key")
@@ -1136,12 +1222,12 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	assert.NotContains(t, ownKudosBoard.Body.String(), `class="owned-recipient-title"`, "owned kudos should show the recipient beside its compact actions")
 	assert.Contains(t, ownKudosBoard.Body.String(), `aria-label="Изменить kudos"`, "owned kudos should show the recipient beside its compact actions")
 	assert.Contains(t, ownKudosBoard.Body.String(), `aria-label="Удалить kudos"`, "owned kudos should show the recipient beside its compact actions")
-	editForm := url.Values{"csrf": {aliceCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Спасибо за архитектуру"}}
-	response = serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", editForm.Encode(), []*http.Cookie{aliceCookie})
+	editForm := url.Values{"csrf": {aliceCSRF}, "entry_id": {firstKudosID}, "recipient_member_id": {string(carol.ID)}, "message": {"Спасибо за архитектуру"}}
+	response = serve(t, h.handler, http.MethodPost, path+"/kudos/update", editForm.Encode(), []*http.Cookie{aliceCookie})
 	require.Equal(t, http.StatusSeeOther, response.Code, "edit own kudos: %s", response.Body.String())
 	assert.True(t, strings.HasSuffix(response.Header().Get("Location"), "#tab-kudos"))
-	foreignEditForm := url.Values{"csrf": {bobCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Unauthorized"}}
-	response = serve(t, h.handler, http.MethodPost, path+"/kudos/"+aliceKudosID+"/edit", foreignEditForm.Encode(), []*http.Cookie{bobCookie})
+	foreignEditForm := url.Values{"csrf": {bobCSRF}, "entry_id": {firstKudosID}, "recipient_member_id": {string(carol.ID)}, "message": {"Unauthorized"}}
+	response = serve(t, h.handler, http.MethodPost, path+"/kudos/update", foreignEditForm.Encode(), []*http.Cookie{bobCookie})
 	require.Equal(t, http.StatusNotFound, response.Code, "edit with another participant session")
 	// Добавить и удалить ещё один собственный kudos.
 	h.advance(app.CreationInterval)
@@ -1151,8 +1237,8 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if shadowErr897 := h.db.QueryRowContext(context.Background(), `SELECT id FROM kudos WHERE message='Удалить эту запись'`).Scan(&extraID); shadowErr897 != nil {
 		require.NoError(t, shadowErr897)
 	}
-	duplicateEdit := url.Values{"csrf": {aliceCSRF}, "recipient_member_id": {string(carol.ID)}, "message": {"Черновик изменения получателя"}}
-	conflictEdit := serve(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/edit", duplicateEdit.Encode(), []*http.Cookie{aliceCookie})
+	duplicateEdit := url.Values{"csrf": {aliceCSRF}, "entry_id": {extraID}, "recipient_member_id": {string(carol.ID)}, "message": {"Черновик изменения получателя"}}
+	conflictEdit := serve(t, h.handler, http.MethodPost, path+"/kudos/update", duplicateEdit.Encode(), []*http.Cookie{aliceCookie})
 	require.Equal(t, http.StatusConflict, conflictEdit.Code, "edit to already noted recipient = %d, draft or message lost: %s", conflictEdit.Code, conflictEdit.Body.String())
 	require.Contains(t, conflictEdit.Body.String(), "Черновик изменения получателя", "edit to already noted recipient = %d, draft or message lost: %s", conflictEdit.Code, conflictEdit.Body.String())
 	require.Contains(t, conflictEdit.Body.String(), "уже отправили kudos этому участнику", "edit to already noted recipient = %d, draft or message lost: %s", conflictEdit.Code, conflictEdit.Body.String())
@@ -1161,12 +1247,12 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	require.Contains(t, conflictEdit.Body.String(), `aria-label="Сохранить"`, "kudos edit should have an accessible save action")
 	require.Contains(t, conflictEdit.Body.String(), `aria-label="Отмена"`, "kudos edit should have an accessible cancel action")
 	require.True(t, boardTabSelected(conflictEdit.Body.String(), "kudos"), "conflicting kudos edit draft was not rendered in the selected kudos tab")
-	foreignDelete := serveWithHeaders(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {bobCSRF}}.Encode(), []*http.Cookie{bobCookie}, http.Header{"HX-Request": {"true"}})
+	foreignDelete := serveWithHeaders(t, h.handler, http.MethodPost, path+"/kudos/delete", url.Values{"csrf": {bobCSRF}, "entry_id": {extraID}}.Encode(), []*http.Cookie{bobCookie}, http.Header{"HX-Request": {"true"}})
 	require.Equal(t, http.StatusNotFound, foreignDelete.Code, "delete with foreign participant session status %d", foreignDelete.Code)
 	require.Equal(t, "true", foreignDelete.Header().Get("HX-Refresh"), "delete with foreign participant session status %d", foreignDelete.Code)
 	boardAfterDeleteError := serve(t, h.handler, http.MethodGet, path, "", append([]*http.Cookie{bobCookie}, foreignDelete.Result().Cookies()...))
 	require.Contains(t, boardAfterDeleteError.Body.String(), "Не удалось удалить запись: она уже недоступна.", "board did not show a message after an htmx delete error")
-	deleted := serveWithHeaders(t, h.handler, http.MethodPost, path+"/kudos/"+extraID+"/delete", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie}, http.Header{"HX-Request": {"true"}})
+	deleted := serveWithHeaders(t, h.handler, http.MethodPost, path+"/kudos/delete", url.Values{"csrf": {aliceCSRF}, "entry_id": {extraID}}.Encode(), []*http.Cookie{aliceCookie}, http.Header{"HX-Request": {"true"}})
 	require.Equal(t, http.StatusNoContent, deleted.Code)
 	require.Equal(t, "true", deleted.Header().Get("HX-Refresh"))
 	require.Empty(t, deleted.Header().Get("HX-Redirect"))
@@ -1379,7 +1465,7 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 		select {
 		case <-connected:
 			time.Sleep(50 * time.Millisecond)
-			if _, addErr := h.retros.AddKudos(context.Background(), h.member.ID, domain.ID(retroID), domain.ID(kudosColumn), recipient.ID, "Скрытый текст SSE"); addErr != nil {
+			if _, addErr := h.retros.AddKudos(context.Background(), app.PersonalKey{}, h.member.ID, domain.ID(retroID), domain.ID(kudosColumn), recipient.ID, "Скрытый текст SSE"); addErr != nil {
 				eventRead <- eventResult{err: addErr}
 				return
 			}

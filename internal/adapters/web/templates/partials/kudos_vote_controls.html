@@ -4,12 +4,16 @@
 {{if and $data.CanVote (ne $data.UserID $group.MemberID)}}
   <form
     class="kudos-vote-control{{if $group.OwnVote}} is-selected{{end}}"
+    data-entry-kind="recipient"
+    data-entry-id="{{$group.MemberID}}"
     method="post"
-    action="/retrospectives/{{$data.Board.Retro.ID}}/votes/recipient/{{$group.MemberID}}/{{if $group.OwnVote}}remove{{else}}add{{end}}"
-    hx-post="/retrospectives/{{$data.Board.Retro.ID}}/votes/recipient/{{$group.MemberID}}/{{if $group.OwnVote}}remove{{else}}add{{end}}"
+    action="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{if $group.OwnVote}}remove{{else}}add{{end}}"
+    hx-post="/retrospectives/{{$data.Board.Retro.ID}}/votes/{{if $group.OwnVote}}remove{{else}}add{{end}}"
     hx-swap="none"
   >
     <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+    <input type="hidden" name="kind" value="recipient">
+    <input type="hidden" name="entry_id" value="{{$group.MemberID}}">
     <button
       type="submit"
       aria-label="{{if $group.OwnVote}}Убрать голос{{else}}Нравится{{end}}"

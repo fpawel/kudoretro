@@ -9,6 +9,7 @@ CREATE UNIQUE INDEX teams_name_unique ON teams (name);
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
+    key_salt BLOB NOT NULL CHECK (length(key_salt) = 32),
     password_hash TEXT,
     email_confirmed_at TEXT,
     auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
