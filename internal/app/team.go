@@ -76,16 +76,19 @@ func (PBKDF2PasswordHasher) Verify(encoded, password string) bool {
 }
 
 type Member struct {
-	ID              domain.ID
-	TeamID          domain.ID
-	DisplayName     string
-	Email           string
-	AvatarColor     string
-	Position        int
-	ArchivedAt      *time.Time
-	AvatarUpdatedAt *time.Time
-	IsAdmin         bool
-	AuthVersion     int64
+	ID               domain.ID
+	TeamID           domain.ID
+	AccountID        domain.ID
+	DisplayName      string
+	TeamName         string
+	Email            string
+	EmailConfirmedAt string
+	AvatarColor      string
+	Position         int
+	ArchivedAt       *time.Time
+	AvatarUpdatedAt  *time.Time
+	IsAdmin          bool
+	AuthVersion      int64
 }
 
 type TeamRepository interface {
@@ -145,7 +148,7 @@ func (s TeamService) AddMember(ctx context.Context, teamID domain.ID, displayNam
 	if exists {
 		return Member{}, ErrDuplicateEmail
 	}
-	member := Member{ID: domain.NewID(), TeamID: teamID, DisplayName: displayName, Email: email}
+	member := Member{ID: domain.NewID(), TeamID: teamID, AccountID: domain.NewID(), DisplayName: displayName, Email: email}
 	if err := s.repository.CreateMember(ctx, &member); err != nil {
 		return Member{}, fmt.Errorf("add team member: %w", err)
 	}
@@ -178,7 +181,8 @@ func (s TeamService) ensureDisplayNameAvailable(ctx context.Context, teamID, exc
 	if err != nil {
 		return fmt.Errorf("check duplicate member name: %w", err)
 	}
-	for _, member := range members {
+	for i := range members {
+		member := &members[i]
 		if member.ID != exceptID && member.ArchivedAt == nil && strings.EqualFold(strings.TrimSpace(member.DisplayName), displayName) {
 			return ErrDisplayNameTaken
 		}

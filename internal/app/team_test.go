@@ -18,16 +18,18 @@ type memberNameTestRepository struct {
 
 func (r *memberNameTestRepository) ListMembers(_ context.Context, teamID domain.ID) ([]Member, error) {
 	var result []Member
-	for _, member := range r.members {
+	for i := range r.members {
+		member := &r.members[i]
 		if member.TeamID == teamID {
-			result = append(result, member)
+			result = append(result, *member)
 		}
 	}
 	return result, nil
 }
 
 func (r *memberNameTestRepository) MemberEmailExists(_ context.Context, teamID domain.ID, email string) (bool, error) {
-	for _, member := range r.members {
+	for i := range r.members {
+		member := &r.members[i]
 		if member.TeamID == teamID && member.ArchivedAt == nil && member.Email == email {
 			return true, nil
 		}

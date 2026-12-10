@@ -128,7 +128,7 @@ func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
 	if err != nil {
 		require.NoError(t, err)
 	}
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Owner tag isolation"}, "facilitator_member_id": {string(h.member.ID)},
 	}.Encode(), []*http.Cookie{admin})
@@ -246,7 +246,7 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	require.NoError(t, err)
 	carol, err := h.teams.AddMember(context.Background(), h.team.ID, "Carol Voter", "carol-voter@example.com")
 	require.NoError(t, err)
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	retro, err := h.retros.Create(context.Background(), h.team.ID, "Voting phase", h.member.ID)
 	require.NoError(t, err)
 	board, err := h.retros.Board(context.Background(), h.team.ID, retro.ID)
@@ -401,7 +401,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	secondMember, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
 	require.NoError(t, err, "add second participant")
-	adminCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
+	adminCookie := loginAdmin(t, h.handler, h.password)
 	adminCSRF := csrfFrom(t, h.handler, adminCookie)
 	createForm := url.Values{"csrf": {adminCSRF}, "title": {"Retro 1"}, "facilitator_member_id": {string(h.member.ID)}}
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", createForm.Encode(), []*http.Cookie{adminCookie})
@@ -571,7 +571,7 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	if err != nil {
 		require.NoError(t, err)
 	}
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	form := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Facilitator"}, "facilitator_member_id": {string(h.member.ID)}}
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", form.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create status %d", created.Code)
@@ -657,7 +657,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
 	require.NoError(t, err, "create second participant")
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Grouping controls"}, "facilitator_member_id": {string(h.member.ID)},
 	}.Encode(), []*http.Cookie{admin})
@@ -772,7 +772,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 func TestCollectionProgressExcludesParticipantsAfterDeletingLastEntry(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Collection progress"}, "facilitator_member_id": {string(h.member.ID)},
 	}.Encode(), []*http.Cookie{admin})
@@ -819,7 +819,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	if err != nil {
 		require.NoError(t, err)
 	}
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	csrf := csrfFrom(t, h.handler, admin)
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
 		"csrf": {csrf}, "title": {"Quota test"}, "facilitator_member_id": {string(h.member.ID)},
@@ -962,7 +962,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	if err != nil {
 		require.NoError(t, err)
 	}
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Kudos retro"}, "facilitator_member_id": {string(h.member.ID)}}.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create retro: %d %s", created.Code, created.Body.String())
 	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
@@ -1275,7 +1275,7 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 	noRetro := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
 	require.NotContains(t, noRetro.Body.String(), `class="current-retro"`, "participant without a collecting retro should not see a current-retro card or kudos action")
 	require.NotContains(t, noRetro.Body.String(), "Отправить kudos", "participant without a collecting retro should not see a current-retro card or kudos action")
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	create := func(title string) string {
 		response := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {title}, "facilitator_member_id": {string(h.member.ID)}}.Encode(), []*http.Cookie{admin})
 		require.Equal(t, http.StatusSeeOther, response.Code, "create %s: %d %s", title, response.Code, response.Body.String())
@@ -1301,7 +1301,7 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
-	adminCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
+	adminCookie := loginAdmin(t, h.handler, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}, "title": {"Access"}, "facilitator_member_id": {string(h.member.ID)}}
 	response := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusSeeOther, response.Code, "create retrospective response = %d", response.Code)
@@ -1327,7 +1327,7 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 	if err != nil {
 		require.NoError(t, err)
 	}
-	adminCookie := loginAdmin(t, h.handler, h.team.Name, h.password)
+	adminCookie := loginAdmin(t, h.handler, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}, "title": {"Live"}, "facilitator_member_id": {string(h.member.ID)}}
 	response := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusSeeOther, response.Code, "create retrospective response = %d", response.Code)
@@ -1418,9 +1418,7 @@ func participantSession(t *testing.T, h *harness, teamID, memberID domain.ID) (c
 		require.NoError(t, err)
 		h.credentials[memberID] = password
 	}
-	team, err := h.teams.FindTeamByID(context.Background(), teamID)
-	require.NoError(t, err)
-	cookie = loginPassword(t, h.handler, team.Name, member.Email, password)
+	cookie = loginPassword(t, h.handler, member.Email, password)
 	teamPage := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, teamPage.Code)
 	match := regexp.MustCompile(`name="csrf-token" content="([^"]+)"`).FindStringSubmatch(teamPage.Body.String())

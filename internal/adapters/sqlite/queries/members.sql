@@ -1,20 +1,22 @@
 -- name: ListMembers :many
-SELECT m.id, m.team_id, m.display_name, CAST(COALESCE(m.email, '') AS TEXT) AS email,
+SELECT m.id, m.team_id, m.account_id, m.display_name, accounts.email,
+       CAST(COALESCE(accounts.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at,
-       CAST(COALESCE(a.updated_at, '') AS TEXT) AS avatar_updated_at
-FROM team_members m LEFT JOIN member_avatars a ON a.team_id = m.team_id AND a.member_id = m.id
+       CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM team_members m JOIN accounts ON accounts.id = m.account_id
+LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
 WHERE m.team_id = sqlc.arg(team_id) ORDER BY m.position, m.id;
 
 -- name: MemberEmailExists :one
 SELECT EXISTS (
-    SELECT 1 FROM team_members WHERE team_id = sqlc.arg(team_id) AND email = sqlc.arg(email)
-      AND archived_at IS NULL
+    SELECT 1 FROM team_members m JOIN accounts a ON a.id = m.account_id
+    WHERE m.team_id = sqlc.arg(team_id) AND a.email = sqlc.arg(email) AND m.archived_at IS NULL
 );
 
 -- name: CreateMember :exec
-INSERT INTO team_members (id, team_id, display_name, email, position)
-SELECT CAST(sqlc.arg(id) AS TEXT), CAST(sqlc.arg(team_id) AS TEXT),
-       CAST(sqlc.arg(display_name) AS TEXT), CAST(sqlc.arg(email) AS TEXT),
+INSERT INTO team_members (id, team_id, account_id, display_name, position)
+SELECT CAST(sqlc.arg(id) AS TEXT), CAST(sqlc.arg(team_id) AS TEXT), CAST(sqlc.arg(account_id) AS TEXT),
+       CAST(sqlc.arg(display_name) AS TEXT),
        CAST(COALESCE(MAX(position), -1) + 1 AS INTEGER)
 FROM team_members WHERE team_id = sqlc.arg(team_id);
 
@@ -22,12 +24,18 @@ FROM team_members WHERE team_id = sqlc.arg(team_id);
 UPDATE team_members SET display_name = sqlc.arg(display_name)
 WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at IS NULL;
 
+-- name: GetMemberAccountID :one
+SELECT account_id FROM team_members WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id);
+
 -- name: ArchiveMember :execrows
-UPDATE team_members SET email = NULL, archived_at = sqlc.arg(archived_at)
+UPDATE team_members SET archived_at = sqlc.arg(archived_at)
 WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at IS NULL;
 
 -- name: FindActiveMember :one
-SELECT m.id, m.team_id, m.display_name, m.email, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
-       m.position, CAST(COALESCE(a.updated_at, '') AS TEXT) AS avatar_updated_at
-FROM team_members m LEFT JOIN member_avatars a ON a.team_id = m.team_id AND a.member_id = m.id
+SELECT m.id, m.team_id, m.account_id, m.display_name, a.email,
+       CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
+       m.position, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM team_members m JOIN accounts a ON a.id = m.account_id
+LEFT JOIN member_avatars mv ON mv.team_id = m.team_id AND mv.member_id = m.id
 WHERE m.team_id = sqlc.arg(team_id) AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL;

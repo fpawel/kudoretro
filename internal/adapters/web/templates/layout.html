@@ -52,6 +52,24 @@
           {{end}}
         {{end}}
         <ul class="site-user-nav{{if .Auth}} site-user-nav--auth{{end}}">
+          {{if gt (len .Memberships) 1}}
+            <li>
+              <details class="team-switcher">
+                <summary>Команды</summary>
+                <div class="team-switcher-list">
+                  {{range .Memberships}}
+                    {{if ne .ID $.CurrentMemberID}}
+                      <form method="post" action="/teams/select">
+                        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                        <input type="hidden" name="member_id" value="{{.ID}}">
+                        <button type="submit">{{.TeamName}} · {{.DisplayName}}</button>
+                      </form>
+                    {{end}}
+                  {{end}}
+                </div>
+              </details>
+            </li>
+          {{end}}
           {{if and .Role (eq .Role "admin")}}
             <li>
               <a

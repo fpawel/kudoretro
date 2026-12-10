@@ -8,6 +8,15 @@ import (
 	"database/sql"
 )
 
+type Account struct {
+	ID               string
+	Email            string
+	PasswordHash     sql.NullString
+	EmailConfirmedAt sql.NullString
+	AuthVersion      int64
+	CreatedAt        string
+}
+
 type ActionItem struct {
 	ID                  string
 	TeamID              string
@@ -30,8 +39,7 @@ type Card struct {
 
 type CredentialCode struct {
 	ID        string
-	TeamID    string
-	MemberID  string
+	AccountID string
 	Purpose   string
 	CodeHash  string
 	ExpiresAt string
@@ -106,17 +114,14 @@ type Team struct {
 }
 
 type TeamMember struct {
-	ID               string
-	TeamID           string
-	DisplayName      string
-	AvatarColor      sql.NullString
-	Position         int64
-	Email            sql.NullString
-	ArchivedAt       sql.NullString
-	PasswordHash     sql.NullString
-	AuthVersion      int64
-	IsAdmin          int64
-	EmailConfirmedAt sql.NullString
+	ID          string
+	TeamID      string
+	AccountID   string
+	DisplayName string
+	AvatarColor sql.NullString
+	Position    int64
+	ArchivedAt  sql.NullString
+	IsAdmin     int64
 }
 
 type Theme struct {

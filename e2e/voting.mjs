@@ -227,7 +227,6 @@ const login = async account => {
   const page = await context.newPage();
   sessions.push({ context, page });
   await page.goto(`${baseURL}/login`);
-  await page.locator("#team").fill("Voting E2E");
   await page.locator("#email").fill(email);
   await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Войти" }).click();
@@ -371,7 +370,6 @@ const screenshotScenario = async account => {
   const page = await context.newPage();
   sessions.push({ context, page });
   await page.goto(`${baseURL}/login`);
-  await page.locator("#team").fill("Voting E2E");
   await page.locator("#email").fill(memberEmail);
   await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Войти" }).click();

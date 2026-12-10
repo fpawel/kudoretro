@@ -10,45 +10,55 @@ import (
 	"database/sql"
 )
 
-const activateMemberPassword = `-- name: ActivateMemberPassword :execrows
-UPDATE team_members SET password_hash = ?1, email_confirmed_at = ?2,
-    auth_version = auth_version + 1
-WHERE team_id = ?3 AND id = ?4 AND archived_at IS NULL AND password_hash IS NULL
+const activateAccountPassword = `-- name: ActivateAccountPassword :execrows
+UPDATE accounts SET password_hash = ?1,
+    email_confirmed_at = ?2, auth_version = auth_version + 1
+WHERE id = ?3 AND password_hash IS NULL
 `
 
-type ActivateMemberPasswordParams struct {
+type ActivateAccountPasswordParams struct {
 	PasswordHash sql.NullString
 	ConfirmedAt  sql.NullString
-	TeamID       string
-	MemberID     string
+	AccountID    string
 }
 
-func (q *Queries) ActivateMemberPassword(ctx context.Context, arg ActivateMemberPasswordParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, activateMemberPassword,
-		arg.PasswordHash,
-		arg.ConfirmedAt,
-		arg.TeamID,
-		arg.MemberID,
-	)
+func (q *Queries) ActivateAccountPassword(ctx context.Context, arg ActivateAccountPasswordParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, activateAccountPassword, arg.PasswordHash, arg.ConfirmedAt, arg.AccountID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
 }
 
+const createAccountIfMissing = `-- name: CreateAccountIfMissing :exec
+INSERT INTO accounts (id, email, created_at)
+VALUES (?1, ?2, ?3)
+ON CONFLICT(email) DO NOTHING
+`
+
+type CreateAccountIfMissingParams struct {
+	ID        string
+	Email     string
+	CreatedAt string
+}
+
+func (q *Queries) CreateAccountIfMissing(ctx context.Context, arg CreateAccountIfMissingParams) error {
+	_, err := q.db.ExecContext(ctx, createAccountIfMissing, arg.ID, arg.Email, arg.CreatedAt)
+	return err
+}
+
 const createCredentialCode = `-- name: CreateCredentialCode :exec
-INSERT INTO credential_codes (id, team_id, member_id, purpose, code_hash, expires_at, attempts, created_at)
-VALUES (?1, ?2, ?3, ?4, ?5,
-        ?6, 0, ?7)
-ON CONFLICT(member_id, purpose) DO UPDATE SET
+INSERT INTO credential_codes (id, account_id, purpose, code_hash, expires_at, attempts, created_at)
+VALUES (?1, ?2, ?3, ?4,
+        ?5, 0, ?6)
+ON CONFLICT(account_id, purpose) DO UPDATE SET
     id = excluded.id, code_hash = excluded.code_hash,
     expires_at = excluded.expires_at, attempts = 0, created_at = excluded.created_at
 `
 
 type CreateCredentialCodeParams struct {
 	ID        string
-	TeamID    string
-	MemberID  string
+	AccountID string
 	Purpose   string
 	CodeHash  string
 	ExpiresAt string
@@ -58,8 +68,7 @@ type CreateCredentialCodeParams struct {
 func (q *Queries) CreateCredentialCode(ctx context.Context, arg CreateCredentialCodeParams) error {
 	_, err := q.db.ExecContext(ctx, createCredentialCode,
 		arg.ID,
-		arg.TeamID,
-		arg.MemberID,
+		arg.AccountID,
 		arg.Purpose,
 		arg.CodeHash,
 		arg.ExpiresAt,
@@ -68,41 +77,22 @@ func (q *Queries) CreateCredentialCode(ctx context.Context, arg CreateCredential
 	return err
 }
 
-const createPasswordAuthAdmin = `-- name: CreatePasswordAuthAdmin :exec
-INSERT INTO team_members (id, team_id, display_name, email, position, is_admin)
-VALUES (?1, ?2, ?3, ?4, 0, 1)
+const deleteAccountCredentialCodes = `-- name: DeleteAccountCredentialCodes :exec
+DELETE FROM credential_codes WHERE account_id = ?1
 `
 
-type CreatePasswordAuthAdminParams struct {
-	ID          string
-	TeamID      string
-	DisplayName string
-	Email       sql.NullString
-}
-
-func (q *Queries) CreatePasswordAuthAdmin(ctx context.Context, arg CreatePasswordAuthAdminParams) error {
-	_, err := q.db.ExecContext(ctx, createPasswordAuthAdmin,
-		arg.ID,
-		arg.TeamID,
-		arg.DisplayName,
-		arg.Email,
-	)
+func (q *Queries) DeleteAccountCredentialCodes(ctx context.Context, accountID string) error {
+	_, err := q.db.ExecContext(ctx, deleteAccountCredentialCodes, accountID)
 	return err
 }
 
-const createPasswordAuthTeam = `-- name: CreatePasswordAuthTeam :exec
-INSERT INTO teams (id, name, created_at)
-VALUES (?1, ?2, ?3)
+const deleteAccountCredentialCodesWithoutActiveMemberships = `-- name: DeleteAccountCredentialCodesWithoutActiveMemberships :exec
+DELETE FROM credential_codes AS cc WHERE cc.account_id = ?1
+  AND NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.account_id = ?1 AND tm.archived_at IS NULL)
 `
 
-type CreatePasswordAuthTeamParams struct {
-	ID        string
-	Name      string
-	CreatedAt string
-}
-
-func (q *Queries) CreatePasswordAuthTeam(ctx context.Context, arg CreatePasswordAuthTeamParams) error {
-	_, err := q.db.ExecContext(ctx, createPasswordAuthTeam, arg.ID, arg.Name, arg.CreatedAt)
+func (q *Queries) DeleteAccountCredentialCodesWithoutActiveMemberships(ctx context.Context, accountID string) error {
+	_, err := q.db.ExecContext(ctx, deleteAccountCredentialCodesWithoutActiveMemberships, accountID)
 	return err
 }
 
@@ -140,19 +130,126 @@ func (q *Queries) DeleteCredentialCodesExpired(ctx context.Context, now string) 
 	return err
 }
 
-const deleteMemberCredentialCodes = `-- name: DeleteMemberCredentialCodes :exec
-DELETE FROM credential_codes WHERE member_id = ?1
+const findAccountByEmail = `-- name: FindAccountByEmail :one
+SELECT id, email, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+       CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       auth_version, created_at
+FROM accounts WHERE email = ?1
 `
 
-func (q *Queries) DeleteMemberCredentialCodes(ctx context.Context, memberID string) error {
-	_, err := q.db.ExecContext(ctx, deleteMemberCredentialCodes, memberID)
-	return err
+type FindAccountByEmailRow struct {
+	ID               string
+	Email            string
+	PasswordHash     string
+	EmailConfirmedAt string
+	AuthVersion      int64
+	CreatedAt        string
+}
+
+func (q *Queries) FindAccountByEmail(ctx context.Context, email string) (FindAccountByEmailRow, error) {
+	row := q.db.QueryRowContext(ctx, findAccountByEmail, email)
+	var i FindAccountByEmailRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.EmailConfirmedAt,
+		&i.AuthVersion,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const findAccountByID = `-- name: FindAccountByID :one
+SELECT id, email, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+       CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       auth_version, created_at
+FROM accounts WHERE id = ?1
+`
+
+type FindAccountByIDRow struct {
+	ID               string
+	Email            string
+	PasswordHash     string
+	EmailConfirmedAt string
+	AuthVersion      int64
+	CreatedAt        string
+}
+
+func (q *Queries) FindAccountByID(ctx context.Context, id string) (FindAccountByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, findAccountByID, id)
+	var i FindAccountByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.EmailConfirmedAt,
+		&i.AuthVersion,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const findActiveAccountMembership = `-- name: FindActiveAccountMembership :one
+SELECT m.id, m.team_id, m.account_id, t.name AS team_name, m.display_name,
+       m.is_admin, a.email, CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
+       m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
+       CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM team_members m
+JOIN accounts a ON a.id = m.account_id
+JOIN teams t ON t.id = m.team_id
+LEFT JOIN member_avatars av ON av.team_id = m.team_id AND av.member_id = m.id
+WHERE m.account_id = ?1 AND m.team_id = ?2
+  AND m.id = ?3 AND m.archived_at IS NULL
+`
+
+type FindActiveAccountMembershipParams struct {
+	AccountID string
+	TeamID    string
+	MemberID  string
+}
+
+type FindActiveAccountMembershipRow struct {
+	ID               string
+	TeamID           string
+	AccountID        string
+	TeamName         string
+	DisplayName      string
+	IsAdmin          int64
+	Email            string
+	EmailConfirmedAt string
+	AuthVersion      int64
+	AvatarColor      string
+	Position         int64
+	ArchivedAt       string
+	AvatarUpdatedAt  string
+}
+
+func (q *Queries) FindActiveAccountMembership(ctx context.Context, arg FindActiveAccountMembershipParams) (FindActiveAccountMembershipRow, error) {
+	row := q.db.QueryRowContext(ctx, findActiveAccountMembership, arg.AccountID, arg.TeamID, arg.MemberID)
+	var i FindActiveAccountMembershipRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.AccountID,
+		&i.TeamName,
+		&i.DisplayName,
+		&i.IsAdmin,
+		&i.Email,
+		&i.EmailConfirmedAt,
+		&i.AuthVersion,
+		&i.AvatarColor,
+		&i.Position,
+		&i.ArchivedAt,
+		&i.AvatarUpdatedAt,
+	)
+	return i, err
 }
 
 const findCredentialCode = `-- name: FindCredentialCode :one
-SELECT id, team_id, member_id, purpose, code_hash, expires_at, attempts
-FROM credential_codes
-WHERE id = ?1 AND purpose = ?2
+SELECT id, account_id, purpose, code_hash, expires_at, attempts
+FROM credential_codes WHERE id = ?1 AND purpose = ?2
 `
 
 type FindCredentialCodeParams struct {
@@ -162,8 +259,7 @@ type FindCredentialCodeParams struct {
 
 type FindCredentialCodeRow struct {
 	ID        string
-	TeamID    string
-	MemberID  string
+	AccountID string
 	Purpose   string
 	CodeHash  string
 	ExpiresAt string
@@ -175,8 +271,7 @@ func (q *Queries) FindCredentialCode(ctx context.Context, arg FindCredentialCode
 	var i FindCredentialCodeRow
 	err := row.Scan(
 		&i.ID,
-		&i.TeamID,
-		&i.MemberID,
+		&i.AccountID,
 		&i.Purpose,
 		&i.CodeHash,
 		&i.ExpiresAt,
@@ -185,37 +280,32 @@ func (q *Queries) FindCredentialCode(ctx context.Context, arg FindCredentialCode
 	return i, err
 }
 
-const findCredentialCodeByMember = `-- name: FindCredentialCodeByMember :one
-SELECT c.id, c.team_id, c.member_id, c.purpose, c.code_hash, c.expires_at, c.attempts
-FROM credential_codes c
-JOIN team_members m ON m.team_id = c.team_id AND m.id = c.member_id
-WHERE c.team_id = ?1 AND c.member_id = ?2
-  AND c.purpose = ?3 AND m.archived_at IS NULL
+const findCredentialCodeByEmail = `-- name: FindCredentialCodeByEmail :one
+SELECT c.id, c.account_id, c.purpose, c.code_hash, c.expires_at, c.attempts
+FROM credential_codes c JOIN accounts a ON a.id = c.account_id
+WHERE a.email = ?1 AND c.purpose = ?2
 `
 
-type FindCredentialCodeByMemberParams struct {
-	TeamID   string
-	MemberID string
-	Purpose  string
+type FindCredentialCodeByEmailParams struct {
+	Email   string
+	Purpose string
 }
 
-type FindCredentialCodeByMemberRow struct {
+type FindCredentialCodeByEmailRow struct {
 	ID        string
-	TeamID    string
-	MemberID  string
+	AccountID string
 	Purpose   string
 	CodeHash  string
 	ExpiresAt string
 	Attempts  int64
 }
 
-func (q *Queries) FindCredentialCodeByMember(ctx context.Context, arg FindCredentialCodeByMemberParams) (FindCredentialCodeByMemberRow, error) {
-	row := q.db.QueryRowContext(ctx, findCredentialCodeByMember, arg.TeamID, arg.MemberID, arg.Purpose)
-	var i FindCredentialCodeByMemberRow
+func (q *Queries) FindCredentialCodeByEmail(ctx context.Context, arg FindCredentialCodeByEmailParams) (FindCredentialCodeByEmailRow, error) {
+	row := q.db.QueryRowContext(ctx, findCredentialCodeByEmail, arg.Email, arg.Purpose)
+	var i FindCredentialCodeByEmailRow
 	err := row.Scan(
 		&i.ID,
-		&i.TeamID,
-		&i.MemberID,
+		&i.AccountID,
 		&i.Purpose,
 		&i.CodeHash,
 		&i.ExpiresAt,
@@ -224,86 +314,51 @@ func (q *Queries) FindCredentialCodeByMember(ctx context.Context, arg FindCreden
 	return i, err
 }
 
-const findPasswordAccount = `-- name: FindPasswordAccount :one
-SELECT m.id, m.team_id, t.name AS team_name, m.display_name, m.email,
-       CAST(COALESCE(m.password_hash, '') AS TEXT) AS password_hash,
-       m.auth_version, m.is_admin, CAST(COALESCE(m.email_confirmed_at, '') AS TEXT) AS email_confirmed_at
-FROM team_members m JOIN teams t ON t.id = m.team_id
-WHERE t.name = ?1 AND m.email = ?2 AND m.archived_at IS NULL
+const findPasswordAccountByMembership = `-- name: FindPasswordAccountByMembership :one
+SELECT a.id AS account_id, a.email, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
+       CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       a.auth_version, m.id AS member_id, m.team_id, t.name AS team_name,
+       m.display_name, m.is_admin, m.account_id
+FROM team_members m
+JOIN accounts a ON a.id = m.account_id
+JOIN teams t ON t.id = m.team_id
+WHERE m.team_id = ?1 AND m.id = ?2
 `
 
-type FindPasswordAccountParams struct {
-	TeamName string
-	Email    sql.NullString
-}
-
-type FindPasswordAccountRow struct {
-	ID               string
-	TeamID           string
-	TeamName         string
-	DisplayName      string
-	Email            sql.NullString
-	PasswordHash     string
-	AuthVersion      int64
-	IsAdmin          int64
-	EmailConfirmedAt string
-}
-
-func (q *Queries) FindPasswordAccount(ctx context.Context, arg FindPasswordAccountParams) (FindPasswordAccountRow, error) {
-	row := q.db.QueryRowContext(ctx, findPasswordAccount, arg.TeamName, arg.Email)
-	var i FindPasswordAccountRow
-	err := row.Scan(
-		&i.ID,
-		&i.TeamID,
-		&i.TeamName,
-		&i.DisplayName,
-		&i.Email,
-		&i.PasswordHash,
-		&i.AuthVersion,
-		&i.IsAdmin,
-		&i.EmailConfirmedAt,
-	)
-	return i, err
-}
-
-const findPasswordAccountByID = `-- name: FindPasswordAccountByID :one
-SELECT m.id, m.team_id, t.name AS team_name, m.display_name, m.email,
-       CAST(COALESCE(m.password_hash, '') AS TEXT) AS password_hash,
-       m.auth_version, m.is_admin, CAST(COALESCE(m.email_confirmed_at, '') AS TEXT) AS email_confirmed_at
-FROM team_members m JOIN teams t ON t.id = m.team_id
-WHERE m.team_id = ?1 AND m.id = ?2 AND m.archived_at IS NULL
-`
-
-type FindPasswordAccountByIDParams struct {
+type FindPasswordAccountByMembershipParams struct {
 	TeamID   string
 	MemberID string
 }
 
-type FindPasswordAccountByIDRow struct {
-	ID               string
+type FindPasswordAccountByMembershipRow struct {
+	AccountID        string
+	Email            string
+	PasswordHash     string
+	EmailConfirmedAt string
+	AuthVersion      int64
+	MemberID         string
 	TeamID           string
 	TeamName         string
 	DisplayName      string
-	Email            sql.NullString
-	PasswordHash     string
-	AuthVersion      int64
 	IsAdmin          int64
-	EmailConfirmedAt string
+	AccountID_2      string
 }
 
-func (q *Queries) FindPasswordAccountByID(ctx context.Context, arg FindPasswordAccountByIDParams) (FindPasswordAccountByIDRow, error) {
-	row := q.db.QueryRowContext(ctx, findPasswordAccountByID, arg.TeamID, arg.MemberID)
-	var i FindPasswordAccountByIDRow
+func (q *Queries) FindPasswordAccountByMembership(ctx context.Context, arg FindPasswordAccountByMembershipParams) (FindPasswordAccountByMembershipRow, error) {
+	row := q.db.QueryRowContext(ctx, findPasswordAccountByMembership, arg.TeamID, arg.MemberID)
+	var i FindPasswordAccountByMembershipRow
 	err := row.Scan(
-		&i.ID,
+		&i.AccountID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.EmailConfirmedAt,
+		&i.AuthVersion,
+		&i.MemberID,
 		&i.TeamID,
 		&i.TeamName,
 		&i.DisplayName,
-		&i.Email,
-		&i.PasswordHash,
-		&i.AuthVersion,
 		&i.IsAdmin,
-		&i.EmailConfirmedAt,
+		&i.AccountID_2,
 	)
 	return i, err
 }
@@ -326,29 +381,95 @@ func (q *Queries) IncrementCredentialCodeAttempts(ctx context.Context, arg Incre
 	return result.RowsAffected()
 }
 
-const resetMemberPassword = `-- name: ResetMemberPassword :execrows
-UPDATE team_members SET password_hash = ?1, auth_version = auth_version + 1
-WHERE team_id = ?2 AND id = ?3 AND archived_at IS NULL AND email_confirmed_at IS NOT NULL
+const listActiveAccountMemberships = `-- name: ListActiveAccountMemberships :many
+SELECT m.id, m.team_id, m.account_id, t.name AS team_name, m.display_name,
+       m.is_admin, a.email, CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
+       m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
+       CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM team_members m
+JOIN accounts a ON a.id = m.account_id
+JOIN teams t ON t.id = m.team_id
+LEFT JOIN member_avatars av ON av.team_id = m.team_id AND av.member_id = m.id
+WHERE m.account_id = ?1 AND m.archived_at IS NULL
+ORDER BY t.name, m.id
 `
 
-type ResetMemberPasswordParams struct {
-	PasswordHash sql.NullString
-	TeamID       string
-	MemberID     string
+type ListActiveAccountMembershipsRow struct {
+	ID               string
+	TeamID           string
+	AccountID        string
+	TeamName         string
+	DisplayName      string
+	IsAdmin          int64
+	Email            string
+	EmailConfirmedAt string
+	AuthVersion      int64
+	AvatarColor      string
+	Position         int64
+	ArchivedAt       string
+	AvatarUpdatedAt  string
 }
 
-func (q *Queries) ResetMemberPassword(ctx context.Context, arg ResetMemberPasswordParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, resetMemberPassword, arg.PasswordHash, arg.TeamID, arg.MemberID)
+func (q *Queries) ListActiveAccountMemberships(ctx context.Context, accountID string) ([]ListActiveAccountMembershipsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveAccountMemberships, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveAccountMembershipsRow{}
+	for rows.Next() {
+		var i ListActiveAccountMembershipsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.AccountID,
+			&i.TeamName,
+			&i.DisplayName,
+			&i.IsAdmin,
+			&i.Email,
+			&i.EmailConfirmedAt,
+			&i.AuthVersion,
+			&i.AvatarColor,
+			&i.Position,
+			&i.ArchivedAt,
+			&i.AvatarUpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resetAccountPassword = `-- name: ResetAccountPassword :execrows
+UPDATE accounts SET password_hash = ?1, auth_version = auth_version + 1
+WHERE id = ?2 AND email_confirmed_at IS NOT NULL
+`
+
+type ResetAccountPasswordParams struct {
+	PasswordHash sql.NullString
+	AccountID    string
+}
+
+func (q *Queries) ResetAccountPassword(ctx context.Context, arg ResetAccountPasswordParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, resetAccountPassword, arg.PasswordHash, arg.AccountID)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()
 }
 
-const setDemoPasswordCredentials = `-- name: SetDemoPasswordCredentials :execrows
-UPDATE team_members SET password_hash = ?1,
+const setDemoPasswordCredentials = `-- name: SetDemoPasswordCredentials :exec
+UPDATE accounts SET password_hash = ?1,
     email_confirmed_at = ?2, auth_version = auth_version + 1
-WHERE team_id = ?3 AND archived_at IS NULL
+WHERE id IN (SELECT account_id FROM team_members WHERE team_id = ?3 AND archived_at IS NULL)
 `
 
 type SetDemoPasswordCredentialsParams struct {
@@ -357,29 +478,7 @@ type SetDemoPasswordCredentialsParams struct {
 	TeamID       string
 }
 
-func (q *Queries) SetDemoPasswordCredentials(ctx context.Context, arg SetDemoPasswordCredentialsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setDemoPasswordCredentials, arg.PasswordHash, arg.ConfirmedAt, arg.TeamID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const setPasswordAuthAdministrator = `-- name: SetPasswordAuthAdministrator :execrows
-UPDATE team_members SET is_admin = 1,
-    auth_version = auth_version + 1
-WHERE team_id = ?1 AND id = ?2 AND archived_at IS NULL
-`
-
-type SetPasswordAuthAdministratorParams struct {
-	TeamID        string
-	AdminMemberID string
-}
-
-func (q *Queries) SetPasswordAuthAdministrator(ctx context.Context, arg SetPasswordAuthAdministratorParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setPasswordAuthAdministrator, arg.TeamID, arg.AdminMemberID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) SetDemoPasswordCredentials(ctx context.Context, arg SetDemoPasswordCredentialsParams) error {
+	_, err := q.db.ExecContext(ctx, setDemoPasswordCredentials, arg.PasswordHash, arg.ConfirmedAt, arg.TeamID)
+	return err
 }

@@ -9,6 +9,44 @@ import (
 	"context"
 )
 
+const createPasswordAuthAdmin = `-- name: CreatePasswordAuthAdmin :exec
+INSERT INTO team_members (id, team_id, account_id, display_name, position, is_admin)
+VALUES (?1, ?2, ?3, ?4, 0, 1)
+`
+
+type CreatePasswordAuthAdminParams struct {
+	ID          string
+	TeamID      string
+	AccountID   string
+	DisplayName string
+}
+
+func (q *Queries) CreatePasswordAuthAdmin(ctx context.Context, arg CreatePasswordAuthAdminParams) error {
+	_, err := q.db.ExecContext(ctx, createPasswordAuthAdmin,
+		arg.ID,
+		arg.TeamID,
+		arg.AccountID,
+		arg.DisplayName,
+	)
+	return err
+}
+
+const createPasswordAuthTeam = `-- name: CreatePasswordAuthTeam :exec
+INSERT INTO teams (id, name, created_at)
+VALUES (?1, ?2, ?3)
+`
+
+type CreatePasswordAuthTeamParams struct {
+	ID        string
+	Name      string
+	CreatedAt string
+}
+
+func (q *Queries) CreatePasswordAuthTeam(ctx context.Context, arg CreatePasswordAuthTeamParams) error {
+	_, err := q.db.ExecContext(ctx, createPasswordAuthTeam, arg.ID, arg.Name, arg.CreatedAt)
+	return err
+}
+
 const createTeam = `-- name: CreateTeam :exec
 INSERT INTO teams (id, name, created_at)
 VALUES (?1, ?2, ?3)
@@ -45,4 +83,22 @@ func (q *Queries) FindTeamByName(ctx context.Context, name string) (Team, error)
 	var i Team
 	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
 	return i, err
+}
+
+const setPasswordAuthAdministrator = `-- name: SetPasswordAuthAdministrator :execrows
+UPDATE team_members SET is_admin = 1
+WHERE team_id = ?1 AND id = ?2 AND archived_at IS NULL
+`
+
+type SetPasswordAuthAdministratorParams struct {
+	TeamID        string
+	AdminMemberID string
+}
+
+func (q *Queries) SetPasswordAuthAdministrator(ctx context.Context, arg SetPasswordAuthAdministratorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setPasswordAuthAdministrator, arg.TeamID, arg.AdminMemberID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

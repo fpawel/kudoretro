@@ -130,13 +130,10 @@ func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
 		{id: "to-archive", name: "To Archive", email: "to-archive@example.com"},
 	} {
 		var archivedAt any
-		var email any = member.email
 		if member.archived {
-			archivedAt, email = formatTime(now), nil
+			archivedAt = formatTime(now)
 		}
-		_, err = db.ExecContext(setupCtx, `INSERT INTO team_members (id, team_id, display_name, email, position, archived_at) VALUES (?, 'team', ?, ?, ?, ?)`,
-			member.id, member.name, email, position, archivedAt)
-		require.NoError(t, err, "insert member fixture %s", member.id)
+		insertMemberFixture(setupCtx, t, db, member.id, "team", member.name, member.email, position, archivedAt)
 	}
 
 	teamRepository := NewTeamRepository(db)
@@ -223,8 +220,7 @@ func TestIncrementQuotaRejectsTheFirstEntryBeyondTheLimit(t *testing.T) {
 
 	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', '2026-01-01T00:00:00Z')`)
 	require.NoError(t, err, "insert team fixture")
-	_, err = db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES ('member', 'team', 'Member', 'member@example.com', 0)`)
-	require.NoError(t, err, "insert member fixture")
+	insertMemberFixture(ctx, t, db, "member", "team", "Member", "member@example.com", 0, nil)
 
 	retroID, columnID := domain.ID("retro"), domain.ID("column")
 	retroRepository := NewRetroRepository(db)
@@ -407,9 +403,7 @@ func newGroupingRepositoryFixture(t *testing.T) groupingRepositoryFixture {
 	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', '2026-01-01T00:00:00Z')`)
 	require.NoError(t, err, "create team fixture")
 	for index, id := range []string{"member-a", "member-b", "member-c", "member-d", "member-e", "member-other"} {
-		_, err = db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES (?, 'team', ?, ?, ?)`,
-			id, id, id+"@example.com", index)
-		require.NoError(t, err, "create member fixture %s", id)
+		insertMemberFixture(ctx, t, db, id, "team", id, id+"@example.com", index, nil)
 	}
 	retroID := domain.ID("retro")
 	columns := []domain.RetroColumn{

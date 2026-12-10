@@ -183,15 +183,23 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
+	err = h.validateAccountSession(r.Context(), &sess)
+	if err != nil {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	participantName := ""
 	var participantAvatar app.Member
 	switch sess.Role {
 	case "admin":
-		if _, ok := h.authorize(w, r, "admin"); !ok {
+		var ok bool
+		if sess, ok = h.authorize(w, r, "admin"); !ok {
 			return
 		}
 	case "participant":
-		if _, ok := h.authorize(w, r, "participant"); !ok {
+		var ok bool
+		if sess, ok = h.authorize(w, r, "participant"); !ok {
 			return
 		}
 		member, memberErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
@@ -225,9 +233,10 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 			internalError(w, r, "Failed to load team members", listErr)
 			return
 		}
-		for _, member := range members {
+		for i := range members {
+			member := &members[i]
 			if member.ArchivedAt == nil {
-				data.Members = append(data.Members, member)
+				data.Members = append(data.Members, *member)
 			}
 		}
 	} else {
@@ -257,13 +266,21 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
+	err = h.validateAccountSession(r.Context(), &sess)
+	if err != nil {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	switch sess.Role {
 	case "admin":
-		if _, ok := h.authorize(w, r, "admin"); !ok {
+		var ok bool
+		if sess, ok = h.authorize(w, r, "admin"); !ok {
 			return
 		}
 	case "participant":
-		if _, ok := h.authorize(w, r, "participant"); !ok {
+		var ok bool
+		if sess, ok = h.authorize(w, r, "participant"); !ok {
 			return
 		}
 	default:
@@ -305,16 +322,18 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Members = make([]app.Member, 0, len(members))
-	for _, member := range members {
+	for i := range members {
+		member := &members[i]
 		if member.ArchivedAt == nil {
-			data.Members = append(data.Members, member)
+			data.Members = append(data.Members, *member)
 		}
 	}
 	if afterID != "" && sess.Role == "admin" {
 		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, afterID)
 		if boardErr == nil {
 			data.FacilitatorID, data.FacilitatorName = board.Retro.FacilitatorMemberID, ""
-			for _, member := range data.Members {
+			for i := range data.Members {
+				member := &data.Members[i]
 				if member.ID == data.FacilitatorID {
 					data.FacilitatorName = member.DisplayName
 				}
@@ -340,6 +359,11 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		}
 		verified, verifyErr := h.verifySession(cookie.Value)
 		if verifyErr != nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		if validationErr := h.validateAccountSession(r.Context(), &verified); validationErr != nil {
+			h.clearSessionCookie(w)
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
@@ -384,9 +408,9 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		active := members[:0]
-		for _, member := range members {
-			if member.ArchivedAt == nil {
-				active = append(active, member)
+		for i := range members {
+			if members[i].ArchivedAt == nil {
+				active = append(active, members[i])
 			}
 		}
 		userName := "Администратор"
@@ -1145,15 +1169,16 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	if err != nil {
 		return boardPageData{}, err
 	}
-	for _, member := range members {
+	for i := range members {
+		member := &members[i]
 		if member.ID == board.Retro.FacilitatorMemberID {
-			data.FacilitatorName, data.Facilitator = member.DisplayName, member
+			data.FacilitatorName, data.Facilitator = member.DisplayName, *member
 		}
 		if hasMember && member.ID == sess.MemberID {
-			data.UserAvatar = member
+			data.UserAvatar = *member
 		}
 		if board.Retro.Phase == domain.PhaseCollect && hasMember && member.ArchivedAt == nil && member.ID != sess.MemberID {
-			data.Members = append(data.Members, member)
+			data.Members = append(data.Members, *member)
 		}
 	}
 	for _, column := range board.Columns {
@@ -1243,9 +1268,9 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 				groups[i].VoteCount = groups[i].Items[itemIndex].VoteCount
 				break
 			}
-			for _, member := range members {
-				if member.ID == groups[i].MemberID {
-					groups[i].Avatar = member
+			for memberIndex := range members {
+				if members[memberIndex].ID == groups[i].MemberID {
+					groups[i].Avatar = members[memberIndex]
 					break
 				}
 			}
@@ -1377,9 +1402,13 @@ func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (sessio
 		return session{}, false
 	}
 	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Expires <= time.Now().Unix() || (sess.Role != "participant" && sess.Role != "admin") {
+	if err != nil || sess.Expires <= time.Now().Unix() || sess.AccountID == "" {
 		h.clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, false
+	}
+	if sess.Role == "team-selection" {
+		http.Redirect(w, r, "/teams", http.StatusSeeOther)
 		return session{}, false
 	}
 	if err := h.validateAccountSession(r.Context(), &sess); err != nil {
@@ -1387,6 +1416,11 @@ func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (sessio
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false
 	}
+	if sess.Role != "participant" && sess.Role != "admin" {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return session{}, false
+	}
+	bindAuthorizedSession(r, &sess)
 	if err := h.retros.AuthorizeTeam(r.Context(), sess.TeamID, domain.ID(r.PathValue("id"))); err != nil {
 		http.NotFound(w, r)
 		return session{}, false
@@ -1426,11 +1460,19 @@ func (h *Handler) authorizeSSE(w http.ResponseWriter, r *http.Request) ([]string
 		return nil, false
 	}
 	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Expires <= time.Now().Unix() || (sess.Role != "participant" && sess.Role != "admin") {
+	if err != nil || sess.Expires <= time.Now().Unix() || sess.AccountID == "" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return nil, false
+	}
+	if sess.Role == "team-selection" {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
 	if err := h.validateAccountSession(r.Context(), &sess); err != nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return nil, false
+	}
+	if sess.Role != "participant" && sess.Role != "admin" {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
@@ -1439,7 +1481,7 @@ func (h *Handler) authorizeSSE(w http.ResponseWriter, r *http.Request) ([]string
 		http.Error(w, "Not found", http.StatusNotFound)
 		return nil, false
 	}
-	return []string{sse.Topic(retroID)}, true
+	return []string{sse.Topic(retroID), sse.MemberTopic(sess.TeamID, sess.MemberID)}, true
 }
 
 func (h *Handler) retroEvents(w http.ResponseWriter, r *http.Request) {
@@ -1447,7 +1489,7 @@ func (h *Handler) retroEvents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.events.ServeHTTP(w, r, topics[0])
+	h.events.ServeHTTP(w, r, topics...)
 }
 
 func hmacEqual(a, b string) bool {

@@ -129,7 +129,8 @@ func (h *Handler) deleteMemberAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found := false
-	for _, member := range members {
+	for i := range members {
+		member := members[i]
 		if member.ID == memberID {
 			found = true
 			break

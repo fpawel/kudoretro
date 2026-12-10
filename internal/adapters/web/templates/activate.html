@@ -7,8 +7,6 @@
       <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
       <input type="hidden" name="request" value="{{.Data.ID}}">
       {{if not .Data.ID}}
-        <label for="team">Команда</label>
-        <input id="team" name="team" value="{{.Data.Team}}" required autocomplete="organization">
         <label for="email">Email</label>
         <input id="email" name="email" type="email" value="{{.Data.Email}}" required autocomplete="email">
       {{end}}

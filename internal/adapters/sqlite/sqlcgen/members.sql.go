@@ -11,7 +11,7 @@ import (
 )
 
 const archiveMember = `-- name: ArchiveMember :execrows
-UPDATE team_members SET email = NULL, archived_at = ?1
+UPDATE team_members SET archived_at = ?1
 WHERE team_id = ?2 AND id = ?3 AND archived_at IS NULL
 `
 
@@ -30,9 +30,9 @@ func (q *Queries) ArchiveMember(ctx context.Context, arg ArchiveMemberParams) (i
 }
 
 const createMember = `-- name: CreateMember :exec
-INSERT INTO team_members (id, team_id, display_name, email, position)
-SELECT CAST(?1 AS TEXT), CAST(?2 AS TEXT),
-       CAST(?3 AS TEXT), CAST(?4 AS TEXT),
+INSERT INTO team_members (id, team_id, account_id, display_name, position)
+SELECT CAST(?1 AS TEXT), CAST(?2 AS TEXT), CAST(?3 AS TEXT),
+       CAST(?4 AS TEXT),
        CAST(COALESCE(MAX(position), -1) + 1 AS INTEGER)
 FROM team_members WHERE team_id = ?2
 `
@@ -40,24 +40,27 @@ FROM team_members WHERE team_id = ?2
 type CreateMemberParams struct {
 	ID          string
 	TeamID      string
+	AccountID   string
 	DisplayName string
-	Email       string
 }
 
 func (q *Queries) CreateMember(ctx context.Context, arg CreateMemberParams) error {
 	_, err := q.db.ExecContext(ctx, createMember,
 		arg.ID,
 		arg.TeamID,
+		arg.AccountID,
 		arg.DisplayName,
-		arg.Email,
 	)
 	return err
 }
 
 const findActiveMember = `-- name: FindActiveMember :one
-SELECT m.id, m.team_id, m.display_name, m.email, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
-       m.position, CAST(COALESCE(a.updated_at, '') AS TEXT) AS avatar_updated_at
-FROM team_members m LEFT JOIN member_avatars a ON a.team_id = m.team_id AND a.member_id = m.id
+SELECT m.id, m.team_id, m.account_id, m.display_name, a.email,
+       CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
+       m.position, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM team_members m JOIN accounts a ON a.id = m.account_id
+LEFT JOIN member_avatars mv ON mv.team_id = m.team_id AND mv.member_id = m.id
 WHERE m.team_id = ?1 AND m.id = ?2 AND m.archived_at IS NULL
 `
 
@@ -67,13 +70,15 @@ type FindActiveMemberParams struct {
 }
 
 type FindActiveMemberRow struct {
-	ID              string
-	TeamID          string
-	DisplayName     string
-	Email           sql.NullString
-	AvatarColor     string
-	Position        int64
-	AvatarUpdatedAt string
+	ID               string
+	TeamID           string
+	AccountID        string
+	DisplayName      string
+	Email            string
+	EmailConfirmedAt string
+	AvatarColor      string
+	Position         int64
+	AvatarUpdatedAt  string
 }
 
 func (q *Queries) FindActiveMember(ctx context.Context, arg FindActiveMemberParams) (FindActiveMemberRow, error) {
@@ -82,8 +87,10 @@ func (q *Queries) FindActiveMember(ctx context.Context, arg FindActiveMemberPara
 	err := row.Scan(
 		&i.ID,
 		&i.TeamID,
+		&i.AccountID,
 		&i.DisplayName,
 		&i.Email,
+		&i.EmailConfirmedAt,
 		&i.AvatarColor,
 		&i.Position,
 		&i.AvatarUpdatedAt,
@@ -91,23 +98,43 @@ func (q *Queries) FindActiveMember(ctx context.Context, arg FindActiveMemberPara
 	return i, err
 }
 
+const getMemberAccountID = `-- name: GetMemberAccountID :one
+SELECT account_id FROM team_members WHERE team_id = ?1 AND id = ?2
+`
+
+type GetMemberAccountIDParams struct {
+	TeamID   string
+	MemberID string
+}
+
+func (q *Queries) GetMemberAccountID(ctx context.Context, arg GetMemberAccountIDParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getMemberAccountID, arg.TeamID, arg.MemberID)
+	var account_id string
+	err := row.Scan(&account_id)
+	return account_id, err
+}
+
 const listMembers = `-- name: ListMembers :many
-SELECT m.id, m.team_id, m.display_name, CAST(COALESCE(m.email, '') AS TEXT) AS email,
+SELECT m.id, m.team_id, m.account_id, m.display_name, accounts.email,
+       CAST(COALESCE(accounts.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at,
-       CAST(COALESCE(a.updated_at, '') AS TEXT) AS avatar_updated_at
-FROM team_members m LEFT JOIN member_avatars a ON a.team_id = m.team_id AND a.member_id = m.id
+       CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM team_members m JOIN accounts ON accounts.id = m.account_id
+LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
 WHERE m.team_id = ?1 ORDER BY m.position, m.id
 `
 
 type ListMembersRow struct {
-	ID              string
-	TeamID          string
-	DisplayName     string
-	Email           string
-	AvatarColor     string
-	Position        int64
-	ArchivedAt      sql.NullString
-	AvatarUpdatedAt string
+	ID               string
+	TeamID           string
+	AccountID        string
+	DisplayName      string
+	Email            string
+	EmailConfirmedAt string
+	AvatarColor      string
+	Position         int64
+	ArchivedAt       sql.NullString
+	AvatarUpdatedAt  string
 }
 
 func (q *Queries) ListMembers(ctx context.Context, teamID string) ([]ListMembersRow, error) {
@@ -122,8 +149,10 @@ func (q *Queries) ListMembers(ctx context.Context, teamID string) ([]ListMembers
 		if err := rows.Scan(
 			&i.ID,
 			&i.TeamID,
+			&i.AccountID,
 			&i.DisplayName,
 			&i.Email,
+			&i.EmailConfirmedAt,
 			&i.AvatarColor,
 			&i.Position,
 			&i.ArchivedAt,
@@ -144,14 +173,14 @@ func (q *Queries) ListMembers(ctx context.Context, teamID string) ([]ListMembers
 
 const memberEmailExists = `-- name: MemberEmailExists :one
 SELECT EXISTS (
-    SELECT 1 FROM team_members WHERE team_id = ?1 AND email = ?2
-      AND archived_at IS NULL
+    SELECT 1 FROM team_members m JOIN accounts a ON a.id = m.account_id
+    WHERE m.team_id = ?1 AND a.email = ?2 AND m.archived_at IS NULL
 )
 `
 
 type MemberEmailExistsParams struct {
 	TeamID string
-	Email  sql.NullString
+	Email  string
 }
 
 func (q *Queries) MemberEmailExists(ctx context.Context, arg MemberEmailExistsParams) (bool, error) {

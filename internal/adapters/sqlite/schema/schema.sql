@@ -6,23 +6,31 @@ CREATE TABLE teams (
 
 CREATE UNIQUE INDEX teams_name_unique ON teams (name);
 
+CREATE TABLE accounts (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT,
+    email_confirmed_at TEXT,
+    auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
+    created_at TEXT NOT NULL
+) WITHOUT ROWID;
+
 CREATE TABLE team_members (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
     display_name TEXT NOT NULL,
     avatar_color TEXT,
     position INTEGER NOT NULL,
-    email TEXT,
     archived_at TEXT,
-    password_hash TEXT,
-    auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
     is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
-    email_confirmed_at TEXT,
     UNIQUE (team_id, id),
-    UNIQUE (team_id, email),
-    CHECK ((archived_at IS NULL AND email IS NOT NULL) OR (archived_at IS NOT NULL AND email IS NULL)),
-    FOREIGN KEY (team_id) REFERENCES teams (id)
+    FOREIGN KEY (team_id) REFERENCES teams (id),
+    FOREIGN KEY (account_id) REFERENCES accounts (id)
 ) WITHOUT ROWID;
+
+CREATE UNIQUE INDEX team_members_one_active_account
+    ON team_members (team_id, account_id) WHERE archived_at IS NULL;
 
 CREATE TABLE member_avatars (
     team_id TEXT NOT NULL,
@@ -38,15 +46,14 @@ CREATE UNIQUE INDEX team_members_one_active_admin
 
 CREATE TABLE credential_codes (
     id TEXT PRIMARY KEY,
-    team_id TEXT NOT NULL,
-    member_id TEXT NOT NULL,
+    account_id TEXT NOT NULL,
     purpose TEXT NOT NULL CHECK (purpose IN ('activation', 'recovery')),
     code_hash TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     created_at TEXT NOT NULL,
-    UNIQUE (member_id, purpose),
-    FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
+    UNIQUE (account_id, purpose),
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
 CREATE INDEX credential_codes_by_expiry ON credential_codes (expires_at);

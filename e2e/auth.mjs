@@ -13,6 +13,7 @@ const artifacts = path.join(root, "e2e", "artifacts");
 const startedAt = performance.now();
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "kudoretro-auth-e2e-"));
 const teamName = "Password Auth E2E";
+const secondTeamName = "Password Auth E2E Shared Account";
 const adminEmail = "admin@kudoretro.test";
 const firstEmail = "participant1@kudoretro.test";
 const secondEmail = "participant2@kudoretro.test";
@@ -25,6 +26,8 @@ let application;
 let browser;
 let applicationOutput = "";
 let baseURL = "";
+let binary = "";
+let cliEnv = {};
 const contexts = [];
 
 const availablePort = () => new Promise((resolve, reject) => {
@@ -84,7 +87,6 @@ const newContext = async () => {
 
 const fillLogin = async (page, email, password) => {
   await page.goto(`${baseURL}/login`);
-  await page.locator('form[action="/login"] #team').fill(teamName);
   await page.locator('form[action="/login"] #email').fill(email);
   await page.locator('form[action="/login"] #password').fill(password);
   await page.locator('form[action="/login"]').getByRole("button", { name: "Войти" }).click();
@@ -94,7 +96,13 @@ const login = async (email, password) => {
   const context = await newContext();
   const page = await context.newPage();
   await fillLogin(page, email, password);
-  await page.waitForURL(/\/team(?:\?|$)/);
+  await page.waitForURL(/\/(?:team|teams)(?:\?|$)/);
+  if (new URL(page.url()).pathname === "/teams") {
+    const option = page.locator("#member-id option").filter({ hasText: teamName }).first();
+    await page.locator("#member-id").selectOption(await option.getAttribute("value"));
+    await page.getByRole("button", { name: "Открыть команду" }).click();
+    await page.waitForURL(/\/retrospectives(?:\?|$)/);
+  }
   return { context, page };
 };
 
@@ -102,25 +110,27 @@ const activate = async (mail, password) => {
   const context = await newContext();
   const page = await context.newPage();
   await page.goto(mail.link);
-  if (await page.getByLabel("Команда").count()) {
-    await page.getByLabel("Команда").fill(teamName);
-    await page.getByLabel("Email").fill(mail.recipient);
-  }
+  if (await page.getByLabel("Email").count()) await page.getByLabel("Email").fill(mail.recipient);
   const activationCodeLabel = await page.getByLabel("Код активации").count() ? "Код активации" : "Код из письма";
   await page.getByLabel(activationCodeLabel).fill(mail.code);
   await page.getByLabel("Пароль", { exact: true }).fill(password);
   await page.getByLabel("Повторите пароль").fill(password);
   await page.getByRole("button", { name: "Активировать" }).click();
-  await page.waitForURL(/\/team(?:\?|$)/);
+  await page.waitForURL(/\/(?:team|teams)(?:\?|$)/);
+  if (new URL(page.url()).pathname === "/teams") {
+    const option = page.locator("#member-id option").filter({ hasText: teamName }).first();
+    await page.locator("#member-id").selectOption(await option.getAttribute("value"));
+    await page.getByRole("button", { name: "Открыть команду" }).click();
+    await page.waitForURL(/\/retrospectives(?:\?|$)/);
+  }
   return { context, page };
 };
 
 const requestRecovery = async (page, email) => {
   await page.goto(`${baseURL}/password/recover`);
   const form = page.locator('form[action="/password/recover"]');
-  await form.locator("#team").fill(teamName);
   await form.locator("#email").fill(email);
-  const requestedAt = Date.now();
+  const requestedAt = Date.now() - 1000;
   await form.getByRole("button", { name: "Отправить код" }).click();
   await expect(page.getByRole("status")).toContainText("Если аккаунт существует и активирован");
   return requestedAt;
@@ -145,6 +155,25 @@ const addMembersAndRetro = async adminPage => {
   await adminPage.getByRole("button", { name: "Создать" }).click();
   await expect(adminPage.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   return { firstActivation, secondActivation };
+};
+
+const switchTeams = async () => {
+  const secondTeamOutput = run(binary, ["team", "create", "--name", secondTeamName, "--admin-name", "Administrator Again", "--admin-email", adminEmail], { env: { ...process.env, ...cliEnv } });
+  assert.match(secondTeamOutput, /уже активирована/);
+  assert.doesNotMatch(secondTeamOutput, /Код активации/);
+  const admin = await login(adminEmail, adminPassword);
+  await admin.page.goto(`${baseURL}/admin`);
+  await expect(admin.page.locator(".team-name")).toHaveText(teamName);
+  const switcher = admin.page.locator(".team-switcher");
+  await switcher.locator("summary").click();
+  await switcher.locator("form").filter({ hasText: secondTeamName }).getByRole("button").click();
+  await expect(admin.page.locator(".team-name")).toHaveText(secondTeamName);
+  await expect(admin.page.locator(".team-switcher")).toBeVisible();
+  await admin.page.locator(".team-switcher summary").click();
+  await admin.page.locator(".team-switcher form").filter({ hasText: teamName }).getByRole("button").click();
+  await expect(admin.page.locator(".team-name")).toHaveText(teamName);
+  await admin.page.goto(`${baseURL}/admin`);
+  await expect(admin.page.getByRole("heading", { name: /Активные участники/ })).toBeVisible();
 };
 
 const addCardAsParticipant = async page => {
@@ -195,8 +224,8 @@ const adminPermissionsAndImmutableEmail = async (userEmail, currentPassword) => 
   await expect(participant.page.locator("#profile-email")).toHaveAttribute("readonly", "");
   await expect(participant.page.locator("#profile-name")).toHaveAttribute("readonly", "");
   await expect(participant.page.locator("#profile-name")).toHaveValue("Renamed Participant");
-  await participant.page.goto(`${baseURL}/admin/members`);
-  await expect(participant.page).toHaveURL(/\/login/);
+  const forbidden = await participant.page.goto(`${baseURL}/admin/members`);
+  assert.equal(forbidden.status(), 403, "a participant cannot open administrator pages");
   return [admin.context, participant.context];
 };
 
@@ -221,9 +250,9 @@ try {
     SMTP_USER: "",
     SMTP_PASSWORD: "",
   };
-  const binary = path.join(temporaryDirectory, "kudoretro");
+  binary = path.join(temporaryDirectory, "kudoretro");
   execFileSync("/usr/local/go/bin/go", ["build", "-o", binary, "./cmd/kudoretro"], { cwd: root, env, stdio: "inherit" });
-  const cliEnv = { ...env, SMTP_HOST: "", SMTP_PORT: "", SMTP_FROM: "", SMTP_USER: "", SMTP_PASSWORD: "" };
+  cliEnv = { ...env, SMTP_HOST: "", SMTP_PORT: "", SMTP_FROM: "", SMTP_USER: "", SMTP_PASSWORD: "" };
   const activationOutput = run(binary, ["team", "create", "--name", teamName, "--admin-name", "Administrator", "--admin-email", adminEmail], { env: cliEnv });
   const activationCode = activationOutput.match(/Код активации \(действует 24 часа\): ([A-Z2-7]{13})/)?.[1];
   assert.ok(activationCode, "team create without SMTP should print the first administrator activation code");
@@ -234,6 +263,7 @@ try {
   browser = await chromium.launch({ headless: true });
   await expect.poll(async () => fetch(baseURL).then(response => response.status).catch(() => 0), { timeout: 20000, intervals: [20, 50, 100, 250] }).toBe(200);
   const admin = await activate(adminActivation, adminPassword);
+  await switchTeams();
   const { firstActivation, secondActivation } = await addMembersAndRetro(admin.page);
   const first = await activate(firstActivation, participantPassword);
   const second = await activate(secondActivation, participantPassword);
@@ -251,7 +281,7 @@ try {
   await recoveryPage.getByLabel("Новый пароль").fill("recovered-password-456");
   await recoveryPage.getByLabel("Повторите пароль").fill("recovered-password-456");
   await recoveryPage.getByRole("button", { name: "Сохранить пароль" }).click();
-  await recoveryPage.waitForURL(/\/team(?:\?|$)/);
+  await recoveryPage.waitForURL(/\/(?:team|teams)(?:\?|$)/);
   await sessionA.page.goto(`${baseURL}/retrospectives`);
   await expect(sessionA.page).toHaveURL(/\/login/);
   await sessionB.page.goto(`${baseURL}/retrospectives`);
@@ -263,9 +293,9 @@ try {
   await sessionB.page.getByRole("button", { name: "Сохранить пароль" }).click();
   await expect(sessionB.page.locator("#code-error")).toContainText("Код неверный");
   await fillLogin(sessionB.page, secondEmail, participantPassword);
-  await expect(sessionB.page.locator(".field-error")).toContainText("Неверная команда, email или пароль");
+  await expect(sessionB.page.locator(".field-error")).toContainText("Неверный email или пароль");
   await fillLogin(sessionB.page, secondEmail, "recovered-password-456");
-  await sessionB.page.waitForURL(/\/team(?:\?|$)/);
+  await sessionB.page.waitForURL(/\/(?:team|teams)(?:\?|$)/);
   const permissionContexts = await adminPermissionsAndImmutableEmail(secondEmail, "recovered-password-456");
 
   await logout(first.page);
@@ -273,9 +303,9 @@ try {
   const offlineLoginContext = await newContext();
   const offlineLogin = await offlineLoginContext.newPage();
   await fillLogin(offlineLogin, firstEmail, "wrong-password");
-  await expect(offlineLogin.locator(".field-error")).toContainText("Неверная команда, email или пароль");
+  await expect(offlineLogin.locator(".field-error")).toContainText("Неверный email или пароль");
   await fillLogin(offlineLogin, firstEmail, participantPassword);
-  await offlineLogin.waitForURL(/\/team(?:\?|$)/);
+  await offlineLogin.waitForURL(/\/(?:team|teams)(?:\?|$)/);
   await offlineLogin.goto(`${baseURL}/retrospectives`);
   await offlineLogin.getByRole("link", { name: "Password flow board", exact: true }).click();
   await expect(offlineLogin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");

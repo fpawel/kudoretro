@@ -124,8 +124,7 @@ func TestKudosRecipientVotesUseSmallEligibleBudgetAndBecomeTotals(t *testing.T) 
 		{id: "recipient-b", email: "b@example.com"},
 		{id: "no-kudos", email: "c@example.com"},
 	} {
-		_, err = db.ExecContext(ctx, "INSERT INTO team_members (id, team_id, display_name, email, position) VALUES (?, 'team', ?, ?, ?)", member.id, member.id, member.email, position+1)
-		require.NoError(t, err)
+		insertMemberFixture(ctx, t, db, member.id, "team", member.id, member.email, position+1, nil)
 	}
 	for index, recipient := range []string{"member", "recipient-a", "recipient-a", "recipient-b"} {
 		_, err = db.ExecContext(ctx, `INSERT INTO kudos (id, team_id, retro_id, column_id, recipient_member_id, message, position)
@@ -166,9 +165,7 @@ func TestVotingDoneCountIgnoresArchivedParticipants(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	require.NoError(t, Migrate(ctx, db))
 	insertVotingFixture(t, db, "voting")
-	_, err = db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position)
-VALUES ('member-2', 'team', 'Member Two', 'member-2@example.com', 1)`)
-	require.NoError(t, err)
+	insertMemberFixture(ctx, t, db, "member-2", "team", "Member Two", "member-2@example.com", 1, nil)
 
 	retros := NewRetroRepository(db)
 	require.NoError(t, retros.SetVotingDone(ctx, "team", "retro", "member", true))
@@ -187,8 +184,7 @@ func insertVotingFixture(t *testing.T, db *sql.DB, phase string) {
 	ctx := context.Background()
 	_, err := db.ExecContext(ctx, "INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', ?)", formatTime(time.Now()))
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, "INSERT INTO team_members (id, team_id, display_name, email, position) VALUES ('member', 'team', 'Member', 'member@example.com', 0)")
-	require.NoError(t, err)
+	insertMemberFixture(ctx, t, db, "member", "team", "Member", "member@example.com", 0, nil)
 	_, err = db.ExecContext(ctx, "INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at) VALUES ('retro', 'team', 'Retro', ?, CASE WHEN ?='voting' THEN 3 ELSE NULL END, 'member', ?)", phase, phase, formatTime(time.Now()))
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, "INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES ('regular', 'retro', 'Regular', 'regular', 0), ('regular-other', 'retro', 'Other', 'regular', 1), ('kudos', 'retro', 'Kudos', 'kudos', 2)")
