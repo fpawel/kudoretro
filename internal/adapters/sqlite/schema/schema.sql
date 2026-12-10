@@ -1,8 +1,6 @@
 CREATE TABLE teams (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    admin_password_hash TEXT NOT NULL,
-    auth_mode TEXT NOT NULL DEFAULT 'legacy' CHECK (auth_mode IN ('legacy', 'password')),
     created_at TEXT NOT NULL
 ) WITHOUT ROWID;
 
@@ -35,16 +33,6 @@ CREATE TABLE member_avatars (
     FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
-CREATE TABLE login_tokens (
-    token_hash TEXT PRIMARY KEY,
-    member_id TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    used_at TEXT,
-    FOREIGN KEY (member_id) REFERENCES team_members (id)
-) WITHOUT ROWID;
-
-CREATE INDEX login_tokens_by_member ON login_tokens (member_id, used_at, expires_at);
-
 CREATE UNIQUE INDEX team_members_one_active_admin
     ON team_members (team_id) WHERE is_admin = 1 AND archived_at IS NULL;
 
@@ -52,33 +40,16 @@ CREATE TABLE credential_codes (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,
     member_id TEXT NOT NULL,
-    purpose TEXT NOT NULL CHECK (purpose IN ('activation', 'recovery', 'email-transfer')),
+    purpose TEXT NOT NULL CHECK (purpose IN ('activation', 'recovery')),
     code_hash TEXT NOT NULL,
-    new_email TEXT,
     expires_at TEXT NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     created_at TEXT NOT NULL,
-    CHECK ((purpose = 'email-transfer' AND new_email IS NOT NULL) OR
-           (purpose <> 'email-transfer' AND new_email IS NULL)),
     UNIQUE (member_id, purpose),
     FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
 CREATE INDEX credential_codes_by_expiry ON credential_codes (expires_at);
-
-CREATE TABLE email_change_requests (
-    id TEXT PRIMARY KEY,
-    team_id TEXT NOT NULL,
-    member_id TEXT NOT NULL,
-    new_email TEXT NOT NULL,
-    token_hash TEXT NOT NULL UNIQUE,
-    expires_at TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    UNIQUE (member_id),
-    FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
-) WITHOUT ROWID;
-
-CREATE INDEX email_change_requests_by_expiry ON email_change_requests (expires_at);
 
 CREATE TABLE retrospectives (
     id TEXT PRIMARY KEY,

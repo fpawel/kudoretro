@@ -34,19 +34,8 @@ type CredentialCode struct {
 	MemberID  string
 	Purpose   string
 	CodeHash  string
-	NewEmail  sql.NullString
 	ExpiresAt string
 	Attempts  int64
-	CreatedAt string
-}
-
-type EmailChangeRequest struct {
-	ID        string
-	TeamID    string
-	MemberID  string
-	NewEmail  string
-	TokenHash string
-	ExpiresAt string
 	CreatedAt string
 }
 
@@ -85,13 +74,6 @@ type KudosVoteTotal struct {
 	VoteCount         int64
 }
 
-type LoginToken struct {
-	TokenHash string
-	MemberID  string
-	ExpiresAt string
-	UsedAt    sql.NullString
-}
-
 type MemberAvatar struct {
 	TeamID    string
 	MemberID  string
@@ -118,11 +100,9 @@ type Retrospective struct {
 }
 
 type Team struct {
-	ID                string
-	Name              string
-	AdminPasswordHash string
-	AuthMode          string
-	CreatedAt         string
+	ID        string
+	Name      string
+	CreatedAt string
 }
 
 type TeamMember struct {

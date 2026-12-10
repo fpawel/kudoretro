@@ -185,7 +185,7 @@ VALUES ('member-2', 'team', 'Member Two', 'member-2@example.com', 1)`)
 func insertVotingFixture(t *testing.T, db *sql.DB, phase string) {
 	t.Helper()
 	ctx := context.Background()
-	_, err := db.ExecContext(ctx, "INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES ('team', 'Team', 'hash', ?)", formatTime(time.Now()))
+	_, err := db.ExecContext(ctx, "INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', ?)", formatTime(time.Now()))
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, "INSERT INTO team_members (id, team_id, display_name, email, position) VALUES ('member', 'team', 'Member', 'member@example.com', 0)")
 	require.NoError(t, err)

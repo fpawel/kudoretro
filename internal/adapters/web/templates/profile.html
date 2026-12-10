@@ -94,56 +94,13 @@
         </div>
       </form>
     </section>
-    <form method="post" action="/profile">
-      <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+    <section class="profile-details">
       <label for="profile-name">Имя</label>
-      <input
-        id="profile-name"
-        name="display_name"
-        value="{{if .Data.HasNameDraft}}{{.Data.NameDraft}}{{else}}{{.Data.Member.DisplayName}}{{end}}"
-        maxlength="100"
-        required
-        autocomplete="name"
-        {{if .Data.PasswordMode}}readonly{{end}}
-        {{if .Data.NameError}}aria-invalid="true" aria-describedby="profile-name-error"{{end}}
-      >
-      {{if .Data.NameError}}
-        <small id="profile-name-error" class="field-error">{{.Data.NameError}}</small>
-      {{end}}
+      <input id="profile-name" value="{{.Data.Member.DisplayName}}" readonly>
       <label for="profile-email">Email</label>
-      <input
-        id="profile-email"
-        name="email"
-        type="email"
-        value="{{if .Data.HasEmailDraft}}{{.Data.EmailDraft}}{{else}}{{.Data.Member.Email}}{{end}}"
-        autocomplete="email"
-        {{if not .Data.EmailEnabled}}readonly{{end}}
-        {{if .Data.PasswordMode}}readonly{{end}}
-        {{if .Data.EmailError}}aria-invalid="true" aria-describedby="profile-email-error"{{end}}
-      >
-      {{if .Data.PasswordMode}}
-        <small class="service-note">Имя и email меняет администратор команды</small>
-      {{else if .Data.EmailError}}
-        <small id="profile-email-error" class="field-error">{{.Data.EmailError}}</small>
-      {{else if .Data.EmailEnabled}}
-        <small class="service-note">Новый адрес нужно будет подтвердить по ссылке из письма</small>
-      {{else}}
-        <small class="service-note">Email меняет администратор команды</small>
-      {{end}}
-      {{if and .Data.PendingEmail (not .Data.PasswordMode)}}
-        <div class="pending-email service-note">
-          <span>Ждёт подтверждения: {{.Data.PendingEmail}}</span>
-          <button
-            class="secondary outline compact-action"
-            type="submit"
-            formaction="/profile/email/cancel"
-            formmethod="post"
-            formnovalidate
-          >Отменить</button>
-        </div>
-      {{end}}
-      {{if not .Data.PasswordMode}}<div class="form-actions"><button class="primary" type="submit">Сохранить</button></div>{{end}}
-    </form>
+      <input id="profile-email" type="email" value="{{.Data.Member.Email}}" readonly>
+      <small class="service-note">Имя и email меняет администратор команды.</small>
+    </section>
   </article>
   <script src="/static/avatar-upload.js" defer></script>
   {{template "layout-end" .}}

@@ -10,74 +10,39 @@ import (
 )
 
 const createTeam = `-- name: CreateTeam :exec
-INSERT INTO teams (id, name, admin_password_hash, created_at)
-VALUES (?1, ?2, ?3, ?4)
+INSERT INTO teams (id, name, created_at)
+VALUES (?1, ?2, ?3)
 `
 
 type CreateTeamParams struct {
-	ID                string
-	Name              string
-	AdminPasswordHash string
-	CreatedAt         string
+	ID        string
+	Name      string
+	CreatedAt string
 }
 
 func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) error {
-	_, err := q.db.ExecContext(ctx, createTeam,
-		arg.ID,
-		arg.Name,
-		arg.AdminPasswordHash,
-		arg.CreatedAt,
-	)
+	_, err := q.db.ExecContext(ctx, createTeam, arg.ID, arg.Name, arg.CreatedAt)
 	return err
 }
 
 const findTeamByID = `-- name: FindTeamByID :one
-SELECT id, name, admin_password_hash, auth_mode, created_at FROM teams WHERE id = ?1
+SELECT id, name, created_at FROM teams WHERE id = ?1
 `
 
 func (q *Queries) FindTeamByID(ctx context.Context, id string) (Team, error) {
 	row := q.db.QueryRowContext(ctx, findTeamByID, id)
 	var i Team
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.AdminPasswordHash,
-		&i.AuthMode,
-		&i.CreatedAt,
-	)
+	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
 	return i, err
 }
 
 const findTeamByName = `-- name: FindTeamByName :one
-SELECT id, name, admin_password_hash, auth_mode, created_at FROM teams WHERE name = ?1
+SELECT id, name, created_at FROM teams WHERE name = ?1
 `
 
 func (q *Queries) FindTeamByName(ctx context.Context, name string) (Team, error) {
 	row := q.db.QueryRowContext(ctx, findTeamByName, name)
 	var i Team
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.AdminPasswordHash,
-		&i.AuthMode,
-		&i.CreatedAt,
-	)
+	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
 	return i, err
-}
-
-const updateAdminPassword = `-- name: UpdateAdminPassword :execrows
-UPDATE teams SET admin_password_hash = ?1 WHERE id = ?2
-`
-
-type UpdateAdminPasswordParams struct {
-	PasswordHash string
-	TeamID       string
-}
-
-func (q *Queries) UpdateAdminPassword(ctx context.Context, arg UpdateAdminPasswordParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateAdminPassword, arg.PasswordHash, arg.TeamID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }

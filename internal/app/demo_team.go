@@ -70,19 +70,17 @@ var (
 )
 
 type DemoMemberLogin struct {
-	Name string
-	URL  string
+	Name  string
+	Email string
 }
 
 type DemoTeamResult struct {
-	Team     Team
-	Password string
-	Members  []DemoMemberLogin
+	Team    Team
+	Members []DemoMemberLogin
 }
 
 type DemoTeamService struct {
 	teams   TeamService
-	logins  *LoginService
 	avatars DemoAvatarUploader
 	retros  DemoRetroService
 }
@@ -106,8 +104,8 @@ type DemoRetroService interface {
 	FinishVoting(context.Context, domain.ID, domain.ID) error
 }
 
-func NewDemoTeamService(teams TeamService, logins *LoginService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
-	return DemoTeamService{teams: teams, logins: logins, avatars: avatars, retros: retros}
+func NewDemoTeamService(teams TeamService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
+	return DemoTeamService{teams: teams, avatars: avatars, retros: retros}
 }
 
 func demoAvatarPNG(index int) ([]byte, error) {
@@ -194,13 +192,9 @@ func drawEllipse(dst *image.RGBA, cx, cy, rx, ry int, fill color.Color) {
 	}
 }
 
-func (s DemoTeamService) Create(ctx context.Context, name string, memberCount int, baseURL string) (DemoTeamResult, error) {
+func (s DemoTeamService) Create(ctx context.Context, name string, memberCount int) (DemoTeamResult, error) {
 	if memberCount < 1 || memberCount > len(demoMemberNames) {
 		return DemoTeamResult{}, ErrInvalidDemoMemberCount
-	}
-	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if baseURL == "" {
-		return DemoTeamResult{}, ErrBaseURLRequired
 	}
 	if _, err := s.teams.FindTeamByName(ctx, strings.TrimSpace(name)); err == nil {
 		return DemoTeamResult{}, ErrTeamAlreadyExists
@@ -208,14 +202,14 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 		return DemoTeamResult{}, fmt.Errorf("check demo team name: %w", err)
 	}
 
-	team, password, err := s.teams.CreateTeam(ctx, name)
+	team, err := s.teams.CreateTeam(ctx, name)
 	if err != nil {
 		if _, findErr := s.teams.FindTeamByName(ctx, strings.TrimSpace(name)); findErr == nil {
 			return DemoTeamResult{}, ErrTeamAlreadyExists
 		}
 		return DemoTeamResult{}, err
 	}
-	result := DemoTeamResult{Team: team, Password: password, Members: make([]DemoMemberLogin, 0, memberCount)}
+	result := DemoTeamResult{Team: team, Members: make([]DemoMemberLogin, 0, memberCount)}
 	members := make([]Member, 0, memberCount)
 	for index := 0; index < memberCount; index++ {
 		memberName := demoMemberNames[index]
@@ -224,11 +218,7 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 		if addErr != nil {
 			return DemoTeamResult{}, fmt.Errorf("add demo member %d: %w", index+1, addErr)
 		}
-		link, linkErr := s.logins.CreateManualLoginLink(ctx, team.ID, member.ID, baseURL)
-		if linkErr != nil {
-			return DemoTeamResult{}, fmt.Errorf("create login link for demo member %d: %w", index+1, linkErr)
-		}
-		result.Members = append(result.Members, DemoMemberLogin{Name: member.DisplayName, URL: link})
+		result.Members = append(result.Members, DemoMemberLogin{Name: member.DisplayName, Email: member.Email})
 		members = append(members, member)
 		if (index+1)%5 != 0 {
 			avatar, avatarErr := demoAvatarPNG(index)

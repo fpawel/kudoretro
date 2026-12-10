@@ -23,7 +23,7 @@ func TestBackupCreatesOpenableCopyAndRemovesTemporaryFiles(t *testing.T) {
 	db, err := Open(ctx, databasePath)
 	require.NoError(t, err, "Open database")
 	require.NoError(t, Migrate(ctx, db), "Migrate database")
-	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, admin_password_hash, created_at) VALUES ('team-id', 'Example', 'hash', '2026-01-01T00:00:00Z')`)
+	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, created_at) VALUES ('team-id', 'Example', '2026-01-01T00:00:00Z')`)
 	require.NoError(t, err, "insert team")
 	backupDir := filepath.Join(t.TempDir(), "backups")
 	worker := NewBackupWorker(db, backupDir, time.Hour, time.Now)

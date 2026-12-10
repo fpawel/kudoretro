@@ -1,38 +1,26 @@
 {{define "participant-login-form"}}
   <form method="post" action="/login">
-    <input type="hidden" name="language" value="{{.Language}}">
-    <label for="team">{{.Team}}</label>
-    <input id="team" name="team" required autocomplete="organization">
-    <label for="email">{{.Email}}</label>
-    <input id="email" name="email" type="email" required autocomplete="email">
-    <label for="password">{{.Password}}</label>
-    <input id="password" name="password" type="password" autocomplete="current-password">
-    {{if .Error}}<small class="field-error">{{.Error}}</small>{{end}}
-    <div class="form-actions">
-      <button class="primary" type="submit">{{.Submit}}</button>
-      {{if .EmailEnabled}}<button class="secondary" type="submit" name="intent" value="link">{{.LinkSubmit}}</button>{{end}}
-    </div>
+    <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+    <label for="team">Команда</label>
+    <input id="team" name="team" value="{{.Data.TeamValue}}" required autocomplete="organization">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" value="{{.Data.EmailValue}}" required autocomplete="email">
+    <label for="password">Пароль</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password">
+    {{if .Data.Error}}<small class="field-error" role="alert">{{.Data.Error}}</small>{{end}}
+    <div class="form-actions"><button class="primary" type="submit">Войти</button></div>
   </form>
-  {{if .EmailEnabled}}<form method="post" action="/login/recovery">
-    <label for="recovery-team">{{.Team}}</label><input id="recovery-team" name="team" required autocomplete="organization">
-    <label for="recovery-email">{{.Email}}</label><input id="recovery-email" name="email" type="email" required autocomplete="email">
-    <input type="hidden" name="language" value="{{.Language}}">
-    <button class="secondary" type="submit">{{.Recovery}}</button>
-  </form>{{end}}
+  <nav class="auth-links" aria-label="Восстановление доступа">
+    <a href="/password/recover">Забыли пароль?</a>
+    <a href="/activate">Активировать учётную запись</a>
+  </nav>
 {{end}}
-
 {{define "login.html"}}
   {{template "layout-start" .}}
   <article class="login-card">
-    <h1>{{.Data.Title}}</h1>
+    <h1>Вход</h1>
     {{if .Data.Message}}<p role="status">{{.Data.Message}}</p>{{end}}
-    {{template "participant-login-form" .Data}}
-    {{if .Data.EmailEnabled}}
-      <p class="auth-hint">Если команда ещё использует вход по ссылке, оставьте пароль пустым.</p>
-    {{else}}
-      <p class="service-note">Вход по паролю работает без почты. Восстановление пароля временно недоступно.</p>
-    {{end}}
-    <a class="auth-switch" href="/admin/login">Вход администратора</a>
+    {{template "participant-login-form" .}}
   </article>
   {{template "layout-end" .}}
 {{end}}

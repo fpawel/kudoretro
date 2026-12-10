@@ -217,7 +217,9 @@ const assertRetroHeaderLayout = async page => {
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
-const login = async email => {
+const login = async account => {
+  const email = typeof account === "string" ? account : account.email;
+  const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
   const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
   context.setDefaultTimeout(10000);
   context.setDefaultNavigationTimeout(15000);
@@ -227,7 +229,7 @@ const login = async email => {
   await page.goto(`${baseURL}/login`);
   await page.locator("#team").fill("Voting E2E");
   await page.locator("#email").fill(email);
-  await page.locator("#password").fill("VotingE2E-Password-123");
+  await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   await page.goto(`${baseURL}/retrospectives`);
@@ -239,9 +241,9 @@ const login = async email => {
 };
 
 const groupingScenario = async (memberLogins, facilitatorName) => {
-  const facilitatorEmail = memberLogins.get(facilitatorName);
-  assert.ok(facilitatorEmail, `missing facilitator account for ${facilitatorName}`);
-  const leader = await login(facilitatorEmail);
+  const facilitatorAccount = memberLogins.get(facilitatorName);
+  assert.ok(facilitatorAccount, `missing facilitator account for ${facilitatorName}`);
+  const leader = await login(facilitatorAccount);
 
   const kudosNames = await leader.locator(".kudos-recipient h3").allTextContents();
   const firstName = kudosNames.map(name => name.trim()).find(name => name !== facilitatorName);
@@ -359,7 +361,9 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   return usedNames;
 };
 
-const screenshotScenario = async memberEmail => {
+const screenshotScenario = async account => {
+  const memberEmail = typeof account === "string" ? account : account.email;
+  const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
   const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
   context.setDefaultTimeout(10000);
   context.setDefaultNavigationTimeout(15000);
@@ -369,7 +373,7 @@ const screenshotScenario = async memberEmail => {
   await page.goto(`${baseURL}/login`);
   await page.locator("#team").fill("Voting E2E");
   await page.locator("#email").fill(memberEmail);
-  await page.locator("#password").fill("VotingE2E-Password-123");
+  await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   await page.goto(`${baseURL}/retrospectives`);
@@ -445,10 +449,10 @@ try {
   };
   const binaryPath = path.join(temporaryDirectory, "kudoretro");
   execFileSync("/usr/local/go/bin/go", ["build", "-o", binaryPath, "./cmd/kudoretro"], { cwd: root, env, stdio: "inherit" });
-  const seedOutput = execFileSync(binaryPath, ["team", "seed-demo", "--name", "Voting E2E", "--members", "10", "--password-auth"], { cwd: root, env, encoding: "utf8" });
+  const seedOutput = execFileSync(binaryPath, ["team", "seed-demo", "--name", "Voting E2E", "--members", "10"], { cwd: root, env, encoding: "utf8" });
   const facilitatorName = "Анна Смирнова";
-  const memberLogins = new Map([...seedOutput.matchAll(/^(.+)\t(member\d+@kudoretro\.test)$/gm)].map(([, name, email]) => [name.trim(), email.trim()]));
-  assert.equal(memberLogins.size, 10, "seed-demo should create ten independent password accounts");
+  const memberLogins = new Map([...seedOutput.matchAll(/^(.+)\t(member\d+@kudoretro\.test)\t(.+)$/gm)].map(([, name, email, password]) => [name.trim(), { email: email.trim(), password: password.trim() }]));
+  assert.equal(memberLogins.size, 10, "seed-demo should create ten password accounts");
 
   application = spawn(binaryPath, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
   application.stdout.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });

@@ -60,10 +60,10 @@ const waitForMail = async (recipient, subject, after = 0) => {
         const detail = await detailResponse.json();
         const body = `${detail.Text ?? ""}\n${detail.HTML ?? ""}`;
         const code = body.match(/\b[A-Z2-7]{13}\b/)?.[0];
-        const link = body.match(/https?:\/\/[^\s<>"']+\/(?:activate|recover|transfer)\/[a-f0-9-]+/i)?.[0];
+        const link = body.match(/https?:\/\/[^\s<>"']+\/(?:activate|password\/recover)\?request=[a-f0-9-]+/i)?.[0];
         assert.ok(code, `email to ${recipient} should contain a one-time code`);
         assert.ok(link, `email to ${recipient} should contain an account link`);
-        return { code, link, createdAt: Date.parse(message.Created), body };
+        return { code, link, recipient, createdAt: Date.parse(message.Created), body };
       }
     } catch (error) {
       lastError = error;
@@ -102,27 +102,30 @@ const activate = async (mail, password) => {
   const context = await newContext();
   const page = await context.newPage();
   await page.goto(mail.link);
+  await page.getByLabel("Команда").fill(teamName);
+  await page.getByLabel("Email").fill(mail.recipient);
   await page.getByLabel("Код из письма").fill(mail.code);
-  await page.getByLabel("Новый пароль (не менее 12 символов)").fill(password);
-  await page.getByRole("button", { name: "Продолжить" }).click();
+  await page.getByLabel("Пароль").fill(password);
+  await page.getByLabel("Повторите пароль").fill(password);
+  await page.getByRole("button", { name: "Активировать" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   return { context, page };
 };
 
 const requestRecovery = async (page, email) => {
-  await page.goto(`${baseURL}/login`);
-  const form = page.locator('form[action="/login/recovery"]');
-  await form.locator("#recovery-team").fill(teamName);
-  await form.locator("#recovery-email").fill(email);
+  await page.goto(`${baseURL}/password/recover`);
+  const form = page.locator('form[action="/password/recover"]');
+  await form.locator("#team").fill(teamName);
+  await form.locator("#email").fill(email);
   const requestedAt = Date.now();
-  await form.getByRole("button", { name: "Восстановить пароль" }).click();
-  await expect(page.getByRole("status")).toContainText("Если аккаунт активирован, письмо с кодом отправлено.");
+  await form.getByRole("button", { name: "Отправить код" }).click();
+  await expect(page.getByRole("status")).toContainText("Если аккаунт существует и активирован");
   return requestedAt;
 };
 
 const logout = async page => {
   await page.getByRole("button", { name: "Выйти" }).click();
-  await page.waitForURL(/\/$/);
+  await page.waitForURL(/\/login/);
 };
 
 const addMembersAndRetro = async adminPage => {
@@ -151,7 +154,7 @@ const addCardAsParticipant = async page => {
   await expect(page.getByText("Password-auth admin voting fixture card")).toBeVisible();
 };
 
-const adminVotingAndTransfer = async (userEmail, currentPassword) => {
+const adminPermissionsAndImmutableEmail = async (userEmail, currentPassword) => {
   const admin = await login(adminEmail, adminPassword);
   await admin.page.goto(`${baseURL}/admin/members`);
   await expect(admin.page.locator("#active-roster-title")).toContainText("Активные участники (3)");
@@ -177,40 +180,27 @@ const adminVotingAndTransfer = async (userEmail, currentPassword) => {
   await expect(participant.page.locator("#profile-email")).toHaveAttribute("readonly", "");
   await expect(participant.page.getByRole("button", { name: "Сохранить" })).toHaveCount(0);
   await participant.page.goto(`${baseURL}/admin/members`);
-  await expect(participant.page).toHaveURL(/\/admin\/login/);
+  await expect(participant.page).toHaveURL(/\/login/);
 
   await admin.page.goto(`${baseURL}/admin/members`);
   const memberRow = admin.page.getByRole("row").filter({ hasText: userEmail });
   await memberRow.getByRole("link", { name: "Изменить" }).click();
-  await admin.page.locator("#member-email").fill("transferred@kudoretro.test");
-  const transferRequestedAt = Date.now();
+  await expect(admin.page.locator("#member-email")).toHaveAttribute("readonly", "");
+  await expect(admin.page.locator("#member-email")).not.toHaveAttribute("name", "email");
+  await admin.page.locator("#display-name").fill("Renamed Participant");
   await admin.page.getByRole("button", { name: "Сохранить" }).click();
-  await expect(admin.page.getByText(/До подтверждения вход и восстановление работают по прежнему адресу/)).toBeVisible();
-
-  const recoveryRequestedAt = await requestRecovery(participant.page, userEmail);
-  const oldRecovery = await waitForMail(userEmail, "Восстановление пароля", recoveryRequestedAt);
-  assert.match(oldRecovery.body, /recover\//, "pending transfer should leave recovery on the old address");
-  const transferMail = await waitForMail("transferred@kudoretro.test", "Подтверждение нового email", transferRequestedAt);
-  await participant.page.goto(transferMail.link);
-  await participant.page.getByLabel("Код из письма").fill(transferMail.code);
-  await participant.page.getByLabel("Текущий пароль").fill(currentPassword);
-  await participant.page.getByRole("button", { name: "Продолжить" }).click();
-  await participant.page.waitForURL(/\/login\?message=email-changed/);
-
-  const afterTransferRequest = await requestRecovery(participant.page, "transferred@kudoretro.test");
-  const newRecovery = await waitForMail("transferred@kudoretro.test", "Восстановление пароля", afterTransferRequest);
-  await participant.page.goto(newRecovery.link);
-  await participant.page.getByLabel("Код из письма").fill(newRecovery.code);
-  await participant.page.getByLabel("Новый пароль (не менее 12 символов)").fill("transferred-password-789");
-  await participant.page.getByRole("button", { name: "Продолжить" }).click();
-  await participant.page.waitForURL(/\/team(?:\?|$)/);
-  await logout(participant.page);
-  await fillLogin(participant.page, "transferred@kudoretro.test", "transferred-password-789");
-  await participant.page.waitForURL(/\/team(?:\?|$)/);
-  await participant.page.goto(`${baseURL}/retrospectives`);
-  await expect(participant.page.getByRole("link", { name: "Password flow board", exact: true })).toBeVisible();
+  await expect(admin.page.getByText("Имя участника обновлено")).toBeVisible();
+  await login(userEmail, currentPassword).then(async account => {
+    await account.page.goto(`${baseURL}/profile`);
+  await expect(account.page.locator("#profile-email")).toHaveAttribute("readonly", "");
+    await expect(account.page.locator("#profile-name")).toHaveAttribute("readonly", "");
+    await account.page.goto(`${baseURL}/admin/members`);
+    await expect(account.page).toHaveURL(/\/login/);
+    contexts.push(account.context);
+  });
   return [admin.context, participant.context];
 };
+
 
 try {
   mailpitID = runDocker(["run", "-d", "--name", `kudoretro-auth-mailpit-${process.pid}`, "-p", "127.0.0.1::1025", "-p", "127.0.0.1::8025", "axllent/mailpit"]);
@@ -234,7 +224,7 @@ try {
   };
   const binary = path.join(temporaryDirectory, "kudoretro");
   execFileSync("/usr/local/go/bin/go", ["build", "-o", binary, "./cmd/kudoretro"], { cwd: root, env, stdio: "inherit" });
-  run(binary, ["team", "create", "--name", teamName, "--email", adminEmail], { env });
+  run(binary, ["team", "create", "--name", teamName, "--admin-name", "Administrator", "--admin-email", adminEmail], { env });
   application = spawn(binary, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
   application.stdout.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });
   application.stderr.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });
@@ -270,8 +260,9 @@ try {
   const recoveryURL = recoveryMail.link;
   await recoveryPage.goto(recoveryURL);
   await recoveryPage.getByLabel("Код из письма").fill(recoveryMail.code);
-  await recoveryPage.getByLabel("Новый пароль (не менее 12 символов)").fill("recovered-password-456");
-  await recoveryPage.getByRole("button", { name: "Продолжить" }).click();
+  await recoveryPage.getByLabel("Новый пароль").fill("recovered-password-456");
+  await recoveryPage.getByLabel("Повторите пароль").fill("recovered-password-456");
+  await recoveryPage.getByRole("button", { name: "Сохранить пароль" }).click();
   await recoveryPage.waitForURL(/\/team(?:\?|$)/);
   await sessionA.page.goto(`${baseURL}/retrospectives`);
   await expect(sessionA.page).toHaveURL(/\/login/);
@@ -279,17 +270,18 @@ try {
   await expect(sessionB.page).toHaveURL(/\/login/);
   await sessionB.page.goto(recoveryURL);
   await sessionB.page.getByLabel("Код из письма").fill(recoveryMail.code);
-  await sessionB.page.getByLabel("Новый пароль (не менее 12 символов)").fill("reused-password-789");
-  await sessionB.page.getByRole("button", { name: "Продолжить" }).click();
-  await expect(sessionB.page.locator(".field-error")).toContainText("Код недействителен");
+  await sessionB.page.getByLabel("Новый пароль").fill("Reused-Recovery-Password-2026");
+  await sessionB.page.getByLabel("Повторите пароль").fill("Reused-Recovery-Password-2026");
+  await sessionB.page.getByRole("button", { name: "Сохранить пароль" }).click();
+  await expect(sessionB.page.locator("#code-error")).toContainText("Код неверный");
   await fillLogin(sessionB.page, secondEmail, participantPassword);
   await expect(sessionB.page.locator(".field-error")).toContainText("Неверная команда, email или пароль");
   await fillLogin(sessionB.page, secondEmail, "recovered-password-456");
   await sessionB.page.waitForURL(/\/team(?:\?|$)/);
-  const transferContexts = await adminVotingAndTransfer(secondEmail, "recovered-password-456");
+  const permissionContexts = await adminPermissionsAndImmutableEmail(secondEmail, "recovered-password-456");
 
   runDocker(["stop", "--time", "1", mailpitID]);
-  for (const context of new Set([...contexts, ...transferContexts])) await context.tracing.stop();
+  for (const context of new Set([...contexts, ...permissionContexts])) await context.tracing.stop();
   console.log(`Auth E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
 } catch (error) {
   await import("node:fs/promises").then(({ mkdir }) => mkdir(artifacts, { recursive: true }));

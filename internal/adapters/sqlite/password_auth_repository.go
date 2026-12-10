@@ -17,39 +17,6 @@ var (
 	_ app.PasswordAuthRepository = TeamRepository{}
 )
 
-func (r TeamRepository) SwitchTeamToPasswordAuth(ctx context.Context, teamID, adminMemberID domain.ID) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin team password-auth transition: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	q := sqlcgen.New(tx)
-	if _, memberErr := q.FindActiveMember(ctx, sqlcgen.FindActiveMemberParams{TeamID: string(teamID), MemberID: string(adminMemberID)}); memberErr != nil {
-		if errors.Is(memberErr, sql.ErrNoRows) {
-			return app.ErrNotFound
-		}
-		return fmt.Errorf("check transition administrator: %w", memberErr)
-	}
-	count, err := q.SetTeamAuthMode(ctx, string(teamID))
-	if operationErr := requireAffectedRow(count, err); operationErr != nil {
-		return fmt.Errorf("enable password authentication for team: %w", operationErr)
-	}
-	count, err = q.SetPasswordAuthAdministrator(ctx, sqlcgen.SetPasswordAuthAdministratorParams{AdminMemberID: string(adminMemberID), TeamID: string(teamID)})
-	if err != nil {
-		return fmt.Errorf("set password-auth administrator: %w", err)
-	}
-	if count == 0 {
-		return app.ErrNotFound
-	}
-	if err := q.DeleteTeamLoginTokens(ctx, string(teamID)); err != nil {
-		return fmt.Errorf("invalidate previously issued team login links: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit team password-auth transition: %w", err)
-	}
-	return nil
-}
-
 func (r TeamRepository) ConfigureDemoPasswordTeam(ctx context.Context, teamID, adminMemberID domain.ID, passwordHash string, now time.Time) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -57,32 +24,22 @@ func (r TeamRepository) ConfigureDemoPasswordTeam(ctx context.Context, teamID, a
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcgen.New(tx)
-	if _, memberErr := q.FindActiveMember(ctx, sqlcgen.FindActiveMemberParams{TeamID: string(teamID), MemberID: string(adminMemberID)}); memberErr != nil {
-		if errors.Is(memberErr, sql.ErrNoRows) {
+	if _, err = q.FindActiveMember(ctx, sqlcgen.FindActiveMemberParams{TeamID: string(teamID), MemberID: string(adminMemberID)}); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
 			return app.ErrNotFound
 		}
-		return fmt.Errorf("check demo administrator: %w", memberErr)
+		return fmt.Errorf("check demo administrator: %w", err)
 	}
-	count, err := q.SetTeamAuthMode(ctx, string(teamID))
+	count, err := q.SetPasswordAuthAdministrator(ctx, sqlcgen.SetPasswordAuthAdministratorParams{AdminMemberID: string(adminMemberID), TeamID: string(teamID)})
 	if operationErr := requireAffectedRow(count, err); operationErr != nil {
-		return fmt.Errorf("enable demo password authentication: %w", operationErr)
-	}
-	count, err = q.SetPasswordAuthAdministrator(ctx, sqlcgen.SetPasswordAuthAdministratorParams{AdminMemberID: string(adminMemberID), TeamID: string(teamID)})
-	if err != nil {
-		return fmt.Errorf("set demo password administrator: %w", err)
-	}
-	if count == 0 {
-		return app.ErrNotFound
-	}
-	if tokenErr := q.DeleteTeamLoginTokens(ctx, string(teamID)); tokenErr != nil {
-		return fmt.Errorf("delete demo login links: %w", tokenErr)
+		return fmt.Errorf("set demo password administrator: %w", operationErr)
 	}
 	count, err = q.SetDemoPasswordCredentials(ctx, sqlcgen.SetDemoPasswordCredentialsParams{PasswordHash: textParam(passwordHash), ConfirmedAt: textParam(formatTime(now)), TeamID: string(teamID)})
 	if err != nil {
 		return fmt.Errorf("activate demo password accounts: %w", err)
 	}
 	if count == 0 {
-		return app.ErrNotFound
+		return fmt.Errorf("activate demo password accounts: %w", app.ErrNotFound)
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit demo password setup: %w", err)
@@ -93,18 +50,18 @@ func (r TeamRepository) ConfigureDemoPasswordTeam(ctx context.Context, teamID, a
 func (r TeamRepository) CreatePasswordAuthTeam(ctx context.Context, team *app.Team, admin *app.Member) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin password-auth team creation: %w", err)
+		return fmt.Errorf("begin team creation: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcgen.New(tx)
 	if err := q.CreatePasswordAuthTeam(ctx, sqlcgen.CreatePasswordAuthTeamParams{ID: string(team.ID), Name: team.Name, CreatedAt: formatTime(team.CreatedAt)}); err != nil {
-		return fmt.Errorf("insert password-auth team: %w", err)
+		return fmt.Errorf("insert team: %w", err)
 	}
 	if err := q.CreatePasswordAuthAdmin(ctx, sqlcgen.CreatePasswordAuthAdminParams{ID: string(admin.ID), TeamID: string(admin.TeamID), DisplayName: admin.DisplayName, Email: textParam(admin.Email)}); err != nil {
-		return fmt.Errorf("insert first password-auth administrator: %w", err)
+		return fmt.Errorf("insert first administrator: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit password-auth team creation: %w", err)
+		return fmt.Errorf("commit team creation: %w", err)
 	}
 	return nil
 }
@@ -132,18 +89,11 @@ func (r TeamRepository) FindPasswordAccountByID(ctx context.Context, teamID, mem
 }
 
 func mapPasswordAccount(id, teamID, teamName, name, email, passwordHash string, version, admin int64, confirmed string) app.PasswordAccount {
-	account := app.PasswordAccount{
-		Member:   app.Member{ID: domain.ID(id), TeamID: domain.ID(teamID), DisplayName: name, Email: email, AuthVersion: version, IsAdmin: admin != 0},
-		TeamName: teamName, PasswordHash: passwordHash, EmailConfirmedAt: confirmed,
-	}
-	return account
+	return app.PasswordAccount{Member: app.Member{ID: domain.ID(id), TeamID: domain.ID(teamID), DisplayName: name, Email: email, AuthVersion: version, IsAdmin: admin != 0}, TeamName: teamName, PasswordHash: passwordHash, EmailConfirmedAt: confirmed}
 }
 
 func (r TeamRepository) CreateCredentialCode(ctx context.Context, code *app.CredentialCode) error {
-	if err := sqlcgen.New(r.db).CreateCredentialCode(ctx, sqlcgen.CreateCredentialCodeParams{
-		ID: code.ID, TeamID: string(code.TeamID), MemberID: string(code.MemberID), Purpose: string(code.Purpose),
-		CodeHash: code.Hash, NewEmail: sql.NullString{String: code.NewEmail, Valid: code.NewEmail != ""}, ExpiresAt: formatTime(code.ExpiresAt), CreatedAt: formatTime(code.CreatedAt),
-	}); err != nil {
+	if err := sqlcgen.New(r.db).CreateCredentialCode(ctx, sqlcgen.CreateCredentialCodeParams{ID: code.ID, TeamID: string(code.TeamID), MemberID: string(code.MemberID), Purpose: string(code.Purpose), CodeHash: code.Hash, ExpiresAt: formatTime(code.ExpiresAt), CreatedAt: formatTime(code.CreatedAt)}); err != nil {
 		return fmt.Errorf("insert credential code: %w", err)
 	}
 	return nil
@@ -159,9 +109,9 @@ func (r TeamRepository) FindCredentialCode(ctx context.Context, id string, purpo
 	}
 	expiresAt, err := parseTime(row.ExpiresAt)
 	if err != nil {
-		return app.CredentialCode{}, err
+		return app.CredentialCode{}, fmt.Errorf("parse credential code expiry: %w", err)
 	}
-	return app.CredentialCode{ID: row.ID, TeamID: domain.ID(row.TeamID), MemberID: domain.ID(row.MemberID), Purpose: app.CredentialPurpose(row.Purpose), Hash: row.CodeHash, NewEmail: row.NewEmail, ExpiresAt: expiresAt, Attempts: row.Attempts}, nil
+	return app.CredentialCode{ID: row.ID, TeamID: domain.ID(row.TeamID), MemberID: domain.ID(row.MemberID), Purpose: app.CredentialPurpose(row.Purpose), Hash: row.CodeHash, ExpiresAt: expiresAt, Attempts: row.Attempts}, nil
 }
 
 func (r TeamRepository) RedeemCredentialCode(ctx context.Context, id string, purpose app.CredentialPurpose, codeHash string, now time.Time, passwordHash string) (app.PasswordAccount, error) {
@@ -180,17 +130,19 @@ func (r TeamRepository) RedeemCredentialCode(ctx context.Context, id string, pur
 	}
 	expires, err := parseTime(code.ExpiresAt)
 	if err != nil {
-		return app.PasswordAccount{}, err
+		return app.PasswordAccount{}, fmt.Errorf("parse credential code expiry: %w", err)
 	}
 	if code.Attempts >= 5 || !now.Before(expires) {
 		return app.PasswordAccount{}, app.ErrCredentialCodeInvalid
 	}
 	if !hmac.Equal([]byte(code.CodeHash), []byte(codeHash)) {
-		if _, attemptErr := q.IncrementCredentialCodeAttempts(ctx, sqlcgen.IncrementCredentialCodeAttemptsParams{ID: id, Purpose: string(purpose)}); attemptErr != nil {
-			return app.PasswordAccount{}, fmt.Errorf("count invalid credential code attempt: %w", attemptErr)
+		count, attemptErr := q.IncrementCredentialCodeAttempts(ctx, sqlcgen.IncrementCredentialCodeAttemptsParams{ID: id, Purpose: string(purpose)})
+		if operationErr := requireAffectedRow(count, attemptErr); operationErr != nil {
+			return app.PasswordAccount{}, fmt.Errorf("count invalid credential code attempt: %w", operationErr)
 		}
-		if commitErr := tx.Commit(); commitErr != nil {
-			return app.PasswordAccount{}, fmt.Errorf("commit invalid credential attempt: %w", commitErr)
+		err = tx.Commit()
+		if err != nil {
+			return app.PasswordAccount{}, fmt.Errorf("commit invalid credential attempt: %w", err)
 		}
 		if code.Attempts+1 >= 5 {
 			return app.PasswordAccount{}, app.ErrCredentialCodeExhausted
@@ -206,25 +158,15 @@ func (r TeamRepository) RedeemCredentialCode(ctx context.Context, id string, pur
 		count, err = q.ActivateMemberPassword(ctx, sqlcgen.ActivateMemberPasswordParams{PasswordHash: textParam(passwordHash), ConfirmedAt: textParam(formatTime(now)), TeamID: code.TeamID, MemberID: code.MemberID})
 	case app.CredentialRecovery:
 		count, err = q.ResetMemberPassword(ctx, sqlcgen.ResetMemberPasswordParams{PasswordHash: textParam(passwordHash), TeamID: code.TeamID, MemberID: code.MemberID})
-	case app.CredentialTransfer:
-		count, err = q.ConfirmMemberEmailTransfer(ctx, sqlcgen.ConfirmMemberEmailTransferParams{Email: textParam(code.NewEmail), ConfirmedAt: textParam(formatTime(now)), TeamID: code.TeamID, MemberID: code.MemberID})
-		if isDuplicateMemberEmail(err) {
-			return app.PasswordAccount{}, app.ErrDuplicateEmail
-		}
 	default:
 		return app.PasswordAccount{}, app.ErrCredentialCodeInvalid
 	}
 	if operationErr := requireAffectedRow(count, err); operationErr != nil {
 		return app.PasswordAccount{}, app.ErrCredentialCodeInvalid
 	}
-	if codesErr := q.DeleteMemberCredentialCodes(ctx, code.MemberID); codesErr != nil {
-		return app.PasswordAccount{}, fmt.Errorf("delete other credential codes: %w", codesErr)
-	}
-	if tokenErr := q.DeleteUnusedLoginTokens(ctx, code.MemberID); tokenErr != nil {
-		return app.PasswordAccount{}, fmt.Errorf("invalidate one-time login links after password change: %w", tokenErr)
-	}
-	if emailErr := q.DeleteEmailChangeRequestsForMember(ctx, code.MemberID); emailErr != nil {
-		return app.PasswordAccount{}, fmt.Errorf("delete legacy email changes after account credential update: %w", emailErr)
+	err = q.DeleteMemberCredentialCodes(ctx, code.MemberID)
+	if err != nil {
+		return app.PasswordAccount{}, fmt.Errorf("delete other credential codes: %w", err)
 	}
 	account, err := q.FindPasswordAccountByID(ctx, sqlcgen.FindPasswordAccountByIDParams{TeamID: code.TeamID, MemberID: code.MemberID})
 	if err != nil {

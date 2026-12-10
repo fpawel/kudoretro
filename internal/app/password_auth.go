@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	credentialCodeLifetime = 30 * time.Minute
+	credentialCodeLifetime = 24 * time.Hour
 	credentialCodeMaxTries = 5
 )
 
@@ -25,7 +25,6 @@ type CredentialPurpose string
 const (
 	CredentialActivation CredentialPurpose = "activation"
 	CredentialRecovery   CredentialPurpose = "recovery"
-	CredentialTransfer   CredentialPurpose = "email-transfer"
 )
 
 type PasswordAccount struct {
@@ -41,7 +40,6 @@ type CredentialCode struct {
 	MemberID  domain.ID
 	Purpose   CredentialPurpose
 	Hash      string
-	NewEmail  string
 	ExpiresAt time.Time
 	CreatedAt time.Time
 	Attempts  int64
@@ -49,16 +47,12 @@ type CredentialCode struct {
 
 type PasswordAuthRepository interface {
 	CreatePasswordAuthTeam(context.Context, *Team, *Member) error
-	SwitchTeamToPasswordAuth(context.Context, domain.ID, domain.ID) error
 	ConfigureDemoPasswordTeam(context.Context, domain.ID, domain.ID, string, time.Time) error
 	FindTeamByName(context.Context, string) (Team, error)
-	FindActiveMemberByEmail(context.Context, domain.ID, string) (Member, error)
-	ListMembers(context.Context, domain.ID) ([]Member, error)
 	FindPasswordAccount(context.Context, string, string) (PasswordAccount, error)
 	FindPasswordAccountByID(context.Context, domain.ID, domain.ID) (PasswordAccount, error)
 	CreateCredentialCode(context.Context, *CredentialCode) error
 	FindCredentialCode(context.Context, string, CredentialPurpose) (CredentialCode, error)
-	MemberEmailExists(context.Context, domain.ID, string) (bool, error)
 	RedeemCredentialCode(context.Context, string, CredentialPurpose, string, time.Time, string) (PasswordAccount, error)
 	DeleteExpiredCredentialCodes(context.Context, time.Time) error
 }
@@ -81,10 +75,7 @@ type redactedRecipientError struct {
 	recipient string
 }
 
-func (e redactedRecipientError) Error() string {
-	return redactRecipient(e.err.Error(), e.recipient)
-}
-
+func (e redactedRecipientError) Error() string { return redactRecipient(e.err.Error(), e.recipient) }
 func (e redactedRecipientError) Unwrap() error { return e.err }
 
 func NewPasswordAuthService(repository PasswordAuthRepository, hasher PasswordHasher, mailer CredentialMailer, limiter *LoginRateLimiter, now func() time.Time) PasswordAuthService {
@@ -123,66 +114,37 @@ func (s PasswordAuthService) CreateActivation(ctx context.Context, member *Membe
 	if account.PasswordHash != "" || account.EmailConfirmedAt != "" {
 		return ErrPasswordAuthUnavailable
 	}
-	return s.createCode(ctx, member, member.Email, baseURL, CredentialActivation, "")
+	_, err = s.createCode(ctx, member, member.Email, baseURL, CredentialActivation, false)
+	return err
 }
 
-func (s PasswordAuthService) CreateFirstAdmin(ctx context.Context, teamName, displayName, email, baseURL string) (Team, Member, error) {
+func (s PasswordAuthService) CreateFirstAdmin(ctx context.Context, teamName, displayName, email, baseURL string) (Team, Member, string, error) {
 	teamName = strings.TrimSpace(teamName)
 	displayName = strings.TrimSpace(displayName)
 	email = NormalizeEmail(email)
 	if teamName == "" || len([]rune(teamName)) > 100 {
-		return Team{}, Member{}, errInvalidTeamName
+		return Team{}, Member{}, "", errInvalidTeamName
 	}
 	if displayName == "" || len([]rune(displayName)) > 100 {
-		return Team{}, Member{}, ErrInvalidDisplayName
+		return Team{}, Member{}, "", ErrInvalidDisplayName
 	}
 	if !ValidEmail(email) {
-		return Team{}, Member{}, ErrInvalidEmail
+		return Team{}, Member{}, "", ErrInvalidEmail
 	}
 	now := s.now().UTC()
-	team := Team{ID: domain.NewID(), Name: teamName, AuthMode: AuthModePassword, AdminPasswordHash: "!password-auth!", CreatedAt: now}
+	team := Team{ID: domain.NewID(), Name: teamName, CreatedAt: now}
 	member := Member{ID: domain.NewID(), TeamID: team.ID, DisplayName: displayName, Email: email, IsAdmin: true}
 	if err := s.repository.CreatePasswordAuthTeam(ctx, &team, &member); err != nil {
-		return Team{}, Member{}, fmt.Errorf("create password-auth team and first administrator: %w", err)
+		return Team{}, Member{}, "", fmt.Errorf("create team and first administrator: %w", err)
 	}
-	if err := s.CreateActivation(ctx, &member, baseURL); err != nil {
-		return team, member, fmt.Errorf("send first administrator activation: %w", err)
+	code, err := s.createCode(ctx, &member, member.Email, baseURL, CredentialActivation, true)
+	if err != nil {
+		return team, member, "", fmt.Errorf("create first administrator activation code: %w", err)
 	}
-	return team, member, nil
+	return team, member, code, nil
 }
 
-func (s PasswordAuthService) MigrateTeam(ctx context.Context, teamName, adminEmail, baseURL string) error {
-	team, err := s.repository.FindTeamByName(ctx, strings.TrimSpace(teamName))
-	if err != nil {
-		return fmt.Errorf("find team before password migration: %w", err)
-	}
-	if team.AuthMode == AuthModePassword {
-		return ErrPasswordAuthUnavailable
-	}
-	admin, err := s.repository.FindActiveMemberByEmail(ctx, team.ID, NormalizeEmail(adminEmail))
-	if err != nil {
-		return fmt.Errorf("find first administrator in team roster: %w", err)
-	}
-	err = s.repository.SwitchTeamToPasswordAuth(ctx, team.ID, admin.ID)
-	if err != nil {
-		return fmt.Errorf("switch team to password authentication: %w", err)
-	}
-	members, err := s.repository.ListMembers(ctx, team.ID)
-	if err != nil {
-		return fmt.Errorf("list team members after password migration: %w", err)
-	}
-	for _, member := range members {
-		if member.ArchivedAt != nil {
-			continue
-		}
-		if err := s.CreateActivation(ctx, &member, baseURL); err != nil {
-			return fmt.Errorf("send member activation after password migration: %w", err)
-		}
-	}
-	return nil
-}
-
-// ConfigureDemoTeamCredentials включает парольный вход в локальной e2e-фикстуре.
+// ConfigureDemoTeamCredentials устанавливает известный пароль в локальной демо-команде.
 func (s PasswordAuthService) ConfigureDemoTeamCredentials(ctx context.Context, teamID, adminMemberID domain.ID, password string) error {
 	hash, err := s.hasher.Hash(password)
 	if err != nil {
@@ -213,68 +175,36 @@ func (s PasswordAuthService) RequestRecovery(ctx context.Context, teamName, emai
 	if account.PasswordHash == "" || account.EmailConfirmedAt == "" || !ValidEmail(account.Email) {
 		return nil
 	}
-	return s.createCode(ctx, &account.Member, account.Email, baseURL, CredentialRecovery, "")
+	_, err = s.createCode(ctx, &account.Member, account.Email, baseURL, CredentialRecovery, false)
+	return err
 }
 
-func (s PasswordAuthService) RequestEmailTransfer(ctx context.Context, teamID, memberID domain.ID, newEmail, baseURL string) error {
-	newEmail = NormalizeEmail(newEmail)
-	if !ValidEmail(newEmail) {
-		return ErrInvalidEmail
-	}
-	member, err := s.repository.FindPasswordAccountByID(ctx, teamID, memberID)
-	if err != nil {
-		return err
-	}
-	if member.Email == newEmail {
-		return ErrEmailUnchanged
-	}
-	exists, err := s.repository.MemberEmailExists(ctx, teamID, newEmail)
-	if err != nil {
-		return err
-	}
-	if exists {
-		return ErrDuplicateEmail
-	}
-	if member.EmailConfirmedAt == "" || member.PasswordHash == "" {
-		return ErrPasswordAuthUnavailable
-	}
-	return s.createCode(ctx, &member.Member, newEmail, baseURL, CredentialTransfer, newEmail)
-}
-
-func (s PasswordAuthService) createCode(ctx context.Context, member *Member, recipient, baseURL string, purpose CredentialPurpose, newEmail string) error {
-	if s.mailer == nil || !s.mailer.Enabled() {
-		return errEmailDeliveryDisabled
+func (s PasswordAuthService) createCode(ctx context.Context, member *Member, recipient, baseURL string, purpose CredentialPurpose, allowNoMailer bool) (string, error) {
+	if (s.mailer == nil || !s.mailer.Enabled()) && !allowNoMailer {
+		return "", errEmailDeliveryDisabled
 	}
 	code, err := randomCredentialCode()
 	if err != nil {
-		return fmt.Errorf("generate credential code: %w", err)
+		return "", fmt.Errorf("generate credential code: %w", err)
 	}
 	now := s.now().UTC()
 	requestKey := hashToken("credential-request|" + string(purpose) + "|" + string(member.ID))
 	if !s.limiter.Allow(requestKey, string(member.ID), now) {
-		return ErrRateLimited
+		return "", ErrRateLimited
 	}
-	request := CredentialCode{
-		ID: string(domain.NewID()), TeamID: member.TeamID, MemberID: member.ID, Purpose: purpose,
-		Hash: hashCredentialCode(purpose, code), NewEmail: newEmail,
-		ExpiresAt: now.Add(credentialCodeLifetime), CreatedAt: now,
-	}
+	request := CredentialCode{ID: string(domain.NewID()), TeamID: member.TeamID, MemberID: member.ID, Purpose: purpose, Hash: hashCredentialCode(purpose, code), ExpiresAt: now.Add(credentialCodeLifetime), CreatedAt: now}
 	if err := s.repository.CreateCredentialCode(ctx, &request); err != nil {
-		return fmt.Errorf("store credential code: %w", err)
+		return "", fmt.Errorf("store credential code: %w", err)
 	}
-	path := map[CredentialPurpose]string{
-		CredentialActivation: "activate",
-		CredentialRecovery:   "recover",
-		CredentialTransfer:   "transfer",
-	}[purpose]
-	if path == "" {
-		return ErrPasswordAuthUnavailable
+	if s.mailer == nil || !s.mailer.Enabled() {
+		return code, nil
 	}
-	link := strings.TrimRight(baseURL, "/") + "/" + path + "/" + request.ID
+	path := map[CredentialPurpose]string{CredentialActivation: "activate", CredentialRecovery: "password/recover"}[purpose]
+	link := strings.TrimRight(baseURL, "/") + "/" + path + "?request=" + request.ID
 	if err := s.mailer.EnqueueCredentialCode(ctx, member.ID, recipient, link, code, purpose); err != nil {
-		return fmt.Errorf("enqueue credential email: %w", redactedRecipientError{err: err, recipient: recipient})
+		return "", fmt.Errorf("enqueue credential email: %w", redactedRecipientError{err: err, recipient: recipient})
 	}
-	return nil
+	return code, nil
 }
 
 func (s PasswordAuthService) Activate(ctx context.Context, id, code, password string) (PasswordAccount, error) {
@@ -283,32 +213,6 @@ func (s PasswordAuthService) Activate(ctx context.Context, id, code, password st
 
 func (s PasswordAuthService) Recover(ctx context.Context, id, code, password string) (PasswordAccount, error) {
 	return s.redeem(ctx, id, CredentialRecovery, code, password)
-}
-
-func (s PasswordAuthService) ConfirmEmailTransfer(ctx context.Context, id, code, currentPassword, ip string) (PasswordAccount, error) {
-	request, err := s.repository.FindCredentialCode(ctx, id, CredentialTransfer)
-	if err != nil {
-		return PasswordAccount{}, ErrCredentialCodeInvalid
-	}
-	account, err := s.repository.FindPasswordAccountByID(ctx, request.TeamID, request.MemberID)
-	if err != nil || account.EmailConfirmedAt == "" || !s.hasher.Verify(account.PasswordHash, currentPassword) {
-		key := hashToken("email-transfer|" + string(request.MemberID))
-		if !s.limiter.Allow(key, ip, s.now()) {
-			return PasswordAccount{}, ErrRateLimited
-		}
-		return PasswordAccount{}, ErrInvalidCredentials
-	}
-	if !s.now().Before(request.ExpiresAt) || request.Attempts >= int64(credentialCodeMaxTries) {
-		return PasswordAccount{}, ErrCredentialCodeInvalid
-	}
-	if !hmac.Equal([]byte(request.Hash), []byte(hashCredentialCode(CredentialTransfer, code))) {
-		_, err := s.repository.RedeemCredentialCode(ctx, id, CredentialTransfer, hashCredentialCode(CredentialTransfer, code), s.now().UTC(), "")
-		if errors.Is(err, ErrCredentialCodeExhausted) {
-			return PasswordAccount{}, err
-		}
-		return PasswordAccount{}, ErrCredentialCodeInvalid
-	}
-	return s.repository.RedeemCredentialCode(ctx, id, CredentialTransfer, request.Hash, s.now().UTC(), "")
 }
 
 func (s PasswordAuthService) redeem(ctx context.Context, id string, purpose CredentialPurpose, code, password string) (PasswordAccount, error) {
@@ -324,18 +228,17 @@ func (s PasswordAuthService) redeem(ctx context.Context, id string, purpose Cred
 		}
 		return PasswordAccount{}, ErrCredentialCodeInvalid
 	}
-	if len(password) < 12 || len(password) > 1024 {
+	if err = validatePassword(password); err != nil {
+		return PasswordAccount{}, err
+	}
+	if len(password) > 1024 {
 		return PasswordAccount{}, ErrPasswordRequired
 	}
 	hash, err := s.hasher.Hash(password)
 	if err != nil {
 		return PasswordAccount{}, fmt.Errorf("hash account password: %w", err)
 	}
-	account, err := s.repository.RedeemCredentialCode(ctx, id, purpose, hashCredentialCode(purpose, code), s.now().UTC(), hash)
-	if err != nil {
-		return PasswordAccount{}, err
-	}
-	return account, nil
+	return s.repository.RedeemCredentialCode(ctx, id, purpose, suppliedHash, s.now().UTC(), hash)
 }
 
 func (s PasswordAuthService) CleanupExpired(ctx context.Context) error {
@@ -346,14 +249,23 @@ func (s PasswordAuthService) CleanupExpired(ctx context.Context) error {
 }
 
 func randomCredentialCode() (string, error) {
-	bytes := make([]byte, 8)
-	if _, err := rand.Read(bytes); err != nil {
+	value := make([]byte, 8)
+	if _, err := rand.Read(value); err != nil {
 		return "", fmt.Errorf("read credential code entropy: %w", err)
 	}
-	return strings.TrimRight(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(bytes), "="), nil
+	return strings.TrimRight(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(value), "="), nil
 }
 
 func hashCredentialCode(purpose CredentialPurpose, code string) string {
 	digest := sha256.Sum256([]byte(string(purpose) + "|" + strings.ToUpper(strings.TrimSpace(code))))
 	return hex.EncodeToString(digest[:])
+}
+
+func redactRecipient(message, recipient string) string {
+	if recipient == "" {
+		return message
+	}
+	message = strings.ReplaceAll(message, recipient, "[redacted]")
+	message = strings.ReplaceAll(message, strings.ToLower(recipient), "[redacted]")
+	return strings.ReplaceAll(message, strings.ToUpper(recipient), "[redacted]")
 }

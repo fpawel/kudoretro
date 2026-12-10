@@ -2,7 +2,6 @@
 CREATE TABLE teams (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    admin_password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL
 ) WITHOUT ROWID;
 
@@ -16,6 +15,10 @@ CREATE TABLE team_members (
     position INTEGER NOT NULL,
     email TEXT,
     archived_at TEXT,
+    password_hash TEXT,
+    auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
+    is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
+    email_confirmed_at TEXT,
     UNIQUE (team_id, id),
     UNIQUE (team_id, email),
     CHECK ((archived_at IS NULL AND email IS NOT NULL) OR (archived_at IS NOT NULL AND email IS NULL)),
@@ -31,29 +34,23 @@ CREATE TABLE member_avatars (
     FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
-CREATE TABLE login_tokens (
-    token_hash TEXT PRIMARY KEY,
-    member_id TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    used_at TEXT,
-    FOREIGN KEY (member_id) REFERENCES team_members (id)
-) WITHOUT ROWID;
+CREATE UNIQUE INDEX team_members_one_active_admin
+    ON team_members (team_id) WHERE is_admin = 1 AND archived_at IS NULL;
 
-CREATE INDEX login_tokens_by_member ON login_tokens (member_id, used_at, expires_at);
-
-CREATE TABLE email_change_requests (
+CREATE TABLE credential_codes (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,
     member_id TEXT NOT NULL,
-    new_email TEXT NOT NULL,
-    token_hash TEXT NOT NULL UNIQUE,
+    purpose TEXT NOT NULL CHECK (purpose IN ('activation', 'recovery')),
+    code_hash TEXT NOT NULL,
     expires_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
     created_at TEXT NOT NULL,
-    UNIQUE (member_id),
+    UNIQUE (member_id, purpose),
     FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
-CREATE INDEX email_change_requests_by_expiry ON email_change_requests (expires_at);
+CREATE INDEX credential_codes_by_expiry ON credential_codes (expires_at);
 
 CREATE TABLE retrospectives (
     id TEXT PRIMARY KEY,
@@ -216,13 +213,16 @@ CREATE INDEX action_items_by_team_status
 DROP TABLE action_items;
 DROP TABLE kudos_pair;
 DROP TABLE kudos;
-DROP TABLE email_change_requests;
-DROP TABLE login_tokens;
+DROP TABLE kudos_vote_totals;
+DROP TABLE kudos_votes;
 DROP TABLE votes;
+DROP TABLE voting_done;
 DROP TABLE theme_cards;
 DROP TABLE themes;
 DROP TABLE cards;
 DROP TABLE retro_columns;
 DROP TABLE retrospectives;
+DROP TABLE credential_codes;
+DROP TABLE member_avatars;
 DROP TABLE team_members;
 DROP TABLE teams;

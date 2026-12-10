@@ -91,60 +91,6 @@ func (q *Queries) FindActiveMember(ctx context.Context, arg FindActiveMemberPara
 	return i, err
 }
 
-const findActiveMemberByEmail = `-- name: FindActiveMemberByEmail :one
-SELECT m.id, m.team_id, m.display_name, m.email, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
-       m.position, CAST(COALESCE(a.updated_at, '') AS TEXT) AS avatar_updated_at
-FROM team_members m LEFT JOIN member_avatars a ON a.team_id = m.team_id AND a.member_id = m.id
-WHERE m.team_id = ?1 AND m.email = ?2 AND m.archived_at IS NULL
-`
-
-type FindActiveMemberByEmailParams struct {
-	TeamID string
-	Email  sql.NullString
-}
-
-type FindActiveMemberByEmailRow struct {
-	ID              string
-	TeamID          string
-	DisplayName     string
-	Email           sql.NullString
-	AvatarColor     string
-	Position        int64
-	AvatarUpdatedAt string
-}
-
-func (q *Queries) FindActiveMemberByEmail(ctx context.Context, arg FindActiveMemberByEmailParams) (FindActiveMemberByEmailRow, error) {
-	row := q.db.QueryRowContext(ctx, findActiveMemberByEmail, arg.TeamID, arg.Email)
-	var i FindActiveMemberByEmailRow
-	err := row.Scan(
-		&i.ID,
-		&i.TeamID,
-		&i.DisplayName,
-		&i.Email,
-		&i.AvatarColor,
-		&i.Position,
-		&i.AvatarUpdatedAt,
-	)
-	return i, err
-}
-
-const getActiveMemberEmail = `-- name: GetActiveMemberEmail :one
-SELECT email FROM team_members
-WHERE team_id = ?1 AND id = ?2 AND archived_at IS NULL
-`
-
-type GetActiveMemberEmailParams struct {
-	TeamID   string
-	MemberID string
-}
-
-func (q *Queries) GetActiveMemberEmail(ctx context.Context, arg GetActiveMemberEmailParams) (sql.NullString, error) {
-	row := q.db.QueryRowContext(ctx, getActiveMemberEmail, arg.TeamID, arg.MemberID)
-	var email sql.NullString
-	err := row.Scan(&email)
-	return email, err
-}
-
 const listMembers = `-- name: ListMembers :many
 SELECT m.id, m.team_id, m.display_name, CAST(COALESCE(m.email, '') AS TEXT) AS email,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at,
@@ -199,6 +145,7 @@ func (q *Queries) ListMembers(ctx context.Context, teamID string) ([]ListMembers
 const memberEmailExists = `-- name: MemberEmailExists :one
 SELECT EXISTS (
     SELECT 1 FROM team_members WHERE team_id = ?1 AND email = ?2
+      AND archived_at IS NULL
 )
 `
 
@@ -212,56 +159,6 @@ func (q *Queries) MemberEmailExists(ctx context.Context, arg MemberEmailExistsPa
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const restoreMember = `-- name: RestoreMember :execrows
-UPDATE team_members SET display_name = ?1, email = ?2, archived_at = NULL
-WHERE team_id = ?3 AND id = ?4 AND archived_at IS NOT NULL
-`
-
-type RestoreMemberParams struct {
-	DisplayName string
-	Email       sql.NullString
-	TeamID      string
-	MemberID    string
-}
-
-func (q *Queries) RestoreMember(ctx context.Context, arg RestoreMemberParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, restoreMember,
-		arg.DisplayName,
-		arg.Email,
-		arg.TeamID,
-		arg.MemberID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const updateMember = `-- name: UpdateMember :execrows
-UPDATE team_members SET display_name = ?1, email = ?2
-WHERE team_id = ?3 AND id = ?4 AND archived_at IS NULL
-`
-
-type UpdateMemberParams struct {
-	DisplayName string
-	Email       sql.NullString
-	TeamID      string
-	MemberID    string
-}
-
-func (q *Queries) UpdateMember(ctx context.Context, arg UpdateMemberParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateMember,
-		arg.DisplayName,
-		arg.Email,
-		arg.TeamID,
-		arg.MemberID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
 }
 
 const updateMemberName = `-- name: UpdateMemberName :execrows

@@ -25,11 +25,11 @@ import (
 )
 
 var (
-	errUsage               = errors.New("usage: kudoretro team create --name <name> --email <admin-email> | kudoretro team migrate-password-auth --name <name> --email <admin-email> | kudoretro team reset-password --name <name> | kudoretro team seed-demo --name <name> [--members 10] [--password-auth]")
+	errUsage               = errors.New("usage: kudoretro team create --name <name> --admin-name <name> --admin-email <email> | kudoretro team seed-demo --name <name> [--members 10]")
 	errTeamNameRequired    = errors.New("team name is required")
-	errAdminEmailRequired  = errors.New("administrator email is required for password authentication")
-	errSMTPRequired        = errors.New("SMTP must be configured to create the first administrator")
-	errDemoTeamEmpty       = errors.New("demo team has no members for password setup")
+	errAdminNameRequired   = errors.New("administrator name is required")
+	errAdminEmailRequired  = errors.New("administrator email is required")
+	errDemoTeamEmpty       = errors.New("demo team has no members")
 	errUnexpectedArguments = errors.New("unexpected arguments; usage: kudoretro team")
 )
 
@@ -54,19 +54,15 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) (returnErr error) {
-	if len(args) < 2 || args[0] != "team" || (args[1] != "create" && args[1] != "migrate-password-auth" && args[1] != "reset-password" && args[1] != "seed-demo") {
+	if len(args) < 2 || args[0] != "team" || (args[1] != "create" && args[1] != "seed-demo") {
 		return errUsage
 	}
 	command := args[1]
 	flags := flag.NewFlagSet("team "+command, flag.ContinueOnError)
 	name := flags.String("name", "", "team name")
-	adminEmail := flags.String("email", "", "first administrator email")
-	var members *int
-	var passwordAuthFixture *bool
-	if command == "seed-demo" {
-		members = flags.Int("members", 10, "number of demo participants")
-		passwordAuthFixture = flags.Bool("password-auth", false, "configure local password-auth e2e accounts")
-	}
+	adminName := flags.String("admin-name", "", "first administrator name")
+	adminEmail := flags.String("admin-email", "", "first administrator email")
+	members := flags.Int("members", 10, "number of demo participants")
 	if err := flags.Parse(args[2:]); err != nil {
 		return fmt.Errorf("parse team command flags: %w", err)
 	}
@@ -76,108 +72,73 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	if strings.TrimSpace(*name) == "" {
 		return errTeamNameRequired
 	}
+	if command == "create" && strings.TrimSpace(*adminName) == "" {
+		return errAdminNameRequired
+	}
+	if command == "create" && strings.TrimSpace(*adminEmail) == "" {
+		return errAdminEmailRequired
+	}
 	db, err := sqlite.Open(ctx, config.DatabasePath())
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer func() {
-		if operationErr := db.Close(); operationErr != nil {
-			returnErr = errors.Join(returnErr, fmt.Errorf("close database: %w", operationErr))
+		if e := db.Close(); e != nil {
+			returnErr = errors.Join(returnErr, fmt.Errorf("close database: %w", e))
 		}
 	}()
-	if operationErr := sqlite.Migrate(ctx, db); operationErr != nil {
-		return fmt.Errorf("migrate database: %w", operationErr)
+	if migrateErr := sqlite.Migrate(ctx, db); migrateErr != nil {
+		return fmt.Errorf("migrate database: %w", migrateErr)
 	}
-	teamRepository := sqlite.NewTeamRepository(db)
-	service := app.NewTeamService(teamRepository, app.NewPBKDF2PasswordHasher())
-	if command == "create" || command == "migrate-password-auth" {
-		if strings.TrimSpace(*adminEmail) == "" {
-			return errAdminEmailRequired
+	repository := sqlite.NewTeamRepository(db)
+	teamService := app.NewTeamService(repository)
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load team configuration: %w", err)
+	}
+	var mailer app.CredentialMailer
+	if cfg.SMTPHost != "" {
+		mailer, err = smtpadapter.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom, cfg.BaseURL)
+		if err != nil {
+			return fmt.Errorf("configure SMTP sender: %w", err)
 		}
-		demoConfig, operationErr := config.Load()
-		if operationErr != nil {
-			return fmt.Errorf("load team configuration: %w", operationErr)
+	}
+	hasher := app.NewPBKDF2PasswordHasher()
+	passwordAuth := app.NewPasswordAuthService(repository, hasher, mailer, app.NewLoginRateLimiter(), time.Now)
+	if command == "create" {
+		team, _, code, createErr := passwordAuth.CreateFirstAdmin(ctx, *name, *adminName, *adminEmail, cfg.BaseURL)
+		if createErr != nil {
+			return createErr
 		}
-		if demoConfig.SMTPHost == "" {
-			return errSMTPRequired
-		}
-		mailer, operationErr := smtpadapter.NewSender(demoConfig.SMTPHost, demoConfig.SMTPPort, demoConfig.SMTPUser, demoConfig.SMTPPassword, demoConfig.SMTPFrom, demoConfig.BaseURL)
-		if operationErr != nil {
-			return fmt.Errorf("configure SMTP sender: %w", operationErr)
-		}
-		passwordAuth := app.NewPasswordAuthService(teamRepository, app.NewPBKDF2PasswordHasher(), mailer, app.NewLoginRateLimiter(), time.Now)
-		if command == "migrate-password-auth" {
-			operationErr = passwordAuth.MigrateTeam(ctx, *name, *adminEmail, demoConfig.BaseURL)
-			if operationErr != nil {
-				return operationErr
-			}
-			_, operationErr = fmt.Fprintf(os.Stdout, "Для команды %q включён вход по паролю. Ссылки и коды активации отправлены участникам.\n", *name)
-			if operationErr != nil {
-				return fmt.Errorf("print password-auth migration result: %w", operationErr)
-			}
-			return nil
-		}
-		team, _, operationErr := passwordAuth.CreateFirstAdmin(ctx, *name, "Администратор", *adminEmail, demoConfig.BaseURL)
-		if operationErr != nil {
-			return operationErr
-		}
-		_, operationErr = fmt.Fprintf(os.Stdout, "Команда %q создана. Ссылка и код активации отправлены администратору.\n", team.Name)
-		if operationErr != nil {
-			return fmt.Errorf("print team creation result: %w", operationErr)
+		_, err = fmt.Fprintf(os.Stdout, "Команда: %s\nEmail администратора: %s\nКод активации (действует 24 часа): %s\n", team.Name, app.NormalizeEmail(*adminEmail), code)
+		if err != nil {
+			return fmt.Errorf("print first administrator activation code: %w", err)
 		}
 		return nil
 	}
-	if command == "seed-demo" {
-		demoConfig, operationErr := config.Load()
-		if operationErr != nil {
-			return fmt.Errorf("load demo configuration: %w", operationErr)
-		}
-		logins := app.NewLoginService(teamRepository, app.DisabledMailer{}, app.NewLoginRateLimiter())
-		retroService := app.NewRetroService(sqlite.NewRetroRepository(db), service, discardRetroEvents{}, demoConfig.CookieSecret, app.NewUnlimitedCreationLimiter())
-		avatarService := app.NewAvatarService(service, teamRepository)
-		result, operationErr := app.NewDemoTeamService(service, logins, avatarService, retroService).Create(ctx, *name, *members, demoConfig.BaseURL)
-		if operationErr != nil {
-			return operationErr
-		}
-		if *passwordAuthFixture {
-			teamMembers, listErr := service.ListMembers(ctx, result.Team.ID)
-			if listErr != nil {
-				return fmt.Errorf("load demo members for password setup: %w", listErr)
-			}
-			if len(teamMembers) == 0 {
-				return errDemoTeamEmpty
-			}
-			passwordAuth := app.NewPasswordAuthService(teamRepository, app.NewPBKDF2PasswordHasher(), nil, app.NewLoginRateLimiter(), time.Now)
-			operationErr = passwordAuth.ConfigureDemoTeamCredentials(ctx, result.Team.ID, teamMembers[0].ID, demoE2EPassword)
-			if operationErr != nil {
-				return operationErr
-			}
-			if _, operationErr = fmt.Fprintf(os.Stdout, "Team: %s\nE2E test password: %s\n", result.Team.Name, demoE2EPassword); operationErr != nil {
-				return fmt.Errorf("print demo E2E credentials: %w", operationErr)
-			}
-			for index, member := range teamMembers {
-				if _, operationErr := fmt.Fprintf(os.Stdout, "%s\tmember%02d@kudoretro.test\n", member.DisplayName, index+1); operationErr != nil {
-					return fmt.Errorf("print demo E2E account: %w", operationErr)
-				}
-			}
-			return nil
-		}
-		if _, shadowErr112 := fmt.Fprintf(os.Stdout, "Team: %s\nAdministrator password (shown once): %s\n", result.Team.Name, result.Password); shadowErr112 != nil {
-			return fmt.Errorf("print demo team credentials: %w", shadowErr112)
-		}
-		for _, member := range result.Members {
-			if _, shadowErr116 := fmt.Fprintf(os.Stdout, "%s\t%s\n", member.Name, member.URL); shadowErr116 != nil {
-				return fmt.Errorf("print demo member login links: %w", shadowErr116)
-			}
-		}
-		return nil
+	if *members < 1 || *members > 50 {
+		return app.ErrInvalidDemoMemberCount
 	}
-	password, err := service.ResetAdminPassword(ctx, *name)
+	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, discardRetroEvents{}, cfg.CookieSecret, app.NewUnlimitedCreationLimiter())
+	avatarService := app.NewAvatarService(teamService, repository)
+	result, err := app.NewDemoTeamService(teamService, avatarService, retroService).Create(ctx, *name, *members)
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(os.Stdout, "Administrator password (shown once): %s\n", password); err != nil {
-		return fmt.Errorf("print administrator password: %w", err)
+	teamMembers, err := teamService.ListMembers(ctx, result.Team.ID)
+	if err != nil {
+		return fmt.Errorf("load demo members: %w", err)
+	}
+	if len(teamMembers) == 0 {
+		return errDemoTeamEmpty
+	}
+	if err := passwordAuth.ConfigureDemoTeamCredentials(ctx, result.Team.ID, teamMembers[0].ID, demoE2EPassword); err != nil {
+		return err
+	}
+	for _, member := range teamMembers {
+		if _, err := fmt.Fprintf(os.Stdout, "%s\t%s\t%s\n", member.DisplayName, member.Email, demoE2EPassword); err != nil {
+			return fmt.Errorf("print demo account: %w", err)
+		}
 	}
 	return nil
 }
@@ -218,21 +179,19 @@ func run() error {
 	backupWorker := sqlite.NewBackupWorker(db, cfg.BackupDir, sqlite.BackupCheckInterval, time.Now)
 
 	repository := sqlite.NewTeamRepository(db)
-	teamService := app.NewTeamService(repository, app.NewPBKDF2PasswordHasher())
-	var mailer app.LoginMailer = app.DisabledMailer{}
+	teamService := app.NewTeamService(repository)
+	var mailer app.CredentialMailer
 	if cfg.SMTPHost != "" {
 		mailer, err = smtpadapter.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom, cfg.BaseURL)
 		if err != nil {
 			return fmt.Errorf("configure SMTP sender: %w", err)
 		}
 	}
-	loginService := app.NewLoginService(repository, mailer, app.NewLoginRateLimiter())
-	passwordAuth := app.NewPasswordAuthService(repository, app.NewPBKDF2PasswordHasher(), loginService, app.NewLoginRateLimiter(), time.Now)
-	profileService := app.NewProfileService(teamService, repository, loginService, app.NewEmailChangeRateLimiter())
+	passwordAuth := app.NewPasswordAuthService(repository, app.NewPBKDF2PasswordHasher(), mailer, app.NewLoginRateLimiter(), time.Now)
 	avatarService := app.NewAvatarService(teamService, repository)
 	events := sseadapter.NewHub()
 	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events, cfg.CookieSecret, app.NewCreationRateLimiter(time.Now))
-	handler, err := webadapter.NewHandler(teamService, loginService, passwordAuth, profileService, avatarService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
+	handler, err := webadapter.NewHandler(teamService, mailer, passwordAuth, avatarService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
 	if err != nil {
 		return fmt.Errorf("create HTTP handler: %w", err)
 	}
@@ -242,9 +201,7 @@ func run() error {
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	httpShutdownDone := make(chan struct{})
 	stopHTTPServer := func(shutdownCtx context.Context) error {
-		defer close(httpShutdownDone)
 		if shutdownErr := server.Shutdown(shutdownCtx); shutdownErr != nil {
 			return fmt.Errorf("shut down HTTP server: %w", shutdownErr)
 		}
@@ -252,7 +209,6 @@ func run() error {
 	}
 	group := lifecycle.NewGroup(10 * time.Second)
 	group.RegisterComponent(backupWorker)
-	group.RegisterComponent(loginServiceComponent(loginService, httpShutdownDone))
 	group.RegisterComponent(events)
 	group.RegisterComponent(lifecycle.NewComponent("http_server", func(componentCtx context.Context) error {
 		slog.InfoContext(componentCtx, "HTTP server started", "addr", cfg.HTTPAddr)
@@ -268,22 +224,4 @@ func run() error {
 		return fmt.Errorf("run application components: %w", groupErr)
 	}
 	return nil
-}
-
-func loginServiceComponent(service *app.LoginService, httpShutdownDone <-chan struct{}) lifecycle.Component {
-	return lifecycle.NewComponent(service.Name(), service.Run, func(ctx context.Context) error {
-		if err := waitForHTTPServerShutdown(ctx, httpShutdownDone); err != nil {
-			return err
-		}
-		return service.Stop(ctx)
-	})
-}
-
-func waitForHTTPServerShutdown(ctx context.Context, shutdownDone <-chan struct{}) error {
-	select {
-	case <-shutdownDone:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("wait for HTTP server shutdown before stopping login queue: %w", ctx.Err())
-	}
 }
