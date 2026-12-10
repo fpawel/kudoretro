@@ -57,6 +57,8 @@ html {
 }
 
 body {
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
   min-width: 1024px;
 }
@@ -101,6 +103,7 @@ body {
 }
 
 .page-content {
+  flex: 1 0 auto;
   padding-block: 2rem 4rem;
 }
 
@@ -2373,9 +2376,34 @@ button.nav-logout-link:hover {
 
 .auth-page .page-content {
   display: grid;
-  min-height: calc(100vh - 4.25rem);
+  flex: 1 0 auto;
+  min-height: 0;
   place-items: center;
   padding-block: 2rem;
+}
+
+.document-page .page-content {
+  display: block;
+}
+
+.privacy-page {
+  max-width: 70ch;
+  margin: 0;
+}
+
+.privacy-page h1 {
+  margin-top: 0.75rem;
+}
+
+.privacy-back {
+  display: inline-block;
+  color: var(--pico-muted-color);
+  text-decoration: none;
+}
+
+.privacy-back:hover {
+  color: var(--pico-color);
+  text-decoration: underline;
 }
 
 .login-card {

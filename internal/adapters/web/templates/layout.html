@@ -24,10 +24,14 @@
       <script src="/static/htmx-ext-sse.js"></script>
     {{end}}
   </head>
-  <body{{if .Auth}} class="auth-page"{{end}}>
+  <body{{if .Auth}} class="auth-page"{{else if .Document}} class="document-page"{{end}}>
     <header class="site-header">
       <nav class="container site-nav-bar" aria-label="Основная навигация">
-        {{if not .Auth}}
+        {{if .PrivacyGuest}}
+          <ul class="site-brand">
+            <li><a href="/login" class="brand">KudoRetro</a></li>
+          </ul>
+        {{else if not .Auth}}
           <ul class="site-brand">
             <li><a href="/retrospectives" class="brand">KudoRetro</a></li>
             {{if .TeamName}}
@@ -138,6 +142,7 @@
 
 {{define "layout-end"}}
     </main>
+    <footer class="container site-footer">{{if not .PrivacyPage}}<a href="/privacy">О приватности</a>{{end}}</footer>
   </body>
 </html>
 {{end}}

@@ -21,7 +21,6 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 		sqlite.NewRetroRepository(h.db),
 		h.teams,
 		h.events,
-		testCookieSecret,
 		app.NewUnlimitedCreationLimiter(),
 	)
 	result, err := app.NewDemoTeamService(h.teams, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
@@ -52,11 +51,13 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	require.Len(t, seeded, 5)
 	assert.Equal(t, []string{"Спринт 1", "Спринт 2", "Спринт 3", "Спринт 4", "Спринт 5"}, []string{seeded[0].title, seeded[1].title, seeded[2].title, seeded[3].title, seeded[4].title})
 	assert.Equal(t, []string{string(domain.PhaseGrouping), string(domain.PhaseGrouping), string(domain.PhaseCollect), string(domain.PhaseVoting), string(domain.PhaseDiscussion)}, []string{seeded[0].phase, seeded[1].phase, seeded[2].phase, seeded[3].phase, seeded[4].phase})
-	var partialVotes, completedVoters int
+	var partialVotes, completedVoters, seededKeyChecks int
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", seeded[3].id).Scan(&partialVotes))
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM voting_done WHERE retro_id=?", seeded[3].id).Scan(&completedVoters))
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", seeded[3].id).Scan(&seededKeyChecks))
 	assert.Positive(t, partialVotes, "voting demo retro should contain partial votes")
 	assert.Equal(t, 2, completedVoters, "voting demo retro should contain some completion marks")
+	assert.Zero(t, seededKeyChecks, "seeded votes do not imply that members opened the voting board")
 	var discussionVotes, missingCardTotals, missingThemeTotals int
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", seeded[4].id).Scan(&discussionVotes))
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM cards WHERE retro_id=? AND vote_count IS NULL", seeded[4].id).Scan(&missingCardTotals))
@@ -160,7 +161,7 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	}
 	var fullKudosQuota, fullCardQuota bool
 	for _, member := range members {
-		usage, usageErr := retros.QuotaUsage(context.Background(), domain.ID(seeded[2].id), member.ID)
+		usage, usageErr := retros.QuotaUsage(context.Background(), app.PersonalKey{}, domain.ID(seeded[2].id), member.ID)
 		if usageErr != nil {
 			require.NoError(t, usageErr)
 		}

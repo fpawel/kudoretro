@@ -54,7 +54,11 @@ func (r TeamRepository) CreatePasswordAuthTeam(ctx context.Context, team *app.Te
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("insert team: %w", err)
 	}
-	err = q.CreateAccountIfMissing(ctx, sqlcgen.CreateAccountIfMissingParams{ID: string(admin.AccountID), Email: admin.Email, CreatedAt: formatTime(team.CreatedAt)})
+	salt, err := newAccountKeySalt()
+	if err != nil {
+		return app.PasswordAccount{}, err
+	}
+	err = q.CreateAccountIfMissing(ctx, sqlcgen.CreateAccountIfMissingParams{ID: string(admin.AccountID), Email: admin.Email, KeySalt: salt, CreatedAt: formatTime(team.CreatedAt)})
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("create administrator account if missing: %w", err)
 	}
@@ -69,7 +73,7 @@ func (r TeamRepository) CreatePasswordAuthTeam(ctx context.Context, team *app.Te
 	if err := tx.Commit(); err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("commit team creation: %w", err)
 	}
-	return mapPasswordAccount(accountRow.ID, accountRow.Email, accountRow.PasswordHash, accountRow.EmailConfirmedAt, accountRow.AuthVersion), nil
+	return mapPasswordAccount(accountRow.ID, accountRow.Email, accountRow.KeySalt, accountRow.PasswordHash, accountRow.EmailConfirmedAt, accountRow.AuthVersion), nil
 }
 
 func (r TeamRepository) FindPasswordAccountByEmail(ctx context.Context, email string) (app.PasswordAccount, error) {
@@ -80,7 +84,7 @@ func (r TeamRepository) FindPasswordAccountByEmail(ctx context.Context, email st
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("query account by email: %w", err)
 	}
-	return mapPasswordAccount(row.ID, row.Email, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
+	return mapPasswordAccount(row.ID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
 }
 
 func (r TeamRepository) FindPasswordAccountByID(ctx context.Context, accountID domain.ID) (app.PasswordAccount, error) {
@@ -91,7 +95,7 @@ func (r TeamRepository) FindPasswordAccountByID(ctx context.Context, accountID d
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("query account by ID: %w", err)
 	}
-	return mapPasswordAccount(row.ID, row.Email, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
+	return mapPasswordAccount(row.ID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
 }
 
 func (r TeamRepository) FindPasswordAccountByMembership(ctx context.Context, teamID, memberID domain.ID) (app.PasswordAccount, error) {
@@ -102,7 +106,7 @@ func (r TeamRepository) FindPasswordAccountByMembership(ctx context.Context, tea
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("query account by membership: %w", err)
 	}
-	return mapPasswordAccount(row.AccountID, row.Email, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
+	return mapPasswordAccount(row.AccountID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
 }
 
 func (r TeamRepository) FindActiveAccountMembership(ctx context.Context, accountID, teamID, memberID domain.ID) (app.Member, error) {
@@ -133,8 +137,8 @@ func (r TeamRepository) ListActiveAccountMemberships(ctx context.Context, accoun
 	return members, nil
 }
 
-func mapPasswordAccount(id, email, passwordHash, confirmed string, version int64) app.PasswordAccount {
-	return app.PasswordAccount{AccountID: domain.ID(id), Email: email, PasswordHash: passwordHash, EmailConfirmedAt: confirmed, AuthVersion: version}
+func mapPasswordAccount(id, email string, keySalt []byte, passwordHash, confirmed string, version int64) app.PasswordAccount {
+	return app.PasswordAccount{AccountID: domain.ID(id), Email: email, KeySalt: keySalt, PasswordHash: passwordHash, EmailConfirmedAt: confirmed, AuthVersion: version}
 }
 
 func mapAccountMembership(id, teamID, accountID, teamName, displayName string, admin int64, email, confirmed string, version int64, color string, position int64, archivedAt sql.NullString, avatarUpdatedAt string) (app.Member, error) {
@@ -193,7 +197,7 @@ func mapCredentialCode(id, accountID, purpose, codeHash, expires string, attempt
 	return app.CredentialCode{ID: id, AccountID: domain.ID(accountID), Purpose: app.CredentialPurpose(purpose), Hash: codeHash, ExpiresAt: expiresAt, Attempts: attempts}, nil
 }
 
-func (r TeamRepository) RedeemCredentialCode(ctx context.Context, id string, purpose app.CredentialPurpose, codeHash string, now time.Time, passwordHash string) (app.PasswordAccount, error) {
+func (r TeamRepository) RedeemCredentialCode(ctx context.Context, id string, purpose app.CredentialPurpose, codeHash string, now time.Time, passwordHash string, keySalt []byte) (app.PasswordAccount, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("begin credential redemption: %w", err)
@@ -237,9 +241,9 @@ func (r TeamRepository) RedeemCredentialCode(ctx context.Context, id string, pur
 	}
 	switch purpose {
 	case app.CredentialActivation:
-		count, err = q.ActivateAccountPassword(ctx, sqlcgen.ActivateAccountPasswordParams{PasswordHash: textParam(passwordHash), ConfirmedAt: textParam(formatTime(now)), AccountID: code.AccountID})
+		count, err = q.ActivateAccountPassword(ctx, sqlcgen.ActivateAccountPasswordParams{PasswordHash: textParam(passwordHash), KeySalt: keySalt, ConfirmedAt: textParam(formatTime(now)), AccountID: code.AccountID})
 	case app.CredentialRecovery:
-		count, err = q.ResetAccountPassword(ctx, sqlcgen.ResetAccountPasswordParams{PasswordHash: textParam(passwordHash), AccountID: code.AccountID})
+		count, err = q.ResetAccountPassword(ctx, sqlcgen.ResetAccountPasswordParams{PasswordHash: textParam(passwordHash), KeySalt: keySalt, AccountID: code.AccountID})
 	default:
 		return app.PasswordAccount{}, app.ErrCredentialCodeInvalid
 	}
@@ -258,7 +262,7 @@ func (r TeamRepository) RedeemCredentialCode(ctx context.Context, id string, pur
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("commit credential redemption: %w", err)
 	}
-	account := mapPasswordAccount(row.ID, row.Email, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion)
+	account := mapPasswordAccount(row.ID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion)
 	account.Memberships, err = r.ListActiveAccountMemberships(ctx, account.AccountID)
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("list memberships after credential redemption: %w", err)

@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/url"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,12 +24,19 @@ func (authTestHasher) Verify(encoded, password string) bool {
 	hash := fmt.Sprintf("test$%x", sha256.Sum256([]byte(password)))
 	return encoded == hash
 }
+func (authTestHasher) DerivePersonalKey(password string, salt []byte) (app.PersonalKey, error) {
+	input := append(append([]byte(nil), salt...), []byte(password)...)
+	return app.PersonalKey(sha256.Sum256(input)), nil
+}
 
 type recordingPasswordHasher struct {
 	verified []string
 }
 
 func (*recordingPasswordHasher) Hash(string) (string, error) { return "unused", nil }
+func (*recordingPasswordHasher) DerivePersonalKey(string, []byte) (app.PersonalKey, error) {
+	return app.PersonalKey{}, nil
+}
 func (h *recordingPasswordHasher) Verify(encoded, _ string) bool {
 	h.verified = append(h.verified, encoded)
 	return false
@@ -87,9 +93,11 @@ func TestPasswordAuthActivationRecoveryAndTeamIsolation(t *testing.T) {
 	account, err := auth.Activate(ctx, activationID, activation.code, "first-password-123")
 	require.NoError(t, err)
 	assert.Equal(t, admin.AccountID, account.AccountID)
+	assert.Len(t, account.KeySalt, 32)
 	authenticated, err := auth.Authenticate(ctx, admin.Email, "first-password-123", "127.0.0.1")
 	require.NoError(t, err)
 	assert.Len(t, authenticated.Memberships, 1)
+	assert.Equal(t, account.PersonalKey, authenticated.PersonalKey)
 
 	secondTeam, secondAdmin, secondCode, err := auth.CreateFirstAdmin(ctx, "Other Team", "Other Admin", admin.Email, "https://example.test")
 	require.NoError(t, err)
@@ -108,8 +116,13 @@ func TestPasswordAuthActivationRecoveryAndTeamIsolation(t *testing.T) {
 	recoveryID := authRequestID(t, recovery.link)
 	_, err = auth.Activate(ctx, recoveryID, recovery.code, "wrong-purpose-password")
 	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
-	_, err = auth.Recover(ctx, recoveryID, recovery.code, "replacement-password-456")
+	recovered, err := auth.Recover(ctx, recoveryID, recovery.code, "replacement-password-456")
 	require.NoError(t, err)
+	assert.NotEqual(t, authenticated.PersonalKey, recovered.PersonalKey)
+	assert.NotEqual(t, account.KeySalt, recovered.KeySalt)
+	var personalKeyColumns int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM pragma_table_info('accounts') WHERE name IN ('personal_key', 'personalKey')`).Scan(&personalKeyColumns))
+	assert.Zero(t, personalKeyColumns, "account table must not persist the personal key")
 	_, err = auth.Authenticate(ctx, admin.Email, "first-password-123", "127.0.0.4")
 	require.ErrorIs(t, err, app.ErrInvalidCredentials)
 	_, err = auth.Authenticate(ctx, admin.Email, "replacement-password-456", "127.0.0.5")
@@ -143,7 +156,7 @@ func TestPasswordAuthenticationUsesDummyHashForUnknownEmail(t *testing.T) {
 	require.ErrorIs(t, err, app.ErrInvalidCredentials)
 
 	require.Len(t, hasher.verified, 2)
-	assert.True(t, strings.HasPrefix(hasher.verified[0], "pbkdf2-sha256$600000$"))
+	assert.Equal(t, "unused", hasher.verified[0])
 	assert.Equal(t, account.PasswordHash, hasher.verified[1])
 }
 

@@ -15,6 +15,8 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
+const personalKeyChangedMessage = "Пароль изменён во время голосования. Ваши голоса учтены, но доголосовать в этом раунде нельзя."
+
 type retrospectivesPageData struct {
 	TeamName         string
 	Role             string
@@ -70,6 +72,8 @@ type boardPageData struct {
 	CanAddCards          bool
 	CanGroup             bool
 	CanVote              bool
+	CanMarkVotingDone    bool
+	VotingKeyChanged     bool
 	VoteBudget           int
 	VoteRemaining        map[domain.ID]int
 	OwnVotes             map[app.VoteEntry]int
@@ -516,15 +520,15 @@ func (h *Handler) changeVote(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	kind := app.VoteEntryKind(r.PathValue("kind"))
+	kind := app.VoteEntryKind(r.FormValue("kind"))
 	if kind != app.VoteCard && kind != app.VoteTheme && kind != app.VoteRecipient {
 		http.NotFound(w, r)
 		return
 	}
 	add := strings.HasSuffix(r.URL.Path, "/add")
 	retroID := domain.ID(r.PathValue("id"))
-	err := h.retros.Vote(r.Context(), sess.TeamID, retroID, sess.MemberID,
-		app.VoteEntry{Kind: kind, ID: domain.ID(r.PathValue("entry_id"))}, add)
+	err := h.retros.Vote(r.Context(), *sess.PersonalKey, sess.TeamID, retroID, sess.MemberID,
+		app.VoteEntry{Kind: kind, ID: domain.ID(r.FormValue("entry_id"))}, add)
 	if err != nil {
 		h.votingMutationError(w, r, retroID, err)
 		return
@@ -583,6 +587,10 @@ func (h *Handler) canManageRetro(r *http.Request, sess *session, retroID domain.
 func (h *Handler) votingMutationError(w http.ResponseWriter, r *http.Request, retroID domain.ID, cause error) {
 	status, key := http.StatusNotFound, "vote-unavailable"
 	switch {
+	case errors.Is(cause, app.ErrPersonalKeyChanged):
+		status, key = http.StatusConflict, "personal-key-changed"
+	case errors.Is(cause, app.ErrVotingBoardNotOpened):
+		status, key = http.StatusConflict, "voting-board-not-opened"
 	case errors.Is(cause, app.ErrVoteBudgetExceeded):
 		status, key = http.StatusConflict, "vote-budget"
 	case errors.Is(cause, app.ErrInvalidVoteBudget):
@@ -614,16 +622,18 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, err := h.boardData(r, &sess, &board)
+	votingKeyChanged, err := h.recordVotingBoardOpen(r, &sess, &board)
+	if err != nil {
+		internalError(w, r, "Failed to record voting board open", err)
+		return
+	}
+	data, err := h.boardData(r, &sess, &board, &votingKeyChanged)
 	if err != nil {
 		internalError(w, r, "Failed to handle request", err)
 		return
 	}
 	if flash := h.consumeBoardFlash(w, r, retroID); flash != "" {
 		data.Messages = []string{flash}
-	}
-	if editID := domain.ID(r.URL.Query().Get("edit")); editID != "" {
-		selectOwnedEntry(&data, editID)
 	}
 	h.renderBoard(r.Context(), w, &data, &sess)
 }
@@ -639,7 +649,7 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	columnID, body := domain.ID(r.FormValue("column_id")), r.FormValue("body")
-	card, err := h.retros.AddCard(r.Context(), sess.MemberID, retroID, columnID, body)
+	card, err := h.retros.AddCard(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, columnID, body)
 	if err != nil {
 		if h.renderQuotaError(w, r, &sess, retroID, err, body, columnID, "", "") {
 			return
@@ -663,7 +673,7 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		data, dataErr := h.boardData(r, &sess, &board)
+		data, dataErr := h.boardData(r, &sess, &board, nil)
 		if dataErr != nil {
 			internalError(w, r, "Failed to render board after invalid kudos recipient", dataErr)
 			return
@@ -674,7 +684,7 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 		h.renderStatusWithSession(r.Context(), w, "retro_board.html", data, http.StatusBadRequest, &sess)
 		return
 	}
-	kudos, err := h.retros.AddKudos(r.Context(), sess.MemberID, retroID, columnID, recipientID, message)
+	kudos, err := h.retros.AddKudos(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, columnID, recipientID, message)
 	if err != nil {
 		if h.renderQuotaError(w, r, &sess, retroID, err, "", "", message, recipientID) {
 			return
@@ -710,7 +720,7 @@ func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess 
 		internalError(w, r, "Failed to reload board after entry limit", err)
 		return true
 	}
-	data, err := h.boardData(r, sess, &board)
+	data, err := h.boardData(r, sess, &board, nil)
 	if err != nil {
 		internalError(w, r, "Failed to render board after entry limit", err)
 		return true
@@ -788,6 +798,10 @@ func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retr
 		return "Лимит голосов должен быть от 1 до 10."
 	case "vote-unavailable":
 		return "Голосование уже недоступно. Доска обновлена."
+	case "voting-board-not-opened":
+		return "Обновите страницу доски"
+	case "personal-key-changed":
+		return personalKeyChangedMessage
 	default:
 		return ""
 	}
@@ -823,27 +837,6 @@ func selectKudosTab(data *boardPageData) {
 	}
 }
 
-func selectOwnedEntry(data *boardPageData, entryID domain.ID) {
-	if data.UserID == "" || data.Board.Retro.Phase != domain.PhaseCollect {
-		return
-	}
-	for _, card := range data.OwnCards {
-		if card.ID == entryID {
-			data.EditEntryID = entryID
-			selectBoardTabByColumnID(data, card.ColumnID)
-			return
-		}
-	}
-	for index := range data.OwnKudos {
-		kudos := &data.OwnKudos[index]
-		if kudos.ID == entryID {
-			data.EditEntryID = entryID
-			selectKudosTab(data)
-			return
-		}
-	}
-}
-
 func entryCreationError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, app.ErrNotFound) || errors.Is(err, app.ErrInvalidCard) || errors.Is(err, app.ErrInvalidRetro) {
 		http.NotFound(w, r)
@@ -861,7 +854,7 @@ func entryMutationError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (h *Handler) ownedCardColumn(r *http.Request, sess *session, retroID, cardID domain.ID) (domain.ID, error) {
-	cards, err := h.retros.OwnCards(r.Context(), sess.TeamID, retroID, sess.MemberID)
+	cards, err := h.retros.OwnCards(r.Context(), *sess.PersonalKey, sess.TeamID, retroID, sess.MemberID)
 	if err != nil {
 		return "", err
 	}
@@ -874,7 +867,7 @@ func (h *Handler) ownedCardColumn(r *http.Request, sess *session, retroID, cardI
 }
 
 func (h *Handler) ownedKudosColumn(r *http.Request, sess *session, retroID, kudosID domain.ID) (domain.ID, error) {
-	items, err := h.retros.OwnKudos(r.Context(), sess.TeamID, retroID, sess.MemberID)
+	items, err := h.retros.OwnKudos(r.Context(), *sess.PersonalKey, sess.TeamID, retroID, sess.MemberID)
 	if err != nil {
 		return "", err
 	}
@@ -895,20 +888,71 @@ func ownedEntryLookupError(w http.ResponseWriter, r *http.Request, message strin
 	internalError(w, r, message, err)
 }
 
+func (h *Handler) openRetroCardEdit(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	retroID, cardID := domain.ID(r.PathValue("id")), domain.ID(r.FormValue("entry_id"))
+	columnID, err := h.ownedCardColumn(r, &sess, retroID, cardID)
+	if err != nil {
+		ownedEntryLookupError(w, r, "Failed to find owned card", err)
+		return
+	}
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		internalError(w, r, "Failed to load board for card editing", err)
+		return
+	}
+	data, err := h.boardData(r, &sess, &board, nil)
+	if err != nil {
+		internalError(w, r, "Failed to render board for card editing", err)
+		return
+	}
+	data.EditEntryID = cardID
+	selectBoardTabByColumnID(&data, columnID)
+	h.renderWithSession(r.Context(), w, "retro_board.html", data, &sess)
+}
+
+func (h *Handler) openRetroKudosEdit(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	retroID, kudosID := domain.ID(r.PathValue("id")), domain.ID(r.FormValue("entry_id"))
+	if _, err := h.ownedKudosColumn(r, &sess, retroID, kudosID); err != nil {
+		ownedEntryLookupError(w, r, "Failed to find owned kudos", err)
+		return
+	}
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		internalError(w, r, "Failed to load board for kudos editing", err)
+		return
+	}
+	data, err := h.boardData(r, &sess, &board, nil)
+	if err != nil {
+		internalError(w, r, "Failed to render board for kudos editing", err)
+		return
+	}
+	data.EditEntryID = kudosID
+	selectKudosTab(&data)
+	h.renderWithSession(r.Context(), w, "retro_board.html", data, &sess)
+}
+
 func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeParticipantPost(w, r)
 	if !ok {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	kudosID := domain.ID(r.PathValue("kudos_id"))
+	kudosID := domain.ID(r.FormValue("entry_id"))
 	columnID, err := h.ownedKudosColumn(r, &sess, retroID, kudosID)
 	if err != nil {
 		ownedEntryLookupError(w, r, "Failed to find owned kudos", err)
 		return
 	}
 	recipientID, message := domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message")
-	err = h.retros.UpdateOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID, recipientID, message)
+	err = h.retros.UpdateOwnedKudos(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, kudosID, recipientID, message)
 	if err != nil {
 		if errors.Is(err, app.ErrEmptyText) {
 			renderEmptyEntryError(h, w, r, &sess, retroID, "", kudosID, "", recipientID, message)
@@ -930,7 +974,7 @@ func renderKudosEditConflict(h *Handler, w http.ResponseWriter, r *http.Request,
 		internalError(w, r, "Failed to reload board after duplicate kudos", err)
 		return
 	}
-	data, err := h.boardData(r, sess, &board)
+	data, err := h.boardData(r, sess, &board, nil)
 	if err != nil {
 		internalError(w, r, "Failed to render board after duplicate kudos", err)
 		return
@@ -951,7 +995,7 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	kudosID := domain.ID(r.PathValue("kudos_id"))
+	kudosID := domain.ID(r.FormValue("entry_id"))
 	columnID, err := h.ownedKudosColumn(r, &sess, retroID, kudosID)
 	if err != nil {
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
@@ -960,7 +1004,7 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 		ownedEntryLookupError(w, r, "Failed to find owned kudos", err)
 		return
 	}
-	if err := h.retros.DeleteOwnedKudos(r.Context(), sess.MemberID, retroID, kudosID); err != nil {
+	if err := h.retros.DeleteOwnedKudos(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, kudosID); err != nil {
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
 			return
 		}
@@ -978,13 +1022,13 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	retroID, cardID := domain.ID(r.PathValue("id")), domain.ID(r.PathValue("card_id"))
+	retroID, cardID := domain.ID(r.PathValue("id")), domain.ID(r.FormValue("entry_id"))
 	columnID, err := h.ownedCardColumn(r, &sess, retroID, cardID)
 	if err != nil {
 		ownedEntryLookupError(w, r, "Failed to find owned card", err)
 		return
 	}
-	if err := h.retros.UpdateOwnedCard(r.Context(), sess.MemberID, retroID, cardID, r.FormValue("body")); err != nil {
+	if err := h.retros.UpdateOwnedCard(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, cardID, r.FormValue("body")); err != nil {
 		if errors.Is(err, app.ErrEmptyText) {
 			renderEmptyEntryError(h, w, r, &sess, retroID, cardID, "", columnID, "", r.FormValue("body"))
 			return
@@ -1001,7 +1045,7 @@ func renderEmptyEntryError(h *Handler, w http.ResponseWriter, r *http.Request, s
 		internalError(w, r, "Failed to reload board after empty entry", err)
 		return
 	}
-	data, err := h.boardData(r, sess, &board)
+	data, err := h.boardData(r, sess, &board, nil)
 	if err != nil {
 		internalError(w, r, "Failed to render board after empty entry", err)
 		return
@@ -1025,7 +1069,7 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	cardID := domain.ID(r.PathValue("card_id"))
+	cardID := domain.ID(r.FormValue("entry_id"))
 	columnID, err := h.ownedCardColumn(r, &sess, retroID, cardID)
 	if err != nil {
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
@@ -1034,7 +1078,7 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 		ownedEntryLookupError(w, r, "Failed to find owned card", err)
 		return
 	}
-	if err := h.retros.DeleteOwnedCard(r.Context(), sess.MemberID, retroID, cardID); err != nil {
+	if err := h.retros.DeleteOwnedCard(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, cardID); err != nil {
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
 			return
 		}
@@ -1141,7 +1185,12 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data, err := h.boardData(r, &sess, &board)
+	votingKeyChanged, err := h.recordVotingBoardOpen(r, &sess, &board)
+	if err != nil {
+		internalError(w, r, "Failed to record voting board open", err)
+		return
+	}
+	data, err := h.boardData(r, &sess, &board, &votingKeyChanged)
 	if err != nil {
 		internalError(w, r, "Failed to handle request", err)
 		return
@@ -1151,8 +1200,8 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 	h.render(r.Context(), w, "retro_board_fragment.html", data)
 }
 
-func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard) (boardPageData, error) {
-	hasMember := sess.MemberID != ""
+func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
+	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
 	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
@@ -1164,6 +1213,19 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 		data.UserName = member.DisplayName
 		data.UserAvatar = member
+		if board.Retro.Phase == domain.PhaseVoting {
+			if votingKeyChangedOnOpen != nil {
+				data.VotingKeyChanged = *votingKeyChangedOnOpen
+			} else {
+				data.VotingKeyChanged, err = h.retros.VotingMemberKeyChanged(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
+				if err != nil {
+					return boardPageData{}, err
+				}
+			}
+			if data.VotingKeyChanged {
+				data.Messages = append(data.Messages, personalKeyChangedMessage)
+			}
+		}
 	}
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
@@ -1234,8 +1296,9 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	}
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
 	if board.Retro.Phase == domain.PhaseVoting {
-		data.CanVote = hasMember
-		status, statusErr := h.retros.VotingStatus(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID, hasMember, data.CanManage)
+		data.CanVote = hasMember && !data.VotingKeyChanged
+		data.CanMarkVotingDone = hasMember
+		status, statusErr := h.retros.VotingStatus(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID, hasMember, data.CanManage)
 		if statusErr != nil {
 			return boardPageData{}, statusErr
 		}
@@ -1289,7 +1352,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		data.KudosGroups[columnID] = groups
 	}
 	if board.Retro.Phase == domain.PhaseCollect && sess.MemberID != "" {
-		usage, err := h.retros.QuotaUsage(r.Context(), board.Retro.ID, sess.MemberID)
+		usage, err := h.retros.QuotaUsage(r.Context(), *sess.PersonalKey, board.Retro.ID, sess.MemberID)
 		if err != nil {
 			return boardPageData{}, err
 		}
@@ -1310,11 +1373,11 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 				data.KudosAvailable = data.KudosRemaining > 0
 			}
 		}
-		data.OwnCards, err = h.retros.OwnCards(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID)
+		data.OwnCards, err = h.retros.OwnCards(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
 		if err != nil {
 			return boardPageData{}, err
 		}
-		data.OwnKudos, err = h.retros.OwnKudos(r.Context(), sess.TeamID, board.Retro.ID, sess.MemberID)
+		data.OwnKudos, err = h.retros.OwnKudos(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
 		if err != nil {
 			return boardPageData{}, err
 		}
@@ -1324,6 +1387,25 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 	}
 	return data, nil
+}
+
+func (h *Handler) recordVotingBoardOpen(r *http.Request, sess *session, board *domain.RetroBoard) (bool, error) {
+	if sess.MemberID == "" || sess.PersonalKey == nil || board.Retro.Phase != domain.PhaseVoting {
+		return false, nil
+	}
+	changed, err := h.retros.EnsureVotingMemberKey(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
+	if !errors.Is(err, app.ErrVotingUnavailable) {
+		return changed, err
+	}
+	latest, boardErr := h.retros.Board(r.Context(), sess.TeamID, board.Retro.ID)
+	if boardErr != nil {
+		return false, boardErr
+	}
+	if latest.Retro.Phase == domain.PhaseVoting {
+		return false, err
+	}
+	*board = latest
+	return false, nil
 }
 
 func boardItemVoteCount(item *boardColumnItem) int {

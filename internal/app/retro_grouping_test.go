@@ -76,7 +76,7 @@ func TestRetroServiceGroupingTransitions(t *testing.T) {
 			t.Parallel()
 			repository := &groupingTestRepository{}
 			events := &groupingTestEvents{}
-			service := NewRetroService(repository, TeamService{}, events, "secret", NewCreationRateLimiter(time.Now))
+			service := NewRetroService(repository, TeamService{}, events, NewCreationRateLimiter(time.Now))
 			require.NoError(t, service.Group(context.Background(), "team", "retro", test.source, test.target))
 			assert.Equal(t, test.source, repository.source)
 			assert.Equal(t, test.target, repository.target)
@@ -125,7 +125,7 @@ func TestRetroServiceRejectsInvalidGroupingAndUnavailablePhase(t *testing.T) {
 			t.Parallel()
 			repository := &groupingTestRepository{groupErr: test.err}
 			events := &groupingTestEvents{}
-			service := NewRetroService(repository, TeamService{}, events, "secret", NewCreationRateLimiter(time.Now))
+			service := NewRetroService(repository, TeamService{}, events, NewCreationRateLimiter(time.Now))
 			err := service.Group(context.Background(), "team", "retro", test.source, test.target)
 			require.ErrorIs(t, err, test.err)
 			if errors.Is(test.err, ErrInvalidGrouping) {
@@ -142,7 +142,7 @@ func TestRetroServiceGroupTitleAndCardRemoval(t *testing.T) {
 	t.Parallel()
 	repository := &groupingTestRepository{}
 	events := &groupingTestEvents{}
-	service := NewRetroService(repository, TeamService{}, events, "secret", NewCreationRateLimiter(time.Now))
+	service := NewRetroService(repository, TeamService{}, events, NewCreationRateLimiter(time.Now))
 
 	require.NoError(t, service.UpdateGroupTitle(context.Background(), "team", "retro", "group", "  Релиз  "))
 	assert.Equal(t, "Релиз", repository.title)

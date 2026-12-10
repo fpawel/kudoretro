@@ -10,6 +10,7 @@ CREATE UNIQUE INDEX teams_name_unique ON teams (name);
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
+    key_salt BLOB NOT NULL CHECK (length(key_salt) = 32),
     password_hash TEXT,
     email_confirmed_at TEXT,
     auth_version INTEGER NOT NULL DEFAULT 0 CHECK (auth_version >= 0),
@@ -70,6 +71,15 @@ CREATE TABLE retrospectives (
     UNIQUE (team_id, id),
     FOREIGN KEY (team_id) REFERENCES teams (id),
     FOREIGN KEY (team_id, facilitator_member_id) REFERENCES team_members (team_id, id)
+) WITHOUT ROWID;
+
+CREATE TABLE retro_member_keys (
+    retro_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    key_check TEXT NOT NULL,
+    PRIMARY KEY (retro_id, member_id),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id) ON DELETE CASCADE,
+    FOREIGN KEY (member_id) REFERENCES team_members (id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
 CREATE TABLE retro_columns (

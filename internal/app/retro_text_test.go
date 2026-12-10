@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -66,6 +68,12 @@ func (r *textTestRepository) UpdateOwnedKudos(_ context.Context, _, _, _ domain.
 func (*textTestRepository) DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, func(domain.ID) string) error {
 	return nil
 }
+func (*textTestRepository) EnsureVotingMemberKey(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error) {
+	return false, nil
+}
+func (*textTestRepository) VotingMemberKeyChanged(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error) {
+	return false, nil
+}
 func (*textTestRepository) QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error) {
 	return map[domain.ID]int{}, nil
 }
@@ -82,7 +90,10 @@ func (*textTestRepository) UpdateGroupTitle(context.Context, domain.ID, domain.I
 	return nil
 }
 func (*textTestRepository) StartVoting(context.Context, domain.ID, domain.ID, int) error { return nil }
-func (*textTestRepository) ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error {
+func (*textTestRepository) ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, string, VoteEntry, bool) error {
+	return nil
+}
+func (*textTestRepository) SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error {
 	return nil
 }
 func (*textTestRepository) SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error {
@@ -105,8 +116,8 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 	t.Run("card create", func(t *testing.T) {
 		t.Parallel()
 		repo := &textTestRepository{}
-		service := NewRetroService(repo, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
-		_, err := service.AddCard(context.Background(), "member", "retro-card-create", "column", input)
+		service := NewRetroService(repo, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+		_, err := service.AddCard(context.Background(), PersonalKey{}, "member", "retro-card-create", "column", input)
 		require.NoError(t, err, "AddCard")
 		assert.Equal(t, want, repo.cardBody)
 	})
@@ -114,16 +125,16 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 	t.Run("card update", func(t *testing.T) {
 		t.Parallel()
 		repo := &textTestRepository{}
-		service := NewRetroService(repo, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
-		require.NoError(t, service.UpdateOwnedCard(context.Background(), "member", "retro", "card", input), "UpdateOwnedCard")
+		service := NewRetroService(repo, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+		require.NoError(t, service.UpdateOwnedCard(context.Background(), PersonalKey{}, "member", "retro", "card", input), "UpdateOwnedCard")
 		assert.Equal(t, want, repo.cardBody)
 	})
 
 	t.Run("kudos create", func(t *testing.T) {
 		t.Parallel()
 		repo := &textTestRepository{}
-		service := NewRetroService(repo, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
-		_, err := service.AddKudos(context.Background(), "sender", "retro-kudos-create", "column", "recipient", input)
+		service := NewRetroService(repo, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+		_, err := service.AddKudos(context.Background(), PersonalKey{}, "sender", "retro-kudos-create", "column", "recipient", input)
 		require.NoError(t, err, "AddKudos")
 		assert.Equal(t, want, repo.kudosText)
 	})
@@ -131,10 +142,28 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 	t.Run("kudos update", func(t *testing.T) {
 		t.Parallel()
 		repo := &textTestRepository{}
-		service := NewRetroService(repo, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
-		require.NoError(t, service.UpdateOwnedKudos(context.Background(), "sender", "retro", "kudos", "recipient", input), "UpdateOwnedKudos")
+		service := NewRetroService(repo, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+		require.NoError(t, service.UpdateOwnedKudos(context.Background(), PersonalKey{}, "sender", "retro", "kudos", "recipient", input), "UpdateOwnedKudos")
 		assert.Equal(t, want, repo.kudosText)
 	})
+}
+
+func TestPersonalKeyCheckUsesSeparateHMACDomain(t *testing.T) {
+	t.Parallel()
+	key := PersonalKey{1, 2, 3, 4, 5}
+	assert.Equal(t, "[redacted]", key.String())
+	assert.Equal(t, slog.StringValue("[redacted]"), key.LogValue())
+	encoded, err := json.Marshal(key)
+	require.NoError(t, err)
+	assert.Equal(t, "[1,2,3,4,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]", string(encoded))
+	check := personalKeyCheck(key, "retro", "member")
+	assert.NotEqual(t, entryOwnerTag(key, "retro", "member", "entry"), check)
+	assert.NotEqual(t, voteKey(key, "retro", "member"), check)
+	assert.NotEqual(t, quotaOwnerKey(key, "retro", "member"), check)
+	assert.NotEqual(t, kudosPairKey(key, "retro", "member", "recipient"), check)
+	assert.NotEqual(t, personalKeyCheck(PersonalKey{5, 4, 3, 2, 1}, "retro", "member"), check)
+	assert.NotEqual(t, personalKeyCheck(key, "other-retro", "member"), check)
+	assert.NotEqual(t, personalKeyCheck(key, "retro", "other-member"), check)
 }
 
 func TestEntryTextRejectsBlankAfterNormalization(t *testing.T) {
@@ -144,24 +173,24 @@ func TestEntryTextRejectsBlankAfterNormalization(t *testing.T) {
 		call func(RetroService) error
 	}{
 		{name: "card create", call: func(s RetroService) error {
-			_, err := s.AddCard(context.Background(), "member", "retro", "column", " \r\n \t\n")
+			_, err := s.AddCard(context.Background(), PersonalKey{}, "member", "retro", "column", " \r\n \t\n")
 			return err
 		}},
 		{name: "card update", call: func(s RetroService) error {
-			return s.UpdateOwnedCard(context.Background(), "member", "retro", "card", " \r\n \t\n")
+			return s.UpdateOwnedCard(context.Background(), PersonalKey{}, "member", "retro", "card", " \r\n \t\n")
 		}},
 		{name: "kudos create", call: func(s RetroService) error {
-			_, err := s.AddKudos(context.Background(), "sender", "retro", "column", "recipient", " \r\n \t\n")
+			_, err := s.AddKudos(context.Background(), PersonalKey{}, "sender", "retro", "column", "recipient", " \r\n \t\n")
 			return err
 		}},
 		{name: "kudos update", call: func(s RetroService) error {
-			return s.UpdateOwnedKudos(context.Background(), "sender", "retro", "kudos", "recipient", " \r\n \t\n")
+			return s.UpdateOwnedKudos(context.Background(), PersonalKey{}, "sender", "retro", "kudos", "recipient", " \r\n \t\n")
 		}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			service := NewRetroService(&textTestRepository{}, TeamService{}, textTestEvents{}, "secret", NewCreationRateLimiter(time.Now))
+			service := NewRetroService(&textTestRepository{}, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
 			require.ErrorIs(t, test.call(service), ErrEmptyText)
 		})
 	}

@@ -30,8 +30,14 @@ func TestPasswordHasherVerifiesHashesUsingStoredIterationCount(t *testing.T) {
 
 	assert.True(t, productionHasher.Verify(testHash, "correct horse battery staple"), "production verifier should read the stored test iteration count")
 	assert.True(t, productionHasher.Verify(productionHash, "correct horse battery staple"), "production verifier should read the stored production iteration count")
-	assert.True(t, productionHasher.Verify(dummyPasswordHash, "kudoretro-invalid-login-dummy-password"), "dummy hash should use a valid production-cost encoding")
 	assert.False(t, productionHasher.Verify(testHash, "wrong password"), "wrong password should be rejected")
+
+	keySalt := []byte("0123456789abcdef0123456789abcdef")
+	personalKey, err := productionHasher.DerivePersonalKey("correct horse battery staple", keySalt)
+	require.NoError(t, err)
+	wantPersonalKey, err := pbkdf2.Key(sha256.New, "correct horse battery staple", keySalt, passwordIterations, 32)
+	require.NoError(t, err)
+	assert.Equal(t, wantPersonalKey, personalKey[:], "personal key should use the production PBKDF2 settings")
 }
 
 func TestNewPasswordAuthServiceRequiresMailer(t *testing.T) {

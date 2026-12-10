@@ -27,6 +27,23 @@ func (q *Queries) ClaimRetrospectiveForReveal(ctx context.Context, arg ClaimRetr
 	return result.RowsAffected()
 }
 
+const getRetroMemberKeyCheck = `-- name: GetRetroMemberKeyCheck :one
+SELECT key_check FROM retro_member_keys
+WHERE retro_id = ?1 AND member_id = ?2
+`
+
+type GetRetroMemberKeyCheckParams struct {
+	RetroID  string
+	MemberID string
+}
+
+func (q *Queries) GetRetroMemberKeyCheck(ctx context.Context, arg GetRetroMemberKeyCheckParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getRetroMemberKeyCheck, arg.RetroID, arg.MemberID)
+	var key_check string
+	err := row.Scan(&key_check)
+	return key_check, err
+}
+
 const getRetrospective = `-- name: GetRetrospective :one
 SELECT id, team_id, title, phase, facilitator_member_id, created_at
 FROM retrospectives WHERE team_id = ?1 AND id = ?2
@@ -60,6 +77,28 @@ func (q *Queries) GetRetrospective(ctx context.Context, arg GetRetrospectivePara
 	return i, err
 }
 
+const getVotingMemberKeyCheck = `-- name: GetVotingMemberKeyCheck :one
+SELECT k.key_check
+FROM retro_member_keys k
+JOIN retrospectives r ON r.id = k.retro_id
+JOIN team_members m ON m.id = k.member_id AND m.team_id = r.team_id
+WHERE r.team_id = ?1 AND r.id = ?2 AND r.phase = 'voting'
+  AND m.id = ?3 AND m.archived_at IS NULL
+`
+
+type GetVotingMemberKeyCheckParams struct {
+	TeamID   string
+	RetroID  string
+	MemberID string
+}
+
+func (q *Queries) GetVotingMemberKeyCheck(ctx context.Context, arg GetVotingMemberKeyCheckParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getVotingMemberKeyCheck, arg.TeamID, arg.RetroID, arg.MemberID)
+	var key_check string
+	err := row.Scan(&key_check)
+	return key_check, err
+}
+
 const insertRetroColumn = `-- name: InsertRetroColumn :exec
 INSERT INTO retro_columns (id, retro_id, title, kind, position)
 VALUES (?1, ?2, ?3, ?4, ?5)
@@ -81,6 +120,23 @@ func (q *Queries) InsertRetroColumn(ctx context.Context, arg InsertRetroColumnPa
 		arg.Kind,
 		arg.Position,
 	)
+	return err
+}
+
+const insertRetroMemberKey = `-- name: InsertRetroMemberKey :exec
+INSERT INTO retro_member_keys (retro_id, member_id, key_check)
+VALUES (?1, ?2, ?3)
+ON CONFLICT (retro_id, member_id) DO NOTHING
+`
+
+type InsertRetroMemberKeyParams struct {
+	RetroID  string
+	MemberID string
+	KeyCheck string
+}
+
+func (q *Queries) InsertRetroMemberKey(ctx context.Context, arg InsertRetroMemberKeyParams) error {
+	_, err := q.db.ExecContext(ctx, insertRetroMemberKey, arg.RetroID, arg.MemberID, arg.KeyCheck)
 	return err
 }
 
@@ -224,6 +280,35 @@ type TeamOwnsRetrospectiveParams struct {
 
 func (q *Queries) TeamOwnsRetrospective(ctx context.Context, arg TeamOwnsRetrospectiveParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, teamOwnsRetrospective, arg.TeamID, arg.RetroID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const votingMemberKeyChanged = `-- name: VotingMemberKeyChanged :one
+SELECT EXISTS(
+    SELECT 1 FROM retro_member_keys k
+    JOIN retrospectives r ON r.id = k.retro_id
+    JOIN team_members m ON m.id = k.member_id AND m.team_id = r.team_id
+    WHERE r.team_id = ?1 AND r.id = ?2 AND r.phase = 'voting'
+      AND m.id = ?3 AND m.archived_at IS NULL AND k.key_check <> ?4
+)
+`
+
+type VotingMemberKeyChangedParams struct {
+	TeamID   string
+	RetroID  string
+	MemberID string
+	KeyCheck string
+}
+
+func (q *Queries) VotingMemberKeyChanged(ctx context.Context, arg VotingMemberKeyChangedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, votingMemberKeyChanged,
+		arg.TeamID,
+		arg.RetroID,
+		arg.MemberID,
+		arg.KeyCheck,
+	)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

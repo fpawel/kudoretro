@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"crypto/hmac"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -232,13 +233,22 @@ func (r RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID dom
 }
 
 func (r RetroRepository) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, ownerTag, body string) error {
-	count, err := sqlcgen.New(r.db).UpdateOwnedCard(ctx, sqlcgen.UpdateOwnedCardParams{
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin owned card update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	count, err := q.UpdateOwnedCard(ctx, sqlcgen.UpdateOwnedCardParams{
 		Body: body, RetroID: string(retroID), CardID: string(cardID), OwnerTag: textParam(ownerTag), MemberID: string(memberID),
 	})
 	if operationErr := requireAffectedRow(count, err); errors.Is(operationErr, app.ErrNotFound) {
 		return app.ErrNotFound
 	} else if operationErr != nil {
 		return fmt.Errorf("update owned retrospective card: %w", operationErr)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit owned card update: %w", err)
 	}
 	return nil
 }
@@ -859,7 +869,81 @@ func (r RetroRepository) StartVoting(ctx context.Context, teamID, retroID domain
 	return nil
 }
 
-func (r RetroRepository) ChangeVote(ctx context.Context, teamID, retroID, memberID domain.ID, voterKey string, entry app.VoteEntry, add bool) error {
+func (r RetroRepository) EnsureVotingMemberKey(ctx context.Context, teamID, retroID, memberID domain.ID, keyCheck string) (bool, error) {
+	stored, err := sqlcgen.New(r.db).GetVotingMemberKeyCheck(ctx, sqlcgen.GetVotingMemberKeyCheckParams{
+		TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+	})
+	if err == nil {
+		return !hmac.Equal([]byte(stored), []byte(keyCheck)), nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("load voting personal key check: %w", err)
+	}
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("begin voting personal key check: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	validMember, err := q.ValidateVotingMember(ctx, sqlcgen.ValidateVotingMemberParams{
+		TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+	})
+	if err != nil {
+		return false, fmt.Errorf("validate voting member before recording personal key: %w", err)
+	}
+	if !validMember {
+		return false, app.ErrVotingUnavailable
+	}
+	if insertErr := q.InsertRetroMemberKey(ctx, sqlcgen.InsertRetroMemberKeyParams{
+		RetroID: string(retroID), MemberID: string(memberID), KeyCheck: keyCheck,
+	}); insertErr != nil {
+		return false, fmt.Errorf("record voting personal key: %w", insertErr)
+	}
+	stored, err = q.GetRetroMemberKeyCheck(ctx, sqlcgen.GetRetroMemberKeyCheckParams{RetroID: string(retroID), MemberID: string(memberID)})
+	if err != nil {
+		return false, fmt.Errorf("load voting personal key check: %w", err)
+	}
+	changed := !hmac.Equal([]byte(stored), []byte(keyCheck))
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit voting personal key check: %w", err)
+	}
+	return changed, nil
+}
+
+func (r RetroRepository) VotingMemberKeyChanged(ctx context.Context, teamID, retroID, memberID domain.ID, keyCheck string) (bool, error) {
+	changed, err := sqlcgen.New(r.db).VotingMemberKeyChanged(ctx, sqlcgen.VotingMemberKeyChangedParams{
+		TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID), KeyCheck: keyCheck,
+	})
+	if err != nil {
+		return false, fmt.Errorf("compare voting personal key: %w", err)
+	}
+	return changed, nil
+}
+
+func ensureVotingPersonalKey(ctx context.Context, q *sqlcgen.Queries, retroID, memberID domain.ID, keyCheck string) error {
+	stored, err := q.GetRetroMemberKeyCheck(ctx, sqlcgen.GetRetroMemberKeyCheckParams{RetroID: string(retroID), MemberID: string(memberID)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.ErrVotingBoardNotOpened
+	}
+	if err != nil {
+		return fmt.Errorf("load voting personal key check: %w", err)
+	}
+	if !hmac.Equal([]byte(stored), []byte(keyCheck)) {
+		return app.ErrPersonalKeyChanged
+	}
+	return nil
+}
+
+func (r RetroRepository) ChangeVote(ctx context.Context, teamID, retroID, memberID domain.ID, voterKey, keyCheck string, entry app.VoteEntry, add bool) error {
+	return r.changeVote(ctx, teamID, retroID, memberID, voterKey, keyCheck, entry, add, true)
+}
+
+func (r RetroRepository) SeedDemoVote(ctx context.Context, teamID, retroID, memberID domain.ID, voterKey string, entry app.VoteEntry, add bool) error {
+	return r.changeVote(ctx, teamID, retroID, memberID, voterKey, "", entry, add, false)
+}
+
+func (r RetroRepository) changeVote(ctx context.Context, teamID, retroID, memberID domain.ID, voterKey, keyCheck string, entry app.VoteEntry, add, checkPersonalKey bool) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin vote change: %w", err)
@@ -872,6 +956,11 @@ func (r RetroRepository) ChangeVote(ctx context.Context, teamID, retroID, member
 	}
 	if !validMember {
 		return app.ErrNotFound
+	}
+	if checkPersonalKey {
+		if keyErr := ensureVotingPersonalKey(ctx, q, retroID, memberID, keyCheck); keyErr != nil {
+			return keyErr
+		}
 	}
 	var columnID domain.ID
 	switch entry.Kind {
@@ -1121,6 +1210,9 @@ func (r RetroRepository) FinishVoting(ctx context.Context, teamID, retroID domai
 	}
 	if operationErr := q.DeleteVotingDone(ctx, string(retroID)); operationErr != nil {
 		return fmt.Errorf("delete voting completion marks: %w", operationErr)
+	}
+	if operationErr := q.DeleteRetroMemberKeys(ctx, string(retroID)); operationErr != nil {
+		return fmt.Errorf("delete retrospective personal key checks: %w", operationErr)
 	}
 	rows, err := q.FinishVoting(ctx, sqlcgen.FinishVotingParams{TeamID: string(teamID), RetroID: string(retroID)})
 	if operationErr := requireAffectedRow(rows, err); operationErr != nil {

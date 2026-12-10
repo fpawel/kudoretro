@@ -11,6 +11,7 @@ import (
 type Account struct {
 	ID               string
 	Email            string
+	KeySalt          []byte
 	PasswordHash     sql.NullString
 	EmailConfirmedAt sql.NullString
 	AuthVersion      int64
@@ -95,6 +96,12 @@ type RetroColumn struct {
 	Title    string
 	Kind     string
 	Position int64
+}
+
+type RetroMemberKey struct {
+	RetroID  string
+	MemberID string
+	KeyCheck string
 }
 
 type Retrospective struct {

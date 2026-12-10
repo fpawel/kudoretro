@@ -119,6 +119,15 @@ func (q *Queries) DeleteRetroKudosVotes(ctx context.Context, retroID string) err
 	return err
 }
 
+const deleteRetroMemberKeys = `-- name: DeleteRetroMemberKeys :exec
+DELETE FROM retro_member_keys WHERE retro_id = ?1
+`
+
+func (q *Queries) DeleteRetroMemberKeys(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroMemberKeys, retroID)
+	return err
+}
+
 const deleteRetroVotes = `-- name: DeleteRetroVotes :exec
 DELETE FROM votes WHERE retro_id = ?1
 `

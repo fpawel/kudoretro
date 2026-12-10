@@ -1,22 +1,22 @@
 -- name: CreateAccountIfMissing :exec
-INSERT INTO accounts (id, email, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(email), sqlc.arg(created_at))
+INSERT INTO accounts (id, email, key_salt, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(email), sqlc.arg(key_salt), sqlc.arg(created_at))
 ON CONFLICT(email) DO NOTHING;
 
 -- name: FindAccountByEmail :one
-SELECT id, email, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+SELECT id, email, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        auth_version, created_at
 FROM accounts WHERE email = sqlc.arg(email);
 
 -- name: FindAccountByID :one
-SELECT id, email, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+SELECT id, email, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        auth_version, created_at
 FROM accounts WHERE id = sqlc.arg(id);
 
 -- name: FindPasswordAccountByMembership :one
-SELECT a.id AS account_id, a.email, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
+SELECT a.id AS account_id, a.email, a.key_salt, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        a.auth_version
 FROM team_members m
@@ -82,11 +82,11 @@ DELETE FROM credential_codes WHERE id = sqlc.arg(id) AND purpose = sqlc.arg(purp
 
 -- name: ActivateAccountPassword :execrows
 UPDATE accounts SET password_hash = sqlc.arg(password_hash),
-    email_confirmed_at = sqlc.arg(confirmed_at), auth_version = auth_version + 1
+    key_salt = sqlc.arg(key_salt), email_confirmed_at = sqlc.arg(confirmed_at), auth_version = auth_version + 1
 WHERE id = sqlc.arg(account_id) AND password_hash IS NULL;
 
 -- name: ResetAccountPassword :execrows
-UPDATE accounts SET password_hash = sqlc.arg(password_hash), auth_version = auth_version + 1
+UPDATE accounts SET password_hash = sqlc.arg(password_hash), key_salt = sqlc.arg(key_salt), auth_version = auth_version + 1
 WHERE id = sqlc.arg(account_id) AND email_confirmed_at IS NOT NULL;
 
 -- name: DeleteAccountCredentialCodes :exec

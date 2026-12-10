@@ -123,7 +123,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	if *members < 1 || *members > 50 {
 		return app.ErrInvalidDemoMemberCount
 	}
-	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, discardRetroEvents{}, cfg.CookieSecret, app.NewUnlimitedCreationLimiter())
+	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, discardRetroEvents{}, app.NewUnlimitedCreationLimiter())
 	avatarService := app.NewAvatarService(teamService, repository)
 	result, err := app.NewDemoTeamService(teamService, avatarService, retroService).Create(ctx, *name, *members)
 	if err != nil {
@@ -195,7 +195,7 @@ func run() error {
 	passwordAuth := app.NewPasswordAuthService(repository, app.NewPBKDF2PasswordHasher(), mailer, app.NewLoginRateLimiter(), time.Now)
 	avatarService := app.NewAvatarService(teamService, repository)
 	events := sseadapter.NewHub()
-	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events, cfg.CookieSecret, app.NewCreationRateLimiter(time.Now))
+	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, events, app.NewCreationRateLimiter(time.Now))
 	handler, err := webadapter.NewHandler(teamService, mailer, passwordAuth, avatarService, retroService, events, cfg.CookieSecret, cfg.BaseURL)
 	if err != nil {
 		return fmt.Errorf("create HTTP handler: %w", err)

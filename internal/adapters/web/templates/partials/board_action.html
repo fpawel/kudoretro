@@ -61,7 +61,7 @@
           </details>
         {{end}}
       {{end}}
-      {{if .CanVote}}
+      {{if .CanMarkVotingDone}}
         <form class="compact-actions" method="post"
           action="/retrospectives/{{.Board.Retro.ID}}/voting/{{if .VotingDone}}continue{{else}}done{{end}}"
           hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/{{if .VotingDone}}continue{{else}}done{{end}}">
