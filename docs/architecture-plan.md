@@ -1,5 +1,7 @@
 # Initial architecture and database plan
 
+The sections in this document about sign-in, email changes, and anonymity keys are superseded by [ADR 0001](https://github.com/fpawel/kudoretro/blob/main/docs/adr/0001-password-authentication.md) and [ADR 0002](https://github.com/fpawel/kudoretro/blob/main/docs/adr/0002-anonymity-threat-model.md). Until the implementation issues are completed, they describe the current system rather than the accepted target.
+
 The project uses server-rendered HTML with `html/template` and htmx. This keeps rendering on the server and avoids a Node build step. The current implementation includes team creation, administrator sign-in, roster management, participant email sign-in, retrospective creation, blind card collection, and SSE board updates.
 
 ## Package structure
