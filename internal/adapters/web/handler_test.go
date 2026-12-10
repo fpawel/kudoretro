@@ -104,6 +104,14 @@ func TestNewHandlerRequiresMailer(t *testing.T) {
 	})
 }
 
+func TestNewHandlerRequiresEventHub(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "web: event hub is required", func() {
+		_, err := webadapter.NewHandler(app.TeamService{}, app.DisabledMailer{}, app.PasswordAuthService{}, app.AvatarService{}, app.RetroService{}, nil, testCookieSecret, "http://example.test")
+		assert.NoError(t, err)
+	})
+}
+
 func TestPasswordLoginRecoveryAndArchivedMember(t *testing.T) {
 	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 16)}

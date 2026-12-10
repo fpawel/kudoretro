@@ -39,8 +39,6 @@ const boardFlashCookieName = "kudoretro_board_flash"
 const participantSessionLifetime = 8 * time.Hour
 const loginFormLifetime = 10 * time.Minute
 
-type sessionContextKey struct{}
-
 type Handler struct {
 	teams        app.TeamService
 	mailer       app.CredentialMailer
@@ -214,6 +212,9 @@ type phasePresentation struct {
 func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth app.PasswordAuthService, avatars app.AvatarService, retros app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	if mailer == nil {
 		panic("web: credential mailer is required")
+	}
+	if events == nil {
+		panic("web: event hub is required")
 	}
 	page, err := template.New("pages").Funcs(template.FuncMap{
 		"phase":     presentPhase,
@@ -529,7 +530,7 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 	if message := avatarMessage(r); message != "" {
 		data.Messages = append(data.Messages, profileNotice{Text: message})
 	}
-	h.render(r.Context(), w, "profile.html", data)
+	h.renderWithSession(r.Context(), w, "profile.html", data, &sess)
 }
 func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
@@ -562,7 +563,6 @@ func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (sess
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, app.Member{}, false
 	}
-	bindAuthorizedSession(r, &sess)
 	return sess, member, true
 }
 func (h *Handler) validateAccountSession(ctx context.Context, sess *session) error {
@@ -578,9 +578,6 @@ func (h *Handler) validateAccountSession(ctx context.Context, sess *session) err
 	return nil
 }
 
-func bindAuthorizedSession(r *http.Request, sess *session) {
-	*r = *r.WithContext(context.WithValue(r.Context(), sessionContextKey{}, *sess))
-}
 func (h *Handler) authorizeProfilePost(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
 	sess, member, ok := h.authorizeProfile(w, r)
 	if !ok {
@@ -624,7 +621,7 @@ func (h *Handler) editMemberPage(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("message") == "avatar-deleted" {
 			data.Messages = append(data.Messages, "Фото удалено")
 		}
-		h.render(r.Context(), w, "member_form.html", data)
+		h.renderWithSession(r.Context(), w, "member_form.html", data, &sess)
 	}
 }
 
@@ -663,10 +660,10 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 		switch {
 		case errors.Is(err, app.ErrDisplayNameTaken):
 			data.NameError = "Такое имя уже есть в команде"
-			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
+			h.renderStatusWithSession(r.Context(), w, "member_form.html", data, http.StatusConflict, sess)
 		case errors.Is(err, app.ErrInvalidDisplayName):
 			data.NameError = "Имя должно содержать от 1 до 100 символов"
-			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
+			h.renderStatusWithSession(r.Context(), w, "member_form.html", data, http.StatusBadRequest, sess)
 		case errors.Is(err, app.ErrNotFound):
 			http.NotFound(w, r)
 		default:
@@ -754,9 +751,7 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 		h.renderAdminStatus(w, r, &sess, "Не удалось архивировать участника", http.StatusNotFound)
 		return
 	}
-	if h.events != nil {
-		h.events.CloseMembership(sess.TeamID, memberID)
-	}
+	h.events.CloseMembership(sess.TeamID, memberID)
 	h.renderAdminStatus(w, r, &sess, "Участник архивирован", http.StatusOK)
 }
 
@@ -774,7 +769,7 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 	for i := range members {
 		member := &members[i]
 		if member.ID == memberID && member.ArchivedAt == nil {
-			h.render(r.Context(), w, "archive_confirm.html", archiveConfirmPageData{TeamName: sess.TeamName, Member: *member, CSRF: sess.CSRF})
+			h.renderWithSession(r.Context(), w, "archive_confirm.html", archiveConfirmPageData{TeamName: sess.TeamName, Member: *member, CSRF: sess.CSRF}, &sess)
 			return
 		}
 	}
@@ -994,7 +989,6 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, role string)
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return session{}, false
 	}
-	bindAuthorizedSession(r, &sess)
 	return sess, true
 }
 
@@ -1014,7 +1008,7 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 			pageData.ArchivedMembers = append(pageData.ArchivedMembers, *m)
 		}
 	}
-	h.render(r.Context(), w, "admin.html", pageData)
+	h.renderWithSession(r.Context(), w, "admin.html", pageData, sess)
 }
 
 func (h *Handler) renderAdminStatus(w http.ResponseWriter, r *http.Request, sess *session, message string, status int) {
@@ -1036,7 +1030,7 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 			data.ArchivedMembers = append(data.ArchivedMembers, *m)
 		}
 	}
-	h.renderStatus(r.Context(), w, "admin.html", data, status)
+	h.renderStatusWithSession(r.Context(), w, "admin.html", data, status, sess)
 }
 func (h *Handler) renderLoginStatus(ctx context.Context, w http.ResponseWriter, language, message string, status int, email, csrf string) {
 	data := loginData(language, "")
@@ -1056,12 +1050,20 @@ func (h *Handler) render(ctx context.Context, w http.ResponseWriter, name string
 	h.renderStatus(ctx, w, name, data, http.StatusOK)
 }
 
+func (h *Handler) renderWithSession(ctx context.Context, w http.ResponseWriter, name string, data any, sess *session) {
+	h.renderStatusWithSession(ctx, w, name, data, http.StatusOK, sess)
+}
+
 func internalError(w http.ResponseWriter, r *http.Request, message string, err error) {
 	slog.ErrorContext(r.Context(), message, "path", r.URL.Path, "reason", err)
 	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }
 
 func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name string, data any, status int) {
+	h.renderStatusWithSession(ctx, w, name, data, status, nil)
+}
+
+func (h *Handler) renderStatusWithSession(ctx context.Context, w http.ResponseWriter, name string, data any, status int, sess *session) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if name == "retro_board_fragment.html" {
 		w.WriteHeader(status)
@@ -1071,7 +1073,7 @@ func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name 
 		return
 	}
 	view := makePageView(name, data, status)
-	if sess, ok := ctx.Value(sessionContextKey{}).(session); ok && sess.AccountID != "" {
+	if sess != nil && sess.AccountID != "" {
 		memberships, err := h.passwordAuth.ActiveMemberships(ctx, sess.AccountID)
 		if err != nil {
 			slog.ErrorContext(ctx, "Failed to load account memberships for page header", "reason", err)

@@ -252,7 +252,7 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 			data.CurrentCardCount += count
 		}
 	}
-	h.render(r.Context(), w, "retrospectives.html", data)
+	h.renderWithSession(r.Context(), w, "retrospectives.html", data, &sess)
 }
 
 func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
@@ -340,7 +340,7 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	h.render(r.Context(), w, "retrospectives.html", data)
+	h.renderWithSession(r.Context(), w, "retrospectives.html", data, &sess)
 }
 
 func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
@@ -428,7 +428,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 			TitleError:       titleError,
 			FacilitatorError: facilitatorError,
 		}
-		h.renderStatus(r.Context(), w, "retrospectives.html", data, http.StatusBadRequest)
+		h.renderStatusWithSession(r.Context(), w, "retrospectives.html", data, http.StatusBadRequest, &sess)
 		return
 	}
 	http.Redirect(w, r, "/retrospectives/"+string(retro.ID), http.StatusSeeOther)
@@ -625,7 +625,7 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 	if editID := domain.ID(r.URL.Query().Get("edit")); editID != "" {
 		selectOwnedEntry(&data, editID)
 	}
-	h.renderBoard(r.Context(), w, &data)
+	h.renderBoard(r.Context(), w, &data, &sess)
 }
 
 func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -671,7 +671,7 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 		data.KudosDraft = message
 		data.KudosRecipientError = "Выберите, кого отметить."
 		selectKudosTab(&data)
-		h.renderStatus(r.Context(), w, "retro_board.html", data, http.StatusBadRequest)
+		h.renderStatusWithSession(r.Context(), w, "retro_board.html", data, http.StatusBadRequest, &sess)
 		return
 	}
 	kudos, err := h.retros.AddKudos(r.Context(), sess.MemberID, retroID, columnID, recipientID, message)
@@ -726,7 +726,7 @@ func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess 
 	} else if kudosDraft != "" || kudosRecipient != "" {
 		selectKudosTab(&data)
 	}
-	h.renderStatus(r.Context(), w, "retro_board.html", data, status)
+	h.renderStatusWithSession(r.Context(), w, "retro_board.html", data, status, sess)
 	return true
 }
 
@@ -942,7 +942,7 @@ func renderKudosEditConflict(h *Handler, w http.ResponseWriter, r *http.Request,
 	}
 	data.EditEntryID = kudosID
 	selectKudosTab(&data)
-	h.renderStatus(r.Context(), w, "retro_board.html", data, http.StatusConflict)
+	h.renderStatusWithSession(r.Context(), w, "retro_board.html", data, http.StatusConflict, sess)
 }
 
 func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
@@ -1016,7 +1016,7 @@ func renderEmptyEntryError(h *Handler, w http.ResponseWriter, r *http.Request, s
 		data.EditEntryID = kudosID
 		selectKudosTab(&data)
 	}
-	h.renderStatus(r.Context(), w, "retro_board.html", data, http.StatusBadRequest)
+	h.renderStatusWithSession(r.Context(), w, "retro_board.html", data, http.StatusBadRequest, sess)
 }
 
 func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
@@ -1121,13 +1121,13 @@ func respondToGroupingMutation(w http.ResponseWriter, r *http.Request, retroID d
 	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther) //nolint:gosec // Редирект строится из ID маршрута текущего ретро.
 }
 
-func (h *Handler) renderBoard(ctx context.Context, w http.ResponseWriter, data *boardPageData) {
+func (h *Handler) renderBoard(ctx context.Context, w http.ResponseWriter, data *boardPageData, sess *session) {
 	data.CardGroups = make(map[domain.ID][]domain.Card)
 	for _, card := range data.Board.Cards {
 		data.CardGroups[card.ColumnID] = append(data.CardGroups[card.ColumnID], card)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	h.render(ctx, w, "retro_board.html", data)
+	h.renderWithSession(ctx, w, "retro_board.html", data, sess)
 }
 
 func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
@@ -1420,7 +1420,6 @@ func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (sessio
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return session{}, false
 	}
-	bindAuthorizedSession(r, &sess)
 	if err := h.retros.AuthorizeTeam(r.Context(), sess.TeamID, domain.ID(r.PathValue("id"))); err != nil {
 		http.NotFound(w, r)
 		return session{}, false

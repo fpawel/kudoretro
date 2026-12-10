@@ -102,9 +102,7 @@ func (r TeamRepository) FindPasswordAccountByMembership(ctx context.Context, tea
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("query account by membership: %w", err)
 	}
-	account := mapPasswordAccount(row.AccountID, row.Email, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion)
-	account.Member = app.Member{ID: domain.ID(row.MemberID), TeamID: domain.ID(row.TeamID), AccountID: domain.ID(row.AccountID), TeamName: row.TeamName, DisplayName: row.DisplayName, Email: row.Email, EmailConfirmedAt: row.EmailConfirmedAt, IsAdmin: row.IsAdmin != 0, AuthVersion: row.AuthVersion}
-	return account, nil
+	return mapPasswordAccount(row.AccountID, row.Email, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
 }
 
 func (r TeamRepository) FindActiveAccountMembership(ctx context.Context, accountID, teamID, memberID domain.ID) (app.Member, error) {

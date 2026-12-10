@@ -64,7 +64,7 @@ func (h *Handler) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) renderAvatarError(w http.ResponseWriter, r *http.Request, sess *session, member *app.Member, message string) {
 	data := profilePageData{TeamName: sess.TeamName, Role: sess.Role, Member: *member, CSRF: sess.CSRF, AvatarError: message}
-	h.renderStatus(r.Context(), w, "profile.html", data, http.StatusBadRequest)
+	h.renderStatusWithSession(r.Context(), w, "profile.html", data, http.StatusBadRequest, sess)
 }
 
 func avatarErrorMessage(err error) string {

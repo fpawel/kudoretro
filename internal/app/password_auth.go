@@ -18,6 +18,8 @@ import (
 const (
 	credentialCodeLifetime = 24 * time.Hour
 	credentialCodeMaxTries = 5
+	//nolint:gosec // Фиктивный хеш публичен и нужен только для выравнивания времени отказа во входе.
+	dummyPasswordHash = "pbkdf2-sha256$600000$AAECAwQFBgcICQoLDA0ODw$C9aiPzY+mr//bPfXTDUD+bc02ivEyJBQk4kZzMZrZRQ"
 )
 
 type CredentialPurpose string
@@ -34,7 +36,6 @@ type PasswordAccount struct {
 	EmailConfirmedAt string
 	AuthVersion      int64
 	Memberships      []Member
-	Member           Member
 }
 
 type CredentialCode struct {
@@ -106,7 +107,18 @@ func (s PasswordAuthService) Authenticate(ctx context.Context, email, password, 
 		return PasswordAccount{}, ErrRateLimited
 	}
 	account, err := s.repository.FindPasswordAccountByEmail(ctx, email)
-	if err != nil || account.PasswordHash == "" || account.EmailConfirmedAt == "" || !s.hasher.Verify(account.PasswordHash, password) {
+	if errors.Is(err, ErrNotFound) {
+		s.hasher.Verify(dummyPasswordHash, password)
+		return PasswordAccount{}, ErrInvalidCredentials
+	}
+	if err != nil {
+		return PasswordAccount{}, fmt.Errorf("find account for authentication: %w", err)
+	}
+	if account.PasswordHash == "" || account.EmailConfirmedAt == "" {
+		s.hasher.Verify(dummyPasswordHash, password)
+		return PasswordAccount{}, ErrInvalidCredentials
+	}
+	if !s.hasher.Verify(account.PasswordHash, password) {
 		return PasswordAccount{}, ErrInvalidCredentials
 	}
 	account.Memberships, err = s.repository.ListActiveAccountMemberships(ctx, account.AccountID)
@@ -155,7 +167,7 @@ func (s PasswordAuthService) CreateActivation(ctx context.Context, member *Membe
 	if account.PasswordHash != "" || account.EmailConfirmedAt != "" {
 		return ErrPasswordAuthUnavailable
 	}
-	_, err = s.createCode(ctx, account.AccountID, member.ID, account.Email, baseURL, CredentialActivation, false)
+	_, err = s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialActivation, false)
 	return err
 }
 
@@ -180,7 +192,7 @@ func (s PasswordAuthService) CreateFirstAdmin(ctx context.Context, teamName, dis
 		return Team{}, Member{}, "", fmt.Errorf("create team and first administrator: %w", err)
 	}
 	if account.PasswordHash == "" || account.EmailConfirmedAt == "" {
-		code, codeErr := s.createCode(ctx, account.AccountID, member.ID, account.Email, baseURL, CredentialActivation, true)
+		code, codeErr := s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialActivation, true)
 		if codeErr != nil {
 			return team, member, "", fmt.Errorf("create first administrator activation code: %w", codeErr)
 		}
@@ -228,11 +240,11 @@ func (s PasswordAuthService) RequestRecovery(ctx context.Context, email, ip, bas
 	if len(memberships) == 0 {
 		return nil
 	}
-	_, err = s.createCode(ctx, account.AccountID, account.AccountID, account.Email, baseURL, CredentialRecovery, false)
+	_, err = s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialRecovery, false)
 	return err
 }
 
-func (s PasswordAuthService) createCode(ctx context.Context, accountID, queueID domain.ID, recipient, baseURL string, purpose CredentialPurpose, allowNoMailer bool) (string, error) {
+func (s PasswordAuthService) createCode(ctx context.Context, accountID domain.ID, recipient, baseURL string, purpose CredentialPurpose, allowNoMailer bool) (string, error) {
 	if !s.mailer.Enabled() && !allowNoMailer {
 		return "", errEmailDeliveryDisabled
 	}
@@ -254,7 +266,7 @@ func (s PasswordAuthService) createCode(ctx context.Context, accountID, queueID 
 	}
 	path := map[CredentialPurpose]string{CredentialActivation: "activate", CredentialRecovery: "password/recover"}[purpose]
 	link := strings.TrimRight(baseURL, "/") + "/" + path + "?request=" + request.ID
-	if err := s.mailer.EnqueueCredentialCode(ctx, queueID, recipient, link, code, purpose); err != nil {
+	if err := s.mailer.EnqueueCredentialCode(ctx, accountID, recipient, link, code, purpose); err != nil {
 		return "", fmt.Errorf("enqueue credential email: %w", redactedRecipientError{err: err, recipient: recipient})
 	}
 	return code, nil

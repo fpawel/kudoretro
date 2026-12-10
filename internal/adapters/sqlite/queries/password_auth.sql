@@ -18,11 +18,9 @@ FROM accounts WHERE id = sqlc.arg(id);
 -- name: FindPasswordAccountByMembership :one
 SELECT a.id AS account_id, a.email, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
-       a.auth_version, m.id AS member_id, m.team_id, t.name AS team_name,
-       m.display_name, m.is_admin, m.account_id
+       a.auth_version
 FROM team_members m
 JOIN accounts a ON a.id = m.account_id
-JOIN teams t ON t.id = m.team_id
 WHERE m.team_id = sqlc.arg(team_id) AND m.id = sqlc.arg(member_id);
 
 -- name: FindActiveAccountMembership :one
@@ -54,7 +52,8 @@ ORDER BY t.name, m.id;
 -- name: SetDemoPasswordCredentials :exec
 UPDATE accounts SET password_hash = sqlc.arg(password_hash),
     email_confirmed_at = sqlc.arg(confirmed_at), auth_version = auth_version + 1
-WHERE id IN (SELECT account_id FROM team_members WHERE team_id = sqlc.arg(team_id) AND archived_at IS NULL);
+WHERE password_hash IS NULL
+  AND id IN (SELECT account_id FROM team_members WHERE team_id = sqlc.arg(team_id) AND archived_at IS NULL);
 
 -- name: CreateCredentialCode :exec
 INSERT INTO credential_codes (id, account_id, purpose, code_hash, expires_at, attempts, created_at)

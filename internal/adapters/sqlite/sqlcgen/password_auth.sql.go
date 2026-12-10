@@ -317,11 +317,9 @@ func (q *Queries) FindCredentialCodeByEmail(ctx context.Context, arg FindCredent
 const findPasswordAccountByMembership = `-- name: FindPasswordAccountByMembership :one
 SELECT a.id AS account_id, a.email, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
-       a.auth_version, m.id AS member_id, m.team_id, t.name AS team_name,
-       m.display_name, m.is_admin, m.account_id
+       a.auth_version
 FROM team_members m
 JOIN accounts a ON a.id = m.account_id
-JOIN teams t ON t.id = m.team_id
 WHERE m.team_id = ?1 AND m.id = ?2
 `
 
@@ -336,12 +334,6 @@ type FindPasswordAccountByMembershipRow struct {
 	PasswordHash     string
 	EmailConfirmedAt string
 	AuthVersion      int64
-	MemberID         string
-	TeamID           string
-	TeamName         string
-	DisplayName      string
-	IsAdmin          int64
-	AccountID_2      string
 }
 
 func (q *Queries) FindPasswordAccountByMembership(ctx context.Context, arg FindPasswordAccountByMembershipParams) (FindPasswordAccountByMembershipRow, error) {
@@ -353,12 +345,6 @@ func (q *Queries) FindPasswordAccountByMembership(ctx context.Context, arg FindP
 		&i.PasswordHash,
 		&i.EmailConfirmedAt,
 		&i.AuthVersion,
-		&i.MemberID,
-		&i.TeamID,
-		&i.TeamName,
-		&i.DisplayName,
-		&i.IsAdmin,
-		&i.AccountID_2,
 	)
 	return i, err
 }
@@ -469,7 +455,8 @@ func (q *Queries) ResetAccountPassword(ctx context.Context, arg ResetAccountPass
 const setDemoPasswordCredentials = `-- name: SetDemoPasswordCredentials :exec
 UPDATE accounts SET password_hash = ?1,
     email_confirmed_at = ?2, auth_version = auth_version + 1
-WHERE id IN (SELECT account_id FROM team_members WHERE team_id = ?3 AND archived_at IS NULL)
+WHERE password_hash IS NULL
+  AND id IN (SELECT account_id FROM team_members WHERE team_id = ?3 AND archived_at IS NULL)
 `
 
 type SetDemoPasswordCredentialsParams struct {
