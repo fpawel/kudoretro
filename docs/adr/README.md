@@ -8,5 +8,5 @@ An accepted ADR is not rewritten. If a decision changes, add a new ADR that link
 
 ## ADRs
 
-- [0001: Аутентификация по паролю](0001-password-authentication.md)
-- [0002: Модель угроз анонимности](0002-anonymity-threat-model.md)
+- [0001: Аутентификация по паролю](https://github.com/fpawel/kudoretro/blob/main/docs/adr/0001-password-authentication.md)
+- [0002: Модель угроз анонимности](https://github.com/fpawel/kudoretro/blob/main/docs/adr/0002-anonymity-threat-model.md)
