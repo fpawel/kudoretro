@@ -39,7 +39,7 @@ Create a team from the CLI. The first administrator is created as a roster membe
 docker compose run --rm kudoretro team create --name "Example Team" --admin-name "Alex Example" --admin-email "admin@example.com"
 ```
 
-Open `/activate`, enter the team, email, activation code, and choose a password. Activation codes expire after 24 hours. Participants added by an administrator receive their own activation code. Every account, including administrators, signs in through `/login` with team name, email, and password. Password sign-in does not require SMTP. Recovery codes are sent only to the account's confirmed email; without SMTP, ask the administrator to archive the account and add a replacement if the mailbox is unavailable.
+Open `/activate`, enter the email and activation code, and choose a password. Activation codes expire after 24 hours. Participants added by an administrator receive an activation code if their account is not activated yet. Sign in at `/login` with email and password. If the account belongs to several teams, choose a team after sign-in or switch teams from the header. Password sign-in does not require SMTP. Recovery codes are sent only to the account's confirmed email; without SMTP, ask the administrator to archive the membership and add a replacement account if the mailbox is unavailable.
 
 Passwords must be at least 12 characters and must not be among the built-in list of common passwords. Administrators can change member names, but email addresses cannot be changed. If an address is wrong or no longer available, archive the membership and add a new one. Administrators cannot set or view another person's password or retrieve their activation code.
 

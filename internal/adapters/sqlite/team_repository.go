@@ -65,7 +65,7 @@ func (r TeamRepository) ListMembers(ctx context.Context, teamID domain.ID) ([]ap
 	var members []app.Member
 	for i := range rows {
 		row := rows[i]
-		member, err := mapMember(row.ID, row.TeamID, row.DisplayName, row.Email, row.AvatarColor,
+		member, err := mapMember(row.ID, row.TeamID, row.AccountID, row.DisplayName, row.Email, row.EmailConfirmedAt, row.AvatarColor,
 			row.Position, row.ArchivedAt, row.AvatarUpdatedAt)
 		if err != nil {
 			return nil, err
@@ -76,7 +76,7 @@ func (r TeamRepository) ListMembers(ctx context.Context, teamID domain.ID) ([]ap
 }
 
 func (r TeamRepository) MemberEmailExists(ctx context.Context, teamID domain.ID, email string) (bool, error) {
-	exists, err := sqlcgen.New(r.db).MemberEmailExists(ctx, sqlcgen.MemberEmailExistsParams{TeamID: string(teamID), Email: textParam(email)})
+	exists, err := sqlcgen.New(r.db).MemberEmailExists(ctx, sqlcgen.MemberEmailExistsParams{TeamID: string(teamID), Email: email})
 	if err != nil {
 		return false, fmt.Errorf("check member email: %w", err)
 	}
@@ -84,14 +84,29 @@ func (r TeamRepository) MemberEmailExists(ctx context.Context, teamID domain.ID,
 }
 
 func (r TeamRepository) CreateMember(ctx context.Context, member *app.Member) error {
-	err := sqlcgen.New(r.db).CreateMember(ctx, sqlcgen.CreateMemberParams{
-		ID: string(member.ID), TeamID: string(member.TeamID), DisplayName: member.DisplayName, Email: member.Email,
-	})
+	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
+		return fmt.Errorf("begin member creation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	err = q.CreateAccountIfMissing(ctx, sqlcgen.CreateAccountIfMissingParams{ID: string(member.AccountID), Email: member.Email, CreatedAt: formatTime(time.Now().UTC())})
+	if err != nil {
+		return fmt.Errorf("create account if missing: %w", err)
+	}
+	account, err := q.FindAccountByEmail(ctx, member.Email)
+	if err != nil {
+		return fmt.Errorf("load account for membership: %w", err)
+	}
+	member.AccountID = domain.ID(account.ID)
+	if err := q.CreateMember(ctx, sqlcgen.CreateMemberParams{ID: string(member.ID), TeamID: string(member.TeamID), AccountID: string(member.AccountID), DisplayName: member.DisplayName}); err != nil {
 		if isDuplicateMemberEmail(err) {
 			return app.ErrDuplicateEmail
 		}
 		return fmt.Errorf("insert team member: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit member creation: %w", err)
 	}
 	return nil
 }
@@ -125,8 +140,12 @@ func (r TeamRepository) ArchiveMember(ctx context.Context, teamID, memberID doma
 	if operationErr := requireAffectedRow(count, err); operationErr != nil {
 		return operationErr
 	}
-	if err := q.DeleteMemberCredentialCodes(ctx, string(memberID)); err != nil {
-		return fmt.Errorf("delete credential codes for archived member: %w", err)
+	accountID, err := q.GetMemberAccountID(ctx, sqlcgen.GetMemberAccountIDParams{TeamID: string(teamID), MemberID: string(memberID)})
+	if err != nil {
+		return fmt.Errorf("load archived member account: %w", err)
+	}
+	if err := q.DeleteAccountCredentialCodesWithoutActiveMemberships(ctx, accountID); err != nil {
+		return fmt.Errorf("delete unused account credential codes: %w", err)
 	}
 	if err := q.DeleteMemberAvatar(ctx, sqlcgen.DeleteMemberAvatarParams{TeamID: string(teamID), MemberID: string(memberID)}); err != nil {
 		return fmt.Errorf("delete archived member avatar: %w", err)
@@ -145,7 +164,7 @@ func (r TeamRepository) FindActiveMember(ctx context.Context, teamID, memberID d
 	if err != nil {
 		return app.Member{}, fmt.Errorf("query active team member: %w", err)
 	}
-	return mapMember(row.ID, row.TeamID, row.DisplayName, row.Email.String, row.AvatarColor,
+	return mapMember(row.ID, row.TeamID, row.AccountID, row.DisplayName, row.Email, row.EmailConfirmedAt, row.AvatarColor,
 		row.Position, sql.NullString{}, row.AvatarUpdatedAt)
 }
 
@@ -157,9 +176,9 @@ func mapTeam(id, name, createdAt string) (app.Team, error) {
 	return app.Team{ID: domain.ID(id), Name: name, CreatedAt: parsed}, nil
 }
 
-func mapMember(id, teamID, displayName, email, color string, position int64, archivedAt sql.NullString, avatarUpdatedAt string) (app.Member, error) {
+func mapMember(id, teamID, accountID, displayName, email, emailConfirmedAt, color string, position int64, archivedAt sql.NullString, avatarUpdatedAt string) (app.Member, error) {
 	member := app.Member{
-		ID: domain.ID(id), TeamID: domain.ID(teamID), DisplayName: displayName, Email: email,
+		ID: domain.ID(id), TeamID: domain.ID(teamID), AccountID: domain.ID(accountID), DisplayName: displayName, Email: email, EmailConfirmedAt: emailConfirmedAt,
 		AvatarColor: color, Position: int(position),
 	}
 	if archivedAt.Valid {

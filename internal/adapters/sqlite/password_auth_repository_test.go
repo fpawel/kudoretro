@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,12 +26,22 @@ func (authTestHasher) Verify(encoded, password string) bool {
 	return encoded == hash
 }
 
+type recordingPasswordHasher struct {
+	verified []string
+}
+
+func (*recordingPasswordHasher) Hash(string) (string, error) { return "unused", nil }
+func (h *recordingPasswordHasher) Verify(encoded, _ string) bool {
+	h.verified = append(h.verified, encoded)
+	return false
+}
+
 type authTestMail struct {
-	memberID domain.ID
-	email    string
-	link     string
-	code     string
-	purpose  app.CredentialPurpose
+	accountID domain.ID
+	email     string
+	link      string
+	code      string
+	purpose   app.CredentialPurpose
 }
 
 type authTestMailer struct {
@@ -40,10 +51,10 @@ type authTestMailer struct {
 
 func (*authTestMailer) Enabled() bool { return true }
 
-func (m *authTestMailer) EnqueueCredentialCode(_ context.Context, memberID domain.ID, email, link, code string, purpose app.CredentialPurpose) error {
+func (m *authTestMailer) EnqueueCredentialCode(_ context.Context, accountID domain.ID, email, link, code string, purpose app.CredentialPurpose) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.mails = append(m.mails, authTestMail{memberID: memberID, email: email, link: link, code: code, purpose: purpose})
+	m.mails = append(m.mails, authTestMail{accountID: accountID, email: email, link: link, code: code, purpose: purpose})
 	return nil
 }
 func (m *authTestMailer) last() authTestMail {
@@ -67,6 +78,7 @@ func TestPasswordAuthActivationRecoveryAndTeamIsolation(t *testing.T) {
 	team, admin, initialCode, err := auth.CreateFirstAdmin(ctx, "Password Team", "Admin", "shared@example.test", "https://example.test")
 	require.NoError(t, err)
 	activation := mailer.last()
+	assert.Equal(t, admin.AccountID, activation.accountID, "activation queue should use the account ID")
 	assert.NotEmpty(t, initialCode)
 	assert.Equal(t, app.CredentialActivation, activation.purpose)
 	activationID := authRequestID(t, activation.link)
@@ -74,36 +86,95 @@ func TestPasswordAuthActivationRecoveryAndTeamIsolation(t *testing.T) {
 	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
 	account, err := auth.Activate(ctx, activationID, activation.code, "first-password-123")
 	require.NoError(t, err)
-	assert.True(t, account.IsAdmin)
-	_, err = auth.Authenticate(ctx, team.Name, admin.Email, "first-password-123", "127.0.0.1")
+	assert.Equal(t, admin.AccountID, account.AccountID)
+	authenticated, err := auth.Authenticate(ctx, admin.Email, "first-password-123", "127.0.0.1")
 	require.NoError(t, err)
+	assert.Len(t, authenticated.Memberships, 1)
 
-	secondTeam, secondAdmin, _, err := auth.CreateFirstAdmin(ctx, "Other Team", "Other Admin", admin.Email, "https://example.test")
+	secondTeam, secondAdmin, secondCode, err := auth.CreateFirstAdmin(ctx, "Other Team", "Other Admin", admin.Email, "https://example.test")
 	require.NoError(t, err)
+	assert.Empty(t, secondCode, "active account must not need activation again")
 	assert.NotEqual(t, team.ID, secondTeam.ID)
 	assert.NotEqual(t, admin.ID, secondAdmin.ID)
-	secondCode := mailer.last()
-	_, err = auth.Activate(ctx, authRequestID(t, secondCode.link), secondCode.code, "second-password-123")
+	assert.Equal(t, admin.AccountID, secondAdmin.AccountID)
+	authenticated, err = auth.Authenticate(ctx, admin.Email, "first-password-123", "127.0.0.2")
 	require.NoError(t, err)
-	_, err = auth.Authenticate(ctx, secondTeam.Name, secondAdmin.Email, "second-password-123", "127.0.0.2")
-	require.NoError(t, err)
-	_, err = auth.Authenticate(ctx, team.Name, admin.Email, "first-password-123", "127.0.0.3")
-	require.NoError(t, err)
+	assert.Len(t, authenticated.Memberships, 2)
 
-	require.NoError(t, auth.RequestRecovery(ctx, team.Name, admin.Email, "127.0.0.1", "https://example.test"))
+	require.NoError(t, auth.RequestRecovery(ctx, admin.Email, "127.0.0.1", "https://example.test"))
 	recovery := mailer.last()
+	assert.Equal(t, admin.AccountID, recovery.accountID, "recovery queue should use the account ID")
 	assert.Equal(t, app.CredentialRecovery, recovery.purpose)
 	recoveryID := authRequestID(t, recovery.link)
 	_, err = auth.Activate(ctx, recoveryID, recovery.code, "wrong-purpose-password")
 	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
 	_, err = auth.Recover(ctx, recoveryID, recovery.code, "replacement-password-456")
 	require.NoError(t, err)
-	_, err = auth.Authenticate(ctx, team.Name, admin.Email, "first-password-123", "127.0.0.4")
+	_, err = auth.Authenticate(ctx, admin.Email, "first-password-123", "127.0.0.4")
 	require.ErrorIs(t, err, app.ErrInvalidCredentials)
-	_, err = auth.Authenticate(ctx, team.Name, admin.Email, "replacement-password-456", "127.0.0.5")
+	_, err = auth.Authenticate(ctx, admin.Email, "replacement-password-456", "127.0.0.5")
 	require.NoError(t, err)
+	assert.Len(t, authenticated.Memberships, 2, "recovery must preserve memberships")
 	_, err = auth.Recover(ctx, recoveryID, recovery.code, "another-password-789")
 	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
+}
+
+func TestPasswordAuthenticationUsesDummyHashForUnknownEmail(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, t.TempDir()+"/dummy-password-hash.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, Migrate(ctx, db))
+	repo := NewTeamRepository(db)
+	auth := app.NewPasswordAuthService(repo, authTestHasher{}, app.DisabledMailer{}, app.NewLoginRateLimiter(), time.Now)
+	_, admin, code, err := auth.CreateFirstAdmin(ctx, "Dummy Hash Team", "Admin", "known@example.test", "http://example.test")
+	require.NoError(t, err)
+	_, err = auth.RedeemByIdentity(ctx, admin.Email, "127.0.0.1", app.CredentialActivation, code, "correct-password-123")
+	require.NoError(t, err)
+	account, err := repo.FindPasswordAccountByEmail(ctx, admin.Email)
+	require.NoError(t, err)
+
+	hasher := &recordingPasswordHasher{}
+	service := app.NewPasswordAuthService(repo, hasher, app.DisabledMailer{}, app.NewLoginRateLimiter(), time.Now)
+	_, err = service.Authenticate(ctx, "missing@example.test", "some-password", "127.0.0.2")
+	require.ErrorIs(t, err, app.ErrInvalidCredentials)
+	_, err = service.Authenticate(ctx, account.Email, "wrong-password", "127.0.0.3")
+	require.ErrorIs(t, err, app.ErrInvalidCredentials)
+
+	require.Len(t, hasher.verified, 2)
+	assert.True(t, strings.HasPrefix(hasher.verified[0], "pbkdf2-sha256$600000$"))
+	assert.Equal(t, account.PasswordHash, hasher.verified[1])
+}
+
+func TestDemoPasswordSetupDoesNotReplaceExistingAccountPassword(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, t.TempDir()+"/demo-password-preserve.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, Migrate(ctx, db))
+	repo := NewTeamRepository(db)
+	auth := app.NewPasswordAuthService(repo, authTestHasher{}, app.DisabledMailer{}, app.NewLoginRateLimiter(), time.Now)
+	firstTeam, admin, code, err := auth.CreateFirstAdmin(ctx, "Existing Team", "Admin", "shared-demo@example.test", "http://example.test")
+	require.NoError(t, err)
+	_, err = auth.RedeemByIdentity(ctx, admin.Email, "127.0.0.1", app.CredentialActivation, code, "existing-password-123")
+	require.NoError(t, err)
+	before, err := repo.FindPasswordAccountByEmail(ctx, admin.Email)
+	require.NoError(t, err)
+
+	secondTeam, secondAdmin, secondCode, err := auth.CreateFirstAdmin(ctx, "Demo Team", "Admin", admin.Email, "http://example.test")
+	require.NoError(t, err)
+	assert.Empty(t, secondCode)
+	require.NoError(t, auth.ConfigureDemoTeamCredentials(ctx, secondTeam.ID, secondAdmin.ID, "demo-password-123"))
+
+	after, err := repo.FindPasswordAccountByEmail(ctx, admin.Email)
+	require.NoError(t, err)
+	assert.Equal(t, before.PasswordHash, after.PasswordHash)
+	assert.Equal(t, before.AuthVersion, after.AuthVersion)
+	assert.NotEqual(t, firstTeam.ID, secondTeam.ID)
+	_, err = auth.Authenticate(ctx, admin.Email, "existing-password-123", "127.0.0.4")
+	require.NoError(t, err)
 }
 
 func TestCredentialCodeCanBeRedeemedByIdentityWithoutMail(t *testing.T) {
@@ -115,30 +186,28 @@ func TestCredentialCodeCanBeRedeemedByIdentityWithoutMail(t *testing.T) {
 	require.NoError(t, Migrate(ctx, db))
 	service := app.NewPasswordAuthService(NewTeamRepository(db), authTestHasher{}, app.DisabledMailer{}, app.NewLoginRateLimiter(), time.Now)
 
-	team, admin, code, err := service.CreateFirstAdmin(ctx, "Offline Team", "Admin", "admin@example.test", "http://example.test")
+	_, admin, code, err := service.CreateFirstAdmin(ctx, "Offline Team", "Admin", "admin@example.test", "http://example.test")
 	require.NoError(t, err)
 	assert.NotEmpty(t, code, "CLI activation must work without SMTP")
-	_, err = service.RedeemByIdentity(ctx, "Unknown Team", admin.Email, "127.0.0.1", app.CredentialActivation, code, "first-password-123")
-	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
-	_, err = service.RedeemByIdentity(ctx, team.Name, admin.Email, "127.0.0.1", app.CredentialRecovery, code, "first-password-123")
+	_, err = service.RedeemByIdentity(ctx, admin.Email, "127.0.0.1", app.CredentialRecovery, code, "first-password-123")
 	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid, "activation code must not be accepted for recovery")
-	_, err = service.RedeemByIdentity(ctx, team.Name, admin.Email, "127.0.0.1", app.CredentialActivation, "WRONG-CODE", "first-password-123")
+	_, err = service.RedeemByIdentity(ctx, admin.Email, "127.0.0.1", app.CredentialActivation, "WRONG-CODE", "first-password-123")
 	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
-	account, err := service.RedeemByIdentity(ctx, team.Name, admin.Email, "127.0.0.1", app.CredentialActivation, code, "first-password-123")
+	account, err := service.RedeemByIdentity(ctx, admin.Email, "127.0.0.1", app.CredentialActivation, code, "first-password-123")
 	require.NoError(t, err)
-	assert.True(t, account.IsAdmin)
+	assert.Equal(t, admin.AccountID, account.AccountID)
 
-	exhaustedTeam, exhaustedAdmin, exhaustedCode, err := service.CreateFirstAdmin(ctx, "Exhausted Team", "Admin", "exhausted@example.test", "http://example.test")
+	_, exhaustedAdmin, exhaustedCode, err := service.CreateFirstAdmin(ctx, "Exhausted Team", "Admin", "exhausted@example.test", "http://example.test")
 	require.NoError(t, err)
 	for attempt := 0; attempt < 5; attempt++ {
-		_, err = service.RedeemByIdentity(ctx, exhaustedTeam.Name, exhaustedAdmin.Email, "127.0.0.2", app.CredentialActivation, "WRONG-CODE", "another-password-123")
+		_, err = service.RedeemByIdentity(ctx, exhaustedAdmin.Email, "127.0.0.2", app.CredentialActivation, "WRONG-CODE", "another-password-123")
 		if attempt == 4 {
 			require.ErrorIs(t, err, app.ErrCredentialCodeExhausted, "fifth invalid code attempt should exhaust the code")
 		} else {
 			require.ErrorIs(t, err, app.ErrCredentialCodeInvalid, "invalid code attempt %d", attempt+1)
 		}
 	}
-	request, err := NewTeamRepository(db).FindCredentialCodeByMember(ctx, exhaustedTeam.ID, exhaustedAdmin.ID, app.CredentialActivation)
+	request, err := NewTeamRepository(db).FindCredentialCodeByEmail(ctx, exhaustedAdmin.Email, app.CredentialActivation)
 	require.NoError(t, err)
 	assert.EqualValues(t, 5, request.Attempts, "all invalid identity submissions must count toward the code limit")
 	_, err = service.Activate(ctx, request.ID, exhaustedCode, "another-password-123")
@@ -171,7 +240,7 @@ func TestCredentialCodeExpiryAttemptsAndConcurrentRedemption(t *testing.T) {
 	_, err = auth.Activate(ctx, id, code.code, "first-password-123")
 	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
 	assert.NoError(t, repo.ArchiveMember(ctx, team.ID, member.ID, clock))
-	assert.NoError(t, auth.RequestRecovery(ctx, team.Name, member.Email, "127.0.0.1", "https://example.test"))
+	assert.NoError(t, auth.RequestRecovery(ctx, member.Email, "127.0.0.1", "https://example.test"))
 	assert.Len(t, mailer.mails, 1, "archived member must not receive a recovery code")
 
 	team, _, _, err = auth.CreateFirstAdmin(ctx, "Race Team", "Admin", "race@example.test", "https://example.test")

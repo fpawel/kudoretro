@@ -1,0 +1,18 @@
+{{define "teams.html"}}
+  {{template "layout-start" .}}
+  <article class="login-card">
+    <h1>Выберите команду</h1>
+    <p class="service-note">Вы вошли как {{.Data.Email}}.</p>
+    <form method="post" action="/teams/select">
+      <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+      <label for="member-id">Команда</label>
+      <select id="member-id" name="member_id" required>
+        {{range .Data.Memberships}}
+          <option value="{{.ID}}" {{if eq .ID $.Data.CurrentMemberID}}selected{{end}}>{{.TeamName}} · {{.DisplayName}}{{if .IsAdmin}} (Администратор){{end}}</option>
+        {{end}}
+      </select>
+      <div class="form-actions"><button class="primary" type="submit">Открыть команду</button></div>
+    </form>
+  </article>
+  {{template "layout-end" .}}
+{{end}}

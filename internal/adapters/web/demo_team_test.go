@@ -74,7 +74,7 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	require.NoError(t, err)
 	const demoPassword = "VotingE2E-Password-123" //nolint:gosec // Локальные учётные данные нужны для проверки входа в демо-команду.
 	require.NoError(t, h.passwordAuth.ConfigureDemoTeamCredentials(context.Background(), result.Team.ID, seededMembers[0].ID, demoPassword))
-	adminCookie := loginPassword(t, h.handler, result.Team.Name, seededMembers[0].Email, demoPassword)
+	adminCookie := loginPassword(t, h.handler, seededMembers[0].Email, demoPassword)
 	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+seeded[0].id, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, adminBoard.Code, "administrator should view the demo grouping board")
 	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-readonly board-theme-title-readonly--untitled"`, "untitled groups should have a muted read-only label")
@@ -188,13 +188,13 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	for index := 1; index <= 10; index++ {
 		email := fmt.Sprintf("member%02d@kudoretro.test", index)
 		var first, second []byte
-		err := h.db.QueryRowContext(context.Background(), `SELECT a.image FROM member_avatars a JOIN team_members m ON m.team_id=a.team_id AND m.id=a.member_id WHERE a.team_id=? AND m.email=?`, result.Team.ID, email).Scan(&first)
+		err := h.db.QueryRowContext(context.Background(), `SELECT a.image FROM member_avatars a JOIN team_members m ON m.team_id=a.team_id AND m.id=a.member_id JOIN accounts acc ON acc.id=m.account_id WHERE a.team_id=? AND acc.email=?`, result.Team.ID, email).Scan(&first)
 		if index%5 == 0 {
 			require.ErrorIs(t, err, sql.ErrNoRows, "demo member %d should use initials", index)
 			continue
 		}
 		require.NoError(t, err, "load first seeded avatar")
-		secondErr := h.db.QueryRowContext(context.Background(), `SELECT a.image FROM member_avatars a JOIN team_members m ON m.team_id=a.team_id AND m.id=a.member_id WHERE a.team_id=? AND m.email=?`, secondResult.Team.ID, email).Scan(&second)
+		secondErr := h.db.QueryRowContext(context.Background(), `SELECT a.image FROM member_avatars a JOIN team_members m ON m.team_id=a.team_id AND m.id=a.member_id JOIN accounts acc ON acc.id=m.account_id WHERE a.team_id=? AND acc.email=?`, secondResult.Team.ID, email).Scan(&second)
 		require.NoError(t, secondErr, "load second seeded avatar")
 		assert.Equal(t, first, second, "seeded avatar for %s should be deterministic", email)
 	}

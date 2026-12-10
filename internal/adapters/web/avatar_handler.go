@@ -64,7 +64,7 @@ func (h *Handler) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) renderAvatarError(w http.ResponseWriter, r *http.Request, sess *session, member *app.Member, message string) {
 	data := profilePageData{TeamName: sess.TeamName, Role: sess.Role, Member: *member, CSRF: sess.CSRF, AvatarError: message}
-	h.renderStatus(r.Context(), w, "profile.html", data, http.StatusBadRequest)
+	h.renderStatusWithSession(r.Context(), w, "profile.html", data, http.StatusBadRequest, sess)
 }
 
 func avatarErrorMessage(err error) string {
@@ -129,7 +129,8 @@ func (h *Handler) deleteMemberAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	found := false
-	for _, member := range members {
+	for i := range members {
+		member := members[i]
 		if member.ID == memberID {
 			found = true
 			break

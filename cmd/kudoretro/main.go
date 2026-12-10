@@ -110,7 +110,11 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		if createErr != nil {
 			return createErr
 		}
-		_, err = fmt.Fprintf(os.Stdout, "Команда: %s\nEmail администратора: %s\nКод активации (действует 24 часа): %s\n", team.Name, app.NormalizeEmail(*adminEmail), code)
+		if code == "" {
+			_, err = fmt.Fprintf(os.Stdout, "Команда: %s\nEmail администратора: %s\nУчётная запись уже активирована, код не требуется.\n", team.Name, app.NormalizeEmail(*adminEmail))
+		} else {
+			_, err = fmt.Fprintf(os.Stdout, "Команда: %s\nEmail администратора: %s\nКод активации (действует 24 часа): %s\n", team.Name, app.NormalizeEmail(*adminEmail), code)
+		}
 		if err != nil {
 			return fmt.Errorf("print first administrator activation code: %w", err)
 		}
@@ -135,7 +139,8 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	if err := passwordAuth.ConfigureDemoTeamCredentials(ctx, result.Team.ID, teamMembers[0].ID, demoE2EPassword); err != nil {
 		return err
 	}
-	for _, member := range teamMembers {
+	for i := range teamMembers {
+		member := teamMembers[i]
 		if _, err := fmt.Fprintf(os.Stdout, "%s\t%s\t%s\n", member.DisplayName, member.Email, demoE2EPassword); err != nil {
 			return fmt.Errorf("print demo account: %w", err)
 		}

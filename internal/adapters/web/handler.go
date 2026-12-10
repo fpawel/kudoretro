@@ -54,6 +54,7 @@ type Handler struct {
 
 type session struct {
 	Role        string    `json:"r"`
+	AccountID   domain.ID `json:"a,omitempty"`
 	TeamID      domain.ID `json:"t"`
 	MemberID    domain.ID `json:"m,omitempty"`
 	TeamName    string    `json:"n,omitempty"`
@@ -111,9 +112,15 @@ type loginPageData struct {
 	Title      string
 	Message    string
 	Error      string
-	TeamValue  string
 	EmailValue string
 	CSRF       string
+}
+
+type teamSelectionPageData struct {
+	Email           string
+	Memberships     []app.Member
+	CurrentMemberID domain.ID
+	CSRF            string
 }
 
 type credentialPageData struct {
@@ -124,7 +131,6 @@ type credentialPageData struct {
 	CodeError     string
 	PasswordError string
 	ConfirmError  string
-	Team          string
 	Email         string
 	CSRF          string
 }
@@ -145,20 +151,22 @@ type pageMessage struct {
 }
 
 type pageView struct {
-	Language   string
-	Title      string
-	TeamName   string
-	Role       string
-	CSRF       string
-	CSRFMeta   string
-	WithHTMX   bool
-	Messages   []pageMessage
-	UserName   string
-	UserAvatar app.Member
-	ActiveNav  string
-	RetroTitle string
-	Auth       bool
-	Data       any
+	Language        string
+	Title           string
+	TeamName        string
+	Role            string
+	Memberships     []app.Member
+	CurrentMemberID domain.ID
+	CSRF            string
+	CSRFMeta        string
+	WithHTMX        bool
+	Messages        []pageMessage
+	UserName        string
+	UserAvatar      app.Member
+	ActiveNav       string
+	RetroTitle      string
+	Auth            bool
+	Data            any
 }
 
 type avatarView struct {
@@ -204,6 +212,9 @@ type phasePresentation struct {
 func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth app.PasswordAuthService, avatars app.AvatarService, retros app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
 	if mailer == nil {
 		panic("web: credential mailer is required")
+	}
+	if events == nil {
+		panic("web: event hub is required")
 	}
 	page, err := template.New("pages").Funcs(template.FuncMap{
 		"phase":     presentPhase,
@@ -365,6 +376,8 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/voting/continue", handler.setVotingDone)
 	mux.HandleFunc("GET /login", handler.participantLoginPage)
 	mux.HandleFunc("POST /login", handler.requestEmailLogin)
+	mux.HandleFunc("GET /teams", handler.teamsPage)
+	mux.HandleFunc("POST /teams/select", handler.selectTeam)
 	mux.HandleFunc("GET /activate", handler.activatePage)
 	mux.HandleFunc("POST /activate", handler.activateAccount)
 	mux.HandleFunc("GET /password/recover", handler.recoveryPage)
@@ -407,6 +420,107 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
+func (h *Handler) teamsPage(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.accountSession(w, r)
+	if !ok {
+		return
+	}
+	memberships, err := h.passwordAuth.ActiveMemberships(r.Context(), sess.AccountID)
+	if err != nil {
+		internalError(w, r, "Failed to load account memberships", err)
+		return
+	}
+	if len(memberships) == 0 {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if len(memberships) == 1 {
+		account, accountErr := h.passwordAuth.ValidateAccountSession(r.Context(), sess.AccountID, sess.AuthVersion)
+		if accountErr != nil {
+			h.clearSessionCookie(w)
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		h.setMemberSession(w, r, &account, &memberships[0])
+		http.Redirect(w, r, "/team", http.StatusSeeOther)
+		return
+	}
+	account, err := h.passwordAuth.ValidateAccountSession(r.Context(), sess.AccountID, sess.AuthVersion)
+	if err != nil {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	csrf := sess.CSRF
+	if csrf == "" {
+		csrf = randomCSRF()
+		sess.CSRF = csrf
+		h.setSessionCookie(w, r, &sess)
+	}
+	currentMemberID := sess.MemberID
+	h.render(r.Context(), w, "teams.html", teamSelectionPageData{Email: account.Email, Memberships: memberships, CurrentMemberID: currentMemberID, CSRF: csrf})
+}
+
+func (h *Handler) selectTeam(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	sess, ok := h.accountSession(w, r)
+	if !ok {
+		return
+	}
+	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	account, err := h.passwordAuth.ValidateAccountSession(r.Context(), sess.AccountID, sess.AuthVersion)
+	if err != nil {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	memberships, err := h.passwordAuth.ActiveMemberships(r.Context(), account.AccountID)
+	if err != nil {
+		internalError(w, r, "Failed to load account memberships", err)
+		return
+	}
+	memberID := domain.ID(r.FormValue("member_id"))
+	for i := range memberships {
+		member := &memberships[i]
+		if member.ID == memberID {
+			h.setMemberSession(w, r, &account, member)
+			http.Redirect(w, r, "/retrospectives", http.StatusSeeOther)
+			return
+		}
+	}
+	http.NotFound(w, r)
+}
+
+func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request) (session, bool) {
+	cookie, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, false
+	}
+	sess, err := h.verifySession(cookie.Value)
+	if err != nil || sess.Expires <= time.Now().Unix() || sess.AccountID == "" || (sess.Role != "team-selection" && sess.Role != "participant" && sess.Role != "admin") {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, false
+	}
+	return sess, true
+}
+
+func (h *Handler) setMemberSession(w http.ResponseWriter, r *http.Request, account *app.PasswordAccount, member *app.Member) {
+	role := "participant"
+	if member.IsAdmin {
+		role = "admin"
+	}
+	h.setSessionCookie(w, r, &session{Role: role, AccountID: account.AccountID, TeamID: member.TeamID, MemberID: member.ID, TeamName: member.TeamName, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+}
+
 func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 	sess, member, ok := h.authorizeProfile(w, r)
 	if !ok {
@@ -416,7 +530,7 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 	if message := avatarMessage(r); message != "" {
 		data.Messages = append(data.Messages, profileNotice{Text: message})
 	}
-	h.render(r.Context(), w, "profile.html", data)
+	h.renderWithSession(r.Context(), w, "profile.html", data, &sess)
 }
 func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
@@ -430,17 +544,17 @@ func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (sess
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, app.Member{}, false
 	}
+	if validationErr := h.validateAccountSession(r.Context(), &sess); validationErr != nil {
+		h.clearSessionCookie(w)
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, app.Member{}, false
+	}
 	if sess.Role == "admin" {
 		http.NotFound(w, r)
 		return session{}, app.Member{}, false
 	}
 	if sess.Role != "participant" {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return session{}, app.Member{}, false
-	}
-	if validationErr := h.validateAccountSession(r.Context(), &sess); validationErr != nil {
-		h.clearSessionCookie(w)
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		http.Redirect(w, r, "/teams", http.StatusSeeOther)
 		return session{}, app.Member{}, false
 	}
 	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
@@ -452,15 +566,18 @@ func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (sess
 	return sess, member, true
 }
 func (h *Handler) validateAccountSession(ctx context.Context, sess *session) error {
-	account, err := h.passwordAuth.ValidateSession(ctx, sess.TeamID, sess.MemberID, sess.AuthVersion)
+	member, err := h.passwordAuth.ValidateSession(ctx, sess.AccountID, sess.TeamID, sess.MemberID, sess.AuthVersion)
 	if err != nil {
 		return err
 	}
-	if account.IsAdmin != (sess.Role == "admin") {
-		return app.ErrNotFound
+	sess.Role = "participant"
+	if member.IsAdmin {
+		sess.Role = "admin"
 	}
+	sess.TeamName = member.TeamName
 	return nil
 }
+
 func (h *Handler) authorizeProfilePost(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
 	sess, member, ok := h.authorizeProfile(w, r)
 	if !ok {
@@ -504,7 +621,7 @@ func (h *Handler) editMemberPage(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("message") == "avatar-deleted" {
 			data.Messages = append(data.Messages, "Фото удалено")
 		}
-		h.render(r.Context(), w, "member_form.html", data)
+		h.renderWithSession(r.Context(), w, "member_form.html", data, &sess)
 	}
 }
 
@@ -523,9 +640,10 @@ func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *ses
 		return app.Member{}, false
 	}
 	memberID := domain.ID(r.PathValue("id"))
-	for _, member := range members {
+	for i := range members {
+		member := &members[i]
 		if member.ID == memberID && (member.ArchivedAt != nil) == archived {
-			return member, true
+			return *member, true
 		}
 	}
 	http.NotFound(w, r)
@@ -542,10 +660,10 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 		switch {
 		case errors.Is(err, app.ErrDisplayNameTaken):
 			data.NameError = "Такое имя уже есть в команде"
-			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusConflict)
+			h.renderStatusWithSession(r.Context(), w, "member_form.html", data, http.StatusConflict, sess)
 		case errors.Is(err, app.ErrInvalidDisplayName):
 			data.NameError = "Имя должно содержать от 1 до 100 символов"
-			h.renderStatus(r.Context(), w, "member_form.html", data, http.StatusBadRequest)
+			h.renderStatusWithSession(r.Context(), w, "member_form.html", data, http.StatusBadRequest, sess)
 		case errors.Is(err, app.ErrNotFound):
 			http.NotFound(w, r)
 		default:
@@ -559,10 +677,6 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeAdminPost(w, r)
 	if !ok {
-		return
-	}
-	if !h.mailer.Enabled() {
-		h.renderAdminStatus(w, r, &sess, "Отправка почты не настроена", http.StatusServiceUnavailable)
 		return
 	}
 	var messages []string
@@ -589,7 +703,7 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		if err := h.passwordAuth.CreateActivation(r.Context(), &member, h.baseURL); err != nil {
+		if err := h.passwordAuth.CreateActivation(r.Context(), &member, h.baseURL); err != nil && !errors.Is(err, app.ErrPasswordAuthUnavailable) {
 			slog.ErrorContext(r.Context(), "Failed to send member activation", "member_id", member.ID, "reason", err)
 			messages = append(messages, rosterLineError(lineNumber+1, "участник добавлен, но письмо активации не отправлено"))
 		}
@@ -606,13 +720,17 @@ func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !h.mailer.Enabled() {
-		h.renderAdminStatus(w, r, &sess, "Отправка почты не настроена", http.StatusServiceUnavailable)
-		return
-	}
 	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, domain.ID(r.PathValue("id")))
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	if member.EmailConfirmedAt != "" {
+		h.renderAdminStatus(w, r, &sess, "Аккаунт уже активирован", http.StatusConflict)
+		return
+	}
+	if !h.mailer.Enabled() {
+		h.renderAdminStatus(w, r, &sess, "Отправка почты не настроена", http.StatusServiceUnavailable)
 		return
 	}
 	if err := h.passwordAuth.CreateActivation(r.Context(), &member, h.baseURL); err != nil {
@@ -628,10 +746,12 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.teams.ArchiveMember(r.Context(), sess.TeamID, domain.ID(r.PathValue("id"))); err != nil {
+	memberID := domain.ID(r.PathValue("id"))
+	if err := h.teams.ArchiveMember(r.Context(), sess.TeamID, memberID); err != nil {
 		h.renderAdminStatus(w, r, &sess, "Не удалось архивировать участника", http.StatusNotFound)
 		return
 	}
+	h.events.CloseMembership(sess.TeamID, memberID)
 	h.renderAdminStatus(w, r, &sess, "Участник архивирован", http.StatusOK)
 }
 
@@ -646,9 +766,10 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	memberID := domain.ID(r.PathValue("id"))
-	for _, member := range members {
+	for i := range members {
+		member := &members[i]
 		if member.ID == memberID && member.ArchivedAt == nil {
-			h.render(r.Context(), w, "archive_confirm.html", archiveConfirmPageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF})
+			h.renderWithSession(r.Context(), w, "archive_confirm.html", archiveConfirmPageData{TeamName: sess.TeamName, Member: *member, CSRF: sess.CSRF}, &sess)
 			return
 		}
 	}
@@ -672,24 +793,25 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	account, err := h.passwordAuth.Authenticate(r.Context(), r.FormValue("team"), r.FormValue("email"), r.FormValue("password"), clientIP(r))
+	account, err := h.passwordAuth.Authenticate(r.Context(), r.FormValue("email"), r.FormValue("password"), clientIP(r))
 	if err != nil {
-		message, status := "Неверная команда, email или пароль", http.StatusUnauthorized
+		message, status := "Неверный email или пароль", http.StatusUnauthorized
 		if errors.Is(err, app.ErrRateLimited) {
 			message, status = "Слишком много попыток, попробуйте позже", http.StatusTooManyRequests
 		} else if !errors.Is(err, app.ErrInvalidCredentials) {
 			internalError(w, r, "Failed to authenticate account", err)
 			return
 		}
-		h.renderLoginStatus(r.Context(), w, "ru", message, status, r.FormValue("team"), r.FormValue("email"), loginSession.CSRF)
+		h.renderLoginStatus(r.Context(), w, "ru", message, status, r.FormValue("email"), loginSession.CSRF)
 		return
 	}
-	role := "participant"
-	if account.IsAdmin {
-		role = "admin"
+	if len(account.Memberships) == 1 {
+		h.setMemberSession(w, r, &account, &account.Memberships[0])
+		http.Redirect(w, r, "/team", http.StatusSeeOther)
+		return
 	}
-	h.setSessionCookie(w, r, &session{Role: role, TeamID: account.TeamID, MemberID: account.ID, TeamName: account.TeamName, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
-	http.Redirect(w, r, "/team", http.StatusSeeOther)
+	h.setSessionCookie(w, r, &session{Role: "team-selection", AccountID: account.AccountID, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	http.Redirect(w, r, "/teams", http.StatusSeeOther)
 }
 func (h *Handler) loginFormSession(w http.ResponseWriter, r *http.Request) (session, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
@@ -721,13 +843,13 @@ func (h *Handler) passwordRecovery(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.FormValue("request"))
 	if id == "" && r.FormValue("code_step") != "true" {
-		if err := h.passwordAuth.RequestRecovery(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL); err != nil {
+		if err := h.passwordAuth.RequestRecovery(r.Context(), r.FormValue("email"), clientIP(r), h.baseURL); err != nil {
 			slog.ErrorContext(r.Context(), "Failed to request password recovery", "reason", err)
 		}
 		h.renderCredentialPage(w, r, false, "", "Если аккаунт существует и активирован, код отправлен на его подтверждённый email.", http.StatusOK, true, credentialErrorNone)
 		return
 	}
-	h.redeemCredentialCode(w, r, app.CredentialRecovery, id, r.FormValue("team"), r.FormValue("email"))
+	h.redeemCredentialCode(w, r, app.CredentialRecovery, id, r.FormValue("email"))
 }
 func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -737,7 +859,7 @@ func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
 	if !h.validCredentialForm(w, r) {
 		return
 	}
-	h.redeemCredentialCode(w, r, app.CredentialActivation, strings.TrimSpace(r.FormValue("request")), r.FormValue("team"), r.FormValue("email"))
+	h.redeemCredentialCode(w, r, app.CredentialActivation, strings.TrimSpace(r.FormValue("request")), r.FormValue("email"))
 }
 func (h *Handler) validCredentialForm(w http.ResponseWriter, r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookieName)
@@ -755,7 +877,7 @@ func (h *Handler) validCredentialForm(w http.ResponseWriter, r *http.Request) bo
 func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, activation bool, id, message string, status int, codeStep bool, errorField credentialErrorField) {
 	csrf := randomCSRF()
 	h.setSessionCookie(w, r, &session{Role: "credential", CSRF: csrf, Expires: time.Now().Add(loginFormLifetime).Unix()})
-	data := credentialPageData{ID: id, CodeStep: codeStep, Message: message, Team: r.FormValue("team"), Email: r.FormValue("email"), CSRF: csrf}
+	data := credentialPageData{ID: id, CodeStep: codeStep, Message: message, Email: r.FormValue("email"), CSRF: csrf}
 	switch errorField {
 	case credentialErrorNone:
 	case credentialErrorCode:
@@ -776,7 +898,7 @@ func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, a
 	w.Header().Set("Cache-Control", "no-store")
 	h.renderStatus(r.Context(), w, name, data, status)
 }
-func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, purpose app.CredentialPurpose, id, team, email string) {
+func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, purpose app.CredentialPurpose, id, email string) {
 	password := r.FormValue("password")
 	if password != r.FormValue("password_confirm") {
 		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, "Пароли не совпадают.", http.StatusBadRequest, purpose == app.CredentialRecovery, credentialErrorConfirmation)
@@ -786,7 +908,7 @@ func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, p
 	var err error
 	switch {
 	case id == "":
-		account, err = h.passwordAuth.RedeemByIdentity(r.Context(), team, email, clientIP(r), purpose, r.FormValue("code"), password)
+		account, err = h.passwordAuth.RedeemByIdentity(r.Context(), email, clientIP(r), purpose, r.FormValue("code"), password)
 	case purpose == app.CredentialActivation:
 		account, err = h.passwordAuth.Activate(r.Context(), id, r.FormValue("code"), password)
 	default:
@@ -806,16 +928,20 @@ func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, p
 		case errors.Is(err, app.ErrRateLimited):
 			message = "Слишком много попыток, попробуйте позже"
 			status = http.StatusTooManyRequests
+		case !errors.Is(err, app.ErrCredentialCodeInvalid) && !errors.Is(err, app.ErrCredentialCodeExhausted):
+			internalError(w, r, "Failed to redeem account credential code", err)
+			return
 		}
 		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, message, status, purpose == app.CredentialRecovery, errorField)
 		return
 	}
-	role := "participant"
-	if account.IsAdmin {
-		role = "admin"
+	if len(account.Memberships) == 1 {
+		h.setMemberSession(w, r, &account, &account.Memberships[0])
+		http.Redirect(w, r, "/team", http.StatusSeeOther)
+		return
 	}
-	h.setSessionCookie(w, r, &session{Role: role, TeamID: account.TeamID, MemberID: account.ID, TeamName: account.TeamName, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
-	http.Redirect(w, r, "/team", http.StatusSeeOther)
+	h.setSessionCookie(w, r, &session{Role: "team-selection", AccountID: account.AccountID, AuthVersion: account.AuthVersion, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	http.Redirect(w, r, "/teams", http.StatusSeeOther)
 }
 
 func (h *Handler) participantHome(w http.ResponseWriter, r *http.Request) {
@@ -845,14 +971,22 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, role string)
 		return session{}, false
 	}
 	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Role != role || sess.Expires <= time.Now().Unix() {
+	if err != nil || sess.Expires <= time.Now().Unix() {
 		h.clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, false
+	}
+	if sess.Role == "team-selection" {
+		http.Redirect(w, r, "/teams", http.StatusSeeOther)
 		return session{}, false
 	}
 	if validationErr := h.validateAccountSession(r.Context(), &sess); validationErr != nil {
 		h.clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return session{}, false
+	}
+	if sess.Role != role {
+		http.Error(w, "Forbidden", http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -866,14 +1000,15 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 	}
 	pageData.TeamName, pageData.Members, pageData.CSRF = sess.TeamName, members, sess.CSRF
 	pageData.ActiveMembers, pageData.ArchivedMembers = make([]app.Member, 0, len(members)), make([]app.Member, 0, len(members))
-	for _, m := range members {
+	for i := range members {
+		m := &members[i]
 		if m.ArchivedAt == nil {
-			pageData.ActiveMembers = append(pageData.ActiveMembers, m)
+			pageData.ActiveMembers = append(pageData.ActiveMembers, *m)
 		} else {
-			pageData.ArchivedMembers = append(pageData.ArchivedMembers, m)
+			pageData.ArchivedMembers = append(pageData.ArchivedMembers, *m)
 		}
 	}
-	h.render(r.Context(), w, "admin.html", pageData)
+	h.renderWithSession(r.Context(), w, "admin.html", pageData, sess)
 }
 
 func (h *Handler) renderAdminStatus(w http.ResponseWriter, r *http.Request, sess *session, message string, status int) {
@@ -887,18 +1022,19 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	data := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, Messages: messages, ActiveMembers: make([]app.Member, 0, len(members)), ArchivedMembers: make([]app.Member, 0, len(members))}
-	for _, m := range members {
+	for i := range members {
+		m := &members[i]
 		if m.ArchivedAt == nil {
-			data.ActiveMembers = append(data.ActiveMembers, m)
+			data.ActiveMembers = append(data.ActiveMembers, *m)
 		} else {
-			data.ArchivedMembers = append(data.ArchivedMembers, m)
+			data.ArchivedMembers = append(data.ArchivedMembers, *m)
 		}
 	}
-	h.renderStatus(r.Context(), w, "admin.html", data, status)
+	h.renderStatusWithSession(r.Context(), w, "admin.html", data, status, sess)
 }
-func (h *Handler) renderLoginStatus(ctx context.Context, w http.ResponseWriter, language, message string, status int, team, email, csrf string) {
+func (h *Handler) renderLoginStatus(ctx context.Context, w http.ResponseWriter, language, message string, status int, email, csrf string) {
 	data := loginData(language, "")
-	data.Error, data.TeamValue, data.EmailValue, data.CSRF = message, team, email, csrf
+	data.Error, data.EmailValue, data.CSRF = message, email, csrf
 	w.Header().Set("Cache-Control", "no-store")
 	h.renderStatus(ctx, w, "login.html", data, status)
 }
@@ -914,21 +1050,40 @@ func (h *Handler) render(ctx context.Context, w http.ResponseWriter, name string
 	h.renderStatus(ctx, w, name, data, http.StatusOK)
 }
 
+func (h *Handler) renderWithSession(ctx context.Context, w http.ResponseWriter, name string, data any, sess *session) {
+	h.renderStatusWithSession(ctx, w, name, data, http.StatusOK, sess)
+}
+
 func internalError(w http.ResponseWriter, r *http.Request, message string, err error) {
 	slog.ErrorContext(r.Context(), message, "path", r.URL.Path, "reason", err)
 	http.Error(w, "Internal server error", http.StatusInternalServerError)
 }
 
 func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name string, data any, status int) {
+	h.renderStatusWithSession(ctx, w, name, data, status, nil)
+}
+
+func (h *Handler) renderStatusWithSession(ctx context.Context, w http.ResponseWriter, name string, data any, status int, sess *session) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
 	if name == "retro_board_fragment.html" {
+		w.WriteHeader(status)
 		if err := h.page.ExecuteTemplate(w, name, data); err != nil {
 			slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
 		}
 		return
 	}
 	view := makePageView(name, data, status)
+	if sess != nil && sess.AccountID != "" {
+		memberships, err := h.passwordAuth.ActiveMemberships(ctx, sess.AccountID)
+		if err != nil {
+			slog.ErrorContext(ctx, "Failed to load account memberships for page header", "reason", err)
+			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			return
+		}
+		view.Memberships = memberships
+		view.CurrentMemberID = sess.MemberID
+	}
+	w.WriteHeader(status)
 	if err := h.page.ExecuteTemplate(w, name, view); err != nil {
 		slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
 		return
@@ -948,6 +1103,8 @@ func makePageView(name string, data any, status int) pageView {
 	case *memberFormPageData:
 		data = *page
 	case *profilePageData:
+		data = *page
+	case *teamSelectionPageData:
 		data = *page
 	}
 	view := pageView{Language: "ru", Title: "KudoRetro", Data: data}
@@ -1025,6 +1182,9 @@ func makePageView(name string, data any, status int) pageView {
 		for _, message := range page.Messages {
 			addMessage(message.Text, message.IsError)
 		}
+	case teamSelectionPageData:
+		view.Title, view.Auth, view.CSRF = "Выберите команду · KudoRetro", true, page.CSRF
+		view.Memberships, view.CurrentMemberID = page.Memberships, page.CurrentMemberID
 	}
 	if name == "archive_confirm.html" {
 		view.Language = "ru"

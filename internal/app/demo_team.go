@@ -317,7 +317,8 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 			recipients = append(recipients, kudos.RecipientMemberID)
 		}
 	}
-	for memberIndex, member := range members {
+	for memberIndex := range members {
+		member := &members[memberIndex]
 		if memberIndex >= 6 {
 			break
 		}
@@ -483,7 +484,8 @@ func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID
 		return nil
 	}
 	textIndex := 0
-	for index, member := range active {
+	for index := range active {
+		member := &active[index]
 		column := columns[index%len(columns)]
 		cardCount := 1
 		if index == 1 {
@@ -502,7 +504,7 @@ func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID
 	if activeCount == 1 {
 		return nil
 	}
-	first := active[0]
+	first := &active[0]
 	kudosCount := min(MaxKudosPerMember, activeCount-1)
 	for index := 1; index <= kudosCount; index++ {
 		recipient := active[index%activeCount]
@@ -511,7 +513,7 @@ func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID
 		}
 	}
 	for index := 1; index < activeCount; index++ {
-		sender, recipient := active[index], first
+		sender, recipient := &active[index], first
 		if _, err := s.retros.AddKudos(ctx, sender.ID, retroID, kudosColumn, recipient.ID, demoKudosTexts[(index+3)%len(demoKudosTexts)]); err != nil {
 			return fmt.Errorf("add current kudos: %w", err)
 		}

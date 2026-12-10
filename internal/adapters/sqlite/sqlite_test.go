@@ -30,8 +30,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 		kudosColumnID := "kudos-" + teamID
 		_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, created_at) VALUES (?, ?, ?)`, teamID, teamID, "hash", "2026-01-01T00:00:00Z")
 		require.NoError(t, err, "insert team")
-		_, err = db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, email, position) VALUES (?, ?, ?, ?, ?)`, memberID, teamID, memberID, memberID+"@example.com", 0)
-		require.NoError(t, err, "insert member")
+		insertMemberFixture(ctx, t, db, memberID, teamID, memberID, memberID+"@example.com", 0, nil)
 		_, err = db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`, retroID, teamID, retroID, "collect", memberID, "2026-01-01T00:00:00Z")
 		require.NoError(t, err, "insert retrospective")
 		for _, column := range []struct {
@@ -49,8 +48,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 	_, insertErr = db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`, "invalid-phase-retro", "team-a", "invalid", "unknown", "member-team-a", "2026-01-01T00:00:00Z")
 	require.Error(t, insertErr, "insert retrospective with an unsupported phase")
 
-	_, err = db.ExecContext(ctx, `INSERT INTO team_members (id, team_id, display_name, position, email, archived_at) VALUES (?, ?, ?, ?, NULL, ?)`, "archived-member", "team-a", "Archived", 2, "2026-01-01T00:00:00Z")
-	require.NoError(t, err, "insert archived member without a login token")
+	insertMemberFixture(ctx, t, db, "archived-member", "team-a", "Archived", "", 2, "2026-01-01T00:00:00Z")
 
 	_, insertErr = db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body, owner_tag) VALUES (?, ?, ?, ?, ?)`, "card-a", "retro-team-a", "regular-team-b", "text", "token")
 	require.Error(t, insertErr, "insert card with a column from another retro")

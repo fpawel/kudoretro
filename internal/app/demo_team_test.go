@@ -131,7 +131,8 @@ func (r *demoTestRepository) FindTeamByID(_ context.Context, id domain.ID) (Team
 func (*demoTestRepository) UpdateAdminPassword(context.Context, domain.ID, string) error { return nil }
 func (r *demoTestRepository) ListMembers(_ context.Context, teamID domain.ID) ([]Member, error) {
 	var result []Member
-	for _, member := range r.members {
+	for memberID := range r.members {
+		member := r.members[memberID]
 		if member.TeamID == teamID {
 			result = append(result, member)
 		}
@@ -139,7 +140,8 @@ func (r *demoTestRepository) ListMembers(_ context.Context, teamID domain.ID) ([
 	return result, nil
 }
 func (r *demoTestRepository) MemberEmailExists(_ context.Context, teamID domain.ID, email string) (bool, error) {
-	for _, member := range r.members {
+	for memberID := range r.members {
+		member := r.members[memberID]
 		if member.TeamID == teamID && member.Email == email && member.ArchivedAt == nil {
 			return true, nil
 		}
@@ -171,7 +173,8 @@ func (r *demoTestRepository) FindActiveMember(_ context.Context, teamID, memberI
 	return member, nil
 }
 func (r *demoTestRepository) FindActiveMemberByEmail(_ context.Context, teamID domain.ID, email string) (Member, error) {
-	for _, member := range r.members {
+	for memberID := range r.members {
+		member := r.members[memberID]
 		if member.TeamID == teamID && member.Email == email && member.ArchivedAt == nil {
 			return member, nil
 		}

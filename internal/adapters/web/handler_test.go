@@ -79,7 +79,7 @@ func TestHandlerServesLandingAndSingleLoginPage(t *testing.T) {
 	page := serve(t, h.handler, http.MethodGet, "/login", "", nil)
 	require.Equal(t, http.StatusOK, page.Code)
 	body := page.Body.String()
-	assert.Contains(t, body, `name="team"`)
+	assert.NotContains(t, body, `name="team"`)
 	assert.Contains(t, body, `name="email"`)
 	assert.Contains(t, body, `name="password"`)
 	assert.Contains(t, body, `action="/login"`)
@@ -104,18 +104,26 @@ func TestNewHandlerRequiresMailer(t *testing.T) {
 	})
 }
 
+func TestNewHandlerRequiresEventHub(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "web: event hub is required", func() {
+		_, err := webadapter.NewHandler(app.TeamService{}, app.DisabledMailer{}, app.PasswordAuthService{}, app.AvatarService{}, app.RetroService{}, nil, testCookieSecret, "http://example.test")
+		assert.NoError(t, err)
+	})
+}
+
 func TestPasswordLoginRecoveryAndArchivedMember(t *testing.T) {
 	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 16)}
 	h := newHarness(t, mailer)
 
-	admin := loginPassword(t, h.handler, h.team.Name, h.admin.Email, h.adminPassword)
-	member := loginPassword(t, h.handler, h.team.Name, h.member.Email, h.memberPassword)
+	admin := loginPassword(t, h.handler, h.admin.Email, h.adminPassword)
+	member := loginPassword(t, h.handler, h.member.Email, h.memberPassword)
 	assert.Equal(t, http.StatusOK, serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{admin}).Code)
 	assert.Equal(t, http.StatusOK, serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{member}).Code)
-	invalid := loginPasswordResponse(t, h.handler, h.team.Name, h.member.Email, "incorrect-password")
+	invalid := loginPasswordResponse(t, h.handler, h.member.Email, "incorrect-password")
 	assert.Equal(t, http.StatusUnauthorized, invalid.Code)
-	assert.Contains(t, invalid.Body.String(), "Неверная команда, email или пароль")
+	assert.Contains(t, invalid.Body.String(), "Неверный email или пароль")
 
 	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{member})
 	assert.Equal(t, http.StatusOK, profile.Code)
@@ -127,8 +135,8 @@ func TestPasswordLoginRecoveryAndArchivedMember(t *testing.T) {
 	recoveryPage := serve(t, h.handler, http.MethodGet, "/password/recover", "", nil)
 	recoveryCookie := findCookie(t, recoveryPage)
 	csrf := csrfValueFrom(t, recoveryPage.Body.String())
-	unknownForm := url.Values{"csrf": {csrf}, "team": {h.team.Name}, "email": {"unknown@example.test"}}
-	knownForm := url.Values{"csrf": {csrf}, "team": {h.team.Name}, "email": {h.admin.Email}}
+	unknownForm := url.Values{"csrf": {csrf}, "email": {"unknown@example.test"}}
+	knownForm := url.Values{"csrf": {csrf}, "email": {h.admin.Email}}
 	unknown := serve(t, h.handler, http.MethodPost, "/password/recover", unknownForm.Encode(), []*http.Cookie{recoveryCookie})
 	known := serve(t, h.handler, http.MethodPost, "/password/recover", knownForm.Encode(), []*http.Cookie{recoveryCookie})
 	assert.Equal(t, http.StatusOK, unknown.Code)
@@ -138,19 +146,66 @@ func TestPasswordLoginRecoveryAndArchivedMember(t *testing.T) {
 	recovery := calls[len(calls)-1]
 	assert.Equal(t, string(app.CredentialRecovery), recovery.Kind)
 	recoveryID := tokenFromLink(t, recovery.Link)
-	oldSession := loginPassword(t, h.handler, h.team.Name, h.admin.Email, h.adminPassword)
+	oldSession := loginPassword(t, h.handler, h.admin.Email, h.adminPassword)
 	csrfPage := serve(t, h.handler, http.MethodGet, recovery.Link[len("http://example.test"):], "", nil)
 	resetForm := url.Values{"csrf": {csrfValueFrom(t, csrfPage.Body.String())}, "request": {recoveryID}, "code": {recovery.Code}, "password": {"Replacement-Password-2026!"}, "password_confirm": {"Replacement-Password-2026!"}}
 	reset := serve(t, h.handler, http.MethodPost, "/password/recover", resetForm.Encode(), []*http.Cookie{findCookie(t, csrfPage)})
 	assert.Equal(t, http.StatusSeeOther, reset.Code)
 	assert.Equal(t, http.StatusSeeOther, serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{oldSession}).Code)
 	assert.Equal(t, http.StatusBadRequest, serve(t, h.handler, http.MethodPost, "/password/recover", resetForm.Encode(), []*http.Cookie{findCookie(t, csrfPage)}).Code)
-	assert.Equal(t, http.StatusUnauthorized, loginPasswordResponse(t, h.handler, h.team.Name, h.admin.Email, h.adminPassword).Code)
-	newAdminSession := loginPassword(t, h.handler, h.team.Name, h.admin.Email, "Replacement-Password-2026!")
+	assert.Equal(t, http.StatusUnauthorized, loginPasswordResponse(t, h.handler, h.admin.Email, h.adminPassword).Code)
+	newAdminSession := loginPassword(t, h.handler, h.admin.Email, "Replacement-Password-2026!")
 	assert.Equal(t, http.StatusOK, serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{newAdminSession}).Code)
 
 	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID))
-	assert.Equal(t, http.StatusUnauthorized, loginPasswordResponse(t, h.handler, h.team.Name, h.member.Email, h.memberPassword).Code)
+	assert.Equal(t, http.StatusUnauthorized, loginPasswordResponse(t, h.handler, h.member.Email, h.memberPassword).Code)
+}
+
+func TestAccountSelectsAndSwitchesTeamMemberships(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{enabled: true})
+	mailCount := len(h.setupMailer.snapshotCalls())
+	secondTeam, err := h.teams.CreateTeam(context.Background(), "Second Team")
+	require.NoError(t, err)
+	secondMembership, err := h.teams.AddMember(context.Background(), secondTeam.ID, "Admin As Participant", h.admin.Email)
+	require.NoError(t, err)
+	assert.Equal(t, h.admin.AccountID, secondMembership.AccountID)
+	assert.False(t, secondMembership.IsAdmin)
+	assert.Len(t, h.setupMailer.snapshotCalls(), mailCount, "adding an activated account to another team must not send an activation email")
+
+	login := loginPasswordResponse(t, h.handler, h.admin.Email, h.adminPassword)
+	require.Equal(t, http.StatusSeeOther, login.Code)
+	assert.Equal(t, "/teams", login.Header().Get("Location"))
+	selectionCookie := findCookie(t, login)
+	teamsPage := serve(t, h.handler, http.MethodGet, "/teams", "", []*http.Cookie{selectionCookie})
+	require.Equal(t, http.StatusOK, teamsPage.Code)
+	assert.Contains(t, teamsPage.Body.String(), "Example Team")
+	assert.Contains(t, teamsPage.Body.String(), "Second Team")
+
+	selectMembership := func(member app.Member, cookie *http.Cookie) *http.Cookie {
+		t.Helper()
+		page := serve(t, h.handler, http.MethodGet, "/teams", "", []*http.Cookie{cookie})
+		require.Equal(t, http.StatusOK, page.Code)
+		form := url.Values{"csrf": {csrfValueFrom(t, page.Body.String())}, "member_id": {string(member.ID)}}
+		response := serve(t, h.handler, http.MethodPost, "/teams/select", form.Encode(), []*http.Cookie{cookie})
+		require.Equal(t, http.StatusSeeOther, response.Code, response.Body.String())
+		return findCookie(t, response)
+	}
+	participantSession := selectMembership(secondMembership, selectionCookie)
+	participantPage := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participantSession})
+	require.Equal(t, http.StatusOK, participantPage.Code)
+	assert.Contains(t, participantPage.Body.String(), "Second Team")
+	assert.Contains(t, participantPage.Body.String(), `class="team-switcher"`)
+	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{participantSession}).Code)
+
+	adminSession := selectMembership(h.admin, participantSession)
+	assert.Equal(t, http.StatusOK, serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminSession}).Code)
+	require.NoError(t, h.passwordAuth.RequestRecovery(context.Background(), h.admin.Email, "192.0.2.10", "http://example.test"))
+	recovery := h.setupMailer.snapshotCalls()[len(h.setupMailer.snapshotCalls())-1]
+	_, err = h.passwordAuth.Recover(context.Background(), tokenFromLink(t, recovery.Link), recovery.Code, "Account-Recovery-Password-2026")
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusSeeOther, serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminSession}).Code, "password recovery revokes the admin-team session")
+	assert.Equal(t, http.StatusSeeOther, serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participantSession}).Code, "password recovery revokes the second-team session")
 }
 
 func TestActivationFormAcceptsCodeAndShowsFieldErrors(t *testing.T) {
@@ -185,7 +240,7 @@ func TestActivationFormAcceptsCodeAndShowsFieldErrors(t *testing.T) {
 	validCode := url.Values{"csrf": {csrfValueFrom(t, activationPage.Body.String())}, "request": {requestID}, "code": {activation.Code}, "password": {"Good-Long-Password-2026"}, "password_confirm": {"Good-Long-Password-2026"}}
 	activated := serve(t, h.handler, http.MethodPost, "/activate", validCode.Encode(), []*http.Cookie{activationCookie})
 	require.Equal(t, http.StatusSeeOther, activated.Code, activated.Body.String())
-	assert.Equal(t, http.StatusSeeOther, loginPasswordResponse(t, h.handler, h.team.Name, member.Email, "Good-Long-Password-2026").Code)
+	assert.Equal(t, http.StatusSeeOther, loginPasswordResponse(t, h.handler, member.Email, "Good-Long-Password-2026").Code)
 }
 
 func TestActivationAndRecoveryAcceptIdentityWithoutEmailLinks(t *testing.T) {
@@ -194,14 +249,14 @@ func TestActivationAndRecoveryAcceptIdentityWithoutEmailLinks(t *testing.T) {
 	h := newHarness(t, mailer)
 
 	offlineAuth := app.NewPasswordAuthService(sqlite.NewTeamRepository(h.db), testPasswordHasher{}, app.DisabledMailer{}, app.NewLoginRateLimiter(), h.now)
-	team, admin, code, err := offlineAuth.CreateFirstAdmin(context.Background(), "Offline Admin Team", "Offline Admin", "offline-admin@example.test", "http://example.test")
+	_, admin, code, err := offlineAuth.CreateFirstAdmin(context.Background(), "Offline Admin Team", "Offline Admin", "offline-admin@example.test", "http://example.test")
 	require.NoError(t, err)
 	require.NotEmpty(t, code)
 	activationPage := serve(t, h.handler, http.MethodGet, "/activate", "", nil)
-	assert.Contains(t, activationPage.Body.String(), `name="team"`)
+	assert.NotContains(t, activationPage.Body.String(), `name="team"`)
 	assert.Contains(t, activationPage.Body.String(), `name="email"`)
 	activationForm := url.Values{
-		"csrf": {csrfValueFrom(t, activationPage.Body.String())}, "team": {team.Name}, "email": {admin.Email},
+		"csrf": {csrfValueFrom(t, activationPage.Body.String())}, "email": {admin.Email},
 		"code": {code}, "password": {"Offline-Admin-Password-2026"}, "password_confirm": {"Offline-Admin-Password-2026"},
 	}
 	activated := serve(t, h.handler, http.MethodPost, "/activate", activationForm.Encode(), []*http.Cookie{findCookie(t, activationPage)})
@@ -210,11 +265,11 @@ func TestActivationAndRecoveryAcceptIdentityWithoutEmailLinks(t *testing.T) {
 	assert.Equal(t, http.StatusOK, serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminSession}).Code)
 
 	recoveryPage := serve(t, h.handler, http.MethodGet, "/password/recover", "", nil)
-	request := url.Values{"csrf": {csrfValueFrom(t, recoveryPage.Body.String())}, "team": {h.team.Name}, "email": {h.member.Email}}
+	request := url.Values{"csrf": {csrfValueFrom(t, recoveryPage.Body.String())}, "email": {h.member.Email}}
 	requested := serve(t, h.handler, http.MethodPost, "/password/recover", request.Encode(), []*http.Cookie{findCookie(t, recoveryPage)})
 	require.Equal(t, http.StatusOK, requested.Code)
 	assert.Contains(t, requested.Body.String(), `name="code_step" value="true"`)
-	assert.Contains(t, requested.Body.String(), `name="team" value="Example Team"`)
+	assert.NotContains(t, requested.Body.String(), `name="team"`)
 	assert.Contains(t, requested.Body.String(), `name="email" value="alice@example.test"`)
 	assert.NotContains(t, requested.Header().Get("Location"), h.member.Email, "email must not be added to a URL")
 	calls := mailer.waitCalls(t, 3)
@@ -223,13 +278,13 @@ func TestActivationAndRecoveryAcceptIdentityWithoutEmailLinks(t *testing.T) {
 	assert.NotContains(t, recoveryMail.Link, h.member.Email, "email must not be included in the recovery link")
 	assert.NotContains(t, recoveryMail.Link, h.team.Name, "team must not be included in the recovery link")
 	resetForm := url.Values{
-		"csrf": {csrfValueFrom(t, requested.Body.String())}, "code_step": {"true"}, "team": {h.team.Name}, "email": {h.member.Email},
+		"csrf": {csrfValueFrom(t, requested.Body.String())}, "code_step": {"true"}, "email": {h.member.Email},
 		"code": {recoveryMail.Code}, "password": {"Identity-Recovery-Password-2026"}, "password_confirm": {"Identity-Recovery-Password-2026"},
 	}
 	reset := serve(t, h.handler, http.MethodPost, "/password/recover", resetForm.Encode(), []*http.Cookie{findCookie(t, requested)})
 	require.Equal(t, http.StatusSeeOther, reset.Code, reset.Body.String())
-	assert.Equal(t, http.StatusUnauthorized, loginPasswordResponse(t, h.handler, h.team.Name, h.member.Email, h.memberPassword).Code)
-	assert.Equal(t, http.StatusSeeOther, loginPasswordResponse(t, h.handler, h.team.Name, h.member.Email, "Identity-Recovery-Password-2026").Code)
+	assert.Equal(t, http.StatusUnauthorized, loginPasswordResponse(t, h.handler, h.member.Email, h.memberPassword).Code)
+	assert.Equal(t, http.StatusSeeOther, loginPasswordResponse(t, h.handler, h.member.Email, "Identity-Recovery-Password-2026").Code)
 }
 
 func TestActivationUnknownIdentityAndWrongCodeShowSameError(t *testing.T) {
@@ -258,6 +313,20 @@ func TestActivationUnknownIdentityAndWrongCodeShowSameError(t *testing.T) {
 	assert.Contains(t, wrongCode.Body.String(), "Код неверный, просрочен или уже использован.")
 }
 
+func TestCredentialRedemptionReturnsInternalErrorWhenRepositoryFails(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	page := serve(t, h.handler, http.MethodGet, "/activate", "", nil)
+	form := url.Values{
+		"csrf": {csrfValueFrom(t, page.Body.String())}, "email": {h.member.Email}, "code": {"ANY-CODE"},
+		"password": {"Internal-Error-Password-2026"}, "password_confirm": {"Internal-Error-Password-2026"},
+	}
+	require.NoError(t, h.db.Close())
+	response := serve(t, h.handler, http.MethodPost, "/activate", form.Encode(), []*http.Cookie{findCookie(t, page)})
+	assert.Equal(t, http.StatusInternalServerError, response.Code)
+	assert.NotContains(t, response.Body.String(), "Код неверный")
+}
+
 func TestActivationIdentityRateLimitShowsLoginMessage(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
@@ -280,7 +349,7 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 
 	for _, test := range []struct {
 		name   string
@@ -325,7 +394,7 @@ func TestProfileIsReadOnlyAndParticipantOnly(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
-	admin := loginAdmin(t, h.handler, h.team.Name, h.adminPassword)
+	admin := loginAdmin(t, h.handler, h.adminPassword)
 	page := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{participant})
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Body.String(), `id="profile-name"`)
@@ -342,7 +411,7 @@ func TestProfileIsReadOnlyAndParticipantOnly(t *testing.T) {
 func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
-	adminCookie := loginAdmin(t, h.handler, h.team.Name, h.adminPassword)
+	adminCookie := loginAdmin(t, h.handler, h.adminPassword)
 
 	roster := serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, roster.Code)
@@ -366,7 +435,7 @@ func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 	assert.Equal(t, http.StatusOK, updated.Code)
 	var name string
 	var email string
-	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT display_name, email FROM team_members WHERE id = ?`, h.member.ID).Scan(&name, &email))
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT m.display_name, a.email FROM team_members m JOIN accounts a ON a.id=m.account_id WHERE m.id = ?`, h.member.ID).Scan(&name, &email))
 	assert.Equal(t, "Alice Updated", name)
 	assert.Equal(t, "alice@example.test", email, "administrator must not change a member email")
 }
@@ -374,7 +443,7 @@ func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Logout"}, "facilitator_member_id": {string(h.member.ID)}}
 	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create retrospective")
@@ -523,24 +592,24 @@ func latestRequestID(t *testing.T, calls []mailCall) string {
 	return tokenFromLink(t, calls[len(calls)-1].Link)
 }
 
-func loginPasswordResponse(t *testing.T, handler http.Handler, team, email, password string) *httptest.ResponseRecorder {
+func loginPasswordResponse(t *testing.T, handler http.Handler, email, password string) *httptest.ResponseRecorder {
 	t.Helper()
 	page := serve(t, handler, http.MethodGet, "/login", "", nil)
 	cookie := findCookie(t, page)
-	form := url.Values{"csrf": {csrfValueFrom(t, page.Body.String())}, "team": {team}, "email": {email}, "password": {password}}
+	form := url.Values{"csrf": {csrfValueFrom(t, page.Body.String())}, "email": {email}, "password": {password}}
 	return serve(t, handler, http.MethodPost, "/login", form.Encode(), []*http.Cookie{cookie})
 }
 
-func loginPassword(t *testing.T, handler http.Handler, team, email, password string) *http.Cookie {
+func loginPassword(t *testing.T, handler http.Handler, email, password string) *http.Cookie {
 	t.Helper()
-	response := loginPasswordResponse(t, handler, team, email, password)
+	response := loginPasswordResponse(t, handler, email, password)
 	require.Equal(t, http.StatusSeeOther, response.Code, response.Body.String())
 	return findCookie(t, response)
 }
 
-func loginAdmin(t *testing.T, handler http.Handler, team, password string) *http.Cookie {
+func loginAdmin(t *testing.T, handler http.Handler, password string) *http.Cookie {
 	t.Helper()
-	return loginPassword(t, handler, team, "admin@example.test", password)
+	return loginPassword(t, handler, "admin@example.test", password)
 }
 
 func serve(t *testing.T, handler http.Handler, method, target, body string, cookies []*http.Cookie) *httptest.ResponseRecorder {
@@ -649,7 +718,7 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 	require.NoError(t, err)
 	otherCookie, _ := participantSession(t, &h, otherTeam.ID, otherMember.ID)
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", []*http.Cookie{otherCookie}).Code)
-	admin := loginAdmin(t, h.handler, h.team.Name, h.password)
+	admin := loginAdmin(t, h.handler, h.password)
 	adminDelete := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/avatar/delete", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}.Encode(), []*http.Cookie{admin})
 	assert.Equal(t, http.StatusSeeOther, adminDelete.Code, "administrator avatar deletion: %s", adminDelete.Body.String())
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", []*http.Cookie{participant}).Code)

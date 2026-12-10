@@ -1,54 +1,76 @@
--- name: FindPasswordAccount :one
-SELECT m.id, m.team_id, t.name AS team_name, m.display_name, m.email,
-       CAST(COALESCE(m.password_hash, '') AS TEXT) AS password_hash,
-       m.auth_version, m.is_admin, CAST(COALESCE(m.email_confirmed_at, '') AS TEXT) AS email_confirmed_at
-FROM team_members m JOIN teams t ON t.id = m.team_id
-WHERE t.name = sqlc.arg(team_name) AND m.email = sqlc.arg(email) AND m.archived_at IS NULL;
+-- name: CreateAccountIfMissing :exec
+INSERT INTO accounts (id, email, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(email), sqlc.arg(created_at))
+ON CONFLICT(email) DO NOTHING;
 
--- name: FindPasswordAccountByID :one
-SELECT m.id, m.team_id, t.name AS team_name, m.display_name, m.email,
-       CAST(COALESCE(m.password_hash, '') AS TEXT) AS password_hash,
-       m.auth_version, m.is_admin, CAST(COALESCE(m.email_confirmed_at, '') AS TEXT) AS email_confirmed_at
-FROM team_members m JOIN teams t ON t.id = m.team_id
-WHERE m.team_id = sqlc.arg(team_id) AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL;
+-- name: FindAccountByEmail :one
+SELECT id, email, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+       CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       auth_version, created_at
+FROM accounts WHERE email = sqlc.arg(email);
 
--- name: CreatePasswordAuthTeam :exec
-INSERT INTO teams (id, name, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(created_at));
+-- name: FindAccountByID :one
+SELECT id, email, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+       CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       auth_version, created_at
+FROM accounts WHERE id = sqlc.arg(id);
 
--- name: CreatePasswordAuthAdmin :exec
-INSERT INTO team_members (id, team_id, display_name, email, position, is_admin)
-VALUES (sqlc.arg(id), sqlc.arg(team_id), sqlc.arg(display_name), sqlc.arg(email), 0, 1);
+-- name: FindPasswordAccountByMembership :one
+SELECT a.id AS account_id, a.email, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
+       CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       a.auth_version
+FROM team_members m
+JOIN accounts a ON a.id = m.account_id
+WHERE m.team_id = sqlc.arg(team_id) AND m.id = sqlc.arg(member_id);
 
--- name: SetPasswordAuthAdministrator :execrows
-UPDATE team_members SET is_admin = 1,
-    auth_version = auth_version + 1
-WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(admin_member_id) AND archived_at IS NULL;
+-- name: FindActiveAccountMembership :one
+SELECT m.id, m.team_id, m.account_id, t.name AS team_name, m.display_name,
+       m.is_admin, a.email, CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
+       m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
+       CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM team_members m
+JOIN accounts a ON a.id = m.account_id
+JOIN teams t ON t.id = m.team_id
+LEFT JOIN member_avatars av ON av.team_id = m.team_id AND av.member_id = m.id
+WHERE m.account_id = sqlc.arg(account_id) AND m.team_id = sqlc.arg(team_id)
+  AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL;
 
--- name: SetDemoPasswordCredentials :execrows
-UPDATE team_members SET password_hash = sqlc.arg(password_hash),
+-- name: ListActiveAccountMemberships :many
+SELECT m.id, m.team_id, m.account_id, t.name AS team_name, m.display_name,
+       m.is_admin, a.email, CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
+       m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
+       CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM team_members m
+JOIN accounts a ON a.id = m.account_id
+JOIN teams t ON t.id = m.team_id
+LEFT JOIN member_avatars av ON av.team_id = m.team_id AND av.member_id = m.id
+WHERE m.account_id = sqlc.arg(account_id) AND m.archived_at IS NULL
+ORDER BY t.name, m.id;
+
+-- name: SetDemoPasswordCredentials :exec
+UPDATE accounts SET password_hash = sqlc.arg(password_hash),
     email_confirmed_at = sqlc.arg(confirmed_at), auth_version = auth_version + 1
-WHERE team_id = sqlc.arg(team_id) AND archived_at IS NULL;
+WHERE password_hash IS NULL
+  AND id IN (SELECT account_id FROM team_members WHERE team_id = sqlc.arg(team_id) AND archived_at IS NULL);
 
 -- name: CreateCredentialCode :exec
-INSERT INTO credential_codes (id, team_id, member_id, purpose, code_hash, expires_at, attempts, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(team_id), sqlc.arg(member_id), sqlc.arg(purpose), sqlc.arg(code_hash),
+INSERT INTO credential_codes (id, account_id, purpose, code_hash, expires_at, attempts, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(account_id), sqlc.arg(purpose), sqlc.arg(code_hash),
         sqlc.arg(expires_at), 0, sqlc.arg(created_at))
-ON CONFLICT(member_id, purpose) DO UPDATE SET
+ON CONFLICT(account_id, purpose) DO UPDATE SET
     id = excluded.id, code_hash = excluded.code_hash,
     expires_at = excluded.expires_at, attempts = 0, created_at = excluded.created_at;
 
 -- name: FindCredentialCode :one
-SELECT id, team_id, member_id, purpose, code_hash, expires_at, attempts
-FROM credential_codes
-WHERE id = sqlc.arg(id) AND purpose = sqlc.arg(purpose);
+SELECT id, account_id, purpose, code_hash, expires_at, attempts
+FROM credential_codes WHERE id = sqlc.arg(id) AND purpose = sqlc.arg(purpose);
 
--- name: FindCredentialCodeByMember :one
-SELECT c.id, c.team_id, c.member_id, c.purpose, c.code_hash, c.expires_at, c.attempts
-FROM credential_codes c
-JOIN team_members m ON m.team_id = c.team_id AND m.id = c.member_id
-WHERE c.team_id = sqlc.arg(team_id) AND c.member_id = sqlc.arg(member_id)
-  AND c.purpose = sqlc.arg(purpose) AND m.archived_at IS NULL;
+-- name: FindCredentialCodeByEmail :one
+SELECT c.id, c.account_id, c.purpose, c.code_hash, c.expires_at, c.attempts
+FROM credential_codes c JOIN accounts a ON a.id = c.account_id
+WHERE a.email = sqlc.arg(email) AND c.purpose = sqlc.arg(purpose);
 
 -- name: IncrementCredentialCodeAttempts :execrows
 UPDATE credential_codes SET attempts = attempts + 1
@@ -58,17 +80,21 @@ WHERE id = sqlc.arg(id) AND purpose = sqlc.arg(purpose) AND attempts < 5;
 DELETE FROM credential_codes WHERE id = sqlc.arg(id) AND purpose = sqlc.arg(purpose)
   AND code_hash = sqlc.arg(code_hash) AND expires_at > sqlc.arg(now) AND attempts < 5;
 
--- name: ActivateMemberPassword :execrows
-UPDATE team_members SET password_hash = sqlc.arg(password_hash), email_confirmed_at = sqlc.arg(confirmed_at),
-    auth_version = auth_version + 1
-WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at IS NULL AND password_hash IS NULL;
+-- name: ActivateAccountPassword :execrows
+UPDATE accounts SET password_hash = sqlc.arg(password_hash),
+    email_confirmed_at = sqlc.arg(confirmed_at), auth_version = auth_version + 1
+WHERE id = sqlc.arg(account_id) AND password_hash IS NULL;
 
--- name: ResetMemberPassword :execrows
-UPDATE team_members SET password_hash = sqlc.arg(password_hash), auth_version = auth_version + 1
-WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at IS NULL AND email_confirmed_at IS NOT NULL;
+-- name: ResetAccountPassword :execrows
+UPDATE accounts SET password_hash = sqlc.arg(password_hash), auth_version = auth_version + 1
+WHERE id = sqlc.arg(account_id) AND email_confirmed_at IS NOT NULL;
 
--- name: DeleteMemberCredentialCodes :exec
-DELETE FROM credential_codes WHERE member_id = sqlc.arg(member_id);
+-- name: DeleteAccountCredentialCodes :exec
+DELETE FROM credential_codes WHERE account_id = sqlc.arg(account_id);
+
+-- name: DeleteAccountCredentialCodesWithoutActiveMemberships :exec
+DELETE FROM credential_codes AS cc WHERE cc.account_id = sqlc.arg(account_id)
+  AND NOT EXISTS (SELECT 1 FROM team_members tm WHERE tm.account_id = sqlc.arg(account_id) AND tm.archived_at IS NULL);
 
 -- name: DeleteCredentialCodesExpired :exec
 DELETE FROM credential_codes WHERE expires_at <= sqlc.arg(now);
