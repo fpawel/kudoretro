@@ -73,6 +73,9 @@ func (r *demoTestRetros) StartVoting(_ context.Context, _, retroID domain.ID, _ 
 func (*demoTestRetros) Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error {
 	return nil
 }
+func (*demoTestRetros) SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error {
+	return nil
+}
 func (*demoTestRetros) SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error {
 	return nil
 }
@@ -84,7 +87,6 @@ func (r *demoTestRetros) FinishVoting(_ context.Context, _, retroID domain.ID) e
 	}
 	return nil
 }
-func (*demoTestRetros) DeleteSeededPersonalKeyChecks(context.Context, domain.ID) error { return nil }
 
 func newDemoTestRepository() *demoTestRepository {
 	return &demoTestRepository{teams: map[string]Team{}, members: map[domain.ID]Member{}, avatars: map[string]Avatar{}}

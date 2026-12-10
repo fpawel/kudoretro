@@ -28,13 +28,17 @@ func TestVotingBudgetIsAtomicAndVotesAreErasedAfterDiscussionStarts(t *testing.T
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT votes_per_column FROM retrospectives WHERE id='retro'").Scan(&unstartedBudget))
 	assert.False(t, unstartedBudget.Valid)
 	r := NewRetroRepository(db)
-	require.NoError(t, r.CreateCard(ctx, "member", "member-key-check", "quota-a", &domain.Card{ID: "card-a", RetroID: "retro", ColumnID: "regular", Body: "A", OwnerTag: "owner-a"}))
-	require.NoError(t, r.CreateCard(ctx, "member", "member-key-check", "quota-b", &domain.Card{ID: "card-b", RetroID: "retro", ColumnID: "regular", Body: "B", OwnerTag: "owner-b"}))
+	require.NoError(t, r.CreateCard(ctx, "member", "quota-a", &domain.Card{ID: "card-a", RetroID: "retro", ColumnID: "regular", Body: "A", OwnerTag: "owner-a"}))
+	require.NoError(t, r.CreateCard(ctx, "member", "quota-b", &domain.Card{ID: "card-b", RetroID: "retro", ColumnID: "regular", Body: "B", OwnerTag: "owner-b"}))
 	_, err = db.ExecContext(ctx, "INSERT INTO cards (id, retro_id, column_id, body, position) VALUES ('card-c', 'retro', 'regular-other', 'C', 0)")
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, "UPDATE retrospectives SET phase='grouping' WHERE id='retro'")
 	require.NoError(t, err)
 	require.NoError(t, r.StartVoting(ctx, "team", "retro", 1))
+	require.ErrorIs(t, r.ChangeVote(ctx, "team", "retro", "member", "opaque-voter-key", "member-key-check", app.VoteEntry{Kind: app.VoteCard, ID: "card-a"}, true), app.ErrVotingBoardNotOpened)
+	changed, err := r.EnsureVotingMemberKey(ctx, "team", "retro", "member", "member-key-check")
+	require.NoError(t, err)
+	assert.False(t, changed)
 
 	var wg sync.WaitGroup
 	results := make(chan error, 2)
@@ -82,7 +86,7 @@ func TestVotingBudgetIsAtomicAndVotesAreErasedAfterDiscussionStarts(t *testing.T
 	assert.Equal(t, 2, *board.Cards[0].VoteCount+*board.Cards[1].VoteCount+*board.Cards[2].VoteCount)
 }
 
-func TestChangedPersonalKeyCannotMutateEntriesOrVotes(t *testing.T) {
+func TestPersonalKeyCheckIsRecordedOnVotingBoardOpenOnly(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	db, err := Open(ctx, filepath.Join(t.TempDir(), "personal-key.db"))
@@ -93,33 +97,47 @@ func TestChangedPersonalKeyCannotMutateEntriesOrVotes(t *testing.T) {
 	insertMemberFixture(ctx, t, db, "recipient", "team", "Recipient", "recipient@example.com", 1, nil)
 	r := NewRetroRepository(db)
 	card := &domain.Card{ID: "card", RetroID: "retro", ColumnID: "regular", Body: "Before reset", OwnerTag: "owner-tag"}
-	require.NoError(t, r.CreateCard(ctx, "member", "old-key-check", "quota-old", card))
-	require.ErrorIs(t, r.CreateCard(ctx, "member", "new-key-check", "quota-new", &domain.Card{
+	require.NoError(t, r.CreateCard(ctx, "member", "quota-old", card))
+	var keyRows int
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id='retro'").Scan(&keyRows))
+	assert.Zero(t, keyRows, "collecting entries must not create personal key rows")
+	require.NoError(t, r.CreateCard(ctx, "member", "quota-new", &domain.Card{
 		ID: "another-card", RetroID: "retro", ColumnID: "regular", Body: "After reset", OwnerTag: "new-owner",
-	}), app.ErrPersonalKeyChanged)
-	require.ErrorIs(t, r.UpdateOwnedCard(ctx, "member", "retro", "card", "new-key-check", "owner-tag", "Changed"), app.ErrPersonalKeyChanged)
-	require.ErrorIs(t, r.DeleteOwnedCard(ctx, "member", "retro", "card", "new-key-check", "quota-old", "owner-tag"), app.ErrPersonalKeyChanged)
+	}))
+	require.ErrorIs(t, r.UpdateOwnedCard(ctx, "member", "retro", "card", "new-owner-tag", "Changed"), app.ErrNotFound)
+	require.ErrorIs(t, r.DeleteOwnedCard(ctx, "member", "retro", "card", "quota-new", "new-owner-tag"), app.ErrNotFound)
 	kudos := &domain.Kudos{ID: "kudos", RetroID: "retro", ColumnID: "kudos", RecipientMemberID: "recipient", Message: "Before reset", OwnerTag: "kudos-owner"}
-	require.NoError(t, r.CreateKudos(ctx, "member", "old-key-check", "quota-old", "pair-old", kudos))
-	keyForRecipient := func(domain.ID) string { return "pair-old" }
-	require.ErrorIs(t, r.UpdateOwnedKudos(ctx, "member", "retro", "kudos", "new-key-check", "kudos-owner", keyForRecipient, "recipient", "Changed"), app.ErrPersonalKeyChanged)
-	require.ErrorIs(t, r.DeleteOwnedKudos(ctx, "member", "retro", "kudos", "new-key-check", "quota-old", "kudos-owner", keyForRecipient), app.ErrPersonalKeyChanged)
+	require.NoError(t, r.CreateKudos(ctx, "member", "quota-old", "pair-old", kudos))
+	keyForRecipient := func(domain.ID) string { return "pair-new" }
+	newKudos := &domain.Kudos{ID: "kudos-new", RetroID: "retro", ColumnID: "kudos", RecipientMemberID: "recipient", Message: "After reset", OwnerTag: "kudos-owner-new"}
+	require.NoError(t, r.CreateKudos(ctx, "member", "quota-new", "pair-new", newKudos))
+	require.ErrorIs(t, r.UpdateOwnedKudos(ctx, "member", "retro", "kudos", "new-owner-tag", keyForRecipient, "recipient", "Changed"), app.ErrNotFound)
+	require.ErrorIs(t, r.DeleteOwnedKudos(ctx, "member", "retro", "kudos", "quota-new", "new-owner-tag", keyForRecipient), app.ErrNotFound)
 	var cardCount int
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM cards WHERE retro_id='retro'").Scan(&cardCount))
-	assert.Equal(t, 1, cardCount)
+	assert.Equal(t, 2, cardCount)
 	var kudosCount int
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM kudos WHERE retro_id='retro'").Scan(&kudosCount))
-	assert.Equal(t, 1, kudosCount)
+	assert.Equal(t, 2, kudosCount)
 
 	_, err = db.ExecContext(ctx, "UPDATE retrospectives SET phase='grouping' WHERE id='retro'")
 	require.NoError(t, err)
+	_, err = r.EnsureVotingMemberKey(ctx, "team", "retro", "member", "old-key-check")
+	require.ErrorIs(t, err, app.ErrVotingUnavailable)
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id='retro'").Scan(&keyRows))
+	assert.Zero(t, keyRows, "grouping must not create personal key rows")
 	require.NoError(t, r.StartVoting(ctx, "team", "retro", 1))
+	_, err = r.EnsureVotingMemberKey(ctx, "team", "retro", "member", "old-key-check")
+	require.NoError(t, err)
 	require.ErrorIs(t, r.ChangeVote(ctx, "team", "retro", "member", "new-voter-key", "new-key-check", app.VoteEntry{
 		Kind: app.VoteCard, ID: "card",
 	}, true), app.ErrPersonalKeyChanged)
 	var voteCount int
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM votes WHERE retro_id='retro'").Scan(&voteCount))
 	assert.Zero(t, voteCount)
+	require.ErrorIs(t, r.ChangeVote(ctx, "team", "retro", "member", "new-voter-key", "new-key-check", app.VoteEntry{Kind: app.VoteCard, ID: "another-card"}, true), app.ErrPersonalKeyChanged)
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id='retro'").Scan(&keyRows))
+	assert.Equal(t, 1, keyRows, "the mismatch must not replace the first key check")
 }
 
 func TestVotingRejectsGroupedCardsKudosAndInvalidPhases(t *testing.T) {
@@ -137,6 +155,8 @@ func TestVotingRejectsGroupedCardsKudosAndInvalidPhases(t *testing.T) {
 	_, err = db.ExecContext(ctx, "INSERT INTO theme_cards (retro_id, card_id, theme_id) VALUES ('retro', 'card', 'theme')")
 	require.NoError(t, err)
 	r := NewRetroRepository(db)
+	_, err = r.EnsureVotingMemberKey(ctx, "team", "retro", "member", "key-check")
+	require.NoError(t, err)
 	require.ErrorIs(t, r.ChangeVote(ctx, "team", "retro", "member", "key", "key-check", app.VoteEntry{Kind: app.VoteCard, ID: "card"}, true), app.ErrNotFound)
 	require.ErrorIs(t, r.ChangeVote(ctx, "team", "retro", "member", "key", "key-check", app.VoteEntry{Kind: app.VoteCard, ID: "kudos-entry"}, true), app.ErrNotFound)
 	themeVote := app.VoteEntry{Kind: app.VoteTheme, ID: "theme"}
@@ -175,6 +195,8 @@ VALUES (?, 'team', 'retro', 'kudos', ?, 'thanks', ?)`, fmt.Sprintf("kudos-%d", i
 		require.NoError(t, err)
 	}
 	r := NewRetroRepository(db)
+	_, err = r.EnsureVotingMemberKey(ctx, "team", "retro", "member", "key-check")
+	require.NoError(t, err)
 	status, err := r.VotingStatus(ctx, "team", "retro", "member", "voter-key", false)
 	require.NoError(t, err)
 	assert.Equal(t, 3, status.Budget)

@@ -88,7 +88,7 @@ const resetParticipantPassword = async (page, account, retroURL, cardID) => {
   });
   assert.equal(refusal.status(), 303, "vote after password reset should be refused and redirected to the board");
   await page.goto(retroURL);
-  await expect(page.getByRole("alert")).toContainText("Пароль был изменён во время этого ретро");
+  await expect(page.getByRole("alert")).toContainText("Пароль изменён во время голосования. Ваши голоса учтены, но доголосовать в этом раунде нельзя.");
 };
 
 const assertVoteColor = async (locator, cssVariable) => {

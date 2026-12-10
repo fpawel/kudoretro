@@ -100,9 +100,9 @@ type DemoRetroService interface {
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 	StartVoting(context.Context, domain.ID, domain.ID, int) error
 	Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
+	SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
 	FinishVoting(context.Context, domain.ID, domain.ID) error
-	DeleteSeededPersonalKeyChecks(context.Context, domain.ID) error
 }
 
 func NewDemoTeamService(teams TeamService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
@@ -282,9 +282,6 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 			return fmt.Errorf("fill current retro: %w", err)
 		}
 	}
-	if err := s.retros.DeleteSeededPersonalKeyChecks(ctx, teamID); err != nil {
-		return fmt.Errorf("clear personal key checks from demo data: %w", err)
-	}
 	return nil
 }
 
@@ -335,7 +332,7 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 				continue
 			}
 			entry := items[(memberIndex+columnIndex)%len(items)]
-			if err := s.retros.Vote(ctx, PersonalKey{}, teamID, retroID, member.ID, entry, true); err != nil {
+			if err := s.retros.SeedDemoVote(ctx, teamID, retroID, member.ID, entry, true); err != nil {
 				return fmt.Errorf("cast demo column vote: %w", err)
 			}
 		}
@@ -345,7 +342,7 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 				if recipient == member.ID {
 					continue
 				}
-				if err := s.retros.Vote(ctx, PersonalKey{}, teamID, retroID, member.ID, VoteEntry{Kind: VoteRecipient, ID: recipient}, true); err != nil {
+				if err := s.retros.SeedDemoVote(ctx, teamID, retroID, member.ID, VoteEntry{Kind: VoteRecipient, ID: recipient}, true); err != nil {
 					return fmt.Errorf("cast demo kudos vote: %w", err)
 				}
 				break

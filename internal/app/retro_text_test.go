@@ -30,7 +30,7 @@ func (*textTestRepository) EnsureTeamRetrospective(context.Context, domain.ID, d
 	return nil
 }
 
-func (r *textTestRepository) CreateCard(_ context.Context, _ domain.ID, _, _ string, card *domain.Card) error {
+func (r *textTestRepository) CreateCard(_ context.Context, _ domain.ID, _ string, card *domain.Card) error {
 	r.cardBody = card.Body
 	return nil
 }
@@ -40,18 +40,18 @@ func (*textTestRepository) ListCardOwnerTags(context.Context, domain.ID, domain.
 func (*textTestRepository) ListOwnedCards(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Card, error) {
 	return nil, nil
 }
-func (r *textTestRepository) UpdateOwnedCard(_ context.Context, _, _, _ domain.ID, _, _, body string) error {
+func (r *textTestRepository) UpdateOwnedCard(_ context.Context, _, _, _ domain.ID, _, body string) error {
 	r.cardBody = body
 	return nil
 }
-func (*textTestRepository) DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string, string) error {
+func (*textTestRepository) DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error {
 	return nil
 }
 func (*textTestRepository) RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error {
 	return nil
 }
 
-func (r *textTestRepository) CreateKudos(_ context.Context, _ domain.ID, _, _, _ string, kudos *domain.Kudos) error {
+func (r *textTestRepository) CreateKudos(_ context.Context, _ domain.ID, _, _ string, kudos *domain.Kudos) error {
 	r.kudosText = kudos.Message
 	return nil
 }
@@ -61,18 +61,18 @@ func (*textTestRepository) ListKudosOwnerTags(context.Context, domain.ID, domain
 func (*textTestRepository) ListOwnedKudos(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Kudos, error) {
 	return nil, nil
 }
-func (r *textTestRepository) UpdateOwnedKudos(_ context.Context, _, _, _ domain.ID, _, _ string, _ func(domain.ID) string, _, message string) error {
+func (r *textTestRepository) UpdateOwnedKudos(_ context.Context, _, _, _ domain.ID, _ string, _ func(domain.ID) string, _, message string) error {
 	r.kudosText = message
 	return nil
 }
-func (*textTestRepository) DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, string, func(domain.ID) string) error {
+func (*textTestRepository) DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, func(domain.ID) string) error {
 	return nil
 }
-func (*textTestRepository) PersonalKeyChanged(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error) {
+func (*textTestRepository) EnsureVotingMemberKey(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error) {
 	return false, nil
 }
-func (*textTestRepository) DeleteSeededPersonalKeyChecks(context.Context, domain.ID) error {
-	return nil
+func (*textTestRepository) VotingMemberKeyChanged(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error) {
+	return false, nil
 }
 func (*textTestRepository) QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error) {
 	return map[domain.ID]int{}, nil
@@ -91,6 +91,9 @@ func (*textTestRepository) UpdateGroupTitle(context.Context, domain.ID, domain.I
 }
 func (*textTestRepository) StartVoting(context.Context, domain.ID, domain.ID, int) error { return nil }
 func (*textTestRepository) ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, string, VoteEntry, bool) error {
+	return nil
+}
+func (*textTestRepository) SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error {
 	return nil
 }
 func (*textTestRepository) SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error {

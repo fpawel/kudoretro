@@ -25,7 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const testPersonalKeyChangedMessage = "Пароль был изменён во время этого ретро. Добавлять записи и голосовать в нём больше нельзя, в следующем ретро всё будет работать."
+const testPersonalKeyChangedMessage = "Пароль изменён во время голосования. Ваши голоса учтены, но доголосовать в этом раунде нельзя."
 
 func personalKeyForTest(t *testing.T, h *harness, memberID domain.ID) app.PersonalKey {
 	t.Helper()
@@ -168,6 +168,18 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	h.advance(3 * time.Second)
 	collectingKudos, err := h.retros.AddKudos(ctx, oldAccount.PersonalKey, h.admin.ID, collecting.ID, collectingBoard.Columns[2].ID, h.member.ID, "before reset")
 	require.NoError(t, err)
+	var keyRows int
+	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", collecting.ID).Scan(&keyRows))
+	assert.Zero(t, keyRows, "collection actions must not create personal key rows")
+
+	grouping, err := h.retros.Create(ctx, h.team.ID, "Grouping key check", h.admin.ID)
+	require.NoError(t, err)
+	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, grouping.ID))
+	groupingSession := loginPassword(t, h.handler, h.admin.Email, h.adminPassword)
+	groupingPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(grouping.ID), "", []*http.Cookie{groupingSession})
+	require.Equal(t, http.StatusOK, groupingPage.Code)
+	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", grouping.ID).Scan(&keyRows))
+	assert.Zero(t, keyRows, "grouping board opens must not create personal key rows")
 
 	voting, err := h.retros.Create(ctx, h.team.ID, "Vote reset", h.admin.ID)
 	require.NoError(t, err)
@@ -177,6 +189,14 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, voting.ID))
 	require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, voting.ID, 1))
+	adminOldSession := loginPassword(t, h.handler, h.admin.Email, h.adminPassword)
+	openedAdminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(voting.ID), "", []*http.Cookie{adminOldSession})
+	require.Equal(t, http.StatusOK, openedAdminBoard.Code)
+	memberSession := loginPassword(t, h.handler, h.member.Email, h.memberPassword)
+	openedMemberBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(voting.ID)+"/fragment", "", []*http.Cookie{memberSession})
+	require.Equal(t, http.StatusOK, openedMemberBoard.Code)
+	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", voting.ID).Scan(&keyRows))
+	assert.Equal(t, 2, keyRows, "opening the voting board records every viewer, whether they voted or not")
 	require.NoError(t, h.retros.Vote(ctx, oldAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, true))
 
 	require.NoError(t, h.passwordAuth.RequestRecovery(ctx, h.admin.Email, "127.0.0.9", "http://example.test"))
@@ -187,31 +207,44 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	newAccount, err := h.passwordAuth.RedeemByIdentity(ctx, h.admin.Email, "127.0.0.10", app.CredentialRecovery, recovery.Code, "Replacement-Password-2026!")
 	require.NoError(t, err)
 	assert.NotEqual(t, oldAccount.PersonalKey, newAccount.PersonalKey)
+	changed, err := h.retros.EnsureVotingMemberKey(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID)
+	require.NoError(t, err)
+	assert.True(t, changed, "the key recorded when the board was opened must differ after password reset")
+	newSession := loginPassword(t, h.handler, h.admin.Email, "Replacement-Password-2026!")
+	collectingPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(collecting.ID), "", []*http.Cookie{newSession})
+	require.Equal(t, http.StatusOK, collectingPage.Code)
+	assert.NotContains(t, collectingPage.Body.String(), testPersonalKeyChangedMessage)
+	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", collecting.ID).Scan(&keyRows))
+	assert.Zero(t, keyRows, "opening a collection board must not create personal key rows")
 	h.advance(3 * time.Second)
-	_, err = h.retros.AddCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, columnID, "after reset")
-	require.ErrorIs(t, err, app.ErrPersonalKeyChanged)
-	_, err = h.retros.AddKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingBoard.Columns[2].ID, h.member.ID, "after reset")
-	require.ErrorIs(t, err, app.ErrPersonalKeyChanged)
+	newCard, err := h.retros.AddCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, columnID, "after reset")
+	require.NoError(t, err)
+	h.advance(3 * time.Second)
+	newKudos, err := h.retros.AddKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingBoard.Columns[2].ID, h.member.ID, "after reset")
+	require.NoError(t, err)
 	ownedCards, err := h.retros.OwnCards(ctx, oldAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
 	require.NoError(t, err)
 	require.Len(t, ownedCards, 1)
-	require.ErrorIs(t, h.retros.UpdateOwnedCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, ownedCards[0].ID, "changed"), app.ErrPersonalKeyChanged)
-	require.ErrorIs(t, h.retros.DeleteOwnedCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, ownedCards[0].ID), app.ErrPersonalKeyChanged)
-	require.ErrorIs(t, h.retros.UpdateOwnedKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingKudos.ID, h.member.ID, "changed"), app.ErrPersonalKeyChanged)
-	require.ErrorIs(t, h.retros.DeleteOwnedKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingKudos.ID), app.ErrPersonalKeyChanged)
-	newRetro, err := h.retros.Create(ctx, h.team.ID, "After password reset", h.admin.ID)
+	require.ErrorIs(t, h.retros.UpdateOwnedCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, ownedCards[0].ID, "changed"), app.ErrNotFound)
+	require.ErrorIs(t, h.retros.DeleteOwnedCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, ownedCards[0].ID), app.ErrNotFound)
+	require.ErrorIs(t, h.retros.UpdateOwnedKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingKudos.ID, h.member.ID, "changed"), app.ErrNotFound)
+	require.ErrorIs(t, h.retros.DeleteOwnedKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingKudos.ID), app.ErrNotFound)
+	newOwnedCards, err := h.retros.OwnCards(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
 	require.NoError(t, err)
-	newRetroBoard, err := h.retros.Board(ctx, h.team.ID, newRetro.ID)
+	require.Len(t, newOwnedCards, 1)
+	assert.Equal(t, []domain.ID{newCard.ID}, []domain.ID{newOwnedCards[0].ID})
+	newOwnedKudos, err := h.retros.OwnKudos(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
 	require.NoError(t, err)
-	_, err = h.retros.AddCard(ctx, newAccount.PersonalKey, h.admin.ID, newRetro.ID, newRetroBoard.Columns[0].ID, "new retro works")
+	require.Len(t, newOwnedKudos, 1)
+	assert.Equal(t, []domain.ID{newKudos.ID}, []domain.ID{newOwnedKudos[0].ID})
+	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, collecting.ID))
+	require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, collecting.ID, 3))
+	changed, err = h.retros.EnsureVotingMemberKey(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
 	require.NoError(t, err)
-
-	oldOwned, err := h.retros.OwnCards(ctx, oldAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
+	assert.False(t, changed)
+	collectingVoteStatus, err := h.retros.VotingStatus(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID, true, false)
 	require.NoError(t, err)
-	newOwned, err := h.retros.OwnCards(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
-	require.NoError(t, err)
-	assert.Len(t, oldOwned, 1)
-	assert.Empty(t, newOwned)
+	assert.Equal(t, 3, collectingVoteStatus.Budget, "password reset during collection must leave a full voting budget")
 
 	require.ErrorIs(t, h.retros.Vote(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, false), app.ErrPersonalKeyChanged)
 	require.ErrorIs(t, h.retros.Vote(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, true), app.ErrPersonalKeyChanged)
@@ -222,18 +255,61 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	require.NoError(t, h.db.QueryRowContext(ctx, `SELECT count(*) FROM votes WHERE retro_id=?`, voting.ID).Scan(&storedVotes))
 	assert.Equal(t, 1, storedVotes, "new personal key must not remove the previous key's vote")
 
-	newSession := loginPassword(t, h.handler, h.admin.Email, "Replacement-Password-2026!")
-	collectingPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(collecting.ID), "", []*http.Cookie{newSession})
-	require.Equal(t, http.StatusOK, collectingPage.Code)
-	assert.Contains(t, collectingPage.Body.String(), testPersonalKeyChangedMessage)
-	assert.NotContains(t, collectingPage.Body.String(), `action="/retrospectives/`+string(collecting.ID)+`/cards"`)
-	assert.NotContains(t, collectingPage.Body.String(), `action="/retrospectives/`+string(collecting.ID)+`/kudos"`)
 	votingPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(voting.ID), "", []*http.Cookie{newSession})
 	require.Equal(t, http.StatusOK, votingPage.Code)
 	assert.Contains(t, votingPage.Body.String(), testPersonalKeyChangedMessage)
 	assert.NotContains(t, votingPage.Body.String(), "board-vote-controls")
 	assert.NotContains(t, votingPage.Body.String(), "kudos-vote-control")
 	assert.Contains(t, votingPage.Body.String(), "Я закончил")
+	require.NoError(t, h.retros.FinishVoting(ctx, h.team.ID, voting.ID))
+	finishedBoard, err := h.retros.Board(ctx, h.team.ID, voting.ID)
+	require.NoError(t, err)
+	var retainedVote bool
+	for _, entry := range finishedBoard.Cards {
+		if entry.ID == card.ID {
+			require.NotNil(t, entry.VoteCount)
+			retainedVote = *entry.VoteCount == 1
+		}
+	}
+	assert.True(t, retainedVote, "the vote cast before password reset is included in discussion totals")
+}
+
+func TestVoteRequiresOpeningVotingBoardAndShowsRefreshMessage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	ctx := context.Background()
+	retro, err := h.retros.Create(ctx, h.team.ID, "Open board before voting", h.admin.ID)
+	require.NoError(t, err)
+	board, err := h.retros.Board(ctx, h.team.ID, retro.ID)
+	require.NoError(t, err)
+	card, err := h.retros.AddCard(ctx, app.PersonalKey{}, h.admin.ID, retro.ID, board.Columns[0].ID, "Vote target")
+	require.NoError(t, err)
+	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, retro.ID))
+	require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, retro.ID, 1))
+	participant := loginPassword(t, h.handler, h.member.Email, h.memberPassword)
+	page := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{participant})
+	require.Equal(t, http.StatusOK, page.Code)
+	form := url.Values{
+		"csrf":     {csrfValueFrom(t, page.Body.String())},
+		"kind":     {"card"},
+		"entry_id": {string(card.ID)},
+	}
+	response := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/votes/add", form.Encode(), []*http.Cookie{participant})
+	assert.Equal(t, http.StatusSeeOther, response.Code)
+	var votes, keyRows int
+	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM votes WHERE retro_id=?", retro.ID).Scan(&votes))
+	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", retro.ID).Scan(&keyRows))
+	assert.Zero(t, votes, "a vote without an opened voting board must not be stored")
+	assert.Zero(t, keyRows, "the rejected vote must not create a key check")
+	cookies := []*http.Cookie{participant}
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == "kudoretro_board_flash" {
+			cookies = append(cookies, cookie)
+		}
+	}
+	opened := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", cookies)
+	require.Equal(t, http.StatusOK, opened.Code)
+	assert.Contains(t, opened.Body.String(), "Обновите страницу доски")
 }
 
 func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
@@ -406,6 +482,8 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	start := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/voting/start",
 		url.Values{"csrf": {facilitatorCSRF}, "budget": {"1"}}.Encode(), []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusSeeOther, start.Code)
+	votingOpen := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusOK, votingOpen.Code)
 	require.ErrorIs(t, h.retros.Group(context.Background(), h.team.ID, retro.ID,
 		app.GroupingEntry{Kind: app.GroupingCard, ID: cards[0].ID},
 		app.GroupingEntry{Kind: app.GroupingCard, ID: cards[2].ID}), app.ErrGroupingUnavailable)

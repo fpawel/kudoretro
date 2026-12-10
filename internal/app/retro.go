@@ -66,19 +66,19 @@ type RetroRepository interface {
 	ListRetrospectives(context.Context, domain.ID) ([]domain.Retrospective, error)
 	GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
 	EnsureTeamRetrospective(context.Context, domain.ID, domain.ID) error
-	CreateCard(context.Context, domain.ID, string, string, *domain.Card) error
+	CreateCard(context.Context, domain.ID, string, *domain.Card) error
 	ListCardOwnerTags(context.Context, domain.ID, domain.ID) ([]domain.EntryOwnerTag, error)
 	ListOwnedCards(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Card, error)
-	UpdateOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string, string) error
-	DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string, string) error
+	UpdateOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error
+	DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error
 	RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error
-	CreateKudos(context.Context, domain.ID, string, string, string, *domain.Kudos) error
+	CreateKudos(context.Context, domain.ID, string, string, *domain.Kudos) error
 	ListKudosOwnerTags(context.Context, domain.ID, domain.ID) ([]domain.EntryOwnerTag, error)
 	ListOwnedKudos(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Kudos, error)
-	UpdateOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, func(domain.ID) string, string, string) error
-	DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, string, func(domain.ID) string) error
-	PersonalKeyChanged(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error)
-	DeleteSeededPersonalKeyChecks(context.Context, domain.ID) error
+	UpdateOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, func(domain.ID) string, string, string) error
+	DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, func(domain.ID) string) error
+	EnsureVotingMemberKey(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error)
+	VotingMemberKeyChanged(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error)
 	QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error)
 	CollectionProgress(context.Context, domain.ID) (CollectionProgress, error)
 	GroupEntries(context.Context, domain.ID, domain.ID, domain.ID, GroupingEntry, GroupingEntry) error
@@ -86,6 +86,7 @@ type RetroRepository interface {
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 	StartVoting(context.Context, domain.ID, domain.ID, int) error
 	ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, string, VoteEntry, bool) error
+	SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
 	FinishVoting(context.Context, domain.ID, domain.ID) error
 	VotingStatus(context.Context, domain.ID, domain.ID, domain.ID, string, bool) (VotingStatus, error)
@@ -163,7 +164,7 @@ func (s RetroService) AddCard(ctx context.Context, key PersonalKey, memberID, re
 	}()
 	card := domain.Card{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, Body: body}
 	card.OwnerTag = entryOwnerTag(key, retroID, memberID, card.ID)
-	if err := s.repository.CreateCard(ctx, memberID, personalKeyCheck(key, retroID, memberID), quotaOwnerKey(key, retroID, memberID), &card); err != nil {
+	if err := s.repository.CreateCard(ctx, memberID, quotaOwnerKey(key, retroID, memberID), &card); err != nil {
 		return domain.Card{}, fmt.Errorf("create card: %w", err)
 	}
 	commitRate(true)
@@ -190,7 +191,7 @@ func (s RetroService) UpdateOwnedCard(ctx context.Context, key PersonalKey, memb
 	if utf8.RuneCountInString(body) > 2000 {
 		return ErrInvalidCard
 	}
-	if err := s.repository.UpdateOwnedCard(ctx, memberID, retroID, cardID, personalKeyCheck(key, retroID, memberID), entryOwnerTag(key, retroID, memberID, cardID), body); err != nil {
+	if err := s.repository.UpdateOwnedCard(ctx, memberID, retroID, cardID, entryOwnerTag(key, retroID, memberID, cardID), body); err != nil {
 		return err
 	}
 	s.publish(ctx, retroID)
@@ -198,7 +199,7 @@ func (s RetroService) UpdateOwnedCard(ctx context.Context, key PersonalKey, memb
 }
 
 func (s RetroService) DeleteOwnedCard(ctx context.Context, key PersonalKey, memberID, retroID, cardID domain.ID) error {
-	if err := s.repository.DeleteOwnedCard(ctx, memberID, retroID, cardID, personalKeyCheck(key, retroID, memberID), quotaOwnerKey(key, retroID, memberID), entryOwnerTag(key, retroID, memberID, cardID)); err != nil {
+	if err := s.repository.DeleteOwnedCard(ctx, memberID, retroID, cardID, quotaOwnerKey(key, retroID, memberID), entryOwnerTag(key, retroID, memberID, cardID)); err != nil {
 		return err
 	}
 	s.publish(ctx, retroID)
@@ -225,7 +226,7 @@ func (s RetroService) AddKudos(ctx context.Context, key PersonalKey, memberID, r
 	}()
 	kudos := domain.Kudos{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, RecipientMemberID: recipientID, Message: message}
 	kudos.OwnerTag = entryOwnerTag(key, retroID, memberID, kudos.ID)
-	if err := s.repository.CreateKudos(ctx, memberID, personalKeyCheck(key, retroID, memberID), quotaOwnerKey(key, retroID, memberID), kudosPairKey(key, retroID, memberID, recipientID), &kudos); err != nil {
+	if err := s.repository.CreateKudos(ctx, memberID, quotaOwnerKey(key, retroID, memberID), kudosPairKey(key, retroID, memberID, recipientID), &kudos); err != nil {
 		return domain.Kudos{}, fmt.Errorf("create kudos: %w", err)
 	}
 	commitRate(true)
@@ -253,7 +254,7 @@ func (s RetroService) UpdateOwnedKudos(ctx context.Context, key PersonalKey, mem
 		return ErrNotFound
 	}
 	keyForRecipient := func(id domain.ID) string { return kudosPairKey(key, retroID, memberID, id) }
-	if err := s.repository.UpdateOwnedKudos(ctx, memberID, retroID, kudosID, personalKeyCheck(key, retroID, memberID), entryOwnerTag(key, retroID, memberID, kudosID), keyForRecipient, string(recipientID), message); err != nil {
+	if err := s.repository.UpdateOwnedKudos(ctx, memberID, retroID, kudosID, entryOwnerTag(key, retroID, memberID, kudosID), keyForRecipient, string(recipientID), message); err != nil {
 		return err
 	}
 	s.publish(ctx, retroID)
@@ -282,7 +283,7 @@ func normalizeEntryText(text string) string {
 
 func (s RetroService) DeleteOwnedKudos(ctx context.Context, key PersonalKey, memberID, retroID, kudosID domain.ID) error {
 	keyForRecipient := func(id domain.ID) string { return kudosPairKey(key, retroID, memberID, id) }
-	if err := s.repository.DeleteOwnedKudos(ctx, memberID, retroID, kudosID, personalKeyCheck(key, retroID, memberID), quotaOwnerKey(key, retroID, memberID), entryOwnerTag(key, retroID, memberID, kudosID), keyForRecipient); err != nil {
+	if err := s.repository.DeleteOwnedKudos(ctx, memberID, retroID, kudosID, quotaOwnerKey(key, retroID, memberID), entryOwnerTag(key, retroID, memberID, kudosID), keyForRecipient); err != nil {
 		return err
 	}
 	s.publish(ctx, retroID)
@@ -378,13 +379,19 @@ func (s RetroService) Vote(ctx context.Context, key PersonalKey, teamID, retroID
 	return nil
 }
 
-func (s RetroService) PersonalKeyChanged(ctx context.Context, key PersonalKey, teamID, retroID, memberID domain.ID) (bool, error) {
-	return s.repository.PersonalKeyChanged(ctx, teamID, retroID, memberID, personalKeyCheck(key, retroID, memberID))
+func (s RetroService) SeedDemoVote(ctx context.Context, teamID, retroID, memberID domain.ID, entry VoteEntry, add bool) error {
+	if (entry.Kind != VoteCard && entry.Kind != VoteTheme && entry.Kind != VoteRecipient) || entry.ID == "" {
+		return ErrInvalidVote
+	}
+	return s.repository.SeedDemoVote(ctx, teamID, retroID, memberID, voteKey(PersonalKey{}, retroID, memberID), entry, add)
 }
 
-// DeleteSeededPersonalKeyChecks убирает фиктивные проверки, созданные при заполнении демо-ретро.
-func (s RetroService) DeleteSeededPersonalKeyChecks(ctx context.Context, teamID domain.ID) error {
-	return s.repository.DeleteSeededPersonalKeyChecks(ctx, teamID)
+func (s RetroService) EnsureVotingMemberKey(ctx context.Context, key PersonalKey, teamID, retroID, memberID domain.ID) (bool, error) {
+	return s.repository.EnsureVotingMemberKey(ctx, teamID, retroID, memberID, personalKeyCheck(key, retroID, memberID))
+}
+
+func (s RetroService) VotingMemberKeyChanged(ctx context.Context, key PersonalKey, teamID, retroID, memberID domain.ID) (bool, error) {
+	return s.repository.VotingMemberKeyChanged(ctx, teamID, retroID, memberID, personalKeyCheck(key, retroID, memberID))
 }
 
 func (s RetroService) SetVotingDone(ctx context.Context, teamID, retroID, memberID domain.ID, done bool) error {

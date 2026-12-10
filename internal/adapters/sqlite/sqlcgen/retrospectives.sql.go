@@ -27,16 +27,6 @@ func (q *Queries) ClaimRetrospectiveForReveal(ctx context.Context, arg ClaimRetr
 	return result.RowsAffected()
 }
 
-const deleteSeededRetroMemberKeys = `-- name: DeleteSeededRetroMemberKeys :exec
-DELETE FROM retro_member_keys
-WHERE retro_id IN (SELECT id FROM retrospectives WHERE team_id = ?1)
-`
-
-func (q *Queries) DeleteSeededRetroMemberKeys(ctx context.Context, teamID string) error {
-	_, err := q.db.ExecContext(ctx, deleteSeededRetroMemberKeys, teamID)
-	return err
-}
-
 const getRetroMemberKeyCheck = `-- name: GetRetroMemberKeyCheck :one
 SELECT key_check FROM retro_member_keys
 WHERE retro_id = ?1 AND member_id = ?2
@@ -239,35 +229,6 @@ func (q *Queries) ListRetrospectives(ctx context.Context, teamID string) ([]List
 	return items, nil
 }
 
-const retroMemberKeyChanged = `-- name: RetroMemberKeyChanged :one
-SELECT EXISTS(
-    SELECT 1 FROM retro_member_keys k
-    JOIN retrospectives r ON r.id = k.retro_id
-    JOIN team_members m ON m.id = k.member_id AND m.team_id = r.team_id
-    WHERE r.team_id = ?1 AND r.id = ?2
-      AND m.id = ?3 AND m.archived_at IS NULL AND k.key_check <> ?4
-)
-`
-
-type RetroMemberKeyChangedParams struct {
-	TeamID   string
-	RetroID  string
-	MemberID string
-	KeyCheck string
-}
-
-func (q *Queries) RetroMemberKeyChanged(ctx context.Context, arg RetroMemberKeyChangedParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, retroMemberKeyChanged,
-		arg.TeamID,
-		arg.RetroID,
-		arg.MemberID,
-		arg.KeyCheck,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const setGroupingPhase = `-- name: SetGroupingPhase :execrows
 UPDATE retrospectives SET phase = 'grouping'
 WHERE team_id = ?1 AND id = ?2 AND phase = 'collect'
@@ -297,6 +258,35 @@ type TeamOwnsRetrospectiveParams struct {
 
 func (q *Queries) TeamOwnsRetrospective(ctx context.Context, arg TeamOwnsRetrospectiveParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, teamOwnsRetrospective, arg.TeamID, arg.RetroID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const votingMemberKeyChanged = `-- name: VotingMemberKeyChanged :one
+SELECT EXISTS(
+    SELECT 1 FROM retro_member_keys k
+    JOIN retrospectives r ON r.id = k.retro_id
+    JOIN team_members m ON m.id = k.member_id AND m.team_id = r.team_id
+    WHERE r.team_id = ?1 AND r.id = ?2 AND r.phase = 'voting'
+      AND m.id = ?3 AND m.archived_at IS NULL AND k.key_check <> ?4
+)
+`
+
+type VotingMemberKeyChangedParams struct {
+	TeamID   string
+	RetroID  string
+	MemberID string
+	KeyCheck string
+}
+
+func (q *Queries) VotingMemberKeyChanged(ctx context.Context, arg VotingMemberKeyChangedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, votingMemberKeyChanged,
+		arg.TeamID,
+		arg.RetroID,
+		arg.MemberID,
+		arg.KeyCheck,
+	)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
