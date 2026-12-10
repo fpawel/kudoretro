@@ -1531,6 +1531,13 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	require.Len(t, groupMatches, 3, "revealed board should have one grouped card per recipient with kudos: %s", visible.Body.String())
 	require.Contains(t, visible.Body.String(), `class="kudos-message-marker"`, "kudos messages should use the decorative star marker")
 	require.Contains(t, visible.Body.String(), `aria-hidden="true"`, "decorative kudos star should be hidden from screen readers")
+	kudosMessageTexts := regexp.MustCompile(`(?s)<span class="kudos-message-text">(.*?)</span>`).FindAllStringSubmatch(visible.Body.String(), -1)
+	require.NotEmpty(t, kudosMessageTexts)
+	for _, match := range kudosMessageTexts {
+		assert.Equal(t, match[1], strings.TrimSpace(match[1]), "kudos text must not contain template whitespace at its edges")
+	}
+	assert.Contains(t, visible.Body.String(), `class="privacy-nav-link"`)
+	assert.NotContains(t, visible.Body.String(), `<footer`)
 	require.NotContains(t, visible.Body.String(), "Dave Example", "revealed board should have one grouped card per recipient with kudos: %s", visible.Body.String())
 	wantCounts := map[string]string{"Alice": "1 kudos", "Bob Example": "2 kudos", "Carol Example": "1 kudos"}
 	gotNames := make([]string, 0, len(groupMatches))

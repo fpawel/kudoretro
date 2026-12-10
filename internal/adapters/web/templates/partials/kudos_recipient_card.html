@@ -33,7 +33,7 @@
           />
         </svg>
         <div class="kudos-message-content">
-          <span>{{$kudos.Message}}</span>
+          <span class="kudos-message-text">{{$kudos.Message}}</span>
           {{if index $data.KudosReactions $kudos.ID}}
             <div class="kudos-reactions" aria-label="Реакции">
               {{range index $data.KudosReactions $kudos.ID}}

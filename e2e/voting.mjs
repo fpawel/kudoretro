@@ -280,7 +280,7 @@ const assertRetroHeaderLayout = async page => {
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
-const login = async account => {
+const login = async (account, retroTitle = "Спринт 1", expectedPhase = "grouping") => {
   const email = typeof account === "string" ? account : account.email;
   const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
   const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
@@ -295,11 +295,84 @@ const login = async account => {
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   await page.goto(`${baseURL}/retrospectives`);
-  const retroLink = page.getByRole("link", { name: "Спринт 1", exact: true });
+  const retroLink = page.getByRole("link", { name: retroTitle, exact: true });
   await expect(retroLink).toBeVisible();
   await retroLink.click();
-  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", expectedPhase);
   return page;
+};
+
+const assertOwnedEditActionsAligned = async (page, label) => {
+  const actions = page.locator(".owned-entry-edit-actions");
+  await expect(actions).toBeVisible();
+  for (const width of [1400, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const metrics = await actions.evaluate(container => {
+      const save = container.querySelector('button[aria-label="Сохранить"]');
+      const cancel = container.querySelector('a[aria-label="Отмена"]');
+      const details = element => {
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return {
+          top: rect.top,
+          height: rect.height,
+          margin: style.margin,
+          padding: style.padding,
+          lineHeight: style.lineHeight,
+          verticalAlign: style.verticalAlign,
+          computedHeight: style.height,
+        };
+      };
+      return {
+        rootFontSize: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        save: details(save),
+        cancel: details(cancel),
+      };
+    });
+    assert.ok(Math.abs(metrics.save.top - metrics.cancel.top) <= 1, `${label} action top differs at ${width}px: ${JSON.stringify(metrics)}`);
+    assert.ok(Math.abs(metrics.save.height - metrics.cancel.height) <= 1, `${label} action height differs at ${width}px: ${JSON.stringify(metrics)}`);
+    assert.ok(Math.abs(metrics.save.height - 2 * metrics.rootFontSize) <= 1, `${label} actions should be 2rem square at ${width}px: ${JSON.stringify(metrics)}`);
+    for (const property of ["margin", "padding", "lineHeight", "verticalAlign", "computedHeight"]) {
+      assert.equal(metrics.save[property], metrics.cancel[property], `${label} ${property} differs at ${width}px: ${JSON.stringify(metrics)}`);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
+const editEntriesAndCheckActionAlignment = async (account, recipientName) => {
+  const page = await login(account, "Спринт 3", "collect");
+  const firstColumnTab = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
+  const columnID = await firstColumnTab.getAttribute("data-column-id");
+  assert.ok(columnID, "collect retro should have a regular column");
+  await firstColumnTab.click();
+
+  const cardText = `E2E кнопки карточки ${Date.now()}`;
+  const cardForm = page.locator(`#board-column-inputs-${columnID} form.column-entry`);
+  await cardForm.locator('textarea[name="body"]').fill(cardText);
+  const cardSubmissionStartedAt = Date.now();
+  await cardForm.getByRole("button", { name: "Добавить" }).click();
+  const ownCard = page.locator(".owned-item").filter({ hasText: cardText });
+  await expect(ownCard).toBeVisible();
+  await ownCard.getByRole("button", { name: "Изменить карточку" }).click();
+  await expect(ownCard.locator(".owned-entry-edit textarea")).toBeVisible();
+  await assertOwnedEditActionsAligned(page, "card");
+  await page.getByRole("button", { name: "Отмена" }).click();
+
+  await page.locator("#tab-kudos").click();
+  const kudosForm = page.locator('form[aria-label="Отправить kudos"]');
+  await kudosForm.locator("[data-recipient-trigger]").click();
+  await kudosForm.locator("[data-recipient-search]").fill(recipientName);
+  await kudosForm.getByRole("listbox", { name: "Участники" }).getByRole("option", { name: recipientName, exact: true }).click();
+  const message = `E2E кнопки kudos ${Date.now()}`;
+  await kudosForm.locator('textarea[name="message"]').fill(message);
+  await expect.poll(() => Date.now() - cardSubmissionStartedAt, { timeout: 3000 }).toBeGreaterThan(2000);
+  await kudosForm.getByRole("button", { name: "Отправить kudos" }).click();
+  const ownKudos = page.locator(".owned-item").filter({ hasText: message });
+  await expect(ownKudos).toBeVisible();
+  await ownKudos.getByRole("button", { name: "Изменить kudos" }).click();
+  await expect(ownKudos.locator(".owned-entry-edit textarea")).toBeVisible();
+  await assertOwnedEditActionsAligned(page, "kudos");
+  await page.getByRole("button", { name: "Отмена" }).click();
 };
 
 const groupingScenario = async (memberLogins, facilitatorName) => {
@@ -312,6 +385,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   assert.ok(firstName, "the fixture needs a kudos recipient other than the facilitator");
   const secondName = [...memberLogins.keys()].find(name => name !== facilitatorName && name !== firstName);
   assert.ok(secondName, "the fixture needs a second participant");
+  await editEntriesAndCheckActionAlignment(memberLogins.get(secondName), firstName);
   const first = await login(memberLogins.get(firstName));
   const second = await login(memberLogins.get(secondName));
   const usedNames = [facilitatorName, firstName, secondName];
@@ -529,7 +603,7 @@ const screenshotScenario = async account => {
   await expect(page.locator(".site-nav")).toBeVisible();
   await expect(page.locator(".site-user-name")).toBeVisible();
   await expect(page.getByRole("link", { name: "← Назад" })).toHaveAttribute("href", "/retrospectives");
-  await expect(page.getByRole("link", { name: "О приватности" })).toHaveCount(0);
+  await expect(page.locator('.site-user-nav a.privacy-nav-link')).toHaveAttribute("aria-current", "page");
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.evaluate(selectedTheme => {
@@ -549,7 +623,7 @@ const screenshotScenario = async account => {
   await expect(guestPage.locator('.site-brand a[href="/login"]')).toBeVisible();
   await expect(guestPage.locator(".site-nav")).toHaveCount(0);
   await expect(guestPage.getByRole("link", { name: "← Назад" })).toHaveAttribute("href", "/login");
-  await expect(guestPage.getByRole("link", { name: "О приватности" })).toHaveCount(0);
+  await expect(guestPage.locator('.site-user-nav a.privacy-nav-link')).toHaveAttribute("aria-current", "page");
   for (const theme of ["light", "dark"]) {
     await guestPage.emulateMedia({ colorScheme: theme });
     await guestPage.evaluate(selectedTheme => {

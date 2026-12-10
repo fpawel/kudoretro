@@ -129,9 +129,20 @@ func TestPrivacyPageExplainsServiceOperatorLimit(t *testing.T) {
 	assert.Contains(t, privacy.Body.String(), "резервных копиях")
 	assert.Contains(t, privacy.Body.String(), `href="/login"`)
 	assert.Contains(t, privacy.Body.String(), `href="/login">← Назад</a>`)
-	assert.NotContains(t, privacy.Body.String(), `href="/privacy"`)
+	assert.Contains(t, privacy.Body.String(), `class="privacy-nav-link"`)
+	assert.Contains(t, privacy.Body.String(), `href="/privacy"`)
+	assert.Contains(t, privacy.Body.String(), `aria-current="page"`)
+	assert.NotContains(t, privacy.Body.String(), `<footer`)
 	login := serve(t, h.handler, http.MethodGet, "/login", "", nil)
-	assert.Contains(t, login.Body.String(), `href="/privacy"`)
+	assert.Contains(t, login.Body.String(), `class="privacy-nav-link"`)
+	assert.NotContains(t, login.Body.String(), `<footer`)
+	assert.Equal(t, 1, strings.Count(login.Body.String(), `href="/privacy"`), "privacy should have one header link on login")
+	for _, path := range []string{"/activate", "/password/recover"} {
+		page := serve(t, h.handler, http.MethodGet, path, "", nil)
+		require.Equal(t, http.StatusOK, page.Code, path)
+		assert.Contains(t, page.Body.String(), `class="privacy-nav-link"`, path)
+		assert.NotContains(t, page.Body.String(), `<footer`, path)
+	}
 }
 
 func TestPrivacyPageUsesSessionLayoutAndBackLink(t *testing.T) {
@@ -155,8 +166,10 @@ func TestPrivacyPageUsesSessionLayoutAndBackLink(t *testing.T) {
 		assert.Contains(t, body, `class="site-user-name"`)
 		assert.Contains(t, body, `action="/logout"`)
 		assert.Contains(t, body, `data-theme-toggle`)
-		assert.NotContains(t, body, `href="/privacy"`)
-		assert.NotRegexp(t, `aria-current="page"`, body)
+		assert.Contains(t, body, `class="privacy-nav-link"`)
+		assert.Contains(t, body, `href="/privacy"`)
+		assert.Contains(t, body, `aria-current="page"`)
+		assert.NotContains(t, body, `<footer`)
 	}
 }
 
