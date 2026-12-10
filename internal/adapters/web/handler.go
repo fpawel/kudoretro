@@ -125,6 +125,10 @@ type teamSelectionPageData struct {
 	CSRF            string
 }
 
+type privacyPageData struct {
+	BackHref string
+}
+
 type credentialPageData struct {
 	ID            string
 	Activation    bool
@@ -168,6 +172,9 @@ type pageView struct {
 	ActiveNav       string
 	RetroTitle      string
 	Auth            bool
+	Document        bool
+	PrivacyPage     bool
+	PrivacyGuest    bool
 	Data            any
 }
 
@@ -816,7 +823,24 @@ func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
-	h.render(r.Context(), w, "privacy.html", loginPageData{Language: "ru", Title: "О приватности"})
+	backHref := "/login"
+	cookie, err := r.Cookie(sessionCookieName)
+	if err == nil {
+		sess, verifyErr := h.verifySession(cookie.Value)
+		if verifyErr == nil && sess.Expires > time.Now().Unix() && sess.AccountID != "" {
+			if sess.Role == "team-selection" {
+				http.Redirect(w, r, "/teams", http.StatusSeeOther)
+				return
+			}
+			if h.validateAccountSession(r.Context(), &sess) == nil && (sess.Role == "participant" || sess.Role == "admin") {
+				data := privacyPageData{BackHref: "/retrospectives"}
+				h.renderWithSession(r.Context(), w, "privacy.html", data, &sess)
+				return
+			}
+		}
+		h.clearSessionCookie(w)
+	}
+	h.render(r.Context(), w, "privacy.html", privacyPageData{BackHref: backHref})
 }
 func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -1157,6 +1181,8 @@ func makePageView(name string, data any, status int) pageView {
 		data = *page
 	case *teamSelectionPageData:
 		data = *page
+	case *privacyPageData:
+		data = *page
 	}
 	view := pageView{Language: "ru", Title: "KudoRetro", Data: data}
 	addMessage := func(text string, isError bool) {
@@ -1236,6 +1262,10 @@ func makePageView(name string, data any, status int) pageView {
 	case teamSelectionPageData:
 		view.Title, view.Auth, view.CSRF = "Выберите команду · KudoRetro", true, page.CSRF
 		view.Memberships, view.CurrentMemberID = page.Memberships, page.CurrentMemberID
+	case privacyPageData:
+		view.Title, view.PrivacyPage = "О приватности · KudoRetro", true
+		view.Document = true
+		view.PrivacyGuest = page.BackHref == "/login"
 	}
 	if name == "archive_confirm.html" {
 		view.Language = "ru"

@@ -127,8 +127,34 @@ func TestPrivacyPageExplainsServiceOperatorLimit(t *testing.T) {
 	require.Equal(t, http.StatusOK, privacy.Code)
 	assert.Contains(t, privacy.Body.String(), "Оператор, который подменяет форму или код сервиса")
 	assert.Contains(t, privacy.Body.String(), "резервных копиях")
+	assert.Contains(t, privacy.Body.String(), `href="/login"`)
+	assert.Contains(t, privacy.Body.String(), `href="/login">← Назад</a>`)
+	assert.NotContains(t, privacy.Body.String(), `href="/privacy"`)
 	login := serve(t, h.handler, http.MethodGet, "/login", "", nil)
 	assert.Contains(t, login.Body.String(), `href="/privacy"`)
+}
+
+func TestPrivacyPageUsesSessionLayoutAndBackLink(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+
+	for _, account := range []struct {
+		email    string
+		password string
+	}{
+		{email: h.member.Email, password: h.memberPassword},
+		{email: h.admin.Email, password: h.adminPassword},
+	} {
+		cookie := loginPassword(t, h.handler, account.email, account.password)
+		privacy := serve(t, h.handler, http.MethodGet, "/privacy", "", []*http.Cookie{cookie})
+		require.Equal(t, http.StatusOK, privacy.Code)
+		body := privacy.Body.String()
+		assert.Contains(t, body, `href="/retrospectives">← Назад</a>`)
+		assert.Contains(t, body, `href="/retrospectives"`)
+		assert.Contains(t, body, `data-theme-toggle`)
+		assert.NotContains(t, body, `href="/privacy"`)
+		assert.NotRegexp(t, regexp.MustCompile(`aria-current="page"`), body)
+	}
 }
 
 func TestHandlerServesLandingAndSingleLoginPage(t *testing.T) {
