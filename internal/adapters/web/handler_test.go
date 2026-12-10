@@ -163,7 +163,7 @@ func TestPrivacyPageUsesSessionLayoutAndBackLink(t *testing.T) {
 		assert.Contains(t, body, `href="/retrospectives">← Назад</a>`)
 		assert.Contains(t, body, `class="site-nav"`)
 		assert.Contains(t, body, `class="team-name"`)
-		assert.Contains(t, body, `class="site-user-name"`)
+		assert.Contains(t, body, `site-user-name`)
 		assert.Contains(t, body, `action="/logout"`)
 		assert.Contains(t, body, `data-theme-toggle`)
 		assert.Contains(t, body, `class="privacy-nav-link"`)
@@ -489,7 +489,8 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 				assert.NotContains(t, body, "Вход выполнен. Доски ретро появятся здесь")
 			}
 			if test.name == "admin" {
-				assert.Contains(t, body, `<span class="site-user-name">Администратор</span>`, "admin name should be plain text")
+				assert.Contains(t, body, `class="site-user-name site-user-name--admin"`, "admin identity should use the compact admin header style")
+				assert.Contains(t, body, `<span class="site-user-label">Администратор</span>`, "admin identity should remain accessible")
 				assert.Contains(t, body, `href="/admin/members"`)
 				assert.Contains(t, body, `aria-current="page"`)
 				assert.Less(t, strings.Index(body, `href="/admin/members"`), strings.Index(body, `data-theme-toggle`))
