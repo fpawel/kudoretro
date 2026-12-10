@@ -96,7 +96,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	if err != nil {
 		return fmt.Errorf("load team configuration: %w", err)
 	}
-	var mailer app.CredentialMailer
+	var mailer app.CredentialMailer = app.DisabledMailer{}
 	if cfg.SMTPHost != "" {
 		mailer, err = smtpadapter.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom, cfg.BaseURL)
 		if err != nil {
@@ -180,7 +180,7 @@ func run() error {
 
 	repository := sqlite.NewTeamRepository(db)
 	teamService := app.NewTeamService(repository)
-	var mailer app.CredentialMailer
+	var mailer app.CredentialMailer = app.DisabledMailer{}
 	if cfg.SMTPHost != "" {
 		mailer, err = smtpadapter.NewSender(cfg.SMTPHost, cfg.SMTPPort, cfg.SMTPUser, cfg.SMTPPassword, cfg.SMTPFrom, cfg.BaseURL)
 		if err != nil {

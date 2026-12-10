@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,4 +31,11 @@ func TestPasswordHasherVerifiesHashesUsingStoredIterationCount(t *testing.T) {
 	assert.True(t, productionHasher.Verify(testHash, "correct horse battery staple"), "production verifier should read the stored test iteration count")
 	assert.True(t, productionHasher.Verify(productionHash, "correct horse battery staple"), "production verifier should read the stored production iteration count")
 	assert.False(t, productionHasher.Verify(testHash, "wrong password"), "wrong password should be rejected")
+}
+
+func TestNewPasswordAuthServiceRequiresMailer(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "app: password auth dependencies are required", func() {
+		NewPasswordAuthService(nil, NewPBKDF2PasswordHasher(), nil, NewLoginRateLimiter(), time.Now)
+	})
 }

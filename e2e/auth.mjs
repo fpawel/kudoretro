@@ -102,10 +102,12 @@ const activate = async (mail, password) => {
   const context = await newContext();
   const page = await context.newPage();
   await page.goto(mail.link);
-  await page.getByLabel("Команда").fill(teamName);
-  await page.getByLabel("Email").fill(mail.recipient);
+  if (await page.getByLabel("Команда").count()) {
+    await page.getByLabel("Команда").fill(teamName);
+    await page.getByLabel("Email").fill(mail.recipient);
+  }
   await page.getByLabel("Код из письма").fill(mail.code);
-  await page.getByLabel("Пароль").fill(password);
+  await page.getByLabel("Пароль", { exact: true }).fill(password);
   await page.getByLabel("Повторите пароль").fill(password);
   await page.getByRole("button", { name: "Активировать" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
@@ -125,7 +127,7 @@ const requestRecovery = async (page, email) => {
 
 const logout = async page => {
   await page.getByRole("button", { name: "Выйти" }).click();
-  await page.waitForURL(/\/login/);
+  await page.waitForURL(url => new URL(url).pathname === "/");
 };
 
 const addMembersAndRetro = async adminPage => {
@@ -179,25 +181,21 @@ const adminPermissionsAndImmutableEmail = async (userEmail, currentPassword) => 
   await expect(participant.page.locator("#profile-name")).toHaveAttribute("readonly", "");
   await expect(participant.page.locator("#profile-email")).toHaveAttribute("readonly", "");
   await expect(participant.page.getByRole("button", { name: "Сохранить" })).toHaveCount(0);
-  await participant.page.goto(`${baseURL}/admin/members`);
-  await expect(participant.page).toHaveURL(/\/login/);
 
   await admin.page.goto(`${baseURL}/admin/members`);
   const memberRow = admin.page.getByRole("row").filter({ hasText: userEmail });
-  await memberRow.getByRole("link", { name: "Изменить" }).click();
+  await memberRow.getByRole("button", { name: "Изменить" }).click();
   await expect(admin.page.locator("#member-email")).toHaveAttribute("readonly", "");
   await expect(admin.page.locator("#member-email")).not.toHaveAttribute("name", "email");
   await admin.page.locator("#display-name").fill("Renamed Participant");
   await admin.page.getByRole("button", { name: "Сохранить" }).click();
   await expect(admin.page.getByText("Имя участника обновлено")).toBeVisible();
-  await login(userEmail, currentPassword).then(async account => {
-    await account.page.goto(`${baseURL}/profile`);
-  await expect(account.page.locator("#profile-email")).toHaveAttribute("readonly", "");
-    await expect(account.page.locator("#profile-name")).toHaveAttribute("readonly", "");
-    await account.page.goto(`${baseURL}/admin/members`);
-    await expect(account.page).toHaveURL(/\/login/);
-    contexts.push(account.context);
-  });
+  await participant.page.goto(`${baseURL}/profile`);
+  await expect(participant.page.locator("#profile-email")).toHaveAttribute("readonly", "");
+  await expect(participant.page.locator("#profile-name")).toHaveAttribute("readonly", "");
+  await expect(participant.page.locator("#profile-name")).toHaveValue("Renamed Participant");
+  await participant.page.goto(`${baseURL}/admin/members`);
+  await expect(participant.page).toHaveURL(/\/login/);
   return [admin.context, participant.context];
 };
 
@@ -224,32 +222,21 @@ try {
   };
   const binary = path.join(temporaryDirectory, "kudoretro");
   execFileSync("/usr/local/go/bin/go", ["build", "-o", binary, "./cmd/kudoretro"], { cwd: root, env, stdio: "inherit" });
-  run(binary, ["team", "create", "--name", teamName, "--admin-name", "Administrator", "--admin-email", adminEmail], { env });
+  const cliEnv = { ...env, SMTP_HOST: "", SMTP_PORT: "", SMTP_FROM: "", SMTP_USER: "", SMTP_PASSWORD: "" };
+  const activationOutput = run(binary, ["team", "create", "--name", teamName, "--admin-name", "Administrator", "--admin-email", adminEmail], { env: cliEnv });
+  const activationCode = activationOutput.match(/Код активации \(действует 24 часа\): ([A-Z2-7]{13})/)?.[1];
+  assert.ok(activationCode, "team create without SMTP should print the first administrator activation code");
+  const adminActivation = { recipient: adminEmail, code: activationCode, link: `${baseURL}/activate` };
   application = spawn(binary, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
   application.stdout.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });
   application.stderr.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });
   browser = await chromium.launch({ headless: true });
   await expect.poll(async () => fetch(baseURL).then(response => response.status).catch(() => 0), { timeout: 20000, intervals: [20, 50, 100, 250] }).toBe(200);
-  const adminActivation = await waitForMail(adminEmail, "Активируйте аккаунт");
   const admin = await activate(adminActivation, adminPassword);
   const { firstActivation, secondActivation } = await addMembersAndRetro(admin.page);
   const first = await activate(firstActivation, participantPassword);
   const second = await activate(secondActivation, participantPassword);
   await addCardAsParticipant(first.page);
-
-  await logout(first.page);
-  runDocker(["stop", "--time", "1", mailpitID]);
-  const offlineLoginContext = await newContext();
-  const offlineLogin = await offlineLoginContext.newPage();
-  await fillLogin(offlineLogin, firstEmail, "wrong-password");
-  await expect(offlineLogin.locator(".field-error")).toContainText("Неверная команда, email или пароль");
-  await fillLogin(offlineLogin, firstEmail, participantPassword);
-  await offlineLogin.waitForURL(/\/team(?:\?|$)/);
-  await offlineLogin.goto(`${baseURL}/retrospectives`);
-  await offlineLogin.getByRole("link", { name: "Password flow board", exact: true }).click();
-  await expect(offlineLogin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
-  await logout(offlineLogin);
-  runDocker(["start", mailpitID]);
 
   const sessionA = await login(secondEmail, participantPassword);
   const sessionB = await login(secondEmail, participantPassword);
@@ -280,7 +267,19 @@ try {
   await sessionB.page.waitForURL(/\/team(?:\?|$)/);
   const permissionContexts = await adminPermissionsAndImmutableEmail(secondEmail, "recovered-password-456");
 
+  await logout(first.page);
   runDocker(["stop", "--time", "1", mailpitID]);
+  const offlineLoginContext = await newContext();
+  const offlineLogin = await offlineLoginContext.newPage();
+  await fillLogin(offlineLogin, firstEmail, "wrong-password");
+  await expect(offlineLogin.locator(".field-error")).toContainText("Неверная команда, email или пароль");
+  await fillLogin(offlineLogin, firstEmail, participantPassword);
+  await offlineLogin.waitForURL(/\/team(?:\?|$)/);
+  await offlineLogin.goto(`${baseURL}/retrospectives`);
+  await offlineLogin.getByRole("link", { name: "Password flow board", exact: true }).click();
+  await expect(offlineLogin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");
+  await logout(offlineLogin);
+
   for (const context of new Set([...contexts, ...permissionContexts])) await context.tracing.stop();
   console.log(`Auth E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
 } catch (error) {

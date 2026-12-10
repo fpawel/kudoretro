@@ -119,6 +119,7 @@ type loginPageData struct {
 type credentialPageData struct {
 	ID            string
 	Activation    bool
+	CodeStep      bool
 	Message       string
 	CodeError     string
 	PasswordError string
@@ -192,6 +193,9 @@ type phasePresentation struct {
 }
 
 func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth app.PasswordAuthService, avatars app.AvatarService, retros app.RetroService, events *sseadapter.Hub, cookieSecret, baseURL string) (http.Handler, error) {
+	if mailer == nil {
+		panic("web: credential mailer is required")
+	}
 	page, err := template.New("pages").Funcs(template.FuncMap{
 		"phase":     presentPhase,
 		"phaseStep": phaseStepClass,
@@ -548,7 +552,7 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if h.mailer == nil || !h.mailer.Enabled() {
+	if !h.mailer.Enabled() {
 		h.renderAdminStatus(w, r, &sess, "Отправка почты не настроена", http.StatusServiceUnavailable)
 		return
 	}
@@ -593,7 +597,7 @@ func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if h.mailer == nil || !h.mailer.Enabled() {
+	if !h.mailer.Enabled() {
 		h.renderAdminStatus(w, r, &sess, "Отправка почты не настроена", http.StatusServiceUnavailable)
 		return
 	}
@@ -692,10 +696,11 @@ func (h *Handler) loginFormSession(w http.ResponseWriter, r *http.Request) (sess
 	return sess, true
 }
 func (h *Handler) recoveryPage(w http.ResponseWriter, r *http.Request) {
-	h.renderCredentialPage(w, r, false, r.URL.Query().Get("request"), "", http.StatusOK)
+	id := r.URL.Query().Get("request")
+	h.renderCredentialPage(w, r, false, id, "", http.StatusOK, id != "")
 }
 func (h *Handler) activatePage(w http.ResponseWriter, r *http.Request) {
-	h.renderCredentialPage(w, r, true, r.URL.Query().Get("request"), "", http.StatusOK)
+	h.renderCredentialPage(w, r, true, r.URL.Query().Get("request"), "", http.StatusOK, false)
 }
 func (h *Handler) passwordRecovery(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -706,14 +711,14 @@ func (h *Handler) passwordRecovery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := strings.TrimSpace(r.FormValue("request"))
-	if id == "" {
+	if id == "" && r.FormValue("code_step") != "true" {
 		if err := h.passwordAuth.RequestRecovery(r.Context(), r.FormValue("team"), r.FormValue("email"), clientIP(r), h.baseURL); err != nil {
 			slog.ErrorContext(r.Context(), "Failed to request password recovery", "reason", err)
 		}
-		h.renderCredentialPage(w, r, false, "", "Если аккаунт существует и активирован, код отправлен на его подтверждённый email.", http.StatusOK)
+		h.renderCredentialPage(w, r, false, "", "Если аккаунт существует и активирован, код отправлен на его подтверждённый email.", http.StatusOK, true)
 		return
 	}
-	h.redeemCredentialCode(w, r, app.CredentialRecovery, id)
+	h.redeemCredentialCode(w, r, app.CredentialRecovery, id, r.FormValue("team"), r.FormValue("email"))
 }
 func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
@@ -723,7 +728,7 @@ func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
 	if !h.validCredentialForm(w, r) {
 		return
 	}
-	h.redeemCredentialCode(w, r, app.CredentialActivation, strings.TrimSpace(r.FormValue("request")))
+	h.redeemCredentialCode(w, r, app.CredentialActivation, strings.TrimSpace(r.FormValue("request")), r.FormValue("team"), r.FormValue("email"))
 }
 func (h *Handler) validCredentialForm(w http.ResponseWriter, r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookieName)
@@ -738,10 +743,10 @@ func (h *Handler) validCredentialForm(w http.ResponseWriter, r *http.Request) bo
 	}
 	return true
 }
-func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, activation bool, id, message string, status int) {
+func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, activation bool, id, message string, status int, codeStep bool) {
 	csrf := randomCSRF()
 	h.setSessionCookie(w, r, &session{Role: "credential", CSRF: csrf, Expires: time.Now().Add(loginFormLifetime).Unix()})
-	data := credentialPageData{ID: id, Message: message, Team: r.FormValue("team"), Email: r.FormValue("email"), CSRF: csrf}
+	data := credentialPageData{ID: id, CodeStep: codeStep, Message: message, Team: r.FormValue("team"), Email: r.FormValue("email"), CSRF: csrf}
 	if status >= http.StatusBadRequest {
 		switch message {
 		case "Пароли не совпадают.":
@@ -763,31 +768,30 @@ func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, a
 	w.Header().Set("Cache-Control", "no-store")
 	h.renderStatus(r.Context(), w, name, data, status)
 }
-func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, purpose app.CredentialPurpose, id string) {
-	if id == "" {
-		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, "", "Ссылка или код недействительны.", http.StatusBadRequest)
-		return
-	}
+func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, purpose app.CredentialPurpose, id, team, email string) {
 	password := r.FormValue("password")
 	if password != r.FormValue("password_confirm") {
-		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, "Пароли не совпадают.", http.StatusBadRequest)
+		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, "Пароли не совпадают.", http.StatusBadRequest, purpose == app.CredentialRecovery)
 		return
 	}
 	var account app.PasswordAccount
 	var err error
-	if purpose == app.CredentialActivation {
+	switch {
+	case id == "":
+		account, err = h.passwordAuth.RedeemByIdentity(r.Context(), team, email, clientIP(r), purpose, r.FormValue("code"), password)
+	case purpose == app.CredentialActivation:
 		account, err = h.passwordAuth.Activate(r.Context(), id, r.FormValue("code"), password)
-	} else {
+	default:
 		account, err = h.passwordAuth.Recover(r.Context(), id, r.FormValue("code"), password)
 	}
 	if err != nil {
 		message := "Код неверный, просрочен или уже использован."
-		if errors.Is(err, app.ErrPasswordRequired) {
+		if errors.Is(err, app.ErrPasswordTooShort) {
 			message = "Пароль должен содержать не менее 12 символов."
 		} else if errors.Is(err, app.ErrCommonPassword) {
 			message = "Выберите пароль, которого нет в списке распространённых паролей."
 		}
-		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, message, http.StatusBadRequest)
+		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, message, http.StatusBadRequest, purpose == app.CredentialRecovery)
 		return
 	}
 	role := "participant"

@@ -96,6 +96,14 @@ func TestHandlerServesLandingAndSingleLoginPage(t *testing.T) {
 	}
 }
 
+func TestNewHandlerRequiresMailer(t *testing.T) {
+	t.Parallel()
+	assert.PanicsWithValue(t, "web: credential mailer is required", func() {
+		_, err := webadapter.NewHandler(app.TeamService{}, nil, app.PasswordAuthService{}, app.AvatarService{}, app.RetroService{}, nil, testCookieSecret, "http://example.test")
+		assert.NoError(t, err)
+	})
+}
+
 func TestPasswordLoginRecoveryAndArchivedMember(t *testing.T) {
 	t.Parallel()
 	mailer := &fakeMailer{enabled: true, callCh: make(chan struct{}, 16)}
@@ -157,8 +165,8 @@ func TestActivationFormAcceptsCodeAndShowsFieldErrors(t *testing.T) {
 
 	page := serve(t, h.handler, http.MethodGet, "/activate?request="+requestID, "", nil)
 	require.Equal(t, http.StatusOK, page.Code)
-	assert.Contains(t, page.Body.String(), `name="team"`)
-	assert.Contains(t, page.Body.String(), `name="email"`)
+	assert.NotContains(t, page.Body.String(), `name="team"`, "identity fields are not shown when the email link contains a request ID")
+	assert.NotContains(t, page.Body.String(), `name="email"`, "identity fields are not shown when the email link contains a request ID")
 	assert.Contains(t, page.Body.String(), `name="code"`)
 	assert.Contains(t, page.Body.String(), `name="password_confirm"`)
 	assert.Contains(t, page.Body.String(), "Не короче 12 символов")
@@ -177,6 +185,76 @@ func TestActivationFormAcceptsCodeAndShowsFieldErrors(t *testing.T) {
 	activated := serve(t, h.handler, http.MethodPost, "/activate", validCode.Encode(), []*http.Cookie{activationCookie})
 	require.Equal(t, http.StatusSeeOther, activated.Code, activated.Body.String())
 	assert.Equal(t, http.StatusSeeOther, loginPasswordResponse(t, h.handler, h.team.Name, member.Email, "Good-Long-Password-2026").Code)
+}
+
+func TestActivationAndRecoveryAcceptIdentityWithoutEmailLinks(t *testing.T) {
+	t.Parallel()
+	mailer := &fakeMailer{enabled: true}
+	h := newHarness(t, mailer)
+
+	offlineAuth := app.NewPasswordAuthService(sqlite.NewTeamRepository(h.db), testPasswordHasher{}, app.DisabledMailer{}, app.NewLoginRateLimiter(), h.now)
+	team, admin, code, err := offlineAuth.CreateFirstAdmin(context.Background(), "Offline Admin Team", "Offline Admin", "offline-admin@example.test", "http://example.test")
+	require.NoError(t, err)
+	require.NotEmpty(t, code)
+	activationPage := serve(t, h.handler, http.MethodGet, "/activate", "", nil)
+	assert.Contains(t, activationPage.Body.String(), `name="team"`)
+	assert.Contains(t, activationPage.Body.String(), `name="email"`)
+	activationForm := url.Values{
+		"csrf": {csrfValueFrom(t, activationPage.Body.String())}, "team": {team.Name}, "email": {admin.Email},
+		"code": {code}, "password": {"Offline-Admin-Password-2026"}, "password_confirm": {"Offline-Admin-Password-2026"},
+	}
+	activated := serve(t, h.handler, http.MethodPost, "/activate", activationForm.Encode(), []*http.Cookie{findCookie(t, activationPage)})
+	require.Equal(t, http.StatusSeeOther, activated.Code, activated.Body.String())
+	adminSession := findCookie(t, activated)
+	assert.Equal(t, http.StatusOK, serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminSession}).Code)
+
+	recoveryPage := serve(t, h.handler, http.MethodGet, "/password/recover", "", nil)
+	request := url.Values{"csrf": {csrfValueFrom(t, recoveryPage.Body.String())}, "team": {h.team.Name}, "email": {h.member.Email}}
+	requested := serve(t, h.handler, http.MethodPost, "/password/recover", request.Encode(), []*http.Cookie{findCookie(t, recoveryPage)})
+	require.Equal(t, http.StatusOK, requested.Code)
+	assert.Contains(t, requested.Body.String(), `name="code_step" value="true"`)
+	assert.Contains(t, requested.Body.String(), `name="team" value="Example Team"`)
+	assert.Contains(t, requested.Body.String(), `name="email" value="alice@example.test"`)
+	assert.NotContains(t, requested.Header().Get("Location"), h.member.Email, "email must not be added to a URL")
+	calls := mailer.waitCalls(t, 3)
+	recoveryMail := calls[len(calls)-1]
+	require.Equal(t, string(app.CredentialRecovery), recoveryMail.Kind)
+	assert.NotContains(t, recoveryMail.Link, h.member.Email, "email must not be included in the recovery link")
+	assert.NotContains(t, recoveryMail.Link, h.team.Name, "team must not be included in the recovery link")
+	resetForm := url.Values{
+		"csrf": {csrfValueFrom(t, requested.Body.String())}, "code_step": {"true"}, "team": {h.team.Name}, "email": {h.member.Email},
+		"code": {recoveryMail.Code}, "password": {"Identity-Recovery-Password-2026"}, "password_confirm": {"Identity-Recovery-Password-2026"},
+	}
+	reset := serve(t, h.handler, http.MethodPost, "/password/recover", resetForm.Encode(), []*http.Cookie{findCookie(t, requested)})
+	require.Equal(t, http.StatusSeeOther, reset.Code, reset.Body.String())
+	assert.Equal(t, http.StatusUnauthorized, loginPasswordResponse(t, h.handler, h.team.Name, h.member.Email, h.memberPassword).Code)
+	assert.Equal(t, http.StatusSeeOther, loginPasswordResponse(t, h.handler, h.team.Name, h.member.Email, "Identity-Recovery-Password-2026").Code)
+}
+
+func TestActivationUnknownIdentityAndWrongCodeShowSameError(t *testing.T) {
+	t.Parallel()
+	mailer := &fakeMailer{enabled: true}
+	h := newHarness(t, mailer)
+	member, err := h.teams.AddMember(context.Background(), h.team.ID, "Activation Target", "activation-target@example.test")
+	require.NoError(t, err)
+	require.NoError(t, h.passwordAuth.CreateActivation(context.Background(), &member, "http://example.test"))
+	activation := mailer.snapshotCalls()[len(mailer.snapshotCalls())-1]
+
+	postCode := func(email, code string) *httptest.ResponseRecorder {
+		t.Helper()
+		page := serve(t, h.handler, http.MethodGet, "/activate", "", nil)
+		form := url.Values{
+			"csrf": {csrfValueFrom(t, page.Body.String())}, "team": {h.team.Name}, "email": {email}, "code": {code},
+			"password": {"Activation-Target-Password-2026"}, "password_confirm": {"Activation-Target-Password-2026"},
+		}
+		return serve(t, h.handler, http.MethodPost, "/activate", form.Encode(), []*http.Cookie{findCookie(t, page)})
+	}
+	unknown := postCode("unknown@example.test", activation.Code)
+	wrongCode := postCode(member.Email, "WRONG-CODE")
+	assert.Equal(t, http.StatusBadRequest, unknown.Code)
+	assert.Equal(t, http.StatusBadRequest, wrongCode.Code)
+	assert.Contains(t, unknown.Body.String(), "Код неверный, просрочен или уже использован.")
+	assert.Contains(t, wrongCode.Body.String(), "Код неверный, просрочен или уже использован.")
 }
 
 func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
@@ -406,7 +484,11 @@ func newHarness(t *testing.T, mailer *fakeMailer) harness {
 
 	events := sseadapter.NewHub()
 	retros := app.NewRetroService(sqlite.NewRetroRepository(db), teams, events, testCookieSecret, app.NewCreationRateLimiter(now))
-	handler, err := webadapter.NewHandler(teams, mailer, passwordAuth, app.NewAvatarService(teams, repository), retros, events, testCookieSecret, "http://example.test")
+	var handlerMailer app.CredentialMailer = app.DisabledMailer{}
+	if mailer != nil {
+		handlerMailer = mailer
+	}
+	handler, err := webadapter.NewHandler(teams, handlerMailer, passwordAuth, app.NewAvatarService(teams, repository), retros, events, testCookieSecret, "http://example.test")
 	require.NoError(t, err, "NewHandler")
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)

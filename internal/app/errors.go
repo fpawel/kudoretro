@@ -34,7 +34,7 @@ var (
 	ErrCredentialCodeInvalid      = errors.New("credential code is invalid or expired")
 	ErrCredentialCodeExhausted    = errors.New("credential code attempts exhausted")
 	ErrPasswordAuthUnavailable    = errors.New("password authentication is unavailable")
-	ErrPasswordRequired           = errors.New("password must contain at least 12 characters")
+	ErrPasswordTooShort           = errors.New("password must contain at least 12 characters")
 	ErrCommonPassword             = errors.New("password is too common")
 
 	errInvalidTeamName       = errors.New("team name must contain between 1 and 100 characters")

@@ -43,6 +43,13 @@ SELECT id, team_id, member_id, purpose, code_hash, expires_at, attempts
 FROM credential_codes
 WHERE id = sqlc.arg(id) AND purpose = sqlc.arg(purpose);
 
+-- name: FindCredentialCodeByMember :one
+SELECT c.id, c.team_id, c.member_id, c.purpose, c.code_hash, c.expires_at, c.attempts
+FROM credential_codes c
+JOIN team_members m ON m.team_id = c.team_id AND m.id = c.member_id
+WHERE c.team_id = sqlc.arg(team_id) AND c.member_id = sqlc.arg(member_id)
+  AND c.purpose = sqlc.arg(purpose) AND m.archived_at IS NULL;
+
 -- name: IncrementCredentialCodeAttempts :execrows
 UPDATE credential_codes SET attempts = attempts + 1
 WHERE id = sqlc.arg(id) AND purpose = sqlc.arg(purpose) AND attempts < 5;

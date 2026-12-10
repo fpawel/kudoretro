@@ -106,6 +106,45 @@ func TestPasswordAuthActivationRecoveryAndTeamIsolation(t *testing.T) {
 	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
 }
 
+func TestCredentialCodeCanBeRedeemedByIdentityWithoutMail(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, t.TempDir()+"/identity-redemption.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, Migrate(ctx, db))
+	service := app.NewPasswordAuthService(NewTeamRepository(db), authTestHasher{}, app.DisabledMailer{}, app.NewLoginRateLimiter(), time.Now)
+
+	team, admin, code, err := service.CreateFirstAdmin(ctx, "Offline Team", "Admin", "admin@example.test", "http://example.test")
+	require.NoError(t, err)
+	assert.NotEmpty(t, code, "CLI activation must work without SMTP")
+	_, err = service.RedeemByIdentity(ctx, "Unknown Team", admin.Email, "127.0.0.1", app.CredentialActivation, code, "first-password-123")
+	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
+	_, err = service.RedeemByIdentity(ctx, team.Name, admin.Email, "127.0.0.1", app.CredentialRecovery, code, "first-password-123")
+	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid, "activation code must not be accepted for recovery")
+	_, err = service.RedeemByIdentity(ctx, team.Name, admin.Email, "127.0.0.1", app.CredentialActivation, "WRONG-CODE", "first-password-123")
+	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid)
+	account, err := service.RedeemByIdentity(ctx, team.Name, admin.Email, "127.0.0.1", app.CredentialActivation, code, "first-password-123")
+	require.NoError(t, err)
+	assert.True(t, account.IsAdmin)
+
+	exhaustedTeam, exhaustedAdmin, exhaustedCode, err := service.CreateFirstAdmin(ctx, "Exhausted Team", "Admin", "exhausted@example.test", "http://example.test")
+	require.NoError(t, err)
+	for attempt := 0; attempt < 5; attempt++ {
+		_, err = service.RedeemByIdentity(ctx, exhaustedTeam.Name, exhaustedAdmin.Email, "127.0.0.2", app.CredentialActivation, "WRONG-CODE", "another-password-123")
+		if attempt == 4 {
+			require.ErrorIs(t, err, app.ErrCredentialCodeExhausted, "fifth invalid code attempt should exhaust the code")
+		} else {
+			require.ErrorIs(t, err, app.ErrCredentialCodeInvalid, "invalid code attempt %d", attempt+1)
+		}
+	}
+	request, err := NewTeamRepository(db).FindCredentialCodeByMember(ctx, exhaustedTeam.ID, exhaustedAdmin.ID, app.CredentialActivation)
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, request.Attempts, "all invalid identity submissions must count toward the code limit")
+	_, err = service.Activate(ctx, request.ID, exhaustedCode, "another-password-123")
+	require.ErrorIs(t, err, app.ErrCredentialCodeInvalid, "code must remain unusable after attempts are exhausted")
+}
+
 func authRequestID(t *testing.T, link string) string {
 	t.Helper()
 	parsed, err := url.Parse(link)

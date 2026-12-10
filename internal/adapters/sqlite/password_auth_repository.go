@@ -114,6 +114,21 @@ func (r TeamRepository) FindCredentialCode(ctx context.Context, id string, purpo
 	return app.CredentialCode{ID: row.ID, TeamID: domain.ID(row.TeamID), MemberID: domain.ID(row.MemberID), Purpose: app.CredentialPurpose(row.Purpose), Hash: row.CodeHash, ExpiresAt: expiresAt, Attempts: row.Attempts}, nil
 }
 
+func (r TeamRepository) FindCredentialCodeByMember(ctx context.Context, teamID, memberID domain.ID, purpose app.CredentialPurpose) (app.CredentialCode, error) {
+	row, err := sqlcgen.New(r.db).FindCredentialCodeByMember(ctx, sqlcgen.FindCredentialCodeByMemberParams{TeamID: string(teamID), MemberID: string(memberID), Purpose: string(purpose)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.CredentialCode{}, app.ErrCredentialCodeInvalid
+	}
+	if err != nil {
+		return app.CredentialCode{}, fmt.Errorf("query credential code by member: %w", err)
+	}
+	expiresAt, err := parseTime(row.ExpiresAt)
+	if err != nil {
+		return app.CredentialCode{}, fmt.Errorf("parse credential code expiry: %w", err)
+	}
+	return app.CredentialCode{ID: row.ID, TeamID: domain.ID(row.TeamID), MemberID: domain.ID(row.MemberID), Purpose: app.CredentialPurpose(row.Purpose), Hash: row.CodeHash, ExpiresAt: expiresAt, Attempts: row.Attempts}, nil
+}
+
 func (r TeamRepository) RedeemCredentialCode(ctx context.Context, id string, purpose app.CredentialPurpose, codeHash string, now time.Time, passwordHash string) (app.PasswordAccount, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

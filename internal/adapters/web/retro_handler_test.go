@@ -56,7 +56,7 @@ func (r retroBoardErrorRepository) GetRetroBoard(context.Context, domain.ID, dom
 func handlerWithRetroRepository(t *testing.T, h *harness, repository app.RetroRepository) http.Handler {
 	t.Helper()
 	retros := app.NewRetroService(repository, h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(time.Now))
-	handler, err := webadapter.NewHandler(h.teams, nil, h.passwordAuth,
+	handler, err := webadapter.NewHandler(h.teams, app.DisabledMailer{}, h.passwordAuth,
 		app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros, h.events, testCookieSecret, "http://example.test")
 	require.NoError(t, err)
 	return handler
@@ -875,7 +875,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	// Simulate a process restart: persistent quota must still reject a fourth card.
 	restarted := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, testCookieSecret, app.NewCreationRateLimiter(h.now))
 	h.retros = restarted
-	h.handler, err = webadapter.NewHandler(h.teams, nil, h.passwordAuth, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), restarted, h.events, testCookieSecret, "http://example.test")
+	h.handler, err = webadapter.NewHandler(h.teams, app.DisabledMailer{}, h.passwordAuth, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), restarted, h.events, testCookieSecret, "http://example.test")
 	if err != nil {
 		require.NoError(t, err)
 	}

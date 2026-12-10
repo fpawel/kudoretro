@@ -185,6 +185,45 @@ func (q *Queries) FindCredentialCode(ctx context.Context, arg FindCredentialCode
 	return i, err
 }
 
+const findCredentialCodeByMember = `-- name: FindCredentialCodeByMember :one
+SELECT c.id, c.team_id, c.member_id, c.purpose, c.code_hash, c.expires_at, c.attempts
+FROM credential_codes c
+JOIN team_members m ON m.team_id = c.team_id AND m.id = c.member_id
+WHERE c.team_id = ?1 AND c.member_id = ?2
+  AND c.purpose = ?3 AND m.archived_at IS NULL
+`
+
+type FindCredentialCodeByMemberParams struct {
+	TeamID   string
+	MemberID string
+	Purpose  string
+}
+
+type FindCredentialCodeByMemberRow struct {
+	ID        string
+	TeamID    string
+	MemberID  string
+	Purpose   string
+	CodeHash  string
+	ExpiresAt string
+	Attempts  int64
+}
+
+func (q *Queries) FindCredentialCodeByMember(ctx context.Context, arg FindCredentialCodeByMemberParams) (FindCredentialCodeByMemberRow, error) {
+	row := q.db.QueryRowContext(ctx, findCredentialCodeByMember, arg.TeamID, arg.MemberID, arg.Purpose)
+	var i FindCredentialCodeByMemberRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.MemberID,
+		&i.Purpose,
+		&i.CodeHash,
+		&i.ExpiresAt,
+		&i.Attempts,
+	)
+	return i, err
+}
+
 const findPasswordAccount = `-- name: FindPasswordAccount :one
 SELECT m.id, m.team_id, t.name AS team_name, m.display_name, m.email,
        CAST(COALESCE(m.password_hash, '') AS TEXT) AS password_hash,
