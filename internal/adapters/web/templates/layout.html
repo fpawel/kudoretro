@@ -83,6 +83,20 @@
             </li>
           {{end}}
           <li>
+            <a
+              class="privacy-nav-link"
+              href="/privacy"
+              aria-label="О приватности"
+              title="О приватности"
+              {{if .PrivacyPage}}aria-current="page"{{end}}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M12 3 19 6v5c0 4.7-2.8 8-7 10-4.2-2-7-5.3-7-10V6l7-3Z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+            </a>
+          </li>
+          <li>
             <button
               class="theme-toggle"
               type="button"
@@ -142,7 +156,6 @@
 
 {{define "layout-end"}}
     </main>
-    <footer class="container site-footer">{{if not .PrivacyPage}}<a href="/privacy">О приватности</a>{{end}}</footer>
   </body>
 </html>
 {{end}}
