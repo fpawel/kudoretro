@@ -335,6 +335,15 @@ const assertOwnedEditActionsAligned = async (page, label) => {
     for (const property of ["margin", "padding", "lineHeight", "verticalAlign", "computedHeight"]) {
       assert.equal(metrics.save[property], metrics.cancel[property], `${label} ${property} differs at ${width}px: ${JSON.stringify(metrics)}`);
     }
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(selectedTheme => {
+        document.documentElement.dataset.theme = selectedTheme;
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+      }, theme);
+      await actions.locator("..").screenshot({
+        path: path.join(artifacts, "owned-" + label + "-edit-" + width + "-" + theme + ".png"),
+      });
+    }
   }
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
