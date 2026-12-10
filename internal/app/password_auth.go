@@ -228,7 +228,7 @@ func (s PasswordAuthService) RedeemByIdentity(ctx context.Context, teamName, ema
 	now := s.now()
 	key := hashToken(strings.ToLower(strings.TrimSpace(teamName)) + "|" + NormalizeEmail(email))
 	if !s.limiter.Allow(key, ip, now) {
-		return PasswordAccount{}, ErrCredentialCodeInvalid
+		return PasswordAccount{}, ErrRateLimited
 	}
 	account, err := s.repository.FindPasswordAccount(ctx, strings.TrimSpace(teamName), NormalizeEmail(email))
 	if errors.Is(err, ErrNotFound) {

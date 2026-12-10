@@ -106,7 +106,8 @@ const activate = async (mail, password) => {
     await page.getByLabel("Команда").fill(teamName);
     await page.getByLabel("Email").fill(mail.recipient);
   }
-  await page.getByLabel("Код из письма").fill(mail.code);
+  const activationCodeLabel = await page.getByLabel("Код активации").count() ? "Код активации" : "Код из письма";
+  await page.getByLabel(activationCodeLabel).fill(mail.code);
   await page.getByLabel("Пароль", { exact: true }).fill(password);
   await page.getByLabel("Повторите пароль").fill(password);
   await page.getByRole("button", { name: "Активировать" }).click();

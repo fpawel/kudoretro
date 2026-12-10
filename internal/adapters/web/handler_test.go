@@ -167,6 +167,7 @@ func TestActivationFormAcceptsCodeAndShowsFieldErrors(t *testing.T) {
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.NotContains(t, page.Body.String(), `name="team"`, "identity fields are not shown when the email link contains a request ID")
 	assert.NotContains(t, page.Body.String(), `name="email"`, "identity fields are not shown when the email link contains a request ID")
+	assert.Contains(t, page.Body.String(), "Код активации")
 	assert.Contains(t, page.Body.String(), `name="code"`)
 	assert.Contains(t, page.Body.String(), `name="password_confirm"`)
 	assert.Contains(t, page.Body.String(), "Не короче 12 символов")
@@ -255,6 +256,24 @@ func TestActivationUnknownIdentityAndWrongCodeShowSameError(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, wrongCode.Code)
 	assert.Contains(t, unknown.Body.String(), "Код неверный, просрочен или уже использован.")
 	assert.Contains(t, wrongCode.Body.String(), "Код неверный, просрочен или уже использован.")
+}
+
+func TestActivationIdentityRateLimitShowsLoginMessage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	var response *httptest.ResponseRecorder
+	for range 6 {
+		page := serve(t, h.handler, http.MethodGet, "/activate", "", nil)
+		form := url.Values{
+			"csrf": {csrfValueFrom(t, page.Body.String())}, "team": {h.team.Name}, "email": {h.member.Email}, "code": {"WRONG-CODE"},
+			"password": {"Activation-Rate-Limit-Password-2026"}, "password_confirm": {"Activation-Rate-Limit-Password-2026"},
+		}
+		response = serve(t, h.handler, http.MethodPost, "/activate", form.Encode(), []*http.Cookie{findCookie(t, page)})
+	}
+	require.NotNil(t, response)
+	assert.Equal(t, http.StatusTooManyRequests, response.Code)
+	assert.Contains(t, response.Body.String(), "Слишком много попыток, попробуйте позже")
+	assert.NotContains(t, response.Body.String(), "Код неверный, просрочен или уже использован.")
 }
 
 func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {

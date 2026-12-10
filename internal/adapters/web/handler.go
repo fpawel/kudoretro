@@ -751,7 +751,7 @@ func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, a
 		switch message {
 		case "Пароли не совпадают.":
 			data.ConfirmError = message
-		case "Ссылка или код недействительны.", "Код неверный, просрочен или уже использован.":
+		case "Ссылка или код недействительны.", "Код неверный, просрочен или уже использован.", "Слишком много попыток, попробуйте позже":
 			data.CodeError = message
 		case "Пароль должен содержать не менее 12 символов.", "Выберите пароль, которого нет в списке распространённых паролей.":
 			data.PasswordError = message
@@ -786,12 +786,17 @@ func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, p
 	}
 	if err != nil {
 		message := "Код неверный, просрочен или уже использован."
-		if errors.Is(err, app.ErrPasswordTooShort) {
+		status := http.StatusBadRequest
+		switch {
+		case errors.Is(err, app.ErrPasswordTooShort):
 			message = "Пароль должен содержать не менее 12 символов."
-		} else if errors.Is(err, app.ErrCommonPassword) {
+		case errors.Is(err, app.ErrCommonPassword):
 			message = "Выберите пароль, которого нет в списке распространённых паролей."
+		case errors.Is(err, app.ErrRateLimited):
+			message = "Слишком много попыток, попробуйте позже"
+			status = http.StatusTooManyRequests
 		}
-		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, message, http.StatusBadRequest, purpose == app.CredentialRecovery)
+		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, message, status, purpose == app.CredentialRecovery)
 		return
 	}
 	role := "participant"
