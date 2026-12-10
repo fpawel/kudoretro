@@ -727,9 +727,61 @@ img.member-avatar {
   stroke-width: 1.8;
 }
 
-.kudos-messages li > span {
+.kudos-messages li > .kudos-message-content {
   grid-column: 2;
   min-width: 0;
+}
+
+.kudos-message-content > span {
+  display: block;
+}
+
+.kudos-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.35rem;
+}
+
+.kudos-reactions form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.kudos-reaction-button,
+.kudos-reaction-total {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-height: 1.65rem;
+  margin: 0;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--pico-muted-color);
+  font-size: 0.85rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.kudos-reaction-button:hover,
+.kudos-reaction-button.is-selected {
+  border-color: var(--pico-muted-border-color);
+  background: var(--retro-entry-surface);
+  color: var(--pico-color);
+}
+
+.kudos-reaction-button:focus-visible {
+  outline: 2px solid var(--retro-accent);
+  outline-offset: 2px;
+}
+
+.kudos-reaction-total {
+  border-color: var(--pico-muted-border-color);
+  background: var(--retro-entry-surface);
+  color: var(--pico-color);
 }
 
 .kudos-messages li:last-child {

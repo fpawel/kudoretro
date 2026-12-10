@@ -393,6 +393,8 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/voting/finish", handler.finishVoting)
 	mux.HandleFunc("POST /retrospectives/{id}/votes/add", handler.changeVote)
 	mux.HandleFunc("POST /retrospectives/{id}/votes/remove", handler.changeVote)
+	mux.HandleFunc("POST /retrospectives/{id}/reactions/add", handler.changeKudosReaction)
+	mux.HandleFunc("POST /retrospectives/{id}/reactions/remove", handler.changeKudosReaction)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/done", handler.setVotingDone)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/continue", handler.setVotingDone)
 	mux.HandleFunc("GET /login", handler.participantLoginPage)

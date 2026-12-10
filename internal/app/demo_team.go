@@ -100,6 +100,7 @@ type DemoRetroService interface {
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 	StartVoting(context.Context, domain.ID, domain.ID, int) error
 	Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
+	ChangeKudosReaction(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, KudosReactionKind, bool) (domain.RetroPhase, error)
 	// SeedDemoVote нужен только для заполнения синтетических голосов демо-ретро.
 	SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
@@ -358,6 +359,24 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 	if finish {
 		if err := s.retros.FinishVoting(ctx, teamID, retroID); err != nil {
 			return fmt.Errorf("finish demo voting: %w", err)
+		}
+		discussionBoard, boardErr := s.retros.Board(ctx, teamID, retroID)
+		if boardErr != nil {
+			return fmt.Errorf("load discussion demo board: %w", boardErr)
+		}
+		reactionKinds := []KudosReactionKind{KudosReactionClap, KudosReactionHeart, KudosReactionFire, KudosReactionLaugh}
+		for memberIndex := range members {
+			member := &members[memberIndex]
+			for kudosIndex := range discussionBoard.Kudos {
+				kudos := &discussionBoard.Kudos[kudosIndex]
+				if (memberIndex+kudosIndex)%4 != 0 || member.ID == kudos.RecipientMemberID {
+					continue
+				}
+				kind := reactionKinds[(memberIndex+kudosIndex)%len(reactionKinds)]
+				if _, err := s.retros.ChangeKudosReaction(ctx, PersonalKey{}, teamID, retroID, member.ID, kudos.ID, kind, true); err != nil {
+					return fmt.Errorf("seed discussion kudos reaction: %w", err)
+				}
+			}
 		}
 	}
 	return nil

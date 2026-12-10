@@ -5,7 +5,7 @@
     hx-ext="sse"
     sse-connect="/retrospectives/{{.Data.Board.Retro.ID}}/events"
     hx-get="/retrospectives/{{.Data.Board.Retro.ID}}/fragment"
-    hx-trigger="sse:board-change"
+    hx-trigger="sse:board-change, kudos-reaction-changed"
     hx-swap="none"
   >
     <header class="board-heading">

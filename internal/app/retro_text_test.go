@@ -13,8 +13,11 @@ import (
 )
 
 type textTestRepository struct {
-	cardBody  string
-	kudosText string
+	cardBody       string
+	kudosText      string
+	reactionPhase  domain.RetroPhase
+	reactionChange bool
+	reactionKey    string
 }
 
 func (*textTestRepository) CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error {
@@ -67,6 +70,16 @@ func (r *textTestRepository) UpdateOwnedKudos(_ context.Context, _, _, _ domain.
 }
 func (*textTestRepository) DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, func(domain.ID) string) error {
 	return nil
+}
+func (r *textTestRepository) ChangeKudosReaction(_ context.Context, _, _, _, _ domain.ID, _ KudosReactionKind, reactionKey string, _ bool) (bool, domain.RetroPhase, error) {
+	r.reactionKey = reactionKey
+	return r.reactionChange, r.reactionPhase, nil
+}
+func (*textTestRepository) ListOwnKudosReactions(context.Context, domain.ID, domain.ID, []KudosReactionLookup) ([]KudosReactionRow, error) {
+	return nil, nil
+}
+func (*textTestRepository) ListKudosReactionTotals(context.Context, domain.ID, domain.ID, []domain.ID) ([]KudosReactionTotal, error) {
+	return nil, nil
 }
 func (*textTestRepository) EnsureVotingMemberKey(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error) {
 	return false, nil
@@ -164,6 +177,38 @@ func TestPersonalKeyCheckUsesSeparateHMACDomain(t *testing.T) {
 	assert.NotEqual(t, personalKeyCheck(PersonalKey{5, 4, 3, 2, 1}, "retro", "member"), check)
 	assert.NotEqual(t, personalKeyCheck(key, "other-retro", "member"), check)
 	assert.NotEqual(t, personalKeyCheck(key, "retro", "other-member"), check)
+}
+
+type reactionTestEvents struct{ published int }
+
+func (e *reactionTestEvents) PublishBoardChanged(context.Context, domain.ID) { e.published++ }
+
+func TestKudosReactionKeyIsPerMessageAndPublishesOnlyInDiscussion(t *testing.T) {
+	t.Parallel()
+	repository := &textTestRepository{reactionPhase: domain.PhaseVoting, reactionChange: true}
+	events := &reactionTestEvents{}
+	service := NewRetroService(repository, TeamService{}, events, NewCreationRateLimiter(time.Now))
+	key := PersonalKey{1, 2, 3}
+	phase, err := service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-a", KudosReactionClap, true)
+	require.NoError(t, err)
+	assert.Equal(t, domain.PhaseVoting, phase)
+	assert.Zero(t, events.published, "voting reactions must not publish board events")
+	firstKey := repository.reactionKey
+	assert.Equal(t, assignmentHMAC(key, "reaction|retro|member|kudos-a"), firstKey)
+
+	repository.reactionPhase = domain.PhaseDiscussion
+	phase, err = service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-b", KudosReactionClap, true)
+	require.NoError(t, err)
+	assert.Equal(t, domain.PhaseDiscussion, phase)
+	assert.Equal(t, 1, events.published)
+	assert.NotEqual(t, firstKey, repository.reactionKey, "reaction keys must not link messages from one member")
+	repository.reactionChange = false
+	_, err = service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-c", KudosReactionClap, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1, events.published, "an idempotent change must not publish a discussion event")
+
+	_, err = service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-d", KudosReactionKind("thumbs-down"), true)
+	assert.ErrorIs(t, err, ErrInvalidKudosReaction)
 }
 
 func TestEntryTextRejectsBlankAfterNormalization(t *testing.T) {
