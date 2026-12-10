@@ -189,22 +189,25 @@ func TestKudosReactionKeyIsPerMessageAndPublishesOnlyInDiscussion(t *testing.T) 
 	events := &reactionTestEvents{}
 	service := NewRetroService(repository, TeamService{}, events, NewCreationRateLimiter(time.Now))
 	key := PersonalKey{1, 2, 3}
-	changed, phase, err := service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-a", KudosReactionClap, true)
+	phase, err := service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-a", KudosReactionClap, true)
 	require.NoError(t, err)
-	assert.True(t, changed)
 	assert.Equal(t, domain.PhaseVoting, phase)
 	assert.Zero(t, events.published, "voting reactions must not publish board events")
 	firstKey := repository.reactionKey
+	assert.Equal(t, assignmentHMAC(key, "reaction|retro|member|kudos-a"), firstKey)
 
 	repository.reactionPhase = domain.PhaseDiscussion
-	changed, phase, err = service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-b", KudosReactionClap, true)
+	phase, err = service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-b", KudosReactionClap, true)
 	require.NoError(t, err)
-	assert.True(t, changed)
 	assert.Equal(t, domain.PhaseDiscussion, phase)
 	assert.Equal(t, 1, events.published)
 	assert.NotEqual(t, firstKey, repository.reactionKey, "reaction keys must not link messages from one member")
+	repository.reactionChange = false
+	_, err = service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-c", KudosReactionClap, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1, events.published, "an idempotent change must not publish a discussion event")
 
-	_, _, err = service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-c", KudosReactionKind("thumbs-down"), true)
+	_, err = service.ChangeKudosReaction(context.Background(), key, "team", "retro", "member", "kudos-d", KudosReactionKind("thumbs-down"), true)
 	assert.ErrorIs(t, err, ErrInvalidKudosReaction)
 }
 

@@ -100,7 +100,7 @@ type DemoRetroService interface {
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 	StartVoting(context.Context, domain.ID, domain.ID, int) error
 	Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
-	ChangeKudosReaction(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, KudosReactionKind, bool) (bool, domain.RetroPhase, error)
+	ChangeKudosReaction(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, KudosReactionKind, bool) (domain.RetroPhase, error)
 	// SeedDemoVote нужен только для заполнения синтетических голосов демо-ретро.
 	SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
@@ -373,7 +373,7 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 					continue
 				}
 				kind := reactionKinds[(memberIndex+kudosIndex)%len(reactionKinds)]
-				if _, _, err := s.retros.ChangeKudosReaction(ctx, PersonalKey{}, teamID, retroID, member.ID, kudos.ID, kind, true); err != nil {
+				if _, err := s.retros.ChangeKudosReaction(ctx, PersonalKey{}, teamID, retroID, member.ID, kudos.ID, kind, true); err != nil {
 					return fmt.Errorf("seed discussion kudos reaction: %w", err)
 				}
 			}

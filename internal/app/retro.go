@@ -414,19 +414,19 @@ func (s RetroService) Vote(ctx context.Context, key PersonalKey, teamID, retroID
 	return nil
 }
 
-func (s RetroService) ChangeKudosReaction(ctx context.Context, key PersonalKey, teamID, retroID, memberID, kudosID domain.ID, kind KudosReactionKind, add bool) (bool, domain.RetroPhase, error) {
+func (s RetroService) ChangeKudosReaction(ctx context.Context, key PersonalKey, teamID, retroID, memberID, kudosID domain.ID, kind KudosReactionKind, add bool) (domain.RetroPhase, error) {
 	if !validKudosReactionKind(kind) || kudosID == "" {
-		return false, "", ErrInvalidKudosReaction
+		return "", ErrInvalidKudosReaction
 	}
 	keyForMessage := kudosReactionKey(key, retroID, memberID, kudosID)
 	changed, phase, err := s.repository.ChangeKudosReaction(ctx, teamID, retroID, memberID, kudosID, kind, keyForMessage, add)
 	if err != nil {
-		return false, "", err
+		return "", err
 	}
 	if changed && phase == domain.PhaseDiscussion {
 		s.publish(ctx, retroID)
 	}
-	return changed, phase, nil
+	return phase, nil
 }
 
 func (s RetroService) KudosReactionState(ctx context.Context, key PersonalKey, teamID, retroID, memberID domain.ID, kudosIDs []domain.ID, includeTotals bool) (KudosReactionState, error) {
@@ -548,7 +548,7 @@ func validKudosReactionKind(kind KudosReactionKind) bool {
 }
 
 func kudosReactionKey(key PersonalKey, retroID, memberID, kudosID domain.ID) string {
-	return assignmentHMAC(key, "reaction|"+string(retroID)+string(memberID)+string(kudosID))
+	return assignmentHMAC(key, "reaction|"+string(retroID)+"|"+string(memberID)+"|"+string(kudosID))
 }
 
 func personalKeyCheck(key PersonalKey, retroID, memberID domain.ID) string {

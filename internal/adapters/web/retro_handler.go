@@ -555,7 +555,7 @@ func (h *Handler) changeKudosReaction(w http.ResponseWriter, r *http.Request) {
 	kudosID := domain.ID(r.FormValue("kudos_id"))
 	kind := app.KudosReactionKind(r.FormValue("kind"))
 	add := strings.HasSuffix(r.URL.Path, "/add")
-	_, phase, err := h.retros.ChangeKudosReaction(r.Context(), *sess.PersonalKey, sess.TeamID, retroID, sess.MemberID, kudosID, kind, add)
+	phase, err := h.retros.ChangeKudosReaction(r.Context(), *sess.PersonalKey, sess.TeamID, retroID, sess.MemberID, kudosID, kind, add)
 	if err != nil {
 		h.kudosReactionMutationError(w, r, retroID, err)
 		return
