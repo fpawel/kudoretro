@@ -71,6 +71,13 @@ type KudosPair struct {
 	PairKey string
 }
 
+type KudosReaction struct {
+	RetroID     string
+	KudosID     string
+	Kind        string
+	ReactionKey string
+}
+
 type KudosVote struct {
 	RetroID           string
 	VoterKey          string

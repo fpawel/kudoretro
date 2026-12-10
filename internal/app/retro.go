@@ -48,6 +48,37 @@ type VoteEntry struct {
 	ID   domain.ID
 }
 
+type KudosReactionKind string
+
+const (
+	KudosReactionClap  KudosReactionKind = "clap"
+	KudosReactionHeart KudosReactionKind = "heart"
+	KudosReactionFire  KudosReactionKind = "fire"
+	KudosReactionLaugh KudosReactionKind = "laugh"
+)
+
+type KudosReactionLookup struct {
+	KudosID     domain.ID
+	ReactionKey string
+}
+
+type KudosReactionRow struct {
+	KudosID     domain.ID
+	Kind        KudosReactionKind
+	ReactionKey string
+}
+
+type KudosReactionTotal struct {
+	KudosID domain.ID
+	Kind    KudosReactionKind
+	Count   int
+}
+
+type KudosReactionState struct {
+	Own    map[domain.ID]map[KudosReactionKind]bool
+	Totals map[domain.ID]map[KudosReactionKind]int
+}
+
 type VotingStatus struct {
 	Budget         int
 	UsedByColumn   map[domain.ID]int
@@ -77,6 +108,9 @@ type RetroRepository interface {
 	ListOwnedKudos(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Kudos, error)
 	UpdateOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, func(domain.ID) string, string, string) error
 	DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, func(domain.ID) string) error
+	ChangeKudosReaction(context.Context, domain.ID, domain.ID, domain.ID, domain.ID, KudosReactionKind, string, bool) (bool, domain.RetroPhase, error)
+	ListOwnKudosReactions(context.Context, domain.ID, domain.ID, []KudosReactionLookup) ([]KudosReactionRow, error)
+	ListKudosReactionTotals(context.Context, domain.ID, domain.ID, []domain.ID) ([]KudosReactionTotal, error)
 	EnsureVotingMemberKey(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error)
 	VotingMemberKeyChanged(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error)
 	QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error)
@@ -380,6 +414,69 @@ func (s RetroService) Vote(ctx context.Context, key PersonalKey, teamID, retroID
 	return nil
 }
 
+func (s RetroService) ChangeKudosReaction(ctx context.Context, key PersonalKey, teamID, retroID, memberID, kudosID domain.ID, kind KudosReactionKind, add bool) (bool, domain.RetroPhase, error) {
+	if !validKudosReactionKind(kind) || kudosID == "" {
+		return false, "", ErrInvalidKudosReaction
+	}
+	keyForMessage := kudosReactionKey(key, retroID, memberID, kudosID)
+	changed, phase, err := s.repository.ChangeKudosReaction(ctx, teamID, retroID, memberID, kudosID, kind, keyForMessage, add)
+	if err != nil {
+		return false, "", err
+	}
+	if changed && phase == domain.PhaseDiscussion {
+		s.publish(ctx, retroID)
+	}
+	return changed, phase, nil
+}
+
+func (s RetroService) KudosReactionState(ctx context.Context, key PersonalKey, teamID, retroID, memberID domain.ID, kudosIDs []domain.ID, includeTotals bool) (KudosReactionState, error) {
+	state := KudosReactionState{
+		Own:    make(map[domain.ID]map[KudosReactionKind]bool),
+		Totals: make(map[domain.ID]map[KudosReactionKind]int),
+	}
+	if len(kudosIDs) == 0 {
+		return state, nil
+	}
+	lookups := make([]KudosReactionLookup, 0, len(kudosIDs))
+	keysByKudos := make(map[domain.ID]string, len(kudosIDs))
+	for _, kudosID := range kudosIDs {
+		if _, ok := keysByKudos[kudosID]; ok {
+			continue
+		}
+		reactionKey := kudosReactionKey(key, retroID, memberID, kudosID)
+		keysByKudos[kudosID] = reactionKey
+		lookups = append(lookups, KudosReactionLookup{KudosID: kudosID, ReactionKey: reactionKey})
+	}
+	if memberID != "" {
+		rows, err := s.repository.ListOwnKudosReactions(ctx, teamID, retroID, lookups)
+		if err != nil {
+			return KudosReactionState{}, fmt.Errorf("list own kudos reactions: %w", err)
+		}
+		for _, row := range rows {
+			if row.ReactionKey != keysByKudos[row.KudosID] {
+				continue
+			}
+			if state.Own[row.KudosID] == nil {
+				state.Own[row.KudosID] = make(map[KudosReactionKind]bool)
+			}
+			state.Own[row.KudosID][row.Kind] = true
+		}
+	}
+	if includeTotals {
+		totals, err := s.repository.ListKudosReactionTotals(ctx, teamID, retroID, kudosIDs)
+		if err != nil {
+			return KudosReactionState{}, fmt.Errorf("list kudos reaction totals: %w", err)
+		}
+		for _, total := range totals {
+			if state.Totals[total.KudosID] == nil {
+				state.Totals[total.KudosID] = make(map[KudosReactionKind]int)
+			}
+			state.Totals[total.KudosID][total.Kind] = total.Count
+		}
+	}
+	return state, nil
+}
+
 // SeedDemoVote предназначен только для создания голосов демо-ретро и не должен вызываться из пользовательских сценариев.
 func (s RetroService) SeedDemoVote(ctx context.Context, teamID, retroID, memberID domain.ID, entry VoteEntry, add bool) error {
 	if (entry.Kind != VoteCard && entry.Kind != VoteTheme && entry.Kind != VoteRecipient) || entry.ID == "" {
@@ -439,6 +536,19 @@ func kudosPairKey(key PersonalKey, retroID, senderID, recipientID domain.ID) str
 
 func voteKey(key PersonalKey, retroID, memberID domain.ID) string {
 	return assignmentHMAC(key, "vote|"+string(retroID)+"|"+string(memberID))
+}
+
+func validKudosReactionKind(kind KudosReactionKind) bool {
+	switch kind {
+	case KudosReactionClap, KudosReactionHeart, KudosReactionFire, KudosReactionLaugh:
+		return true
+	default:
+		return false
+	}
+}
+
+func kudosReactionKey(key PersonalKey, retroID, memberID, kudosID domain.ID) string {
+	return assignmentHMAC(key, "reaction|"+string(retroID)+string(memberID)+string(kudosID))
 }
 
 func personalKeyCheck(key PersonalKey, retroID, memberID domain.ID) string {

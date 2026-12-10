@@ -23,6 +23,8 @@ var (
 	ErrRetroCapacity              = errors.New("retrospective capacity reached")
 	ErrCreationRate               = errors.New("entry creation rate limited")
 	ErrKudosRecipientAlreadyNoted = errors.New("kudos recipient was already noted by participant")
+	ErrKudosReactionUnavailable   = errors.New("kudos reaction is unavailable")
+	ErrInvalidKudosReaction       = errors.New("invalid kudos reaction kind")
 	ErrInvalidDisplayName         = errors.New("display name must contain between 1 and 100 characters")
 	ErrDisplayNameTaken           = errors.New("display name already exists in team")
 	ErrInvalidEmail               = errors.New("valid email is required")

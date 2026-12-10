@@ -72,12 +72,14 @@ type boardPageData struct {
 	CanAddCards          bool
 	CanGroup             bool
 	CanVote              bool
+	CanReact             bool
 	CanMarkVotingDone    bool
 	VotingKeyChanged     bool
 	VoteBudget           int
 	VoteRemaining        map[domain.ID]int
 	OwnVotes             map[app.VoteEntry]int
 	OwnKudosVotes        map[domain.ID]bool
+	KudosReactions       map[domain.ID][]kudosReactionView
 	KudosVoteBudget      int
 	KudosVoteUsed        int
 	KudosVoteRemaining   int
@@ -144,6 +146,14 @@ type kudosRecipientGroup struct {
 	OwnVote   bool
 	Items     []domain.Kudos
 	Avatar    app.Member
+}
+
+type kudosReactionView struct {
+	Kind     app.KudosReactionKind
+	Emoji    string
+	Count    int
+	Own      bool
+	CanReact bool
 }
 
 type kudosRecipientCardTemplateData struct {
@@ -536,6 +546,49 @@ func (h *Handler) changeVote(w http.ResponseWriter, r *http.Request) {
 	respondToGroupingMutation(w, r, retroID)
 }
 
+func (h *Handler) changeKudosReaction(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeParticipantPost(w, r)
+	if !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	kudosID := domain.ID(r.FormValue("kudos_id"))
+	kind := app.KudosReactionKind(r.FormValue("kind"))
+	add := strings.HasSuffix(r.URL.Path, "/add")
+	_, phase, err := h.retros.ChangeKudosReaction(r.Context(), *sess.PersonalKey, sess.TeamID, retroID, sess.MemberID, kudosID, kind, add)
+	if err != nil {
+		h.kudosReactionMutationError(w, r, retroID, err)
+		return
+	}
+	if r.Header.Get("HX-Request") == "true" {
+		if phase == domain.PhaseVoting {
+			w.Header().Set("HX-Trigger", "kudos-reaction-changed")
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	//nolint:gosec // Редирект остаётся внутри текущего ретро и ведёт на вкладку Kudos.
+	http.Redirect(w, r, "/retrospectives/"+string(retroID)+"#tab-kudos", http.StatusSeeOther)
+}
+
+func (h *Handler) kudosReactionMutationError(w http.ResponseWriter, r *http.Request, retroID domain.ID, cause error) {
+	if !errors.Is(cause, app.ErrKudosReactionUnavailable) && !errors.Is(cause, app.ErrInvalidKudosReaction) {
+		internalError(w, r, "Failed to update kudos reaction", cause)
+		return
+	}
+	const status, messageKey = http.StatusConflict, "reaction-unavailable"
+	if h.refreshAfterDeleteError(w, r, retroID, status, messageKey) {
+		return
+	}
+	//nolint:gosec // Flash-cookie ограничена доской и защищена HttpOnly, SameSite и Secure.
+	http.SetCookie(w, &http.Cookie{
+		Name: boardFlashCookieName, Value: messageKey, Path: "/retrospectives/" + string(retroID), MaxAge: 60,
+		HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+	//nolint:gosec // Редирект строится из ID маршрута доски.
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther)
+}
+
 func (h *Handler) setVotingDone(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeVotingPost(w, r)
 	if !ok {
@@ -802,6 +855,8 @@ func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retr
 		return "Обновите страницу доски"
 	case "personal-key-changed":
 		return personalKeyChangedMessage
+	case "reaction-unavailable":
+		return "Эту реакцию нельзя поставить на этом сообщении или этапе. Доска обновлена."
 	default:
 		return ""
 	}
@@ -1202,7 +1257,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID][]kudosReactionView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -1295,6 +1350,42 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		})
 	}
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
+	if board.Retro.Phase == domain.PhaseVoting || board.Retro.Phase == domain.PhaseDiscussion {
+		data.CanReact = hasMember
+		kudosIDs := make([]domain.ID, 0, len(board.Kudos))
+		for index := range board.Kudos {
+			kudosIDs = append(kudosIDs, board.Kudos[index].ID)
+		}
+		reactionState, err := h.retros.KudosReactionState(
+			r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID, kudosIDs,
+			board.Retro.Phase == domain.PhaseDiscussion,
+		)
+		if err != nil {
+			return boardPageData{}, err
+		}
+		for index := range board.Kudos {
+			kudos := &board.Kudos[index]
+			for _, reaction := range []struct {
+				kind  app.KudosReactionKind
+				emoji string
+			}{
+				{app.KudosReactionClap, "👏"},
+				{app.KudosReactionHeart, "❤️"},
+				{app.KudosReactionFire, "🔥"},
+				{app.KudosReactionLaugh, "😂"},
+			} {
+				count := reactionState.Totals[kudos.ID][reaction.kind]
+				canReact := data.CanReact && kudos.RecipientMemberID != sess.MemberID
+				if !canReact && (board.Retro.Phase != domain.PhaseDiscussion || count == 0) {
+					continue
+				}
+				data.KudosReactions[kudos.ID] = append(data.KudosReactions[kudos.ID], kudosReactionView{
+					Kind: reaction.kind, Emoji: reaction.emoji, Count: count,
+					Own: reactionState.Own[kudos.ID][reaction.kind], CanReact: canReact,
+				})
+			}
+		}
+	}
 	if board.Retro.Phase == domain.PhaseVoting {
 		data.CanVote = hasMember && !data.VotingKeyChanged
 		data.CanMarkVotingDone = hasMember

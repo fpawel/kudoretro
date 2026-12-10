@@ -125,6 +125,119 @@ func TestVotingMutationDistinguishesPermissionAndBoardErrors(t *testing.T) {
 	}
 }
 
+func TestKudosReactionsArePrivateInVotingAndSummedInDiscussion(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	ctx := context.Background()
+	bob, err := h.teams.AddMember(ctx, h.team.ID, "Bob Reaction", "bob-reaction@example.test")
+	require.NoError(t, err)
+	retro, err := h.retros.Create(ctx, h.team.ID, "Reaction privacy", h.admin.ID)
+	require.NoError(t, err)
+	board, err := h.retros.Board(ctx, h.team.ID, retro.ID)
+	require.NoError(t, err)
+	var kudosColumn domain.ID
+	for _, column := range board.Columns {
+		if column.Kind == domain.ColumnKudos {
+			kudosColumn = column.ID
+		}
+	}
+	kudos, err := h.retros.AddKudos(ctx, personalKeyForTest(t, &h, h.admin.ID), h.admin.ID, retro.ID, kudosColumn, h.member.ID, "Реакция относится к этому сообщению")
+	require.NoError(t, err)
+	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, retro.ID))
+	require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, retro.ID, 2))
+
+	adminCookie, adminCSRF := participantSession(t, &h, h.team.ID, h.admin.ID)
+	bobCookie, _ := participantSession(t, &h, h.team.ID, bob.ID)
+	recipientCookie, recipientCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	path := "/retrospectives/" + string(retro.ID)
+	for _, cookie := range []*http.Cookie{adminCookie, bobCookie, recipientCookie} {
+		opened := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{cookie})
+		require.Equal(t, http.StatusOK, opened.Code)
+	}
+
+	reactionForm := func(csrf string) url.Values {
+		return url.Values{"csrf": {csrf}, "kudos_id": {string(kudos.ID)}, "kind": {string(app.KudosReactionClap)}}
+	}
+	addPath := path + "/reactions/add"
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, addPath, strings.NewReader(url.Values{"kudos_id": {string(kudos.ID)}, "kind": {string(app.KudosReactionClap)}}.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("HX-Request", "true")
+	request.AddCookie(bobCookie)
+	response := httptest.NewRecorder()
+	h.handler.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusForbidden, response.Code, "reaction POST without CSRF must be rejected")
+
+	request = httptest.NewRequestWithContext(ctx, http.MethodPost, addPath, strings.NewReader(reactionForm(adminCSRF).Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("HX-Request", "true")
+	request.AddCookie(adminCookie)
+	response = httptest.NewRecorder()
+	h.handler.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusNoContent, response.Code)
+	assert.Equal(t, "kudos-reaction-changed", response.Header().Get("HX-Trigger"), "voting updates only the current browser through the fragment")
+	assert.Empty(t, response.Body.String())
+	assert.NotContains(t, request.URL.Path, string(kudos.ID), "kudos id belongs in the POST body, not the route")
+
+	request = httptest.NewRequestWithContext(ctx, http.MethodPost, addPath, strings.NewReader(reactionForm(recipientCSRF).Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("HX-Request", "true")
+	request.AddCookie(recipientCookie)
+	response = httptest.NewRecorder()
+	h.handler.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusConflict, response.Code, "a recipient cannot react to their own kudos")
+	assert.Equal(t, "true", response.Header().Get("HX-Refresh"))
+
+	var storedReactions int
+	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM kudos_reactions WHERE retro_id=?", retro.ID).Scan(&storedReactions))
+	assert.Equal(t, 1, storedReactions)
+	adminVotingPage := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{adminCookie})
+	bobVotingPage := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
+	recipientVotingPage := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{recipientCookie})
+	for _, result := range []*httptest.ResponseRecorder{adminVotingPage, bobVotingPage, recipientVotingPage} {
+		require.Equal(t, http.StatusOK, result.Code)
+		assert.NotContains(t, result.Body.String(), `class="kudos-reaction-total"`, "voting must not expose reaction totals")
+	}
+	assert.Contains(t, adminVotingPage.Body.String(), `aria-pressed="true"`, "the voter sees their own reaction")
+	assert.Contains(t, bobVotingPage.Body.String(), `aria-pressed="false"`, "another voter does not see a pressed reaction")
+	assert.NotContains(t, recipientVotingPage.Body.String(), `class="kudos-reactions"`, "recipients cannot react to kudos addressed to themselves")
+
+	removePath := path + "/reactions/remove"
+	request = httptest.NewRequestWithContext(ctx, http.MethodPost, removePath, strings.NewReader(reactionForm(adminCSRF).Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("HX-Request", "true")
+	request.AddCookie(adminCookie)
+	response = httptest.NewRecorder()
+	h.handler.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusNoContent, response.Code)
+	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM kudos_reactions WHERE retro_id=?", retro.ID).Scan(&storedReactions))
+	assert.Zero(t, storedReactions, "removing the reaction deletes its row")
+
+	request = httptest.NewRequestWithContext(ctx, http.MethodPost, addPath, strings.NewReader(reactionForm(adminCSRF).Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("HX-Request", "true")
+	request.AddCookie(adminCookie)
+	response = httptest.NewRecorder()
+	h.handler.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusNoContent, response.Code)
+
+	require.NoError(t, h.retros.FinishVoting(ctx, h.team.ID, retro.ID))
+	adminDiscussionPage := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{adminCookie})
+	bobDiscussionPage := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
+	recipientDiscussionPage := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{recipientCookie})
+	for _, result := range []*httptest.ResponseRecorder{adminDiscussionPage, bobDiscussionPage, recipientDiscussionPage} {
+		require.Equal(t, http.StatusOK, result.Code)
+		assert.Contains(t, result.Body.String(), "👏", "discussion exposes the nonzero reaction total")
+	}
+	assert.Contains(t, adminDiscussionPage.Body.String(), `aria-pressed="true"`)
+	assert.Contains(t, bobDiscussionPage.Body.String(), `aria-pressed="false"`)
+	assert.Contains(t, adminDiscussionPage.Body.String(), `class="kudos-reaction-button`, "discussion shows reaction controls")
+	assert.Contains(t, adminDiscussionPage.Body.String(), `<span>1</span>`, "non-self total is shown beside the emoji")
+	assert.Contains(t, bobDiscussionPage.Body.String(), `<span>1</span>`)
+	assert.Contains(t, recipientDiscussionPage.Body.String(), `class="kudos-reaction-total"`, "recipients still see discussion totals on kudos addressed to them")
+	assert.NotContains(t, recipientDiscussionPage.Body.String(), `class="kudos-reaction-button`, "recipients never get reaction controls on their kudos")
+	assert.Equal(t, addPath, request.URL.Path, "reaction identifier must not be added to the URL")
+}
+
 func assertNoEditTokenCookie(t *testing.T, response *httptest.ResponseRecorder) {
 	t.Helper()
 	for _, cookie := range response.Result().Cookies() {

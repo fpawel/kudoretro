@@ -419,6 +419,87 @@ func (r RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroID
 	return nil
 }
 
+func (r RetroRepository) ChangeKudosReaction(ctx context.Context, teamID, retroID, memberID, kudosID domain.ID, kind app.KudosReactionKind, reactionKey string, add bool) (bool, domain.RetroPhase, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, "", fmt.Errorf("begin kudos reaction change: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	var rows int64
+	if add {
+		rows, err = q.InsertKudosReaction(ctx, sqlcgen.InsertKudosReactionParams{
+			TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+			KudosID: string(kudosID), Kind: string(kind), ReactionKey: reactionKey,
+		})
+	} else {
+		rows, err = q.DeleteKudosReaction(ctx, sqlcgen.DeleteKudosReactionParams{
+			TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+			KudosID: string(kudosID), Kind: string(kind), ReactionKey: reactionKey,
+		})
+	}
+	if err != nil {
+		return false, "", fmt.Errorf("change kudos reaction: %w", err)
+	}
+	phase, err := q.ValidateKudosReaction(ctx, sqlcgen.ValidateKudosReactionParams{
+		TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID), KudosID: string(kudosID),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, "", app.ErrKudosReactionUnavailable
+	}
+	if err != nil {
+		return false, "", fmt.Errorf("validate kudos reaction target: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return false, "", fmt.Errorf("commit kudos reaction change: %w", err)
+	}
+	return rows > 0, domain.RetroPhase(phase), nil
+}
+
+func (r RetroRepository) ListOwnKudosReactions(ctx context.Context, teamID, retroID domain.ID, lookups []app.KudosReactionLookup) ([]app.KudosReactionRow, error) {
+	if len(lookups) == 0 {
+		return nil, nil
+	}
+	kudosIDs := make([]string, 0, len(lookups))
+	reactionKeys := make([]string, 0, len(lookups))
+	for _, lookup := range lookups {
+		kudosIDs = append(kudosIDs, string(lookup.KudosID))
+		reactionKeys = append(reactionKeys, lookup.ReactionKey)
+	}
+	rows, err := sqlcgen.New(r.db).ListOwnKudosReactions(ctx, sqlcgen.ListOwnKudosReactionsParams{
+		TeamID: string(teamID), RetroID: string(retroID), KudosIds: kudosIDs, ReactionKeys: reactionKeys,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("query own kudos reactions: %w", err)
+	}
+	result := make([]app.KudosReactionRow, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, app.KudosReactionRow{KudosID: domain.ID(row.KudosID), Kind: app.KudosReactionKind(row.Kind), ReactionKey: row.ReactionKey})
+	}
+	return result, nil
+}
+
+func (r RetroRepository) ListKudosReactionTotals(ctx context.Context, teamID, retroID domain.ID, kudosIDs []domain.ID) ([]app.KudosReactionTotal, error) {
+	if len(kudosIDs) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(kudosIDs))
+	for _, id := range kudosIDs {
+		ids = append(ids, string(id))
+	}
+	rows, err := sqlcgen.New(r.db).ListKudosReactionTotals(ctx, sqlcgen.ListKudosReactionTotalsParams{
+		TeamID: string(teamID), RetroID: string(retroID), KudosIds: ids,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("query kudos reaction totals: %w", err)
+	}
+	result := make([]app.KudosReactionTotal, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, app.KudosReactionTotal{KudosID: domain.ID(row.KudosID), Kind: app.KudosReactionKind(row.Kind), Count: int(row.ReactionCount)})
+	}
+	return result, nil
+}
+
 func (r RetroRepository) QuotaUsage(ctx context.Context, retroID domain.ID, ownerKey string) (map[domain.ID]int, error) {
 	rows, err := sqlcgen.New(r.db).GetQuotaUsage(ctx, sqlcgen.GetQuotaUsageParams{RetroID: string(retroID), OwnerKey: ownerKey})
 	if err != nil {

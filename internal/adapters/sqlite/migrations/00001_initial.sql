@@ -201,6 +201,16 @@ CREATE TABLE kudos (
     FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
 ) WITHOUT ROWID;
 
+CREATE TABLE kudos_reactions (
+    retro_id TEXT NOT NULL,
+    kudos_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('clap', 'heart', 'fire', 'laugh')),
+    reaction_key TEXT NOT NULL,
+    PRIMARY KEY (kudos_id, kind, reaction_key),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id) ON DELETE CASCADE,
+    FOREIGN KEY (retro_id, kudos_id) REFERENCES kudos (retro_id, id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
 CREATE INDEX kudos_by_retro_column_position
     ON kudos (retro_id, column_id, position, id);
 

@@ -73,6 +73,9 @@ func (r *demoTestRetros) StartVoting(_ context.Context, _, retroID domain.ID, _ 
 func (*demoTestRetros) Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error {
 	return nil
 }
+func (*demoTestRetros) ChangeKudosReaction(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, KudosReactionKind, bool) (bool, domain.RetroPhase, error) {
+	return true, domain.PhaseDiscussion, nil
+}
 func (*demoTestRetros) SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error {
 	return nil
 }

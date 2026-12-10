@@ -57,6 +57,44 @@ func (q *Queries) DeleteKudosPair(ctx context.Context, arg DeleteKudosPairParams
 	return result.RowsAffected()
 }
 
+const deleteKudosReaction = `-- name: DeleteKudosReaction :execrows
+DELETE FROM kudos_reactions
+WHERE kudos_reactions.retro_id = ?1 AND kudos_reactions.kudos_id = ?2
+  AND kudos_reactions.kind = CAST(?3 AS TEXT)
+  AND kudos_reactions.reaction_key = ?4
+  AND EXISTS (
+    SELECT 1 FROM retrospectives r
+    JOIN team_members m ON m.team_id = r.team_id AND m.id = ?5 AND m.archived_at IS NULL
+    JOIN kudos k ON k.retro_id = r.id AND k.id = kudos_reactions.kudos_id
+    WHERE r.team_id = ?6 AND r.id = kudos_reactions.retro_id
+      AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+  )
+`
+
+type DeleteKudosReactionParams struct {
+	RetroID     string
+	KudosID     string
+	Kind        string
+	ReactionKey string
+	MemberID    string
+	TeamID      string
+}
+
+func (q *Queries) DeleteKudosReaction(ctx context.Context, arg DeleteKudosReactionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteKudosReaction,
+		arg.RetroID,
+		arg.KudosID,
+		arg.Kind,
+		arg.ReactionKey,
+		arg.MemberID,
+		arg.TeamID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteOwnedKudos = `-- name: DeleteOwnedKudos :one
 DELETE FROM kudos
 WHERE kudos.retro_id = ?1 AND kudos.id = ?2 AND kudos.owner_tag = ?3
@@ -166,6 +204,41 @@ func (q *Queries) InsertKudosPair(ctx context.Context, arg InsertKudosPairParams
 	return result.RowsAffected()
 }
 
+const insertKudosReaction = `-- name: InsertKudosReaction :execrows
+INSERT INTO kudos_reactions (retro_id, kudos_id, kind, reaction_key)
+SELECT r.id, k.id, CAST(?1 AS TEXT), ?2
+FROM retrospectives r
+JOIN team_members m ON m.team_id = r.team_id AND m.id = ?3 AND m.archived_at IS NULL
+JOIN kudos k ON k.retro_id = r.id AND k.id = ?4
+WHERE r.team_id = ?5 AND r.id = ?6
+  AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+ON CONFLICT DO NOTHING
+`
+
+type InsertKudosReactionParams struct {
+	Kind        string
+	ReactionKey string
+	MemberID    string
+	KudosID     string
+	TeamID      string
+	RetroID     string
+}
+
+func (q *Queries) InsertKudosReaction(ctx context.Context, arg InsertKudosReactionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, insertKudosReaction,
+		arg.Kind,
+		arg.ReactionKey,
+		arg.MemberID,
+		arg.KudosID,
+		arg.TeamID,
+		arg.RetroID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const kudosCollectionAllowed = `-- name: KudosCollectionAllowed :one
 SELECT EXISTS(
     SELECT 1 FROM retrospectives r JOIN retro_columns c ON c.retro_id = r.id
@@ -249,6 +322,129 @@ func (q *Queries) ListKudosOwnerTags(ctx context.Context, arg ListKudosOwnerTags
 	for rows.Next() {
 		var i ListKudosOwnerTagsRow
 		if err := rows.Scan(&i.ID, &i.OwnerTag); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKudosReactionTotals = `-- name: ListKudosReactionTotals :many
+SELECT kr.kudos_id, CAST(kr.kind AS TEXT) AS kind, CAST(count(*) AS INTEGER) AS reaction_count
+FROM kudos_reactions kr
+JOIN retrospectives r ON r.id = kr.retro_id AND r.phase = 'discussion'
+WHERE r.team_id = ?1 AND kr.retro_id = ?2
+  AND kr.kudos_id IN (/*SLICE:kudos_ids*/?)
+GROUP BY kr.kudos_id, kr.kind
+ORDER BY kr.kudos_id, kr.kind
+`
+
+type ListKudosReactionTotalsParams struct {
+	TeamID   string
+	RetroID  string
+	KudosIds []string
+}
+
+type ListKudosReactionTotalsRow struct {
+	KudosID       string
+	Kind          string
+	ReactionCount int64
+}
+
+func (q *Queries) ListKudosReactionTotals(ctx context.Context, arg ListKudosReactionTotalsParams) ([]ListKudosReactionTotalsRow, error) {
+	query := listKudosReactionTotals
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.TeamID)
+	queryParams = append(queryParams, arg.RetroID)
+	if len(arg.KudosIds) > 0 {
+		for _, v := range arg.KudosIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:kudos_ids*/?", strings.Repeat(",?", len(arg.KudosIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:kudos_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListKudosReactionTotalsRow{}
+	for rows.Next() {
+		var i ListKudosReactionTotalsRow
+		if err := rows.Scan(&i.KudosID, &i.Kind, &i.ReactionCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnKudosReactions = `-- name: ListOwnKudosReactions :many
+SELECT kr.kudos_id, CAST(kr.kind AS TEXT) AS kind, kr.reaction_key
+FROM kudos_reactions kr
+JOIN retrospectives r ON r.id = kr.retro_id
+WHERE r.team_id = ?1 AND kr.retro_id = ?2
+  AND kr.kudos_id IN (/*SLICE:kudos_ids*/?)
+  AND kr.reaction_key IN (/*SLICE:reaction_keys*/?)
+ORDER BY kr.kudos_id, kr.kind, kr.reaction_key
+`
+
+type ListOwnKudosReactionsParams struct {
+	TeamID       string
+	RetroID      string
+	KudosIds     []string
+	ReactionKeys []string
+}
+
+type ListOwnKudosReactionsRow struct {
+	KudosID     string
+	Kind        string
+	ReactionKey string
+}
+
+func (q *Queries) ListOwnKudosReactions(ctx context.Context, arg ListOwnKudosReactionsParams) ([]ListOwnKudosReactionsRow, error) {
+	query := listOwnKudosReactions
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.TeamID)
+	queryParams = append(queryParams, arg.RetroID)
+	if len(arg.KudosIds) > 0 {
+		for _, v := range arg.KudosIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:kudos_ids*/?", strings.Repeat(",?", len(arg.KudosIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:kudos_ids*/?", "NULL", 1)
+	}
+	if len(arg.ReactionKeys) > 0 {
+		for _, v := range arg.ReactionKeys {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:reaction_keys*/?", strings.Repeat(",?", len(arg.ReactionKeys))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:reaction_keys*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOwnKudosReactionsRow{}
+	for rows.Next() {
+		var i ListOwnKudosReactionsRow
+		if err := rows.Scan(&i.KudosID, &i.Kind, &i.ReactionKey); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -449,4 +645,32 @@ func (q *Queries) UpdateOwnedKudos(ctx context.Context, arg UpdateOwnedKudosPara
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const validateKudosReaction = `-- name: ValidateKudosReaction :one
+SELECT CAST(r.phase AS TEXT)
+FROM retrospectives r
+JOIN team_members m ON m.team_id = r.team_id AND m.id = ?1 AND m.archived_at IS NULL
+JOIN kudos k ON k.retro_id = r.id AND k.id = ?2
+WHERE r.team_id = ?3 AND r.id = ?4
+  AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+`
+
+type ValidateKudosReactionParams struct {
+	MemberID string
+	KudosID  string
+	TeamID   string
+	RetroID  string
+}
+
+func (q *Queries) ValidateKudosReaction(ctx context.Context, arg ValidateKudosReactionParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, validateKudosReaction,
+		arg.MemberID,
+		arg.KudosID,
+		arg.TeamID,
+		arg.RetroID,
+	)
+	var r_phase string
+	err := row.Scan(&r_phase)
+	return r_phase, err
 }

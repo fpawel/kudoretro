@@ -149,7 +149,7 @@ const assertEntryBoundary = async locator => {
 const assertKudosMessageStyle = async (locator) => {
   const styles = await locator.evaluate(element => {
     const marker = element.querySelector(".kudos-message-marker");
-    const text = element.querySelector(":scope > span");
+    const text = element.querySelector(".kudos-message-content > span");
     const recipient = element.closest(".kudos-recipient");
     const rgb = value => {
       const channels = value.match(/[\d.]+/g).slice(0, 3).map(Number);
@@ -390,6 +390,22 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await kudosLike.click();
   await expect(kudosLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
 
+  const firstKudosMessage = kudosTargetCard.locator(".kudos-messages li").first();
+  const clapReaction = firstKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" });
+  await clapReaction.click();
+  await expect(firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" })).toHaveAttribute("aria-pressed", "true");
+  await second.locator('#tab-kudos').click();
+  const secondKudosTarget = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) });
+  const secondKudosMessage = secondKudosTarget.locator(".kudos-messages li").first();
+  const secondClapReaction = secondKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" });
+  await expect(secondClapReaction).toHaveAttribute("aria-pressed", "false");
+  await expect(secondKudosMessage.locator(".kudos-reaction-total")).toHaveCount(0);
+  await firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" }).click();
+  await expect(firstKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toHaveAttribute("aria-pressed", "false");
+  await firstKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" }).click();
+  await expect(firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" })).toHaveAttribute("aria-pressed", "true");
+  await expect(secondClapReaction).toHaveAttribute("aria-pressed", "false");
+
   await resetParticipantPassword(first, memberLogins.get(firstName), first.url(), cardID);
 
   await first.getByRole("button", { name: "Я закончил" }).click();
@@ -410,6 +426,12 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(resultGroup).toHaveText("0");
   const resultRecipient = leader.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total");
   await expect(resultRecipient).toHaveText("1");
+  await leader.locator("#tab-kudos").click();
+  const leaderKudosMessage = leader.locator(".kudos-recipient").filter({ has: leader.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
+  await expect(leaderKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
+  await first.locator("#tab-kudos").click();
+  const firstDiscussionKudosMessage = first.locator(".kudos-recipient").filter({ has: first.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
+  await expect(firstDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
   const resultOrder = await resultPanel.locator(".board-column-live > :is(.board-card, .board-theme)").evaluateAll((items, texts) => items.findIndex(item => item.classList.contains("board-card") && item.textContent.includes(texts.cardText)) < items.findIndex(item => item.classList.contains("board-theme") && item.textContent.includes(texts.groupedCardText)), { cardText, groupedCardText });
   assert.equal(resultOrder, true, "card with two likes should appear before the group with zero");
   await expect(resultPanel.locator(".board-vote-controls")).toHaveCount(0);
@@ -419,6 +441,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(participantResultPanel.locator(".board-theme").filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("0");
   await second.locator("#tab-kudos").click();
   await expect(second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
+  const secondDiscussionKudosMessage = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
+  await expect(secondDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
   await expect(second.locator(".board-vote-controls, .kudos-vote-control")).toHaveCount(0);
 
   await leader.reload();

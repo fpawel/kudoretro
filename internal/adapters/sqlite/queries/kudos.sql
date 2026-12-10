@@ -90,3 +90,52 @@ UPDATE kudos SET owner_tag = NULL WHERE retro_id = sqlc.arg(retro_id);
 
 -- name: ClearKudosPairs :exec
 DELETE FROM kudos_pair WHERE retro_id = sqlc.arg(retro_id);
+
+-- name: ValidateKudosReaction :one
+SELECT CAST(r.phase AS TEXT)
+FROM retrospectives r
+JOIN team_members m ON m.team_id = r.team_id AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL
+JOIN kudos k ON k.retro_id = r.id AND k.id = sqlc.arg(kudos_id)
+WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id)
+  AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id;
+
+-- name: InsertKudosReaction :execrows
+INSERT INTO kudos_reactions (retro_id, kudos_id, kind, reaction_key)
+SELECT r.id, k.id, CAST(sqlc.arg(kind) AS TEXT), sqlc.arg(reaction_key)
+FROM retrospectives r
+JOIN team_members m ON m.team_id = r.team_id AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL
+JOIN kudos k ON k.retro_id = r.id AND k.id = sqlc.arg(kudos_id)
+WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id)
+  AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+ON CONFLICT DO NOTHING;
+
+-- name: DeleteKudosReaction :execrows
+DELETE FROM kudos_reactions
+WHERE kudos_reactions.retro_id = sqlc.arg(retro_id) AND kudos_reactions.kudos_id = sqlc.arg(kudos_id)
+  AND kudos_reactions.kind = CAST(sqlc.arg(kind) AS TEXT)
+  AND kudos_reactions.reaction_key = sqlc.arg(reaction_key)
+  AND EXISTS (
+    SELECT 1 FROM retrospectives r
+    JOIN team_members m ON m.team_id = r.team_id AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL
+    JOIN kudos k ON k.retro_id = r.id AND k.id = kudos_reactions.kudos_id
+    WHERE r.team_id = sqlc.arg(team_id) AND r.id = kudos_reactions.retro_id
+      AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+  );
+
+-- name: ListOwnKudosReactions :many
+SELECT kr.kudos_id, CAST(kr.kind AS TEXT) AS kind, kr.reaction_key
+FROM kudos_reactions kr
+JOIN retrospectives r ON r.id = kr.retro_id
+WHERE r.team_id = sqlc.arg(team_id) AND kr.retro_id = sqlc.arg(retro_id)
+  AND kr.kudos_id IN (sqlc.slice('kudos_ids'))
+  AND kr.reaction_key IN (sqlc.slice('reaction_keys'))
+ORDER BY kr.kudos_id, kr.kind, kr.reaction_key;
+
+-- name: ListKudosReactionTotals :many
+SELECT kr.kudos_id, CAST(kr.kind AS TEXT) AS kind, CAST(count(*) AS INTEGER) AS reaction_count
+FROM kudos_reactions kr
+JOIN retrospectives r ON r.id = kr.retro_id AND r.phase = 'discussion'
+WHERE r.team_id = sqlc.arg(team_id) AND kr.retro_id = sqlc.arg(retro_id)
+  AND kr.kudos_id IN (sqlc.slice('kudos_ids'))
+GROUP BY kr.kudos_id, kr.kind
+ORDER BY kr.kudos_id, kr.kind;
