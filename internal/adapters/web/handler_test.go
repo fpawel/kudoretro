@@ -150,10 +150,13 @@ func TestPrivacyPageUsesSessionLayoutAndBackLink(t *testing.T) {
 		require.Equal(t, http.StatusOK, privacy.Code)
 		body := privacy.Body.String()
 		assert.Contains(t, body, `href="/retrospectives">← Назад</a>`)
-		assert.Contains(t, body, `href="/retrospectives"`)
+		assert.Contains(t, body, `class="site-nav"`)
+		assert.Contains(t, body, `class="team-name"`)
+		assert.Contains(t, body, `class="site-user-name"`)
+		assert.Contains(t, body, `action="/logout"`)
 		assert.Contains(t, body, `data-theme-toggle`)
 		assert.NotContains(t, body, `href="/privacy"`)
-		assert.NotRegexp(t, regexp.MustCompile(`aria-current="page"`), body)
+		assert.NotRegexp(t, `aria-current="page"`, body)
 	}
 }
 
@@ -273,6 +276,8 @@ func TestAccountSelectsAndSwitchesTeamMemberships(t *testing.T) {
 	require.Equal(t, http.StatusOK, teamsPage.Code)
 	assert.Contains(t, teamsPage.Body.String(), "Example Team")
 	assert.Contains(t, teamsPage.Body.String(), "Second Team")
+	assert.Contains(t, teamsPage.Body.String(), `action="/logout"`)
+	assert.Contains(t, teamsPage.Body.String(), "Выйти")
 
 	selectMembership := func(member app.Member, cookie *http.Cookie) *http.Cookie {
 		t.Helper()

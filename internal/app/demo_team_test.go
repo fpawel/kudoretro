@@ -84,6 +84,7 @@ func (r *demoTestRetros) FinishVoting(_ context.Context, _, retroID domain.ID) e
 	}
 	return nil
 }
+func (*demoTestRetros) DeleteSeededPersonalKeyChecks(context.Context, domain.ID) error { return nil }
 
 func newDemoTestRepository() *demoTestRepository {
 	return &demoTestRepository{teams: map[string]Team{}, members: map[domain.ID]Member{}, avatars: map[string]Avatar{}}

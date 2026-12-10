@@ -73,6 +73,15 @@ CREATE TABLE retrospectives (
     FOREIGN KEY (team_id, facilitator_member_id) REFERENCES team_members (team_id, id)
 ) WITHOUT ROWID;
 
+CREATE TABLE retro_member_keys (
+    retro_id TEXT NOT NULL,
+    member_id TEXT NOT NULL,
+    key_check TEXT NOT NULL,
+    PRIMARY KEY (retro_id, member_id),
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id) ON DELETE CASCADE,
+    FOREIGN KEY (member_id) REFERENCES team_members (id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
 CREATE TABLE retro_columns (
     id TEXT PRIMARY KEY,
     retro_id TEXT NOT NULL,

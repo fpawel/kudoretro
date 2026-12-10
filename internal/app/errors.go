@@ -31,6 +31,7 @@ var (
 	ErrAvatarTooLarge             = errors.New("avatar image resolution is too large")
 	ErrAvatarCropInvalid          = errors.New("avatar crop is invalid")
 	ErrInvalidCredentials         = errors.New("invalid credentials")
+	ErrPersonalKeyChanged         = errors.New("personal key changed during retrospective")
 	ErrCredentialCodeInvalid      = errors.New("credential code is invalid or expired")
 	ErrCredentialCodeExhausted    = errors.New("credential code attempts exhausted")
 	ErrPasswordAuthUnavailable    = errors.New("password authentication is unavailable")

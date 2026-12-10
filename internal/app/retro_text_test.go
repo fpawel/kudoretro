@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -28,7 +30,7 @@ func (*textTestRepository) EnsureTeamRetrospective(context.Context, domain.ID, d
 	return nil
 }
 
-func (r *textTestRepository) CreateCard(_ context.Context, _ domain.ID, _ string, card *domain.Card) error {
+func (r *textTestRepository) CreateCard(_ context.Context, _ domain.ID, _, _ string, card *domain.Card) error {
 	r.cardBody = card.Body
 	return nil
 }
@@ -38,18 +40,18 @@ func (*textTestRepository) ListCardOwnerTags(context.Context, domain.ID, domain.
 func (*textTestRepository) ListOwnedCards(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Card, error) {
 	return nil, nil
 }
-func (r *textTestRepository) UpdateOwnedCard(_ context.Context, _, _, _ domain.ID, _, body string) error {
+func (r *textTestRepository) UpdateOwnedCard(_ context.Context, _, _, _ domain.ID, _, _, body string) error {
 	r.cardBody = body
 	return nil
 }
-func (*textTestRepository) DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error {
+func (*textTestRepository) DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string, string) error {
 	return nil
 }
 func (*textTestRepository) RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error {
 	return nil
 }
 
-func (r *textTestRepository) CreateKudos(_ context.Context, _ domain.ID, _, _ string, kudos *domain.Kudos) error {
+func (r *textTestRepository) CreateKudos(_ context.Context, _ domain.ID, _, _, _ string, kudos *domain.Kudos) error {
 	r.kudosText = kudos.Message
 	return nil
 }
@@ -59,11 +61,17 @@ func (*textTestRepository) ListKudosOwnerTags(context.Context, domain.ID, domain
 func (*textTestRepository) ListOwnedKudos(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Kudos, error) {
 	return nil, nil
 }
-func (r *textTestRepository) UpdateOwnedKudos(_ context.Context, _, _, _ domain.ID, _ string, _ func(domain.ID) string, _, message string) error {
+func (r *textTestRepository) UpdateOwnedKudos(_ context.Context, _, _, _ domain.ID, _, _ string, _ func(domain.ID) string, _, message string) error {
 	r.kudosText = message
 	return nil
 }
-func (*textTestRepository) DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, func(domain.ID) string) error {
+func (*textTestRepository) DeleteOwnedKudos(context.Context, domain.ID, domain.ID, domain.ID, string, string, string, func(domain.ID) string) error {
+	return nil
+}
+func (*textTestRepository) PersonalKeyChanged(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error) {
+	return false, nil
+}
+func (*textTestRepository) DeleteSeededPersonalKeyChecks(context.Context, domain.ID) error {
 	return nil
 }
 func (*textTestRepository) QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error) {
@@ -82,7 +90,7 @@ func (*textTestRepository) UpdateGroupTitle(context.Context, domain.ID, domain.I
 	return nil
 }
 func (*textTestRepository) StartVoting(context.Context, domain.ID, domain.ID, int) error { return nil }
-func (*textTestRepository) ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error {
+func (*textTestRepository) ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, string, VoteEntry, bool) error {
 	return nil
 }
 func (*textTestRepository) SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error {
@@ -135,6 +143,24 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 		require.NoError(t, service.UpdateOwnedKudos(context.Background(), PersonalKey{}, "sender", "retro", "kudos", "recipient", input), "UpdateOwnedKudos")
 		assert.Equal(t, want, repo.kudosText)
 	})
+}
+
+func TestPersonalKeyCheckUsesSeparateHMACDomain(t *testing.T) {
+	t.Parallel()
+	key := PersonalKey{1, 2, 3, 4, 5}
+	assert.Equal(t, "[redacted]", key.String())
+	assert.Equal(t, slog.StringValue("[redacted]"), key.LogValue())
+	encoded, err := json.Marshal(key)
+	require.NoError(t, err)
+	assert.Equal(t, "[1,2,3,4,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]", string(encoded))
+	check := personalKeyCheck(key, "retro", "member")
+	assert.NotEqual(t, entryOwnerTag(key, "retro", "member", "entry"), check)
+	assert.NotEqual(t, voteKey(key, "retro", "member"), check)
+	assert.NotEqual(t, quotaOwnerKey(key, "retro", "member"), check)
+	assert.NotEqual(t, kudosPairKey(key, "retro", "member", "recipient"), check)
+	assert.NotEqual(t, personalKeyCheck(PersonalKey{5, 4, 3, 2, 1}, "retro", "member"), check)
+	assert.NotEqual(t, personalKeyCheck(key, "other-retro", "member"), check)
+	assert.NotEqual(t, personalKeyCheck(key, "retro", "other-member"), check)
 }
 
 func TestEntryTextRejectsBlankAfterNormalization(t *testing.T) {

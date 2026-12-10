@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"crypto/hmac"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -162,7 +163,40 @@ func (r RetroRepository) EnsureTeamRetrospective(ctx context.Context, teamID, re
 	return nil
 }
 
-func (r RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, ownerKey string, card *domain.Card) error {
+func (r RetroRepository) PersonalKeyChanged(ctx context.Context, teamID, retroID, memberID domain.ID, keyCheck string) (bool, error) {
+	changed, err := sqlcgen.New(r.db).RetroMemberKeyChanged(ctx, sqlcgen.RetroMemberKeyChangedParams{
+		TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID), KeyCheck: keyCheck,
+	})
+	if err != nil {
+		return false, fmt.Errorf("check retrospective personal key: %w", err)
+	}
+	return changed, nil
+}
+
+func (r RetroRepository) DeleteSeededPersonalKeyChecks(ctx context.Context, teamID domain.ID) error {
+	if err := sqlcgen.New(r.db).DeleteSeededRetroMemberKeys(ctx, string(teamID)); err != nil {
+		return fmt.Errorf("clear seeded retrospective personal key checks: %w", err)
+	}
+	return nil
+}
+
+func ensureRetroMemberKey(ctx context.Context, q *sqlcgen.Queries, retroID, memberID domain.ID, keyCheck string) error {
+	if err := q.InsertRetroMemberKey(ctx, sqlcgen.InsertRetroMemberKeyParams{
+		RetroID: string(retroID), MemberID: string(memberID), KeyCheck: keyCheck,
+	}); err != nil {
+		return fmt.Errorf("record retrospective personal key: %w", err)
+	}
+	stored, err := q.GetRetroMemberKeyCheck(ctx, sqlcgen.GetRetroMemberKeyCheckParams{RetroID: string(retroID), MemberID: string(memberID)})
+	if err != nil {
+		return fmt.Errorf("load retrospective personal key check: %w", err)
+	}
+	if !hmac.Equal([]byte(stored), []byte(keyCheck)) {
+		return app.ErrPersonalKeyChanged
+	}
+	return nil
+}
+
+func (r RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, keyCheck, ownerKey string, card *domain.Card) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin card creation: %w", err)
@@ -177,6 +211,9 @@ func (r RetroRepository) CreateCard(ctx context.Context, memberID domain.ID, own
 	}
 	if !allowed {
 		return app.ErrNotFound
+	}
+	if keyErr := ensureRetroMemberKey(ctx, q, card.RetroID, memberID, keyCheck); keyErr != nil {
+		return keyErr
 	}
 	count, err := q.CountCardsByRetro(ctx, string(card.RetroID))
 	if err != nil {
@@ -231,8 +268,17 @@ func (r RetroRepository) ListOwnedCards(ctx context.Context, teamID, retroID dom
 	return cards, nil
 }
 
-func (r RetroRepository) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, ownerTag, body string) error {
-	count, err := sqlcgen.New(r.db).UpdateOwnedCard(ctx, sqlcgen.UpdateOwnedCardParams{
+func (r RetroRepository) UpdateOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, keyCheck, ownerTag, body string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin owned card update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	if keyErr := ensureRetroMemberKey(ctx, q, retroID, memberID, keyCheck); keyErr != nil {
+		return keyErr
+	}
+	count, err := q.UpdateOwnedCard(ctx, sqlcgen.UpdateOwnedCardParams{
 		Body: body, RetroID: string(retroID), CardID: string(cardID), OwnerTag: textParam(ownerTag), MemberID: string(memberID),
 	})
 	if operationErr := requireAffectedRow(count, err); errors.Is(operationErr, app.ErrNotFound) {
@@ -240,16 +286,22 @@ func (r RetroRepository) UpdateOwnedCard(ctx context.Context, memberID, retroID,
 	} else if operationErr != nil {
 		return fmt.Errorf("update owned retrospective card: %w", operationErr)
 	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit owned card update: %w", err)
+	}
 	return nil
 }
 
-func (r RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, ownerKey, ownerTag string) error {
+func (r RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID, cardID domain.ID, keyCheck, ownerKey, ownerTag string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin owned card deletion: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcgen.New(tx)
+	if keyErr := ensureRetroMemberKey(ctx, q, retroID, memberID, keyCheck); keyErr != nil {
+		return keyErr
+	}
 	columnID, err := q.DeleteOwnedCard(ctx, sqlcgen.DeleteOwnedCardParams{
 		RetroID: string(retroID), CardID: string(cardID), OwnerTag: textParam(ownerTag), MemberID: string(memberID),
 	})
@@ -268,7 +320,7 @@ func (r RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID,
 	return nil
 }
 
-func (r RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, ownerKey, pairKey string, item *domain.Kudos) error {
+func (r RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, keyCheck, ownerKey, pairKey string, item *domain.Kudos) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin kudos creation: %w", err)
@@ -283,6 +335,9 @@ func (r RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, ow
 	}
 	if !allowed {
 		return app.ErrNotFound
+	}
+	if keyErr := ensureRetroMemberKey(ctx, q, item.RetroID, senderID, keyCheck); keyErr != nil {
+		return keyErr
 	}
 	if operationErr := insertKudosPair(ctx, q, item.RetroID, pairKey); operationErr != nil {
 		return operationErr
@@ -342,13 +397,16 @@ func (r RetroRepository) ListOwnedKudos(ctx context.Context, teamID, retroID dom
 	return items, nil
 }
 
-func (r RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, ownerTag string, keyForRecipient func(domain.ID) string, recipientID, message string) error {
+func (r RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, keyCheck, ownerTag string, keyForRecipient func(domain.ID) string, recipientID, message string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin owned kudos update: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcgen.New(tx)
+	if keyErr := ensureRetroMemberKey(ctx, q, retroID, memberID, keyCheck); keyErr != nil {
+		return keyErr
+	}
 	oldRecipientID, err := q.FindOwnedKudosForUpdate(ctx, sqlcgen.FindOwnedKudosForUpdateParams{
 		MemberID: string(memberID), RetroID: string(retroID), KudosID: string(kudosID), OwnerTag: textParam(ownerTag),
 	})
@@ -381,13 +439,16 @@ func (r RetroRepository) UpdateOwnedKudos(ctx context.Context, memberID, retroID
 	return nil
 }
 
-func (r RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, ownerKey, ownerTag string, keyForRecipient func(domain.ID) string) error {
+func (r RetroRepository) DeleteOwnedKudos(ctx context.Context, memberID, retroID, kudosID domain.ID, keyCheck, ownerKey, ownerTag string, keyForRecipient func(domain.ID) string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin owned kudos deletion: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcgen.New(tx)
+	if keyErr := ensureRetroMemberKey(ctx, q, retroID, memberID, keyCheck); keyErr != nil {
+		return keyErr
+	}
 	row, err := q.DeleteOwnedKudos(ctx, sqlcgen.DeleteOwnedKudosParams{
 		RetroID: string(retroID), KudosID: string(kudosID), OwnerTag: textParam(ownerTag), MemberID: string(memberID),
 	})
@@ -859,7 +920,7 @@ func (r RetroRepository) StartVoting(ctx context.Context, teamID, retroID domain
 	return nil
 }
 
-func (r RetroRepository) ChangeVote(ctx context.Context, teamID, retroID, memberID domain.ID, voterKey string, entry app.VoteEntry, add bool) error {
+func (r RetroRepository) ChangeVote(ctx context.Context, teamID, retroID, memberID domain.ID, voterKey, keyCheck string, entry app.VoteEntry, add bool) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin vote change: %w", err)
@@ -872,6 +933,9 @@ func (r RetroRepository) ChangeVote(ctx context.Context, teamID, retroID, member
 	}
 	if !validMember {
 		return app.ErrNotFound
+	}
+	if keyErr := ensureRetroMemberKey(ctx, q, retroID, memberID, keyCheck); keyErr != nil {
+		return keyErr
 	}
 	var columnID domain.ID
 	switch entry.Kind {
@@ -1121,6 +1185,9 @@ func (r RetroRepository) FinishVoting(ctx context.Context, teamID, retroID domai
 	}
 	if operationErr := q.DeleteVotingDone(ctx, string(retroID)); operationErr != nil {
 		return fmt.Errorf("delete voting completion marks: %w", operationErr)
+	}
+	if operationErr := q.DeleteRetroMemberKeys(ctx, string(retroID)); operationErr != nil {
+		return fmt.Errorf("delete retrospective personal key checks: %w", operationErr)
 	}
 	rows, err := q.FinishVoting(ctx, sqlcgen.FinishVotingParams{TeamID: string(teamID), RetroID: string(retroID)})
 	if operationErr := requireAffectedRow(rows, err); operationErr != nil {

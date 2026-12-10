@@ -41,16 +41,16 @@ const participantSessionLifetime = 8 * time.Hour
 const loginFormLifetime = 10 * time.Minute
 
 type Handler struct {
-	teams        app.TeamService
-	mailer       app.CredentialMailer
-	passwordAuth *app.PasswordAuthService
-	avatars      app.AvatarService
-	retros       app.RetroService
-	events       *sseadapter.Hub
-	page         *template.Template
-	cookieKey    []byte
-	baseURL      string
-	secureCookie bool
+	teams         app.TeamService
+	mailer        app.CredentialMailer
+	passwordAuth  *app.PasswordAuthService
+	avatars       app.AvatarService
+	retros        app.RetroService
+	events        *sseadapter.Hub
+	page          *template.Template
+	sessionCipher cipher.AEAD
+	baseURL       string
+	secureCookie  bool
 }
 
 type session struct {
@@ -126,7 +126,12 @@ type teamSelectionPageData struct {
 }
 
 type privacyPageData struct {
-	BackHref string
+	BackHref   string
+	TeamName   string
+	Role       string
+	CSRF       string
+	UserName   string
+	UserAvatar app.Member
 }
 
 type credentialPageData struct {
@@ -227,6 +232,10 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	}
 	if events == nil {
 		panic("web: event hub is required")
+	}
+	sessionCipher, err := newSessionAEAD([]byte(cookieSecret))
+	if err != nil {
+		return nil, fmt.Errorf("initialize session cookie encryption: %w", err)
 	}
 	page, err := template.New("pages").Funcs(template.FuncMap{
 		"phase":     presentPhase,
@@ -350,7 +359,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		return nil, fmt.Errorf("parse web templates: %w", err)
 	}
 	handler := &Handler{
-		teams: teams, mailer: mailer, passwordAuth: passwordAuth, avatars: avatars, retros: retros, events: events, page: page, cookieKey: []byte(cookieSecret), baseURL: strings.TrimRight(baseURL, "/"),
+		teams: teams, mailer: mailer, passwordAuth: passwordAuth, avatars: avatars, retros: retros, events: events, page: page, sessionCipher: sessionCipher, baseURL: strings.TrimRight(baseURL, "/"),
 		secureCookie: strings.HasPrefix(strings.ToLower(baseURL), "https://"),
 	}
 	mux := http.NewServeMux()
@@ -833,7 +842,15 @@ func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if h.validateAccountSession(r.Context(), &sess) == nil && (sess.Role == "participant" || sess.Role == "admin") {
-				data := privacyPageData{BackHref: "/retrospectives"}
+				data := privacyPageData{BackHref: "/retrospectives", TeamName: sess.TeamName, Role: sess.Role, CSRF: sess.CSRF}
+				if sess.Role == "participant" {
+					member, memberErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
+					if memberErr != nil {
+						internalError(w, r, "Failed to load privacy page member", memberErr)
+						return
+					}
+					data.UserName, data.UserAvatar = member.DisplayName, member
+				}
 				h.renderWithSession(r.Context(), w, "privacy.html", data, &sess)
 				return
 			}
@@ -1266,6 +1283,8 @@ func makePageView(name string, data any, status int) pageView {
 		view.Title, view.PrivacyPage = "О приватности · KudoRetro", true
 		view.Document = true
 		view.PrivacyGuest = page.BackHref == "/login"
+		view.TeamName, view.Role, view.CSRF = page.TeamName, page.Role, page.CSRF
+		view.UserName, view.UserAvatar = page.UserName, page.UserAvatar
 	}
 	if name == "archive_confirm.html" {
 		view.Language = "ru"
@@ -1409,10 +1428,7 @@ func (h *Handler) setSessionCookie(w http.ResponseWriter, r *http.Request, sess 
 	if err != nil {
 		return fmt.Errorf("marshal session cookie: %w", err)
 	}
-	aead, err := h.sessionAEAD()
-	if err != nil {
-		return err
-	}
+	aead := h.sessionCipher
 	nonce := make([]byte, aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return fmt.Errorf("generate session cookie nonce: %w", err)
@@ -1431,8 +1447,8 @@ func (h *Handler) verifySession(value string) (session, error) {
 	if err != nil {
 		return session{}, errInvalidSessionPayload
 	}
-	aead, err := h.sessionAEAD()
-	if err != nil || len(sealed) < aead.NonceSize()+aead.Overhead() {
+	aead := h.sessionCipher
+	if len(sealed) < aead.NonceSize()+aead.Overhead() {
 		return session{}, errInvalidSession
 	}
 	nonce, ciphertext := sealed[:aead.NonceSize()], sealed[aead.NonceSize():]
@@ -1447,8 +1463,8 @@ func (h *Handler) verifySession(value string) (session, error) {
 	return sess, nil
 }
 
-func (h *Handler) sessionAEAD() (cipher.AEAD, error) {
-	mac := hmac.New(sha256.New, h.cookieKey)
+func newSessionAEAD(cookieKey []byte) (cipher.AEAD, error) {
+	mac := hmac.New(sha256.New, cookieKey)
 	_, _ = mac.Write([]byte("kudoretro/session-cookie/aes-256-gcm/v1"))
 	block, err := aes.NewCipher(mac.Sum(nil))
 	if err != nil {

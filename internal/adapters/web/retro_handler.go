@@ -15,6 +15,8 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
+const personalKeyChangedMessage = "Пароль был изменён во время этого ретро. Добавлять записи и голосовать в нём больше нельзя, в следующем ретро всё будет работать."
+
 type retrospectivesPageData struct {
 	TeamName         string
 	Role             string
@@ -70,6 +72,8 @@ type boardPageData struct {
 	CanAddCards          bool
 	CanGroup             bool
 	CanVote              bool
+	CanMarkVotingDone    bool
+	PersonalKeyChanged   bool
 	VoteBudget           int
 	VoteRemaining        map[domain.ID]int
 	OwnVotes             map[app.VoteEntry]int
@@ -583,6 +587,8 @@ func (h *Handler) canManageRetro(r *http.Request, sess *session, retroID domain.
 func (h *Handler) votingMutationError(w http.ResponseWriter, r *http.Request, retroID domain.ID, cause error) {
 	status, key := http.StatusNotFound, "vote-unavailable"
 	switch {
+	case errors.Is(cause, app.ErrPersonalKeyChanged):
+		status, key = http.StatusConflict, "personal-key-changed"
 	case errors.Is(cause, app.ErrVoteBudgetExceeded):
 		status, key = http.StatusConflict, "vote-budget"
 	case errors.Is(cause, app.ErrInvalidVoteBudget):
@@ -638,6 +644,10 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 	columnID, body := domain.ID(r.FormValue("column_id")), r.FormValue("body")
 	card, err := h.retros.AddCard(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, columnID, body)
 	if err != nil {
+		if errors.Is(err, app.ErrPersonalKeyChanged) {
+			h.personalKeyChangedError(w, r, retroID)
+			return
+		}
 		if h.renderQuotaError(w, r, &sess, retroID, err, body, columnID, "", "") {
 			return
 		}
@@ -673,6 +683,10 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 	}
 	kudos, err := h.retros.AddKudos(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, columnID, recipientID, message)
 	if err != nil {
+		if errors.Is(err, app.ErrPersonalKeyChanged) {
+			h.personalKeyChangedError(w, r, retroID)
+			return
+		}
 		if h.renderQuotaError(w, r, &sess, retroID, err, "", "", message, recipientID) {
 			return
 		}
@@ -765,6 +779,19 @@ func (h *Handler) refreshAfterDeleteError(w http.ResponseWriter, r *http.Request
 	return true
 }
 
+func (h *Handler) personalKeyChangedError(w http.ResponseWriter, r *http.Request, retroID domain.ID) {
+	if h.refreshAfterDeleteError(w, r, retroID, http.StatusConflict, "personal-key-changed") {
+		return
+	}
+	//nolint:gosec // Flash-cookie ограничена доской и защищена HttpOnly, SameSite и Secure.
+	http.SetCookie(w, &http.Cookie{
+		Name: boardFlashCookieName, Value: "personal-key-changed",
+		Path: "/retrospectives/" + string(retroID), MaxAge: 60,
+		HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+	http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther) //nolint:gosec // Редирект остаётся внутри сервиса.
+}
+
 func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retroID domain.ID) string {
 	cookie, err := r.Cookie(boardFlashCookieName)
 	if err != nil {
@@ -785,6 +812,8 @@ func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retr
 		return "Лимит голосов должен быть от 1 до 10."
 	case "vote-unavailable":
 		return "Голосование уже недоступно. Доска обновлена."
+	case "personal-key-changed":
+		return personalKeyChangedMessage
 	default:
 		return ""
 	}
@@ -937,6 +966,10 @@ func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
 	recipientID, message := domain.ID(r.FormValue("recipient_member_id")), r.FormValue("message")
 	err = h.retros.UpdateOwnedKudos(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, kudosID, recipientID, message)
 	if err != nil {
+		if errors.Is(err, app.ErrPersonalKeyChanged) {
+			h.personalKeyChangedError(w, r, retroID)
+			return
+		}
 		if errors.Is(err, app.ErrEmptyText) {
 			renderEmptyEntryError(h, w, r, &sess, retroID, "", kudosID, "", recipientID, message)
 			return
@@ -988,6 +1021,10 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.retros.DeleteOwnedKudos(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, kudosID); err != nil {
+		if errors.Is(err, app.ErrPersonalKeyChanged) {
+			h.personalKeyChangedError(w, r, retroID)
+			return
+		}
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
 			return
 		}
@@ -1012,6 +1049,10 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.retros.UpdateOwnedCard(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, cardID, r.FormValue("body")); err != nil {
+		if errors.Is(err, app.ErrPersonalKeyChanged) {
+			h.personalKeyChangedError(w, r, retroID)
+			return
+		}
 		if errors.Is(err, app.ErrEmptyText) {
 			renderEmptyEntryError(h, w, r, &sess, retroID, cardID, "", columnID, "", r.FormValue("body"))
 			return
@@ -1062,6 +1103,10 @@ func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.retros.DeleteOwnedCard(r.Context(), *sess.PersonalKey, sess.MemberID, retroID, cardID); err != nil {
+		if errors.Is(err, app.ErrPersonalKeyChanged) {
+			h.personalKeyChangedError(w, r, retroID)
+			return
+		}
 		if h.refreshAfterDeleteFailure(w, r, retroID, err) {
 			return
 		}
@@ -1191,6 +1236,16 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 		data.UserName = member.DisplayName
 		data.UserAvatar = member
+		if board.Retro.Phase == domain.PhaseCollect || board.Retro.Phase == domain.PhaseVoting {
+			data.PersonalKeyChanged, err = h.retros.PersonalKeyChanged(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
+			if err != nil {
+				return boardPageData{}, err
+			}
+			if data.PersonalKeyChanged {
+				data.Messages = append(data.Messages, personalKeyChangedMessage)
+				data.CanAddCards = false
+			}
+		}
 	}
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
@@ -1261,7 +1316,8 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	}
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
 	if board.Retro.Phase == domain.PhaseVoting {
-		data.CanVote = hasMember
+		data.CanVote = hasMember && !data.PersonalKeyChanged
+		data.CanMarkVotingDone = hasMember
 		status, statusErr := h.retros.VotingStatus(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID, hasMember, data.CanManage)
 		if statusErr != nil {
 			return boardPageData{}, statusErr

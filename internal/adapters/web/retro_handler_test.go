@@ -25,6 +25,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const testPersonalKeyChangedMessage = "Пароль был изменён во время этого ретро. Добавлять записи и голосовать в нём больше нельзя, в следующем ретро всё будет работать."
+
 func personalKeyForTest(t *testing.T, h *harness, memberID domain.ID) app.PersonalKey {
 	t.Helper()
 	member, err := h.teams.ValidateMemberSession(context.Background(), h.team.ID, memberID)
@@ -163,6 +165,9 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	columnID := collectingBoard.Columns[0].ID
 	_, err = h.retros.AddCard(ctx, oldAccount.PersonalKey, h.admin.ID, collecting.ID, columnID, "before reset")
 	require.NoError(t, err)
+	h.advance(3 * time.Second)
+	collectingKudos, err := h.retros.AddKudos(ctx, oldAccount.PersonalKey, h.admin.ID, collecting.ID, collectingBoard.Columns[2].ID, h.member.ID, "before reset")
+	require.NoError(t, err)
 
 	voting, err := h.retros.Create(ctx, h.team.ID, "Vote reset", h.admin.ID)
 	require.NoError(t, err)
@@ -182,6 +187,24 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	newAccount, err := h.passwordAuth.RedeemByIdentity(ctx, h.admin.Email, "127.0.0.10", app.CredentialRecovery, recovery.Code, "Replacement-Password-2026!")
 	require.NoError(t, err)
 	assert.NotEqual(t, oldAccount.PersonalKey, newAccount.PersonalKey)
+	h.advance(3 * time.Second)
+	_, err = h.retros.AddCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, columnID, "after reset")
+	require.ErrorIs(t, err, app.ErrPersonalKeyChanged)
+	_, err = h.retros.AddKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingBoard.Columns[2].ID, h.member.ID, "after reset")
+	require.ErrorIs(t, err, app.ErrPersonalKeyChanged)
+	ownedCards, err := h.retros.OwnCards(ctx, oldAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
+	require.NoError(t, err)
+	require.Len(t, ownedCards, 1)
+	require.ErrorIs(t, h.retros.UpdateOwnedCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, ownedCards[0].ID, "changed"), app.ErrPersonalKeyChanged)
+	require.ErrorIs(t, h.retros.DeleteOwnedCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, ownedCards[0].ID), app.ErrPersonalKeyChanged)
+	require.ErrorIs(t, h.retros.UpdateOwnedKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingKudos.ID, h.member.ID, "changed"), app.ErrPersonalKeyChanged)
+	require.ErrorIs(t, h.retros.DeleteOwnedKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingKudos.ID), app.ErrPersonalKeyChanged)
+	newRetro, err := h.retros.Create(ctx, h.team.ID, "After password reset", h.admin.ID)
+	require.NoError(t, err)
+	newRetroBoard, err := h.retros.Board(ctx, h.team.ID, newRetro.ID)
+	require.NoError(t, err)
+	_, err = h.retros.AddCard(ctx, newAccount.PersonalKey, h.admin.ID, newRetro.ID, newRetroBoard.Columns[0].ID, "new retro works")
+	require.NoError(t, err)
 
 	oldOwned, err := h.retros.OwnCards(ctx, oldAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
 	require.NoError(t, err)
@@ -190,13 +213,27 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	assert.Len(t, oldOwned, 1)
 	assert.Empty(t, newOwned)
 
-	require.ErrorIs(t, h.retros.Vote(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, false), app.ErrNotFound)
+	require.ErrorIs(t, h.retros.Vote(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, false), app.ErrPersonalKeyChanged)
+	require.ErrorIs(t, h.retros.Vote(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, true), app.ErrPersonalKeyChanged)
 	newStatus, err := h.retros.VotingStatus(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, true, false)
 	require.NoError(t, err)
 	assert.Empty(t, newStatus.OwnVotes)
 	var storedVotes int
 	require.NoError(t, h.db.QueryRowContext(ctx, `SELECT count(*) FROM votes WHERE retro_id=?`, voting.ID).Scan(&storedVotes))
 	assert.Equal(t, 1, storedVotes, "new personal key must not remove the previous key's vote")
+
+	newSession := loginPassword(t, h.handler, h.admin.Email, "Replacement-Password-2026!")
+	collectingPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(collecting.ID), "", []*http.Cookie{newSession})
+	require.Equal(t, http.StatusOK, collectingPage.Code)
+	assert.Contains(t, collectingPage.Body.String(), testPersonalKeyChangedMessage)
+	assert.NotContains(t, collectingPage.Body.String(), `action="/retrospectives/`+string(collecting.ID)+`/cards"`)
+	assert.NotContains(t, collectingPage.Body.String(), `action="/retrospectives/`+string(collecting.ID)+`/kudos"`)
+	votingPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(voting.ID), "", []*http.Cookie{newSession})
+	require.Equal(t, http.StatusOK, votingPage.Code)
+	assert.Contains(t, votingPage.Body.String(), testPersonalKeyChangedMessage)
+	assert.NotContains(t, votingPage.Body.String(), "board-vote-controls")
+	assert.NotContains(t, votingPage.Body.String(), "kudos-vote-control")
+	assert.Contains(t, votingPage.Body.String(), "Я закончил")
 }
 
 func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
@@ -343,16 +380,17 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 		}
 	}
 	var cards []domain.Card
+	memberKey := personalKeyForTest(t, &h, h.member.ID)
 	for _, body := range []string{"grouped A", "grouped B", "standalone"} {
-		card, addErr := h.retros.AddCard(context.Background(), app.PersonalKey{}, h.member.ID, retro.ID, column, body)
+		card, addErr := h.retros.AddCard(context.Background(), memberKey, h.member.ID, retro.ID, column, body)
 		require.NoError(t, addErr)
 		cards = append(cards, card)
 		h.advance(app.CreationInterval)
 	}
-	_, err = h.retros.AddKudos(context.Background(), app.PersonalKey{}, h.member.ID, retro.ID, kudosColumn, bob.ID, "Thanks for the review")
+	_, err = h.retros.AddKudos(context.Background(), memberKey, h.member.ID, retro.ID, kudosColumn, bob.ID, "Thanks for the review")
 	require.NoError(t, err)
 	h.advance(app.CreationInterval)
-	_, err = h.retros.AddKudos(context.Background(), app.PersonalKey{}, h.member.ID, retro.ID, kudosColumn, carol.ID, "Thanks for the support")
+	_, err = h.retros.AddKudos(context.Background(), memberKey, h.member.ID, retro.ID, kudosColumn, carol.ID, "Thanks for the support")
 	require.NoError(t, err)
 	require.NoError(t, h.retros.Reveal(context.Background(), h.team.ID, retro.ID))
 	require.NoError(t, h.retros.Group(context.Background(), h.team.ID, retro.ID,
@@ -377,7 +415,7 @@ func TestVotingIsPrivateUntilDiscussionAndTracksCompletion(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, vote.Code)
 	var voterKey string
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT voter_key FROM votes WHERE retro_id=?", retro.ID).Scan(&voterKey))
-	voteKey := personalKeyForTest(t, &h, h.member.ID)
+	voteKey := memberKey
 	assert.NotEqual(t, hex.EncodeToString(voteKey[:]), voterKey, "database must not store the personal key as a voter key")
 	voteMAC := hmac.New(sha256.New, voteKey[:])
 	_, err = voteMAC.Write([]byte("vote|" + string(retro.ID) + "|" + string(h.member.ID)))

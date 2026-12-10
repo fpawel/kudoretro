@@ -98,6 +98,12 @@ type RetroColumn struct {
 	Position int64
 }
 
+type RetroMemberKey struct {
+	RetroID  string
+	MemberID string
+	KeyCheck string
+}
+
 type Retrospective struct {
 	ID                  string
 	TeamID              string

@@ -158,31 +158,31 @@ func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
 		})
 	})
 	withTimeout("create card", func(ctx context.Context) error {
-		return retroRepository.CreateCard(ctx, "sender", "quota-card", &domain.Card{
+		return retroRepository.CreateCard(ctx, "sender", "sender-key-check", "quota-card", &domain.Card{
 			ID: "card-delete", RetroID: retroID, ColumnID: cardColumnID, Body: "Delete me", OwnerTag: "card-owner",
 		})
 	})
 	withTimeout("delete owned card", func(ctx context.Context) error {
-		return retroRepository.DeleteOwnedCard(ctx, "sender", retroID, "card-delete", "quota-card", "card-owner")
+		return retroRepository.DeleteOwnedCard(ctx, "sender", retroID, "card-delete", "sender-key-check", "quota-card", "card-owner")
 	})
 	withTimeout("create revealed card", func(ctx context.Context) error {
-		return retroRepository.CreateCard(ctx, "sender", "quota-card", &domain.Card{
+		return retroRepository.CreateCard(ctx, "sender", "sender-key-check", "quota-card", &domain.Card{
 			ID: "card-retain", RetroID: retroID, ColumnID: cardColumnID, Body: "Keep me", OwnerTag: "card-owner-2",
 		})
 	})
 	withTimeout("create kudos", func(ctx context.Context) error {
-		return retroRepository.CreateKudos(ctx, "sender", "quota-kudos", "pair-recipient", &domain.Kudos{
+		return retroRepository.CreateKudos(ctx, "sender", "sender-key-check", "quota-kudos", "pair-recipient", &domain.Kudos{
 			ID: "kudos", RetroID: retroID, ColumnID: kudosColumnID, RecipientMemberID: "recipient",
 			Message: "Thanks", OwnerTag: "kudos-owner",
 		})
 	})
 	withTimeout("update owned kudos", func(ctx context.Context) error {
-		return retroRepository.UpdateOwnedKudos(ctx, "sender", retroID, "kudos", "kudos-owner", func(memberID domain.ID) string {
+		return retroRepository.UpdateOwnedKudos(ctx, "sender", retroID, "kudos", "sender-key-check", "kudos-owner", func(memberID domain.ID) string {
 			return "pair-" + string(memberID)
 		}, "recipient-2", "Thanks for the review")
 	})
 	withTimeout("delete owned kudos", func(ctx context.Context) error {
-		return retroRepository.DeleteOwnedKudos(ctx, "sender", retroID, "kudos", "quota-kudos", "kudos-owner", func(memberID domain.ID) string {
+		return retroRepository.DeleteOwnedKudos(ctx, "sender", retroID, "kudos", "sender-key-check", "quota-kudos", "kudos-owner", func(memberID domain.ID) string {
 			return "pair-" + string(memberID)
 		})
 	})
@@ -193,7 +193,7 @@ func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
 		return retroRepository.StartVoting(ctx, "team", retroID, 3)
 	})
 	withTimeout("cast vote", func(ctx context.Context) error {
-		return retroRepository.ChangeVote(ctx, "team", retroID, "sender", "anonymous-voter-key", app.VoteEntry{Kind: app.VoteCard, ID: "card-retain"}, true)
+		return retroRepository.ChangeVote(ctx, "team", retroID, "sender", "anonymous-voter-key", "sender-key-check", app.VoteEntry{Kind: app.VoteCard, ID: "card-retain"}, true)
 	})
 	withTimeout("mark voting done", func(ctx context.Context) error {
 		return retroRepository.SetVotingDone(ctx, "team", retroID, "sender", true)
@@ -232,13 +232,13 @@ func TestIncrementQuotaRejectsTheFirstEntryBeyondTheLimit(t *testing.T) {
 	}}), "create retrospective fixture")
 
 	for index := 1; index <= app.MaxCardsPerMemberPerColumn; index++ {
-		createErr := retroRepository.CreateCard(ctx, "member", "quota-owner", &domain.Card{
+		createErr := retroRepository.CreateCard(ctx, "member", "member-key-check", "quota-owner", &domain.Card{
 			ID: domain.ID(fmt.Sprintf("card-%d", index)), RetroID: retroID, ColumnID: columnID,
 			Body: "Card", OwnerTag: fmt.Sprintf("owner-%d", index),
 		})
 		require.NoError(t, createErr, "entry %d should be allowed at the quota boundary", index)
 	}
-	err = retroRepository.CreateCard(ctx, "member", "quota-owner", &domain.Card{
+	err = retroRepository.CreateCard(ctx, "member", "member-key-check", "quota-owner", &domain.Card{
 		ID: "card-over-limit", RetroID: retroID, ColumnID: columnID, Body: "One too many", OwnerTag: "owner-over-limit",
 	})
 	require.ErrorIs(t, err, app.ErrEntryLimit, "the first entry beyond the limit should be rejected")
@@ -426,7 +426,7 @@ func seedGroupingCards(ctx context.Context, t *testing.T, repository RetroReposi
 		if id == "card-other-column" {
 			memberID = "member-other"
 		}
-		err := repository.CreateCard(ctx, memberID, "owner-"+string(id), &domain.Card{
+		err := repository.CreateCard(ctx, memberID, "key-check-"+string(memberID), "owner-"+string(id), &domain.Card{
 			ID: id, RetroID: retroID, ColumnID: columnID, Body: "Text " + string(id), OwnerTag: "tag-" + string(id),
 		})
 		require.NoError(t, err, "create card fixture %s", id)

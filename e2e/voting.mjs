@@ -15,6 +15,9 @@ const startedAt = performance.now();
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "kudoretro-voting-e2e-"));
 let application;
 let browser;
+let mailpitID = "";
+let mailpitHTTPPort = 0;
+let mailpitSMTPPort = 0;
 let applicationOutput = "";
 let baseURL;
 const sessions = [];
@@ -27,6 +30,66 @@ const availablePort = () => new Promise((resolve, reject) => {
     server.close(error => error ? reject(error) : resolve(address.port));
   });
 });
+
+const runDocker = args => execFileSync("docker", args, { encoding: "utf8", timeout: 20000 }).trim();
+const dockerPort = port => Number(runDocker(["port", mailpitID, `${port}/tcp`]).split(":").at(-1));
+
+const waitForRecoveryCode = async (recipient, after) => {
+  let latest = "no matching recovery message";
+	let code = "";
+  await expect.poll(async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${mailpitHTTPPort}/api/v1/messages`);
+			if (response.status !== 200) return "";
+      const page = await response.json();
+      const message = (page.messages ?? []).find(item =>
+        Date.parse(item.Created) >= after &&
+        item.Subject?.includes("Восстановление пароля") &&
+        item.To?.some(address => address.Address?.toLowerCase() === recipient.toLowerCase()),
+      );
+			if (!message) return "";
+      const detailResponse = await fetch(`http://127.0.0.1:${mailpitHTTPPort}/api/v1/message/${message.ID}`);
+      const detail = await detailResponse.json();
+      const body = `${detail.Text ?? ""}\n${detail.HTML ?? ""}`;
+			code = body.match(/\b[A-Z2-7]{13}\b/)?.[0] ?? "";
+			latest = code ? "delivered" : "recovery message has no code";
+			return code;
+    } catch (error) {
+      latest = String(error);
+			return "";
+    }
+	}, { timeout: 20000, intervals: [20, 50, 100, 250], message: `recovery code for ${recipient}: ${latest}` }).toMatch(/^[A-Z2-7]{13}$/);
+	return code;
+};
+
+const resetParticipantPassword = async (page, account, retroURL, cardID) => {
+  await page.goto(`${baseURL}/password/recover`);
+  const form = page.locator('form[action="/password/recover"]');
+  await form.locator("#email").fill(account.email);
+  const requestedAt = Date.now() - 1000;
+  await form.getByRole("button", { name: "Отправить код" }).click();
+  await expect(page.getByRole("status")).toContainText("Если аккаунт существует и активирован");
+  const code = await waitForRecoveryCode(account.email, requestedAt);
+  const newPassword = "VotingE2E-Reset-Password-456";
+  await page.getByLabel("Код из письма").fill(code);
+  await page.getByLabel("Новый пароль").fill(newPassword);
+  await page.getByLabel("Повторите пароль").fill(newPassword);
+  await page.getByRole("button", { name: "Сохранить пароль" }).click();
+  await page.waitForURL(/\/(?:team|teams)(?:\?|$)/);
+
+  await page.goto(retroURL);
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");
+  await expect(page.locator(".board-vote-controls, .kudos-vote-control")).toHaveCount(0);
+  await expect(page.locator("#voting-progress")).toContainText("Я закончил");
+  const csrf = await page.locator('#voting-progress input[name="csrf"]').inputValue();
+  const refusal = await page.request.post(`${baseURL}${new URL(retroURL).pathname}/votes/add`, {
+    form: { csrf, kind: "card", entry_id: cardID },
+    maxRedirects: 0,
+  });
+  assert.equal(refusal.status(), 303, "vote after password reset should be refused and redirected to the board");
+  await page.goto(retroURL);
+  await expect(page.getByRole("alert")).toContainText("Пароль был изменён во время этого ретро");
+};
 
 const assertVoteColor = async (locator, cssVariable) => {
   const colors = await locator.evaluate((element, cssVariable) => {
@@ -303,8 +366,10 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await groupLike.click();
   const cardText = separateCardText;
   const card = firstPanel.locator(".board-column-live > .board-card").filter({ hasText: cardText }).first();
-  await expect(card).toBeVisible();
   const cardLike = card.locator(".board-vote-controls button");
+  const cardID = await card.locator('.board-vote-controls input[name="entry_id"]').inputValue();
+  assert.ok(cardID, "the voted card should have an ID for the post-reset refusal check");
+  await expect(card).toBeVisible();
   await cardLike.click();
   await expect(cardLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
   const otherCard = second.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).first();
@@ -324,6 +389,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const kudosLike = kudosTargetCard.locator(".kudos-vote-control button");
   await kudosLike.click();
   await expect(kudosLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
+
+  await resetParticipantPassword(first, memberLogins.get(firstName), first.url(), cardID);
 
   await first.getByRole("button", { name: "Я закончил" }).click();
   await expect(leader.locator("#voting-progress")).toContainText("Закончили: 1 из 10", { timeout: 20000 });
@@ -432,9 +499,48 @@ const screenshotScenario = async account => {
     await kudosPanel.screenshot({ path: path.join(artifacts, `voting-kudos-${theme}.png`) });
     await firstRegularTab.click();
   }
+
+  await mkdir(artifacts, { recursive: true });
+  await page.goto(`${baseURL}/privacy`);
+  await expect(page.locator(".site-nav")).toBeVisible();
+  await expect(page.locator(".site-user-name")).toBeVisible();
+  await expect(page.getByRole("link", { name: "← Назад" })).toHaveAttribute("href", "/retrospectives");
+  await expect(page.getByRole("link", { name: "О приватности" })).toHaveCount(0);
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await page.screenshot({ path: path.join(artifacts, `privacy-member-${theme}.png`), fullPage: true });
+  }
+
+  const guestContext = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
+  guestContext.setDefaultTimeout(10000);
+  guestContext.setDefaultNavigationTimeout(15000);
+  await guestContext.tracing.start({ screenshots: true, snapshots: true, sources: true });
+  const guestPage = await guestContext.newPage();
+  sessions.push({ context: guestContext, page: guestPage });
+  await guestPage.goto(`${baseURL}/privacy`);
+  await expect(guestPage.locator('.site-brand a[href="/login"]')).toBeVisible();
+  await expect(guestPage.locator(".site-nav")).toHaveCount(0);
+  await expect(guestPage.getByRole("link", { name: "← Назад" })).toHaveAttribute("href", "/login");
+  await expect(guestPage.getByRole("link", { name: "О приватности" })).toHaveCount(0);
+  for (const theme of ["light", "dark"]) {
+    await guestPage.emulateMedia({ colorScheme: theme });
+    await guestPage.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await guestPage.screenshot({ path: path.join(artifacts, `privacy-guest-${theme}.png`), fullPage: true });
+  }
 };
 
 try {
+  mailpitID = runDocker(["run", "-d", "--name", `kudoretro-voting-mailpit-${process.pid}`, "-p", "127.0.0.1::1025", "-p", "127.0.0.1::8025", "axllent/mailpit"]);
+  mailpitSMTPPort = dockerPort(1025);
+  mailpitHTTPPort = dockerPort(8025);
+  await expect.poll(async () => fetch(`http://127.0.0.1:${mailpitHTTPPort}/api/v1/messages`).then(response => response.status).catch(() => 0), { timeout: 20000, intervals: [20, 50, 100, 250] }).toBe(200);
   const port = await availablePort();
   baseURL = `http://127.0.0.1:${port}`;
   const env = {
@@ -444,6 +550,11 @@ try {
     COOKIE_SECRET: "voting-e2e-secret-with-at-least-32-bytes",
     DATABASE_PATH: path.join(temporaryDirectory, "kudoretro.db"),
     HTTP_ADDR: `127.0.0.1:${port}`,
+    SMTP_HOST: "127.0.0.1",
+    SMTP_PORT: String(mailpitSMTPPort),
+    SMTP_FROM: "no-reply@kudoretro.test",
+    SMTP_USER: "",
+    SMTP_PASSWORD: "",
   };
   const binaryPath = path.join(temporaryDirectory, "kudoretro");
   execFileSync("/usr/local/go/bin/go", ["build", "-o", binaryPath, "./cmd/kudoretro"], { cwd: root, env, stdio: "inherit" });
@@ -484,6 +595,9 @@ try {
   if (application && application.exitCode === null) {
     application.kill("SIGTERM");
     await new Promise(resolve => application.once("exit", resolve));
+  }
+  if (mailpitID) {
+    try { runDocker(["rm", "-f", mailpitID]); } catch { /* Mailpit may be unavailable when Docker stops. */ }
   }
   await rm(temporaryDirectory, { recursive: true, force: true });
 }

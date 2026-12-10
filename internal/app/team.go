@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"strconv"
 	"strings"
@@ -37,6 +38,10 @@ type PasswordHasher interface {
 
 // PersonalKey хранит ключ анонимности в памяти и зашифрованной сессии.
 type PersonalKey [32]byte
+
+func (PersonalKey) String() string { return "[redacted]" }
+
+func (PersonalKey) LogValue() slog.Value { return slog.StringValue("[redacted]") }
 
 // PBKDF2PasswordHasher использует PBKDF2 с фиксированной стоимостью для новых хэшей.
 type PBKDF2PasswordHasher struct{}

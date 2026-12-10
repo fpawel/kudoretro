@@ -102,6 +102,7 @@ type DemoRetroService interface {
 	Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
 	FinishVoting(context.Context, domain.ID, domain.ID) error
+	DeleteSeededPersonalKeyChecks(context.Context, domain.ID) error
 }
 
 func NewDemoTeamService(teams TeamService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
@@ -280,6 +281,9 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 		if err := s.seedCurrentRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random); err != nil {
 			return fmt.Errorf("fill current retro: %w", err)
 		}
+	}
+	if err := s.retros.DeleteSeededPersonalKeyChecks(ctx, teamID); err != nil {
+		return fmt.Errorf("clear personal key checks from demo data: %w", err)
 	}
 	return nil
 }

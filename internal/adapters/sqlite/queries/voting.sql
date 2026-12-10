@@ -146,3 +146,6 @@ DELETE FROM kudos_votes WHERE retro_id = sqlc.arg(retro_id);
 
 -- name: DeleteVotingDone :exec
 DELETE FROM voting_done WHERE retro_id = sqlc.arg(retro_id);
+
+-- name: DeleteRetroMemberKeys :exec
+DELETE FROM retro_member_keys WHERE retro_id = sqlc.arg(retro_id);
