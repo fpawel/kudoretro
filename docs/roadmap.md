@@ -20,6 +20,11 @@ Stage 5, Voting: participants get a separate vote budget for each regular column
 - Store reactions in `kudos_reactions` using an HMAC key derived from the retro, participant, kudos message, and reaction type, without storing a participant ID. During Voting, show each participant only their own reactions and hide all counts. Reveal nonzero counts to everyone from Discussion onward. Reactions do not affect votes or kudos ordering, and their counts remain available in Results and future exports.
 - Refresh reactions through the existing single `/fragment` request with `hx-swap-oob`, preserving input drafts, and extend `team seed-demo` with partial reactions.
 
+## Stage: Authentication and privacy
+
+- Apply [ADR 0001](adr/0001-password-authentication.md): [#35](https://github.com/fpawel/kudoretro/issues/35) implements password authentication and first-administrator activation; [#36](https://github.com/fpawel/kudoretro/issues/36) covers session expiry and access revocation; [#37](https://github.com/fpawel/kudoretro/issues/37) migrates existing teams.
+- Apply [ADR 0002](adr/0002-anonymity-threat-model.md): [#39](https://github.com/fpawel/kudoretro/issues/39) implements participant-specific private keys and encrypted sessions.
+
 ## Stage 6: Discussion and results
 
 - Discuss items in descending vote order.
