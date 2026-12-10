@@ -1447,9 +1447,14 @@ button.nav-logout-link:hover {
   height: 2.5rem;
   place-items: center;
   margin: 0;
+  padding: 0;
   color: var(--pico-muted-color);
   text-decoration: none;
   white-space: nowrap;
+}
+
+.site-user-nav > li > a.privacy-nav-link {
+  padding: 0;
 }
 
 .privacy-nav-link:hover,

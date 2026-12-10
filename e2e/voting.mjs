@@ -339,6 +339,24 @@ const assertOwnedEditActionsAligned = async (page, label) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
+const assertPrivacyNavStaysOnHeaderLine = async (page, width) => {
+  await page.setViewportSize({ width, height: 900 });
+  const positions = await page.locator(".privacy-nav-link").evaluate(link => {
+    const themeButton = link.closest(".site-user-nav").querySelector(".theme-toggle");
+    const privacy = link.getBoundingClientRect();
+    const theme = themeButton.getBoundingClientRect();
+    return {
+      privacyCenter: privacy.top + privacy.height / 2,
+      themeCenter: theme.top + theme.height / 2,
+      privacyHeight: privacy.height,
+      themeHeight: theme.height,
+      privacyPadding: getComputedStyle(link).padding,
+      themePadding: getComputedStyle(themeButton).padding,
+    };
+  });
+  assert.ok(Math.abs(positions.privacyCenter - positions.themeCenter) < 1, `privacy icon wrapped or misaligned at ${width}px: ${JSON.stringify(positions)}`);
+};
+
 const editEntriesAndCheckActionAlignment = async (account, recipientName) => {
   const page = await login(account, "Спринт 3", "collect");
   const firstColumnTab = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
@@ -549,6 +567,9 @@ const screenshotScenario = async account => {
   const visiblePanel = page.locator('.board-tab-panel:not([hidden])');
   const liveColumnID = await visiblePanel.locator(".board-column-live").getAttribute("id");
   assert.ok(liveColumnID, "selected column should have a live content container");
+  await assertPrivacyNavStaysOnHeaderLine(page, 1400);
+  await assertPrivacyNavStaysOnHeaderLine(page, 390);
+  await page.setViewportSize({ width: 1440, height: 1100 });
   await expect(visiblePanel.locator(".board-theme").first()).toBeVisible();
   const cardZero = visiblePanel.locator(".board-card .board-vote-total--empty").first();
   const cardPositive = visiblePanel.locator(".board-card .board-vote-total:not(.board-vote-total--empty)").first();
