@@ -870,6 +870,16 @@ func (r RetroRepository) StartVoting(ctx context.Context, teamID, retroID domain
 }
 
 func (r RetroRepository) EnsureVotingMemberKey(ctx context.Context, teamID, retroID, memberID domain.ID, keyCheck string) (bool, error) {
+	stored, err := sqlcgen.New(r.db).GetVotingMemberKeyCheck(ctx, sqlcgen.GetVotingMemberKeyCheckParams{
+		TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+	})
+	if err == nil {
+		return !hmac.Equal([]byte(stored), []byte(keyCheck)), nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("load voting personal key check: %w", err)
+	}
+
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, fmt.Errorf("begin voting personal key check: %w", err)
@@ -890,7 +900,7 @@ func (r RetroRepository) EnsureVotingMemberKey(ctx context.Context, teamID, retr
 	}); insertErr != nil {
 		return false, fmt.Errorf("record voting personal key: %w", insertErr)
 	}
-	stored, err := q.GetRetroMemberKeyCheck(ctx, sqlcgen.GetRetroMemberKeyCheckParams{RetroID: string(retroID), MemberID: string(memberID)})
+	stored, err = q.GetRetroMemberKeyCheck(ctx, sqlcgen.GetRetroMemberKeyCheckParams{RetroID: string(retroID), MemberID: string(memberID)})
 	if err != nil {
 		return false, fmt.Errorf("load voting personal key check: %w", err)
 	}

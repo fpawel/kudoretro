@@ -77,6 +77,28 @@ func (q *Queries) GetRetrospective(ctx context.Context, arg GetRetrospectivePara
 	return i, err
 }
 
+const getVotingMemberKeyCheck = `-- name: GetVotingMemberKeyCheck :one
+SELECT k.key_check
+FROM retro_member_keys k
+JOIN retrospectives r ON r.id = k.retro_id
+JOIN team_members m ON m.id = k.member_id AND m.team_id = r.team_id
+WHERE r.team_id = ?1 AND r.id = ?2 AND r.phase = 'voting'
+  AND m.id = ?3 AND m.archived_at IS NULL
+`
+
+type GetVotingMemberKeyCheckParams struct {
+	TeamID   string
+	RetroID  string
+	MemberID string
+}
+
+func (q *Queries) GetVotingMemberKeyCheck(ctx context.Context, arg GetVotingMemberKeyCheckParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getVotingMemberKeyCheck, arg.TeamID, arg.RetroID, arg.MemberID)
+	var key_check string
+	err := row.Scan(&key_check)
+	return key_check, err
+}
+
 const insertRetroColumn = `-- name: InsertRetroColumn :exec
 INSERT INTO retro_columns (id, retro_id, title, kind, position)
 VALUES (?1, ?2, ?3, ?4, ?5)

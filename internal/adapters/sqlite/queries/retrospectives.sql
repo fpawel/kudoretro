@@ -41,6 +41,14 @@ ON CONFLICT (retro_id, member_id) DO NOTHING;
 SELECT key_check FROM retro_member_keys
 WHERE retro_id = sqlc.arg(retro_id) AND member_id = sqlc.arg(member_id);
 
+-- name: GetVotingMemberKeyCheck :one
+SELECT k.key_check
+FROM retro_member_keys k
+JOIN retrospectives r ON r.id = k.retro_id
+JOIN team_members m ON m.id = k.member_id AND m.team_id = r.team_id
+WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id) AND r.phase = 'voting'
+  AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL;
+
 -- name: VotingMemberKeyChanged :one
 SELECT EXISTS(
     SELECT 1 FROM retro_member_keys k

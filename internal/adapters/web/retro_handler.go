@@ -622,12 +622,12 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	err = h.recordVotingBoardOpen(r, &sess, &board)
+	votingKeyChanged, err := h.recordVotingBoardOpen(r, &sess, &board)
 	if err != nil {
 		internalError(w, r, "Failed to record voting board open", err)
 		return
 	}
-	data, err := h.boardData(r, &sess, &board)
+	data, err := h.boardData(r, &sess, &board, &votingKeyChanged)
 	if err != nil {
 		internalError(w, r, "Failed to handle request", err)
 		return
@@ -673,7 +673,7 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		data, dataErr := h.boardData(r, &sess, &board)
+		data, dataErr := h.boardData(r, &sess, &board, nil)
 		if dataErr != nil {
 			internalError(w, r, "Failed to render board after invalid kudos recipient", dataErr)
 			return
@@ -720,7 +720,7 @@ func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess 
 		internalError(w, r, "Failed to reload board after entry limit", err)
 		return true
 	}
-	data, err := h.boardData(r, sess, &board)
+	data, err := h.boardData(r, sess, &board, nil)
 	if err != nil {
 		internalError(w, r, "Failed to render board after entry limit", err)
 		return true
@@ -904,7 +904,7 @@ func (h *Handler) openRetroCardEdit(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, "Failed to load board for card editing", err)
 		return
 	}
-	data, err := h.boardData(r, &sess, &board)
+	data, err := h.boardData(r, &sess, &board, nil)
 	if err != nil {
 		internalError(w, r, "Failed to render board for card editing", err)
 		return
@@ -929,7 +929,7 @@ func (h *Handler) openRetroKudosEdit(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, "Failed to load board for kudos editing", err)
 		return
 	}
-	data, err := h.boardData(r, &sess, &board)
+	data, err := h.boardData(r, &sess, &board, nil)
 	if err != nil {
 		internalError(w, r, "Failed to render board for kudos editing", err)
 		return
@@ -974,7 +974,7 @@ func renderKudosEditConflict(h *Handler, w http.ResponseWriter, r *http.Request,
 		internalError(w, r, "Failed to reload board after duplicate kudos", err)
 		return
 	}
-	data, err := h.boardData(r, sess, &board)
+	data, err := h.boardData(r, sess, &board, nil)
 	if err != nil {
 		internalError(w, r, "Failed to render board after duplicate kudos", err)
 		return
@@ -1045,7 +1045,7 @@ func renderEmptyEntryError(h *Handler, w http.ResponseWriter, r *http.Request, s
 		internalError(w, r, "Failed to reload board after empty entry", err)
 		return
 	}
-	data, err := h.boardData(r, sess, &board)
+	data, err := h.boardData(r, sess, &board, nil)
 	if err != nil {
 		internalError(w, r, "Failed to render board after empty entry", err)
 		return
@@ -1185,12 +1185,12 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	err = h.recordVotingBoardOpen(r, &sess, &board)
+	votingKeyChanged, err := h.recordVotingBoardOpen(r, &sess, &board)
 	if err != nil {
 		internalError(w, r, "Failed to record voting board open", err)
 		return
 	}
-	data, err := h.boardData(r, &sess, &board)
+	data, err := h.boardData(r, &sess, &board, &votingKeyChanged)
 	if err != nil {
 		internalError(w, r, "Failed to handle request", err)
 		return
@@ -1200,7 +1200,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 	h.render(r.Context(), w, "retro_board_fragment.html", data)
 }
 
-func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard) (boardPageData, error) {
+func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
 	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
@@ -1214,9 +1214,13 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		data.UserName = member.DisplayName
 		data.UserAvatar = member
 		if board.Retro.Phase == domain.PhaseVoting {
-			data.VotingKeyChanged, err = h.retros.VotingMemberKeyChanged(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
-			if err != nil {
-				return boardPageData{}, err
+			if votingKeyChangedOnOpen != nil {
+				data.VotingKeyChanged = *votingKeyChangedOnOpen
+			} else {
+				data.VotingKeyChanged, err = h.retros.VotingMemberKeyChanged(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
+				if err != nil {
+					return boardPageData{}, err
+				}
 			}
 			if data.VotingKeyChanged {
 				data.Messages = append(data.Messages, personalKeyChangedMessage)
@@ -1385,23 +1389,23 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	return data, nil
 }
 
-func (h *Handler) recordVotingBoardOpen(r *http.Request, sess *session, board *domain.RetroBoard) error {
+func (h *Handler) recordVotingBoardOpen(r *http.Request, sess *session, board *domain.RetroBoard) (bool, error) {
 	if sess.MemberID == "" || sess.PersonalKey == nil || board.Retro.Phase != domain.PhaseVoting {
-		return nil
+		return false, nil
 	}
-	_, err := h.retros.EnsureVotingMemberKey(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
+	changed, err := h.retros.EnsureVotingMemberKey(r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID)
 	if !errors.Is(err, app.ErrVotingUnavailable) {
-		return err
+		return changed, err
 	}
 	latest, boardErr := h.retros.Board(r.Context(), sess.TeamID, board.Retro.ID)
 	if boardErr != nil {
-		return boardErr
+		return false, boardErr
 	}
 	if latest.Retro.Phase == domain.PhaseVoting {
-		return err
+		return false, err
 	}
 	*board = latest
-	return nil
+	return false, nil
 }
 
 func boardItemVoteCount(item *boardColumnItem) int {

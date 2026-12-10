@@ -86,6 +86,7 @@ type RetroRepository interface {
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 	StartVoting(context.Context, domain.ID, domain.ID, int) error
 	ChangeVote(context.Context, domain.ID, domain.ID, domain.ID, string, string, VoteEntry, bool) error
+	// SeedDemoVote используется только внутренней seed-командой для демо-голосов.
 	SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, string, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
 	FinishVoting(context.Context, domain.ID, domain.ID) error
@@ -379,6 +380,7 @@ func (s RetroService) Vote(ctx context.Context, key PersonalKey, teamID, retroID
 	return nil
 }
 
+// SeedDemoVote предназначен только для создания голосов демо-ретро и не должен вызываться из пользовательских сценариев.
 func (s RetroService) SeedDemoVote(ctx context.Context, teamID, retroID, memberID domain.ID, entry VoteEntry, add bool) error {
 	if (entry.Kind != VoteCard && entry.Kind != VoteTheme && entry.Kind != VoteRecipient) || entry.ID == "" {
 		return ErrInvalidVote

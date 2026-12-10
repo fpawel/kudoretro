@@ -100,6 +100,7 @@ type DemoRetroService interface {
 	UpdateGroupTitle(context.Context, domain.ID, domain.ID, domain.ID, string) error
 	StartVoting(context.Context, domain.ID, domain.ID, int) error
 	Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
+	// SeedDemoVote нужен только для заполнения синтетических голосов демо-ретро.
 	SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
 	FinishVoting(context.Context, domain.ID, domain.ID) error
