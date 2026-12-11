@@ -36,7 +36,7 @@
           <span class="kudos-message-text">{{$kudos.Message}}</span>
           {{$reactionMessage := index $data.KudosReactions $kudos.ID}}
           {{if or $reactionMessage.Pills $reactionMessage.Picker}}
-            <div class="kudos-reactions{{if not $reactionMessage.Pills}} kudos-reactions--inline{{end}}">
+            <div class="kudos-reactions{{if not $reactionMessage.Pills}} kudos-reactions--inline{{end}}" aria-label="Реакции">
               {{range $reactionMessage.Pills}}
                 {{if .CanToggle}}
                 <form

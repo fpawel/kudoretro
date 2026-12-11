@@ -811,19 +811,24 @@ img.member-avatar {
 .kudos-reaction-picker-options {
   position: absolute;
   z-index: 30;
-  top: 50%;
+  top: auto;
+  bottom: calc(100% + 0.35rem);
   right: 0;
   left: auto;
-  transform: translateY(-50%);
   display: flex;
   width: max-content;
   align-items: center;
-  gap: 0.1rem;
-  padding: 0.05rem 0.2rem;
-  border: 1px solid var(--pico-muted-border-color);
+  gap: 0.2rem;
+  padding: 0.25rem;
+  border: 1px solid var(--pico-dropdown-border-color);
   border-radius: var(--pico-border-radius);
-  background: var(--pico-card-background-color);
-  box-shadow: var(--pico-box-shadow);
+  background: var(--pico-dropdown-background-color);
+  box-shadow: var(--pico-dropdown-box-shadow);
+}
+
+.kudos-reaction-picker--opens-down .kudos-reaction-picker-options {
+  top: calc(100% + 0.35rem);
+  bottom: auto;
 }
 
 .kudos-reaction-picker-options form,
@@ -834,8 +839,12 @@ img.member-avatar {
 
 .kudos-reaction-option {
   display: inline-grid;
-  width: 1.2rem;
-  height: 1.2rem;
+  box-sizing: border-box;
+  width: 1.9rem;
+  height: 1.9rem;
+  min-width: 28px;
+  min-height: 28px;
+  flex: 0 0 auto;
   margin: 0;
   padding: 0;
   place-items: center;
@@ -843,13 +852,14 @@ img.member-avatar {
   border-radius: var(--pico-border-radius);
   background: transparent;
   color: var(--pico-color);
-  font-size: 1rem;
+  font-size: 1.15rem;
   line-height: 1;
   cursor: pointer;
   box-shadow: none;
 }
 
 .kudos-reaction-option:hover:not(.is-selected) {
+  background: var(--pico-secondary-background);
   color: var(--pico-primary);
 }
 
@@ -880,12 +890,9 @@ img.member-avatar {
 
 .kudos-reactions--inline {
   display: inline-flex;
-  vertical-align: middle;
+  align-items: baseline;
+  vertical-align: text-bottom;
   margin-top: 0;
-}
-
-.kudos-reactions--inline .kudos-reaction-picker {
-  transform: translateY(-0.2rem);
 }
 
 .kudos-reaction-pill {
