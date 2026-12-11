@@ -273,6 +273,15 @@ const assertRetroHeaderLayout = async page => {
   assert.ok(styles.nameRight <= styles.facilitatorRight && styles.facilitatorRight <= styles.boardHeadingRight, "facilitator name should stay inside the board");
   assert.ok(styles.userRight <= styles.viewportWidth && styles.logoutRight <= styles.viewportWidth, "profile and logout should remain visible");
   assert.equal(styles.boardHeadingHasTitle, false, "retro title should not be repeated above the board");
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await assertNoHorizontalOverflow(page, "board header with long title and facilitator");
+  const truncatedTitle = await heading.evaluate(element => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+    overflow: getComputedStyle(element).textOverflow,
+  }));
+  assert.ok(truncatedTitle.scrollWidth > truncatedTitle.clientWidth, `long retro title should truncate at 1024px: ${JSON.stringify(truncatedTitle)}`);
+  assert.equal(truncatedTitle.overflow, "ellipsis");
   await heading.evaluate((element, title) => { element.textContent = title; }, originalTitle);
   await heading.evaluate((element, title) => { element.title = title; }, originalTitleAttribute);
   await facilitatorName.evaluate((element, name) => { element.textContent = name; }, originalFacilitatorName);
@@ -280,7 +289,7 @@ const assertRetroHeaderLayout = async page => {
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
-const login = async account => {
+const login = async (account, retroTitle = "Спринт 1", expectedPhase = "grouping") => {
   const email = typeof account === "string" ? account : account.email;
   const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
   const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
@@ -295,11 +304,208 @@ const login = async account => {
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   await page.goto(`${baseURL}/retrospectives`);
-  const retroLink = page.getByRole("link", { name: "Спринт 1", exact: true });
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await assertNoHorizontalOverflow(page, "retrospectives list");
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const retroLink = page.getByRole("link", { name: retroTitle, exact: true });
   await expect(retroLink).toBeVisible();
   await retroLink.click();
-  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", expectedPhase);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await assertNoHorizontalOverflow(page, `board in ${expectedPhase}`);
+  await page.setViewportSize({ width: 1440, height: 1100 });
   return page;
+};
+
+const assertNoHorizontalOverflow = async (page, label) => {
+  const state = await page.evaluate(() => {
+    const scrollStrips = ["#retro-phase-live", ".board-tab-list"]
+      .map(selector => {
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const style = getComputedStyle(element);
+        return {
+          selector,
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          overflowX: style.overflowX,
+        };
+      })
+      .filter(Boolean);
+    const offenders = [...document.body.querySelectorAll("*")]
+      .filter(element => {
+        const bounds = element.getBoundingClientRect();
+        return bounds.width > 0 && bounds.right > window.innerWidth + 1;
+      })
+      .filter(element => !element.closest("[hidden]"))
+      .map(element => ({
+        tag: element.tagName.toLowerCase(),
+        className: typeof element.className === "string" ? element.className : "",
+        id: element.id,
+        right: Math.round(element.getBoundingClientRect().right),
+        overflowX: getComputedStyle(element).overflowX,
+      }))
+      .slice(0, 12);
+    return {
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      scrollStrips,
+      offenders,
+    };
+  });
+  assert.ok(state.scrollWidth <= state.innerWidth, `${label} overflows horizontally: ${JSON.stringify(state)}`);
+  for (const strip of state.scrollStrips) {
+    if (strip.scrollWidth > strip.clientWidth) {
+      assert.ok(["auto", "scroll"].includes(strip.overflowX), `${label} ${strip.selector} content does not scroll: ${JSON.stringify(strip)}`);
+    }
+  }
+};
+
+const assertSelectedBoardTabMatchesPanel = async page => {
+  const state = await page.evaluate(() => {
+    const selected = document.querySelector('#board-tab-list [role="tab"][aria-selected="true"]');
+    const visible = document.querySelector('.board-tab-panel:not([hidden])');
+    return {
+      selectedTab: selected?.id ?? "",
+      selectedPanel: selected?.getAttribute("aria-controls") ?? "",
+      visiblePanel: visible?.id ?? "",
+      visibleLabel: visible?.getAttribute("aria-labelledby") ?? "",
+      tabs: [...document.querySelectorAll('#board-tab-list [role="tab"]')].map(tab => ({
+        id: tab.id,
+        selected: tab.getAttribute("aria-selected"),
+        borderBottomColor: getComputedStyle(tab).borderBottomColor,
+      })),
+    };
+  });
+  assert.ok(state.selectedTab, `no selected board tab: ${JSON.stringify(state)}`);
+  assert.equal(state.tabs.filter(tab => tab.selected === "true").length, 1, `board must have exactly one selected tab: ${JSON.stringify(state)}`);
+  assert.equal(state.selectedPanel, state.visiblePanel, `selected tab and visible panel differ: ${JSON.stringify(state)}`);
+  assert.equal(state.visibleLabel, state.selectedTab, `visible panel label and selected tab differ: ${JSON.stringify(state)}`);
+  const selectedColor = state.tabs.find(tab => tab.selected === "true")?.borderBottomColor;
+  assert.ok(selectedColor && selectedColor !== "rgba(0, 0, 0, 0)", `selected tab has no underline: ${JSON.stringify(state)}`);
+  assert.ok(state.tabs.every(tab => tab.selected === "true" || tab.borderBottomColor !== selectedColor), `unselected tab shares the selected underline: ${JSON.stringify(state)}`);
+};
+
+const captureKudosBoardScreenshots = async (page, phase, restoreTab) => {
+  const kudosTab = page.locator("#tab-kudos");
+  await kudosTab.click();
+  await assertSelectedBoardTabMatchesPanel(page);
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1400, 1024]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await assertNoHorizontalOverflow(page, `${phase} board`);
+      await page.screenshot({ path: path.join(artifacts, `board-${phase}-${width}-${theme}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await restoreTab.click();
+  await assertSelectedBoardTabMatchesPanel(page);
+};
+
+const assertOwnedEditActionsAligned = async (page, label) => {
+  const actions = page.locator(".owned-entry-edit-actions");
+  await expect(actions).toBeVisible();
+  for (const width of [1400, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width === 1024) await assertNoHorizontalOverflow(page, `${label} edit form`);
+    const metrics = await actions.evaluate(container => {
+      const save = container.querySelector('button[aria-label="Сохранить"]');
+      const cancel = container.querySelector('a[aria-label="Отмена"]');
+      const details = element => {
+        const style = getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        return {
+          top: rect.top,
+          height: rect.height,
+          margin: style.margin,
+          padding: style.padding,
+          lineHeight: style.lineHeight,
+          verticalAlign: style.verticalAlign,
+          computedHeight: style.height,
+        };
+      };
+      return {
+        rootFontSize: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        save: details(save),
+        cancel: details(cancel),
+      };
+    });
+    assert.ok(Math.abs(metrics.save.top - metrics.cancel.top) <= 1, `${label} action top differs at ${width}px: ${JSON.stringify(metrics)}`);
+    assert.ok(Math.abs(metrics.save.height - metrics.cancel.height) <= 1, `${label} action height differs at ${width}px: ${JSON.stringify(metrics)}`);
+    assert.ok(Math.abs(metrics.save.height - 2 * metrics.rootFontSize) <= 1, `${label} actions should be 2rem square at ${width}px: ${JSON.stringify(metrics)}`);
+    for (const property of ["margin", "padding", "lineHeight", "verticalAlign", "computedHeight"]) {
+      assert.equal(metrics.save[property], metrics.cancel[property], `${label} ${property} differs at ${width}px: ${JSON.stringify(metrics)}`);
+    }
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(selectedTheme => {
+        document.documentElement.dataset.theme = selectedTheme;
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+      }, theme);
+      await actions.locator("xpath=../..").screenshot({
+        path: path.join(artifacts, "owned-" + label + "-edit-" + width + "-" + theme + ".png"),
+      });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
+const assertPrivacyNavStaysOnHeaderLine = async (page, width) => {
+  await page.setViewportSize({ width, height: 900 });
+  const positions = await page.locator(".privacy-nav-link").evaluate(link => {
+    const themeButton = link.closest(".site-user-nav").querySelector(".theme-toggle");
+    const privacy = link.getBoundingClientRect();
+    const theme = themeButton.getBoundingClientRect();
+    return {
+      privacyCenter: privacy.top + privacy.height / 2,
+      themeCenter: theme.top + theme.height / 2,
+      privacyHeight: privacy.height,
+      themeHeight: theme.height,
+      privacyPadding: getComputedStyle(link).padding,
+      themePadding: getComputedStyle(themeButton).padding,
+    };
+  });
+  assert.ok(Math.abs(positions.privacyCenter - positions.themeCenter) < 1, `privacy icon wrapped or misaligned at ${width}px: ${JSON.stringify(positions)}`);
+};
+
+const editEntriesAndCheckActionAlignment = async (account, recipientName) => {
+  const page = await login(account, "Спринт 3", "collect");
+  const firstColumnTab = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
+  const columnID = await firstColumnTab.getAttribute("data-column-id");
+  assert.ok(columnID, "collect retro should have a regular column");
+  await firstColumnTab.click();
+
+  const cardText = `E2E кнопки карточки ${Date.now()}`;
+  const cardForm = page.locator(`#board-column-inputs-${columnID} form.column-entry`);
+  await cardForm.locator('textarea[name="body"]').fill(cardText);
+  const cardSubmissionStartedAt = Date.now();
+  await cardForm.getByRole("button", { name: "Добавить" }).click();
+  const ownCard = page.locator(".owned-item").filter({ hasText: cardText });
+  await expect(ownCard).toBeVisible();
+  await ownCard.getByRole("button", { name: "Изменить карточку" }).click();
+  await expect(ownCard.locator(".owned-entry-edit textarea")).toBeVisible();
+  await assertOwnedEditActionsAligned(page, "card");
+  await page.getByRole("button", { name: "Отмена" }).click();
+
+  await page.locator("#tab-kudos").click();
+  const kudosForm = page.locator('form[aria-label="Отправить kudos"]');
+  await kudosForm.locator("[data-recipient-trigger]").click();
+  await kudosForm.locator("[data-recipient-search]").fill(recipientName);
+  await kudosForm.getByRole("listbox", { name: "Участники" }).getByRole("option", { name: recipientName, exact: true }).click();
+  const message = `E2E кнопки kudos ${Date.now()}`;
+  await kudosForm.locator('textarea[name="message"]').fill(message);
+  await expect.poll(() => Date.now() - cardSubmissionStartedAt, { timeout: 3000 }).toBeGreaterThan(2000);
+  await kudosForm.getByRole("button", { name: "Отправить kudos" }).click();
+  const ownKudos = page.locator(".owned-item").filter({ hasText: message });
+  await expect(ownKudos).toBeVisible();
+  await ownKudos.getByRole("button", { name: "Изменить kudos" }).click();
+  await expect(ownKudos.locator(".owned-entry-edit textarea")).toBeVisible();
+  await assertOwnedEditActionsAligned(page, "kudos");
+  await page.getByRole("button", { name: "Отмена" }).click();
 };
 
 const groupingScenario = async (memberLogins, facilitatorName) => {
@@ -312,6 +518,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   assert.ok(firstName, "the fixture needs a kudos recipient other than the facilitator");
   const secondName = [...memberLogins.keys()].find(name => name !== facilitatorName && name !== firstName);
   assert.ok(secondName, "the fixture needs a second participant");
+  await editEntriesAndCheckActionAlignment(memberLogins.get(secondName), firstName);
   const first = await login(memberLogins.get(firstName));
   const second = await login(memberLogins.get(secondName));
   const usedNames = [facilitatorName, firstName, secondName];
@@ -327,6 +534,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const leaderGroupCount = await leader.locator(`#board-column-live-${columnID} .board-theme`).count();
   await budget.selectOption("1");
   await second.locator(`#tab-${columnID}`).click();
+  await assertSelectedBoardTabMatchesPanel(second);
   const secondPanel = second.locator(`#${panelID}`);
   const freeCards = secondPanel.locator('.board-card[data-group-drop="card"]:not(.board-card--grouped)');
   await expect(freeCards).toHaveCount(10);
@@ -346,14 +554,22 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#voting-budget")).toHaveValue("1", { timeout: 20000 });
   const groupID = await newTheme.getAttribute("data-group-id");
   assert.ok(groupID, "new group should have an ID");
+  await captureKudosBoardScreenshots(leader, "grouping", leader.locator(`#tab-${columnID}`));
 
   leader.once("dialog", dialog => dialog.accept());
   await leader.getByRole("button", { name: "Начать голосование" }).click();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  for (const [page, label] of [[leader, "grouping to voting leader"], [first, "voting participant"], [second, "voting second participant"]]) {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await assertNoHorizontalOverflow(page, label);
+    await page.setViewportSize({ width: 1440, height: 1100 });
+  }
+  await captureKudosBoardScreenshots(first, "voting", first.locator(`#tab-${columnID}`));
 
   await first.locator(`#tab-${columnID}`).click();
+  await assertSelectedBoardTabMatchesPanel(first);
   const firstPanel = first.locator(`#${panelID}`);
   const groupLike = firstPanel.locator(`.board-theme form[data-entry-kind="theme"][data-entry-id="${groupID}"] button`);
   await groupLike.click();
@@ -378,6 +594,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(otherCardLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
 
   await first.locator('#tab-kudos').click();
+  await assertSelectedBoardTabMatchesPanel(first);
   const ownKudos = first.locator(".kudos-recipient").filter({ has: first.locator("h3").getByText(firstName, { exact: true }) });
   await expect(ownKudos).toHaveCount(1);
   await expect(ownKudos.locator(".kudos-vote-control")).toHaveCount(0);
@@ -395,6 +612,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await clapReaction.click();
   await expect(firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" })).toHaveAttribute("aria-pressed", "true");
   await second.locator('#tab-kudos').click();
+  await assertSelectedBoardTabMatchesPanel(second);
   const secondKudosTarget = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) });
   const secondKudosMessage = secondKudosTarget.locator(".kudos-messages li").first();
   const secondClapReaction = secondKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" });
@@ -418,6 +636,12 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  for (const [page, label] of [[leader, "discussion leader"], [first, "discussion participant"], [second, "discussion second participant"]]) {
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await assertNoHorizontalOverflow(page, label);
+    await page.setViewportSize({ width: 1440, height: 1100 });
+  }
+  await captureKudosBoardScreenshots(leader, "discussion", leader.locator(`#tab-${columnID}`));
 
   const resultPanel = leader.locator(`#${panelID}`);
   const resultCard = resultPanel.locator(".board-column-live > .board-card").filter({ hasText: cardText }).locator(".board-vote-total");
@@ -430,6 +654,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const leaderKudosMessage = leader.locator(".kudos-recipient").filter({ has: leader.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
   await expect(leaderKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
   await first.locator("#tab-kudos").click();
+  await assertSelectedBoardTabMatchesPanel(first);
   const firstDiscussionKudosMessage = first.locator(".kudos-recipient").filter({ has: first.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
   await expect(firstDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
   const resultOrder = await resultPanel.locator(".board-column-live > :is(.board-card, .board-theme)").evaluateAll((items, texts) => items.findIndex(item => item.classList.contains("board-card") && item.textContent.includes(texts.cardText)) < items.findIndex(item => item.classList.contains("board-theme") && item.textContent.includes(texts.groupedCardText)), { cardText, groupedCardText });
@@ -440,6 +665,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(participantResultPanel.locator(".board-column-live > .board-card").filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
   await expect(participantResultPanel.locator(".board-theme").filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("0");
   await second.locator("#tab-kudos").click();
+  await assertSelectedBoardTabMatchesPanel(second);
   await expect(second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
   const secondDiscussionKudosMessage = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
   await expect(secondDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
@@ -470,11 +696,18 @@ const screenshotScenario = async account => {
   await expect(retroLink).toBeVisible();
   await retroLink.click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await assertNoHorizontalOverflow(page, "discussion board");
+  await page.setViewportSize({ width: 1440, height: 1100 });
   const firstRegularTab = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
   await firstRegularTab.click();
+  await assertSelectedBoardTabMatchesPanel(page);
   const visiblePanel = page.locator('.board-tab-panel:not([hidden])');
   const liveColumnID = await visiblePanel.locator(".board-column-live").getAttribute("id");
   assert.ok(liveColumnID, "selected column should have a live content container");
+  await assertPrivacyNavStaysOnHeaderLine(page, 1400);
+  await assertPrivacyNavStaysOnHeaderLine(page, 1024);
+  await page.setViewportSize({ width: 1440, height: 1100 });
   await expect(visiblePanel.locator(".board-theme").first()).toBeVisible();
   const cardZero = visiblePanel.locator(".board-card .board-vote-total--empty").first();
   const cardPositive = visiblePanel.locator(".board-card .board-vote-total:not(.board-vote-total--empty)").first();
@@ -508,6 +741,7 @@ const screenshotScenario = async account => {
     await visiblePanel.screenshot({ path: path.join(artifacts, `voting-${theme}.png`) });
 
     await page.locator("#tab-kudos").click();
+    await assertSelectedBoardTabMatchesPanel(page);
     const kudosPanel = page.locator("#panel-kudos");
     const recipientZero = kudosPanel.locator(".recipient-vote-total--empty").first();
     const recipientPositive = kudosPanel.locator(".recipient-vote-total:not(.recipient-vote-total--empty)").first();
@@ -522,6 +756,7 @@ const screenshotScenario = async account => {
     await assertKudosMessageStyle(kudosMessage);
     await kudosPanel.screenshot({ path: path.join(artifacts, `voting-kudos-${theme}.png`) });
     await firstRegularTab.click();
+    await assertSelectedBoardTabMatchesPanel(page);
   }
 
   await mkdir(artifacts, { recursive: true });
@@ -529,14 +764,21 @@ const screenshotScenario = async account => {
   await expect(page.locator(".site-nav")).toBeVisible();
   await expect(page.locator(".site-user-name")).toBeVisible();
   await expect(page.getByRole("link", { name: "← Назад" })).toHaveAttribute("href", "/retrospectives");
-  await expect(page.getByRole("link", { name: "О приватности" })).toHaveCount(0);
+  await expect(page.locator('.site-user-nav a.privacy-nav-link')).toHaveAttribute("aria-current", "page");
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await assertNoHorizontalOverflow(page, "privacy page");
+  await page.setViewportSize({ width: 1440, height: 1100 });
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.evaluate(selectedTheme => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await page.screenshot({ path: path.join(artifacts, `privacy-member-${theme}.png`), fullPage: true });
+    for (const width of [1400, 1024]) {
+      await page.setViewportSize({ width, height: 1100 });
+      await assertNoHorizontalOverflow(page, `privacy page at ${width}px`);
+      await page.screenshot({ path: path.join(artifacts, `privacy-member-${width}-${theme}.png`), fullPage: true });
+    }
   }
 
   const guestContext = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
@@ -549,14 +791,21 @@ const screenshotScenario = async account => {
   await expect(guestPage.locator('.site-brand a[href="/login"]')).toBeVisible();
   await expect(guestPage.locator(".site-nav")).toHaveCount(0);
   await expect(guestPage.getByRole("link", { name: "← Назад" })).toHaveAttribute("href", "/login");
-  await expect(guestPage.getByRole("link", { name: "О приватности" })).toHaveCount(0);
+  await expect(guestPage.locator('.site-user-nav a.privacy-nav-link')).toHaveAttribute("aria-current", "page");
+  await guestPage.setViewportSize({ width: 1024, height: 900 });
+  await assertNoHorizontalOverflow(guestPage, "guest privacy page");
+  await guestPage.setViewportSize({ width: 1440, height: 1100 });
   for (const theme of ["light", "dark"]) {
     await guestPage.emulateMedia({ colorScheme: theme });
     await guestPage.evaluate(selectedTheme => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await guestPage.screenshot({ path: path.join(artifacts, `privacy-guest-${theme}.png`), fullPage: true });
+    for (const width of [1400, 1024]) {
+      await guestPage.setViewportSize({ width, height: 1100 });
+      await assertNoHorizontalOverflow(guestPage, `guest privacy page at ${width}px`);
+      await guestPage.screenshot({ path: path.join(artifacts, `privacy-guest-${width}-${theme}.png`), fullPage: true });
+    }
   }
 };
 

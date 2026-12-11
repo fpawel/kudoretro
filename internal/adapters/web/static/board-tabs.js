@@ -36,6 +36,7 @@
     if (!tab) return;
     window.history.replaceState(null, "", `#${tab.dataset.tabHash}`);
     selectTab(tab);
+    if (event.detail > 0) tab.blur();
   });
 
   document.addEventListener("change", (event) => {
