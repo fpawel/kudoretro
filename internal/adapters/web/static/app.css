@@ -178,21 +178,14 @@ input[readonly] {
   border-radius: 0;
   background: transparent;
   color: var(--pico-muted-color);
-  white-space: nowrap;
-}
-
-#board-tab-list .board-tab {
   transition: none;
+  white-space: nowrap;
 }
 
 .board-tab[aria-selected="true"] {
   border-bottom-color: var(--pico-primary);
   color: var(--pico-primary);
   font-weight: 700;
-}
-
-#board-tab-list .board-tab[aria-selected="true"] {
-  border-bottom-color: var(--pico-primary);
 }
 
 .board-tab:focus-visible {
@@ -1422,44 +1415,6 @@ button.nav-logout-link:hover {
   background: var(--pico-card-sectioning-background-color);
 }
 
-.privacy-nav-link {
-  display: grid;
-  flex: 0 0 auto;
-  width: 2.5rem;
-  height: 2.5rem;
-  place-items: center;
-  margin: 0;
-  padding: 0;
-  color: var(--pico-muted-color);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.site-user-nav > li > a.privacy-nav-link {
-  padding: 0;
-}
-
-.privacy-nav-link:hover,
-.privacy-nav-link:focus-visible,
-.privacy-nav-link[aria-current="page"] {
-  color: var(--pico-primary);
-  text-decoration: none;
-}
-
-.site-user-nav a.privacy-nav-link[aria-current="page"] {
-  text-decoration: none;
-}
-
-.privacy-nav-link svg {
-  width: 1.25rem;
-  height: 1.25rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.8;
-}
-
 .page-messages {
   padding-top: 1rem;
 }
@@ -1635,6 +1590,40 @@ button.nav-logout-link:hover {
   border: 0;
   background: transparent;
   color: var(--pico-muted-color);
+}
+
+.privacy-nav-link {
+  display: grid;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  color: var(--pico-muted-color);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.site-user-nav > li > a.privacy-nav-link {
+  padding: 0;
+}
+
+.privacy-nav-link:hover,
+.privacy-nav-link:focus-visible,
+.privacy-nav-link[aria-current="page"] {
+  color: var(--pico-primary);
+  text-decoration: none;
+}
+
+.privacy-nav-link svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
 }
 
 .theme-toggle:hover,
