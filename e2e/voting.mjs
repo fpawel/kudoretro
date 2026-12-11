@@ -197,6 +197,261 @@ const assertKudosMessageStyle = async (locator) => {
   assert.ok(styles.textLeft > styles.markerLeft, "message text should start after its star marker");
 };
 
+const chooseKudosReaction = async (message, emoji) => {
+  const picker = message.locator(".kudos-reaction-picker");
+  if (!(await picker.getAttribute("open"))) await picker.locator("summary").click();
+  await expect(picker).toHaveAttribute("open", "");
+  await picker.getByRole("button", { name: `Поставить реакцию ${emoji}`, exact: true }).click();
+};
+
+const assertVotingReactionPillsHaveNoCounts = async (page, label) => {
+  const pills = await page.locator(".kudos-reaction-pill").allTextContents();
+  for (const pill of pills) assert.equal(/\d/.test(pill), false, `${label} reaction pill must not show a count: ${pill}`);
+};
+
+const captureKudosReactionStates = async (page, phase) => {
+  const panel = page.locator("#panel-kudos");
+  const messageWithReactions = panel.locator(".kudos-messages li:has(.kudos-reaction-pill)").first();
+  const messageWithoutReactions = panel.locator(".kudos-messages li:has(.kudos-reaction-picker):not(:has(.kudos-reaction-pill))").first();
+  const firstMessageInCard = panel.locator(".kudos-recipient .kudos-messages li:first-child:has(.kudos-reaction-picker)").first();
+  await expect(messageWithReactions).toBeVisible();
+  await expect(messageWithoutReactions).toBeVisible();
+  await expect(firstMessageInCard).toBeVisible();
+
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 900 });
+      await assertNoHorizontalOverflow(page, `kudos ${phase} at ${width}px`);
+
+      const summaryStyles = await messageWithoutReactions.locator(".kudos-reaction-picker > summary").evaluate(summary => ({
+        after: getComputedStyle(summary, "::after").content,
+        marker: getComputedStyle(summary, "::marker").content,
+      }));
+      assert.equal(summaryStyles.after, "none", "picker summary should not render Pico's chevron");
+      assert.equal(summaryStyles.marker, "none", "picker summary should not render a marker");
+
+      await page.mouse.move(0, 0);
+      await messageWithoutReactions.locator(".kudos-message-text").click();
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => document.activeElement?.blur());
+      await expect(panel.locator(".kudos-reaction-picker[open]")).toHaveCount(0);
+      const emptySummary = messageWithoutReactions.locator(".kudos-reaction-picker > summary");
+      await expect.poll(() => emptySummary.evaluate(summary => getComputedStyle(summary).opacity)).toBe("0");
+      await messageWithoutReactions.hover();
+      await expect.poll(() => emptySummary.evaluate(summary => getComputedStyle(summary).opacity)).toBe("1");
+      await messageWithoutReactions.screenshot({
+        path: path.join(artifacts, `kudos-reaction-empty-${width}-${theme}.png`),
+      });
+      await page.mouse.move(0, 0);
+      await messageWithReactions.hover();
+      const lastPill = messageWithReactions.locator(".kudos-reactions .kudos-reaction-pill").last();
+      const lastPillBounds = await lastPill.boundingBox();
+      const rowSummary = messageWithReactions.locator(".kudos-reactions .kudos-reaction-picker > summary");
+      const rowSummaryBounds = await rowSummary.boundingBox();
+      assert.ok(lastPillBounds && rowSummaryBounds, "reaction row should contain pills and its picker");
+      assert.ok(Math.abs((rowSummaryBounds.y + rowSummaryBounds.height / 2) - (lastPillBounds.y + lastPillBounds.height / 2)) <= 2, "picker should align vertically with the last reaction pill");
+      assert.ok(rowSummaryBounds.x >= lastPillBounds.x + lastPillBounds.width, "picker should follow the last reaction pill");
+      await messageWithReactions.screenshot({
+        path: path.join(artifacts, `kudos-reaction-pills-${width}-${theme}.png`),
+      });
+
+      const emptyPicker = messageWithoutReactions.locator(".kudos-reaction-picker");
+      const emptyLiBefore = await messageWithoutReactions.boundingBox();
+      const emptySummaryBounds = await emptySummary.boundingBox();
+      const textBounds = await messageWithoutReactions.locator(".kudos-message-text").boundingBox();
+      assert.ok(emptyLiBefore && emptySummaryBounds && textBounds, "message without pills should have text and an inline picker");
+      assert.ok(
+        emptySummaryBounds.y + emptySummaryBounds.height <= textBounds.y + textBounds.height + 2,
+        `inline picker should stay level with the last text line: ${JSON.stringify({ summary: emptySummaryBounds, text: textBounds })}`,
+      );
+      await emptySummary.click();
+      await expect(emptyPicker).toHaveAttribute("open", "");
+      await expect(emptyPicker.locator(".kudos-reaction-option")).toHaveCount(4);
+      const emptyLiAfter = await messageWithoutReactions.boundingBox();
+      assert.ok(emptyLiAfter && Math.abs(emptyLiAfter.height - emptyLiBefore.height) <= 1, "opening an inline picker should not change message height");
+
+      await page.setViewportSize({ width, height: 400 });
+      await firstMessageInCard.scrollIntoViewIfNeeded();
+      const picker = firstMessageInCard.locator(".kudos-reaction-picker");
+      const summary = picker.locator("summary");
+      await summary.evaluate(element => {
+        const bounds = element.getBoundingClientRect();
+        window.scrollTo(0, window.scrollY + bounds.top - 4);
+      });
+      await page.keyboard.press("Escape");
+      await expect(emptyPicker).not.toHaveAttribute("open", "");
+      const recipientCard = firstMessageInCard.locator("xpath=../..");
+      const cardBoundsBefore = await recipientCard.boundingBox();
+      const summaryBoundsBefore = await summary.boundingBox();
+      assert.ok(cardBoundsBefore && summaryBoundsBefore, "first message and recipient card should have bounds");
+      assert.ok(Math.abs(summaryBoundsBefore.y - 4) <= 1, `picker button should be at the top of the scroll area: ${summaryBoundsBefore.y}`);
+      const cardBefore = await recipientCard.boundingBox();
+      await summary.click();
+      await expect(picker).toHaveAttribute("open", "");
+      await expect(picker.locator(".kudos-reaction-option")).toHaveCount(4);
+      await expect(picker).toHaveClass(/kudos-reaction-picker--opens-down/);
+      const firstOption = picker.locator(".kudos-reaction-option").first();
+      await expect(firstOption).not.toBeFocused();
+      assert.equal(await picker.locator(".kudos-reaction-option:focus-visible").count(), 0, "mouse opening should not focus any reaction option");
+      const popupBounds = await picker.locator(".kudos-reaction-picker-options").boundingBox();
+      const recipientBounds = await recipientCard.boundingBox();
+      const summaryBounds = await summary.boundingBox();
+      assert.ok(popupBounds && recipientBounds, "reaction picker and recipient card should have bounds");
+      assert.ok(summaryBounds, "reaction picker button should have bounds");
+      const openDetailsBounds = await picker.boundingBox();
+      assert.ok(openDetailsBounds && Math.abs(openDetailsBounds.height - summaryBounds.height) <= 1, "open details should be the same height as its summary");
+      const downGap = popupBounds.y - summaryBounds.y - summaryBounds.height;
+      assert.ok(downGap >= 3 && downGap <= 8, `picker should have a 3-8px gap below its button: ${downGap}`);
+      assert.ok(Math.abs(popupBounds.x + popupBounds.width - (summaryBounds.x + summaryBounds.width)) <= 1, "picker panel should align its right edge with the button");
+      assert.ok(popupBounds.x >= recipientBounds.x - 1, "reaction picker should stay inside the recipient card on the left");
+      assert.ok(popupBounds.x + popupBounds.width <= recipientBounds.x + recipientBounds.width + 1, "reaction picker should stay inside the recipient card on the right");
+      assert.ok(popupBounds.y >= recipientBounds.y - 1, "reaction picker should stay inside the recipient card at the top");
+      assert.ok(popupBounds.y + popupBounds.height <= recipientBounds.y + recipientBounds.height + 1, "reaction picker should stay inside the recipient card at the bottom");
+      assert.ok(popupBounds.y >= 0 && popupBounds.y + popupBounds.height <= 400, "reaction picker should stay inside the visible viewport");
+      const downStyles = await picker.locator(".kudos-reaction-picker-options").evaluate(options => ({
+        border: getComputedStyle(options).borderColor,
+        background: getComputedStyle(options).backgroundColor,
+        shadow: getComputedStyle(options).boxShadow,
+        cardBorder: getComputedStyle(options.closest(".kudos-recipient")).borderColor,
+        cardBackground: getComputedStyle(options.closest(".kudos-recipient")).backgroundColor,
+      }));
+      assert.notEqual(downStyles.border, downStyles.cardBorder, "picker border should differ from its recipient card");
+      assert.notEqual(downStyles.background, downStyles.cardBackground, "picker background should differ from its recipient card");
+      assert.notEqual(downStyles.shadow, "none", "picker should have a shadow");
+      const ownPills = firstMessageInCard.locator(".kudos-reaction-pill");
+      const optionBounds = await picker.locator(".kudos-reaction-option").evaluateAll(options => options.map(option => {
+        const rect = option.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      }));
+      assert.equal(optionBounds.length, 4, "picker should display all four reaction options");
+      for (const option of optionBounds) {
+        assert.ok(option.x >= popupBounds.x - 1 && option.x + option.width <= popupBounds.x + popupBounds.width + 1, "reaction option should fit inside its popup");
+        assert.ok(option.width >= 28 && option.height >= 28, `reaction options should be at least 28px square: ${JSON.stringify(option)}`);
+        assert.ok(Math.abs(option.y - optionBounds[0].y) <= 1, "reaction options should stay on one row");
+        assert.equal(option.width, optionBounds[0].width, "reaction options should have equal width");
+        assert.equal(option.height, optionBounds[0].height, "reaction options should have equal height");
+      }
+      for (let index = 0; index < optionBounds.length; index++) {
+        for (let otherIndex = index + 1; otherIndex < optionBounds.length; otherIndex++) {
+          const option = optionBounds[index];
+          const other = optionBounds[otherIndex];
+          const overlaps = option.x < other.x + other.width && option.x + option.width > other.x && option.y < other.y + other.height && option.y + option.height > other.y;
+          assert.equal(overlaps, false, "reaction options should not overlap");
+        }
+      }
+      const hitTargets = await picker.locator(".kudos-reaction-option").evaluateAll(options => options.map(option => {
+        const rect = option.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return hit === option || option.contains(hit);
+      }));
+      assert.ok(hitTargets.every(Boolean), "all reaction options should receive pointer hits without clipping or overlap");
+      const popupStyle = await picker.locator(".kudos-reaction-picker-options").evaluate(options => getComputedStyle(options).boxShadow);
+      assert.notEqual(popupStyle, "none", "reaction picker should have a visible shadow");
+      const ownPillBounds = await ownPills.evaluateAll(pills => pills.map(pill => {
+        const rect = pill.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom };
+      }));
+      assert.ok(ownPillBounds.every(pill => popupBounds.x >= pill.right || popupBounds.x + popupBounds.width <= pill.x || popupBounds.y >= pill.bottom || popupBounds.y + popupBounds.height <= pill.y), "picker should not overlap any reaction pill in its message");
+      const cardAfter = await recipientCard.boundingBox();
+      assert.ok(cardBefore && cardAfter && Math.abs(cardAfter.height - cardBefore.height) <= 1, "opening the picker should not change recipient card height");
+      await picker.evaluate(element => { element.open = false; });
+      await expect(picker).not.toHaveAttribute("open", "");
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await summary.click();
+      await expect(picker).toHaveAttribute("open", "");
+      await page.evaluate(() => document.activeElement?.blur());
+      await recipientCard.screenshot({
+        path: path.join(artifacts, `kudos-reaction-picker-first-${width}-${theme}.png`),
+      });
+      await picker.evaluate(element => { element.open = false; });
+      await expect(picker).not.toHaveAttribute("open", "");
+
+      const pillPicker = messageWithReactions.locator(".kudos-reaction-picker");
+      const pillMessageBefore = await messageWithReactions.boundingBox();
+      const pillRecipient = messageWithReactions.locator("xpath=../..");
+      const pillCardBefore = await pillRecipient.boundingBox();
+      await pillPicker.locator("summary").click();
+      await expect(pillPicker).toHaveAttribute("open", "");
+      const pillPopup = pillPicker.locator(".kudos-reaction-picker-options");
+      const pillPopupBounds = await pillPopup.boundingBox();
+      const pillButtonBounds = await pillPicker.locator("summary").boundingBox();
+      const pillDetailsBounds = await pillPicker.boundingBox();
+      const pillCardBounds = await pillRecipient.boundingBox();
+      const allPillBounds = await messageWithReactions.locator(".kudos-reaction-pill").evaluateAll(pills => pills.map(pill => {
+        const rect = pill.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom };
+      }));
+      assert.ok(pillPopupBounds && pillButtonBounds && pillCardBounds && pillDetailsBounds, "picker on a message with pills should have bounds");
+      assert.ok(Math.abs(pillDetailsBounds.height - pillButtonBounds.height) <= 1, "open details with pills should be the same height as its summary");
+      assert.equal(await pillPopup.evaluate(options => getComputedStyle(options).margin), "0px", "reaction picker panel should not inherit the Pico group margin");
+      const upGap = pillButtonBounds.y - pillPopupBounds.y - pillPopupBounds.height;
+      assert.ok(upGap >= 3 && upGap <= 8, `picker should have a 3-8px gap above its button: ${JSON.stringify({ upGap, picker: pillDetailsBounds, button: pillButtonBounds, popup: pillPopupBounds, styles: await pillPicker.evaluate(element => ({ margin: getComputedStyle(element).margin, summaryMargin: getComputedStyle(element.querySelector("summary")).margin, bottom: getComputedStyle(element.querySelector(".kudos-reaction-picker-options")).bottom, top: getComputedStyle(element.querySelector(".kudos-reaction-picker-options")).top })) })}`);
+      assert.ok(pillPopupBounds.x >= pillCardBounds.x - 1 && pillPopupBounds.x + pillPopupBounds.width <= pillCardBounds.x + pillCardBounds.width + 1, "picker with pills should stay within the recipient card horizontally");
+      assert.ok(pillPopupBounds.y >= pillCardBounds.y - 1 && pillPopupBounds.y + pillPopupBounds.height <= pillCardBounds.y + pillCardBounds.height + 1, "picker with pills should stay within the recipient card vertically");
+      assert.ok(pillPopupBounds.y >= 0 && pillPopupBounds.y + pillPopupBounds.height <= 900, "picker with pills should stay within the visible viewport");
+      assert.ok(allPillBounds.every(pill => pillPopupBounds.x >= pill.right || pillPopupBounds.x + pillPopupBounds.width <= pill.x || pillPopupBounds.y >= pill.bottom || pillPopupBounds.y + pillPopupBounds.height <= pill.y), "picker should not overlap reaction pills");
+      await expect.poll(() => pillPopup.evaluate(options => getComputedStyle(options).boxShadow)).not.toBe("none");
+      const pillStyles = await pillPopup.evaluate(options => ({
+        border: getComputedStyle(options).borderColor,
+        background: getComputedStyle(options).backgroundColor,
+        shadow: getComputedStyle(options).boxShadow,
+        cardBorder: getComputedStyle(options.closest(".kudos-recipient")).borderColor,
+        cardBackground: getComputedStyle(options.closest(".kudos-recipient")).backgroundColor,
+      }));
+      assert.notEqual(pillStyles.border, pillStyles.cardBorder, "picker border should differ from its recipient card");
+      assert.notEqual(pillStyles.background, pillStyles.cardBackground, "picker background should differ from its recipient card");
+      const pillOptions = await pillPicker.locator(".kudos-reaction-option").evaluateAll(options => options.map(option => {
+        const rect = option.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return { x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height, hit: hit === option || option.contains(hit) };
+      }));
+      assert.equal(pillOptions.length, 4, "picker with pills should show all four options");
+      for (const option of pillOptions) {
+        assert.ok(option.width >= 28 && option.height >= 28, "reaction options should be at least 28px square");
+        assert.equal(option.hit, true, "reaction options should receive pointer hits");
+      }
+      for (let index = 0; index < pillOptions.length; index++) {
+        for (let otherIndex = index + 1; otherIndex < pillOptions.length; otherIndex++) {
+          const option = pillOptions[index];
+          const other = pillOptions[otherIndex];
+          const overlaps = option.x < other.right && option.right > other.x && option.y < other.bottom && option.bottom > other.y;
+          assert.equal(overlaps, false, "reaction options should not overlap");
+        }
+      }
+      const pillMessageAfter = await messageWithReactions.boundingBox();
+      const pillCardAfter = await pillRecipient.boundingBox();
+      assert.ok(pillMessageBefore && pillMessageAfter && Math.abs(pillMessageAfter.height - pillMessageBefore.height) <= 1, "opening the picker should not change message height");
+      assert.ok(pillCardBefore && pillCardAfter && Math.abs(pillCardAfter.height - pillCardBefore.height) <= 1, "opening the picker should not change recipient card height");
+      await page.evaluate(() => document.activeElement?.blur());
+      await pillRecipient.screenshot({
+        path: path.join(artifacts, `kudos-reaction-picker-pills-${width}-${theme}.png`),
+      });
+      await pillPicker.evaluate(element => { element.open = false; });
+      await expect(pillPicker).not.toHaveAttribute("open", "");
+      await pillPicker.locator("summary").focus();
+      await page.keyboard.press("Enter");
+      await expect(pillPicker).toHaveAttribute("open", "");
+      const pillFirstOption = pillPicker.locator(".kudos-reaction-option").first();
+      await page.keyboard.press("Tab");
+      await expect(pillFirstOption).toBeFocused();
+      assert.equal(await pillFirstOption.evaluate(option => option.matches(":focus-visible")), true, "keyboard focus should be visible on a reaction");
+      await page.keyboard.press("Escape");
+      await expect(pillPicker).not.toHaveAttribute("open", "");
+      await emptySummary.click();
+      await expect(emptyPicker).toHaveAttribute("open", "");
+      await messageWithoutReactions.locator(".kudos-message-text").click();
+      await expect(emptyPicker).not.toHaveAttribute("open", "");
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
 const assertRetroHeaderLayout = async page => {
   const heading = page.locator(".site-retro-title");
   const originalTitle = await heading.textContent();
@@ -362,6 +617,7 @@ const assertNoHorizontalOverflow = async (page, label) => {
 };
 
 const assertSelectedBoardTabMatchesPanel = async page => {
+  await page.mouse.move(0, 0);
   const state = await page.evaluate(() => {
     const selected = document.querySelector('#board-tab-list [role="tab"][aria-selected="true"]');
     const visible = document.querySelector('.board-tab-panel:not([hidden])');
@@ -608,28 +864,40 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(kudosLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
 
   const firstKudosMessage = kudosTargetCard.locator(".kudos-messages li").first();
-  const clapReaction = firstKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" });
-  await clapReaction.click();
-  await expect(firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" })).toHaveAttribute("aria-pressed", "true");
+  await chooseKudosReaction(firstKudosMessage, "👏");
+  await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toHaveAttribute("aria-pressed", "true");
+  await assertVotingReactionPillsHaveNoCounts(first, "voting after reaction");
   await second.locator('#tab-kudos').click();
   await assertSelectedBoardTabMatchesPanel(second);
   const secondKudosTarget = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) });
   const secondKudosMessage = secondKudosTarget.locator(".kudos-messages li").first();
-  const secondClapReaction = secondKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" });
+  const secondClapReaction = secondKudosMessage.locator('.kudos-reaction-picker .kudos-reaction-option[aria-label="Поставить реакцию 👏"]');
   await expect(secondClapReaction).toHaveAttribute("aria-pressed", "false");
-  await expect(secondKudosMessage.locator(".kudos-reaction-total")).toHaveCount(0);
-  await firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" }).click();
-  await expect(firstKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toHaveAttribute("aria-pressed", "false");
-  await firstKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" }).click();
-  await expect(firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" })).toHaveAttribute("aria-pressed", "true");
+  await expect(secondKudosMessage.locator(".kudos-reaction-pill")).toHaveCount(0);
+  await firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]').click();
+  await expect(firstKudosMessage.locator(".kudos-reaction-pill")).toHaveCount(0);
+  await chooseKudosReaction(firstKudosMessage, "👏");
+  await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toHaveAttribute("aria-pressed", "true");
   await expect(secondClapReaction).toHaveAttribute("aria-pressed", "false");
-
-  await resetParticipantPassword(first, memberLogins.get(firstName), first.url(), cardID);
 
   await first.getByRole("button", { name: "Я закончил" }).click();
   await expect(leader.locator("#voting-progress")).toContainText("Закончили: 1 из 10", { timeout: 20000 });
+  await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(0);
+  await expect(firstKudosMessage.locator(".kudos-reactions .kudos-reaction-pill")).toHaveCount(1);
+  await expect(firstKudosMessage.locator(".kudos-reactions button")).toHaveCount(0);
+  await expect(firstKudosMessage.locator(".kudos-reactions .kudos-reaction-pill")).toHaveText("👏");
+  const finishedReactionPill = firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="👏"]');
+  await expect(finishedReactionPill).toHaveCount(1);
+  await expect(finishedReactionPill).toHaveClass(/is-selected/);
+  await assertVotingReactionPillsHaveNoCounts(first, "voting after marking done");
   await first.getByRole("button", { name: "Продолжить голосование" }).click();
   await expect(leader.locator("#voting-progress")).toContainText("Закончили: 0 из 10", { timeout: 20000 });
+  await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(1);
+  await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toBeEnabled();
+  await chooseKudosReaction(firstKudosMessage, "❤️");
+  await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию ❤️"]')).toHaveAttribute("aria-pressed", "true");
+
+  await resetParticipantPassword(first, memberLogins.get(firstName), first.url(), cardID);
 
   leader.once("dialog", dialog => dialog.accept());
   await leader.getByRole("button", { name: "Завершить голосование" }).click();
@@ -653,10 +921,18 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await leader.locator("#tab-kudos").click();
   const leaderKudosMessage = leader.locator(".kudos-recipient").filter({ has: leader.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
   await expect(leaderKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
+  await expect(leaderKudosMessage.getByRole("button", { name: "Поставить реакцию ❤️" })).toContainText("1");
   await first.locator("#tab-kudos").click();
   await assertSelectedBoardTabMatchesPanel(first);
   const firstDiscussionKudosMessage = first.locator(".kudos-recipient").filter({ has: first.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
   await expect(firstDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
+  await expect(firstDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию ❤️" })).toContainText("1");
+  await chooseKudosReaction(firstDiscussionKudosMessage, "😂");
+  await expect(firstDiscussionKudosMessage.locator('.kudos-reaction-pill.is-selected[aria-label^="Убрать реакцию 😂"]')).toBeVisible();
+  const lastMessageInRecipient = first.locator(".kudos-recipient:has(.kudos-messages > li:last-child .kudos-reaction-picker) .kudos-messages > li:last-child").first();
+  await chooseKudosReaction(lastMessageInRecipient, "🔥");
+  await expect(lastMessageInRecipient.locator('.kudos-reactions .kudos-reaction-pill.is-selected[aria-label^="Убрать реакцию 🔥"]')).toBeVisible();
+  await captureKudosReactionStates(first, "discussion");
   const resultOrder = await resultPanel.locator(".board-column-live > :is(.board-card, .board-theme)").evaluateAll((items, texts) => items.findIndex(item => item.classList.contains("board-card") && item.textContent.includes(texts.cardText)) < items.findIndex(item => item.classList.contains("board-theme") && item.textContent.includes(texts.groupedCardText)), { cardText, groupedCardText });
   assert.equal(resultOrder, true, "card with two likes should appear before the group with zero");
   await expect(resultPanel.locator(".board-vote-controls")).toHaveCount(0);
@@ -669,6 +945,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
   const secondDiscussionKudosMessage = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
   await expect(secondDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
+  await expect(secondDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию ❤️" })).toContainText("1");
   await expect(second.locator(".board-vote-controls, .kudos-vote-control")).toHaveCount(0);
 
   await leader.reload();
