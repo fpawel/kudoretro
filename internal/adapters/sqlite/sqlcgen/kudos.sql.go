@@ -68,6 +68,9 @@ WHERE kudos_reactions.retro_id = ?1 AND kudos_reactions.kudos_id = ?2
     JOIN kudos k ON k.retro_id = r.id AND k.id = kudos_reactions.kudos_id
     WHERE r.team_id = ?6 AND r.id = kudos_reactions.retro_id
       AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+      AND (r.phase <> 'voting' OR NOT EXISTS (
+        SELECT 1 FROM voting_done d WHERE d.retro_id = r.id AND d.member_id = m.id
+      ))
   )
 `
 
@@ -212,6 +215,9 @@ JOIN team_members m ON m.team_id = r.team_id AND m.id = ?3 AND m.archived_at IS 
 JOIN kudos k ON k.retro_id = r.id AND k.id = ?4
 WHERE r.team_id = ?5 AND r.id = ?6
   AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+  AND (r.phase <> 'voting' OR NOT EXISTS (
+    SELECT 1 FROM voting_done d WHERE d.retro_id = r.id AND d.member_id = m.id
+  ))
 ON CONFLICT DO NOTHING
 `
 
@@ -654,6 +660,9 @@ JOIN team_members m ON m.team_id = r.team_id AND m.id = ?1 AND m.archived_at IS 
 JOIN kudos k ON k.retro_id = r.id AND k.id = ?2
 WHERE r.team_id = ?3 AND r.id = ?4
   AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+  AND (r.phase <> 'voting' OR NOT EXISTS (
+    SELECT 1 FROM voting_done d WHERE d.retro_id = r.id AND d.member_id = m.id
+  ))
 `
 
 type ValidateKudosReactionParams struct {

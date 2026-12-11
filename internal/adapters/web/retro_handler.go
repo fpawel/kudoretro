@@ -1414,6 +1414,14 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 			}
 		}
 		data.VotingDone = status.IsDone
+		if status.IsDone {
+			data.CanReact = false
+			for kudosID := range data.KudosReactions {
+				for reactionIndex := range data.KudosReactions[kudosID] {
+					data.KudosReactions[kudosID][reactionIndex].CanReact = false
+				}
+			}
+		}
 	}
 	for columnID, groups := range data.KudosGroups {
 		for i := range groups {

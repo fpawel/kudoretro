@@ -197,6 +197,69 @@ const assertKudosMessageStyle = async (locator) => {
   assert.ok(styles.textLeft > styles.markerLeft, "message text should start after its star marker");
 };
 
+const chooseKudosReaction = async (message, emoji) => {
+  const picker = message.locator(".kudos-reaction-picker");
+  if (!(await picker.getAttribute("open"))) await picker.locator("summary").click();
+  await expect(picker).toHaveAttribute("open", "");
+  await picker.getByRole("button", { name: `Поставить реакцию ${emoji}`, exact: true }).click();
+};
+
+const assertNoHorizontalOverflow = async (page, label) => {
+  const state = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+    offenders: [...document.body.querySelectorAll("*")]
+      .filter(element => element.getBoundingClientRect().right > window.innerWidth + 1)
+      .map(element => `${element.tagName.toLowerCase()}.${typeof element.className === "string" ? element.className : ""}`)
+      .slice(0, 8),
+  }));
+  assert.ok(state.scrollWidth <= state.innerWidth, `${label} overflows horizontally: ${JSON.stringify(state)}`);
+};
+
+const captureKudosReactionStates = async (page, phase) => {
+  const panel = page.locator("#panel-kudos");
+  const messageWithReactions = panel.locator(".kudos-messages li:has(.kudos-reactions)").first();
+  const messageWithoutReactions = panel.locator(".kudos-messages li:has(.kudos-reaction-picker):not(:has(.kudos-reactions))").first();
+  await expect(messageWithReactions).toBeVisible();
+  await expect(messageWithoutReactions).toBeVisible();
+
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 900 });
+      await assertNoHorizontalOverflow(page, `kudos ${phase} at ${width}px`);
+
+      await page.mouse.move(0, 0);
+      await messageWithoutReactions.screenshot({
+        path: path.join(artifacts, `kudos-reaction-empty-${width}-${theme}.png`),
+      });
+      await page.mouse.move(0, 0);
+      await messageWithReactions.screenshot({
+        path: path.join(artifacts, `kudos-reaction-pills-${width}-${theme}.png`),
+      });
+
+      const picker = messageWithoutReactions.locator(".kudos-reaction-picker");
+      await picker.locator("summary").click();
+      await expect(picker).toHaveAttribute("open", "");
+      await expect(picker.locator(".kudos-reaction-option")).toHaveCount(4);
+      await messageWithoutReactions.screenshot({
+        path: path.join(artifacts, `kudos-reaction-picker-${width}-${theme}.png`),
+      });
+      await page.keyboard.press("Escape");
+      await expect(picker).not.toHaveAttribute("open", "");
+      await picker.locator("summary").click();
+      await expect(picker).toHaveAttribute("open", "");
+      await messageWithoutReactions.locator(".kudos-message-text").click();
+      await expect(picker).not.toHaveAttribute("open", "");
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
 const assertRetroHeaderLayout = async page => {
   const heading = page.locator(".site-retro-title");
   const originalTitle = await heading.textContent();
@@ -608,28 +671,33 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(kudosLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
 
   const firstKudosMessage = kudosTargetCard.locator(".kudos-messages li").first();
-  const clapReaction = firstKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" });
-  await clapReaction.click();
-  await expect(firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" })).toHaveAttribute("aria-pressed", "true");
+  await chooseKudosReaction(firstKudosMessage, "👏");
+  await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toHaveAttribute("aria-pressed", "true");
   await second.locator('#tab-kudos').click();
   await assertSelectedBoardTabMatchesPanel(second);
   const secondKudosTarget = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) });
   const secondKudosMessage = secondKudosTarget.locator(".kudos-messages li").first();
-  const secondClapReaction = secondKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" });
+  const secondClapReaction = secondKudosMessage.locator('.kudos-reaction-picker .kudos-reaction-option[aria-label="Поставить реакцию 👏"]');
   await expect(secondClapReaction).toHaveAttribute("aria-pressed", "false");
-  await expect(secondKudosMessage.locator(".kudos-reaction-total")).toHaveCount(0);
-  await firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" }).click();
-  await expect(firstKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toHaveAttribute("aria-pressed", "false");
-  await firstKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" }).click();
-  await expect(firstKudosMessage.getByRole("button", { name: "Убрать реакцию 👏" })).toHaveAttribute("aria-pressed", "true");
+  await expect(secondKudosMessage.locator(".kudos-reactions")).toHaveCount(0);
+  await firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]').click();
+  await expect(firstKudosMessage.locator(".kudos-reactions")).toHaveCount(0);
+  await chooseKudosReaction(firstKudosMessage, "👏");
+  await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toHaveAttribute("aria-pressed", "true");
   await expect(secondClapReaction).toHaveAttribute("aria-pressed", "false");
-
-  await resetParticipantPassword(first, memberLogins.get(firstName), first.url(), cardID);
 
   await first.getByRole("button", { name: "Я закончил" }).click();
   await expect(leader.locator("#voting-progress")).toContainText("Закончили: 1 из 10", { timeout: 20000 });
+  await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(0);
+  await expect(firstKudosMessage.locator(".kudos-reactions .kudos-reaction-pill")).toHaveCount(1);
+  await expect(firstKudosMessage.locator(".kudos-reactions button")).toHaveCount(0);
   await first.getByRole("button", { name: "Продолжить голосование" }).click();
   await expect(leader.locator("#voting-progress")).toContainText("Закончили: 0 из 10", { timeout: 20000 });
+  await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(1);
+  await chooseKudosReaction(firstKudosMessage, "❤️");
+  await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию ❤️"]')).toHaveAttribute("aria-pressed", "true");
+
+  await resetParticipantPassword(first, memberLogins.get(firstName), first.url(), cardID);
 
   leader.once("dialog", dialog => dialog.accept());
   await leader.getByRole("button", { name: "Завершить голосование" }).click();
@@ -653,10 +721,13 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await leader.locator("#tab-kudos").click();
   const leaderKudosMessage = leader.locator(".kudos-recipient").filter({ has: leader.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
   await expect(leaderKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
+  await expect(leaderKudosMessage.getByRole("button", { name: "Поставить реакцию ❤️" })).toContainText("1");
   await first.locator("#tab-kudos").click();
   await assertSelectedBoardTabMatchesPanel(first);
   const firstDiscussionKudosMessage = first.locator(".kudos-recipient").filter({ has: first.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
   await expect(firstDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
+  await expect(firstDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию ❤️" })).toContainText("1");
+  await captureKudosReactionStates(first, "discussion");
   const resultOrder = await resultPanel.locator(".board-column-live > :is(.board-card, .board-theme)").evaluateAll((items, texts) => items.findIndex(item => item.classList.contains("board-card") && item.textContent.includes(texts.cardText)) < items.findIndex(item => item.classList.contains("board-theme") && item.textContent.includes(texts.groupedCardText)), { cardText, groupedCardText });
   assert.equal(resultOrder, true, "card with two likes should appear before the group with zero");
   await expect(resultPanel.locator(".board-vote-controls")).toHaveCount(0);
@@ -669,6 +740,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
   const secondDiscussionKudosMessage = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) }).locator(".kudos-messages li").first();
   await expect(secondDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию 👏" })).toContainText("1");
+  await expect(secondDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию ❤️" })).toContainText("1");
   await expect(second.locator(".board-vote-controls, .kudos-vote-control")).toHaveCount(0);
 
   await leader.reload();

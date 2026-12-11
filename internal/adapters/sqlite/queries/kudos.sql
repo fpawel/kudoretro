@@ -97,7 +97,10 @@ FROM retrospectives r
 JOIN team_members m ON m.team_id = r.team_id AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL
 JOIN kudos k ON k.retro_id = r.id AND k.id = sqlc.arg(kudos_id)
 WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id)
-  AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id;
+  AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+  AND (r.phase <> 'voting' OR NOT EXISTS (
+    SELECT 1 FROM voting_done d WHERE d.retro_id = r.id AND d.member_id = m.id
+  ));
 
 -- name: InsertKudosReaction :execrows
 INSERT INTO kudos_reactions (retro_id, kudos_id, kind, reaction_key)
@@ -107,6 +110,9 @@ JOIN team_members m ON m.team_id = r.team_id AND m.id = sqlc.arg(member_id) AND 
 JOIN kudos k ON k.retro_id = r.id AND k.id = sqlc.arg(kudos_id)
 WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id)
   AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+  AND (r.phase <> 'voting' OR NOT EXISTS (
+    SELECT 1 FROM voting_done d WHERE d.retro_id = r.id AND d.member_id = m.id
+  ))
 ON CONFLICT DO NOTHING;
 
 -- name: DeleteKudosReaction :execrows
@@ -120,6 +126,9 @@ WHERE kudos_reactions.retro_id = sqlc.arg(retro_id) AND kudos_reactions.kudos_id
     JOIN kudos k ON k.retro_id = r.id AND k.id = kudos_reactions.kudos_id
     WHERE r.team_id = sqlc.arg(team_id) AND r.id = kudos_reactions.retro_id
       AND r.phase IN ('voting', 'discussion') AND k.recipient_member_id <> m.id
+      AND (r.phase <> 'voting' OR NOT EXISTS (
+        SELECT 1 FROM voting_done d WHERE d.retro_id = r.id AND d.member_id = m.id
+      ))
   );
 
 -- name: ListOwnKudosReactions :many
