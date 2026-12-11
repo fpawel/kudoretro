@@ -86,7 +86,6 @@ type boardPageData struct {
 	VotingDoneCount      int
 	VotingParticipants   int
 	VotingNotDone        []app.Member
-	IsAdmin              bool
 	CanManageTeam        bool
 	UserID               domain.ID
 	UserName             string
@@ -194,10 +193,6 @@ func pageLanguage(r *http.Request) string {
 	return languageFromAcceptLanguage(r.Header.Get("Accept-Language"))
 }
 
-func (*Handler) adminRetrospectives(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, "/retrospectives", http.StatusSeeOther)
-}
-
 func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeMember(w, r)
 	if !ok {
@@ -289,17 +284,11 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
-	var sess session
-	var ok bool
-	var facilitatorID, afterID domain.ID
-	if strings.HasPrefix(r.URL.Path, "/admin/") {
-		sess, ok = h.authorizeTeamManagerPost(w, r)
-	} else {
-		sess, ok = h.authorizeAuthenticatedMemberPost(w, r)
-	}
+	sess, ok := h.authorizeAuthenticatedMemberPost(w, r)
 	if !ok {
 		return
 	}
+	var facilitatorID, afterID domain.ID
 	if canManageTeam(&sess.Member) {
 		facilitatorID = domain.ID(r.FormValue("facilitator_member_id"))
 	} else {
@@ -380,16 +369,16 @@ func (h *Handler) startVoting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	canManage, err := h.canManageRetro(r, &sess, retroID)
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
 		http.NotFound(w, r)
 		return
 	}
 	if err != nil {
-		internalError(w, r, "Failed to authorize voting start", err)
+		internalError(w, r, "Failed to load retrospective before voting start", err)
 		return
 	}
-	if !canManage {
+	if !canFacilitate(&sess.Member, &board.Retro) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -411,16 +400,16 @@ func (h *Handler) finishVoting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	canManage, err := h.canManageRetro(r, &sess, retroID)
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
 		http.NotFound(w, r)
 		return
 	}
 	if err != nil {
-		internalError(w, r, "Failed to authorize voting completion", err)
+		internalError(w, r, "Failed to load retrospective before voting completion", err)
 		return
 	}
-	if !canManage {
+	if !canFacilitate(&sess.Member, &board.Retro) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -527,20 +516,6 @@ func (h *Handler) authorizeVotingPost(w http.ResponseWriter, r *http.Request) (s
 		return session{}, false
 	}
 	return sess, true
-}
-
-func (h *Handler) canManageRetro(r *http.Request, sess *session, retroID domain.ID) (bool, error) {
-	if canManageTeam(&sess.Member) {
-		return true, nil
-	}
-	if sess.MemberID == "" {
-		return false, nil
-	}
-	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
-	if err != nil {
-		return false, err
-	}
-	return board.Retro.FacilitatorMemberID == sess.MemberID, nil
 }
 
 func (h *Handler) votingMutationError(w http.ResponseWriter, r *http.Request, retroID domain.ID, cause error) {
@@ -1163,7 +1138,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, IsAdmin: canManageTeam(&sess.Member), CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}

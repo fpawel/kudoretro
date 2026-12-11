@@ -559,7 +559,7 @@ func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	admin := loginAdmin(t, h.handler, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Logout"}, "facilitator_member_id": {string(h.member.ID)}}
-	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{admin})
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", create.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create retrospective")
 	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
 	participant, csrf := participantSession(t, &h, h.team.ID, h.member.ID)
@@ -954,7 +954,7 @@ func TestTeamManagerPrivilegesFollowActiveMembershipAndKeepLastAdmin(t *testing.
 	assert.Equal(t, http.StatusForbidden, ordinaryResponse.Code, "ordinary participant must be denied direct team-management POST")
 
 	createRetro := url.Values{"csrf": {adminCSRF}, "title": {"Membership permissions"}, "facilitator_member_id": {string(h.member.ID)}}
-	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", createRetro.Encode(), []*http.Cookie{adminSession})
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", createRetro.Encode(), []*http.Cookie{adminSession})
 	require.Equal(t, http.StatusSeeOther, created.Code)
 	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
 
@@ -977,8 +977,8 @@ func TestTeamManagerPrivilegesFollowActiveMembershipAndKeepLastAdmin(t *testing.
 		path string
 		form url.Values
 	}{
-		{path: "/admin/retrospectives", form: url.Values{"csrf": {adminCSRF}, "title": {"Unauthorized"}, "facilitator_member_id": {string(h.member.ID)}}},
-		{path: "/admin/retrospectives/" + retroID + "/reveal", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives", form: url.Values{"csrf": {adminCSRF}, "title": {"Unauthorized"}, "facilitator_member_id": {string(h.member.ID)}}},
+		{path: "/retrospectives/" + retroID + "/reveal", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/voting/start", form: startVoting},
 		{path: "/retrospectives/" + retroID + "/voting/finish", form: startVoting},
 	} {

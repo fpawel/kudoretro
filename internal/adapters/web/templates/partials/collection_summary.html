@@ -5,25 +5,14 @@
     class="collection-summary"
     id="collection-summary"
   >
-    {{if .IsAdmin}}
-      <p class="service-note">Идёт сбор. Карточки и kudos откроются после раскрытия.</p>
-      {{template "collection-summary-stats" .}}
-    {{else}}
-      <details>
-        <summary>Ход сбора</summary>
-        {{template "collection-summary-table" .}}
-      </details>
-    {{end}}
+    <p class="service-note">Идёт сбор. Карточки и kudos откроются после раскрытия.</p>
+    {{template "collection-summary-stats" .}}
   </section>
 {{end}}
 {{end}}
 
 {{define "collection-summary-update"}}
 {{if and .CanManage (eq .Board.Retro.Phase "collect")}}
-  {{if .IsAdmin}}
-    {{template "collection-summary-stats" .}}
-  {{else}}
-    {{template "collection-summary-table" .}}
-  {{end}}
+  {{template "collection-summary-stats" .}}
 {{end}}
 {{end}}

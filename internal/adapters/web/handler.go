@@ -383,11 +383,9 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /admin/members/{id}/admin", handler.setMemberAdmin)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
 	mux.HandleFunc("GET /admin/members/{id}/archive/confirm", handler.confirmArchiveMemberPage)
-	mux.HandleFunc("GET /admin/retrospectives", handler.adminRetrospectives)
 	mux.HandleFunc("GET /retrospectives/new", handler.newRetrospectivePage)
 	mux.HandleFunc("POST /retrospectives", handler.createRetrospective)
-	mux.HandleFunc("POST /admin/retrospectives", handler.createRetrospective)
-	mux.HandleFunc("POST /admin/retrospectives/{id}/reveal", handler.revealRetrospective)
+	mux.HandleFunc("POST /retrospectives/{id}/reveal", handler.revealRetrospective)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/start", handler.startVoting)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/finish", handler.finishVoting)
 	mux.HandleFunc("POST /retrospectives/{id}/votes/add", handler.changeVote)
@@ -1246,7 +1244,7 @@ func makePageView(name string, data any, status int) pageView {
 	case adminPageData:
 		view.Title, view.TeamName = "Участники · KudoRetro", page.TeamName
 		view.CSRF = page.CSRF
-		view.UserName, view.ActiveNav, view.HasSession, view.CanManageTeam = "Администратор", "members", true, true
+		view.ActiveNav, view.HasSession, view.CanManageTeam = "members", true, true
 		if page.NewMember {
 			view.Title = "Добавить участников · KudoRetro"
 		}
@@ -1281,10 +1279,10 @@ func makePageView(name string, data any, status int) pageView {
 		}
 	case archiveConfirmPageData:
 		view.Title, view.TeamName, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, page.CSRF
-		view.UserName, view.ActiveNav, view.HasSession, view.CanManageTeam = "Администратор", "members", true, true
+		view.ActiveNav, view.HasSession, view.CanManageTeam = "members", true, true
 	case memberFormPageData:
 		view.Title, view.TeamName, view.CSRF = "Изменить участника · KudoRetro", page.TeamName, page.CSRF
-		view.UserName, view.ActiveNav, view.HasSession, view.CanManageTeam = "Администратор", "members", true, true
+		view.ActiveNav, view.HasSession, view.CanManageTeam = "members", true, true
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}

@@ -1899,29 +1899,6 @@ button.nav-logout-link:hover {
   margin: 0;
 }
 
-.collection-summary-table {
-  width: auto;
-  margin: 0;
-}
-
-.collection-summary-table :is(th, td) {
-  padding: 0.35rem 0.75rem;
-}
-
-.collection-summary-table th[scope="row"] {
-  font-weight: 400;
-}
-
-.collection-summary details {
-  margin: 0;
-}
-
-.collection-summary details > summary {
-  width: fit-content;
-  color: var(--pico-primary);
-  cursor: pointer;
-}
-
 .board-column {
   display: flex;
   flex-direction: column;

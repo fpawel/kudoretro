@@ -1132,6 +1132,19 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const admin = await login(adminAccount);
   const rosterResponse = await admin.goto(`${baseURL}/admin/members`);
   assert.equal(rosterResponse.status(), 200, "the first demo member should have team management rights");
+  const recipientName = [...memberLogins.keys()].find(name => name !== adminName);
+  assert.ok(recipientName, "the fixture needs a kudos recipient other than the administrator");
+  await admin.goto(`${baseURL}/retrospectives/new`);
+  const facilitatorRetroTitle = `Facilitator collect ${Date.now()}`;
+  await admin.locator("#title").fill(facilitatorRetroTitle);
+  await admin.locator("#facilitator").selectOption({ label: recipientName });
+  await admin.getByRole("button", { name: "Создать" }).click();
+  await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+  const facilitatorPage = await login(memberLogins.get(recipientName), facilitatorRetroTitle, "collect");
+  await expect(facilitatorPage.locator("#collection-summary .collection-summary-metrics")).toBeVisible();
+  await expect(facilitatorPage.locator("#collection-summary")).toContainText("Написали участников:");
+  await expect(facilitatorPage.locator(".collection-summary-table")).toHaveCount(0);
+
   await admin.goto(`${baseURL}/retrospectives/new`);
   const retroTitle = `Admin participant ${Date.now()}`;
   await admin.locator("#title").fill(retroTitle);
@@ -1150,8 +1163,6 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await cardForm.getByRole("button", { name: "Добавить" }).click();
   await expect(admin.locator(".owned-item").filter({ hasText: cardBody })).toBeVisible();
 
-  const recipientName = [...memberLogins.keys()].find(name => name !== adminName);
-  assert.ok(recipientName, "the fixture needs a kudos recipient other than the administrator");
   const kudosBody = `Admin authored kudos ${Date.now()}`;
   const profileResponse = await admin.goto(`${baseURL}/profile`);
   assert.equal(profileResponse.status(), 200, "administrator should have a regular participant profile");
@@ -1192,8 +1203,6 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   assert.ok(csrf, "participant session should expose its CSRF token");
   const forbiddenPaths = [
     ["/admin/members", { members: "Unauthorized <unauthorized@example.test>" }],
-    ["/admin/retrospectives", { title: "Unauthorized", facilitator_member_id: "" }],
-    [`/admin/retrospectives/${retroID}/reveal`, {}],
     [`/retrospectives/${retroID}/voting/start`, { budget: "1" }],
     [`/retrospectives/${retroID}/voting/finish`, {}],
   ];
@@ -1207,6 +1216,10 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
       return response.status;
     }, { pathname, values, csrf });
     assert.equal(status, 403, `ordinary participant POST to ${pathname} must be forbidden`);
+  }
+  for (const pathname of ["/admin/retrospectives", `/admin/retrospectives/${retroID}/reveal`]) {
+    const status = await participant.evaluate(async pathname => (await fetch(pathname, { method: "POST" })).status, pathname);
+    assert.ok([404, 405].includes(status), `removed route ${pathname} should not exist, got ${status}`);
   }
 
   await admin.locator('#board-tab-list [role="tab"][data-column-id]').first().click();
@@ -1246,7 +1259,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const staleCSRF = await staleAdminSession.locator('meta[name="csrf-token"]').getAttribute("content");
   assert.ok(staleCSRF, "the already-open administrator session should keep its CSRF token");
   const staleStatus = await staleAdminSession.evaluate(async ({ delegatedRetroID, staleCSRF }) => {
-    const response = await fetch(`/admin/retrospectives/${delegatedRetroID}/reveal`, {
+    const response = await fetch(`/retrospectives/${delegatedRetroID}/reveal`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ csrf: staleCSRF }),
