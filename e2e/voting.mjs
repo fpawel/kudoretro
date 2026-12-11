@@ -209,18 +209,6 @@ const assertVotingReactionPillsHaveNoCounts = async (page, label) => {
   for (const pill of pills) assert.equal(/\d/.test(pill), false, `${label} reaction pill must not show a count: ${pill}`);
 };
 
-const assertNoHorizontalOverflow = async (page, label) => {
-  const state = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth,
-    offenders: [...document.body.querySelectorAll("*")]
-      .filter(element => element.getBoundingClientRect().right > window.innerWidth + 1)
-      .map(element => `${element.tagName.toLowerCase()}.${typeof element.className === "string" ? element.className : ""}`)
-      .slice(0, 8),
-  }));
-  assert.ok(state.scrollWidth <= state.innerWidth, `${label} overflows horizontally: ${JSON.stringify(state)}`);
-};
-
 const captureKudosReactionStates = async (page, phase) => {
   const panel = page.locator("#panel-kudos");
   const messageWithReactions = panel.locator(".kudos-messages li:has(.kudos-reaction-pill)").first();
@@ -629,6 +617,7 @@ const assertNoHorizontalOverflow = async (page, label) => {
 };
 
 const assertSelectedBoardTabMatchesPanel = async page => {
+  await page.mouse.move(0, 0);
   const state = await page.evaluate(() => {
     const selected = document.querySelector('#board-tab-list [role="tab"][aria-selected="true"]');
     const visible = document.querySelector('.board-tab-panel:not([hidden])');
