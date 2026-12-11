@@ -66,7 +66,7 @@ func (r TeamRepository) ListMembers(ctx context.Context, teamID domain.ID) ([]ap
 	for i := range rows {
 		row := rows[i]
 		member, err := mapMember(row.ID, row.TeamID, row.AccountID, row.DisplayName, row.Email, row.EmailConfirmedAt, row.AvatarColor,
-			row.Position, row.ArchivedAt, row.AvatarUpdatedAt)
+			row.Position, row.ArchivedAt, row.IsAdmin, row.AvatarUpdatedAt)
 		if err != nil {
 			return nil, err
 		}
@@ -137,6 +137,22 @@ func (r TeamRepository) ArchiveMember(ctx context.Context, teamID, memberID doma
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcgen.New(tx)
+	adminStatus, err := q.GetMemberAdminStatus(ctx, sqlcgen.GetMemberAdminStatusParams{TeamID: string(teamID), MemberID: string(memberID)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load member administrator status before archive: %w", err)
+	}
+	if adminStatus != 0 {
+		otherAdmins, countErr := q.CountOtherActiveAdmins(ctx, sqlcgen.CountOtherActiveAdminsParams{TeamID: string(teamID), MemberID: string(memberID)})
+		if countErr != nil {
+			return fmt.Errorf("count other active administrators before archive: %w", countErr)
+		}
+		if otherAdmins == 0 {
+			return app.ErrLastActiveAdministrator
+		}
+	}
 	archived := formatTime(archivedAt)
 	count, err := q.ArchiveMember(ctx, sqlcgen.ArchiveMemberParams{
 		ArchivedAt: textParam(archived), TeamID: string(teamID), MemberID: string(memberID),
@@ -160,6 +176,43 @@ func (r TeamRepository) ArchiveMember(ctx context.Context, teamID, memberID doma
 	return nil
 }
 
+func (r TeamRepository) SetMemberAdmin(ctx context.Context, teamID, memberID domain.ID, isAdmin bool) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin administrator status transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	current, err := q.GetMemberAdminStatus(ctx, sqlcgen.GetMemberAdminStatusParams{TeamID: string(teamID), MemberID: string(memberID)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load member administrator status: %w", err)
+	}
+	if current != 0 && !isAdmin {
+		otherAdmins, countErr := q.CountOtherActiveAdmins(ctx, sqlcgen.CountOtherActiveAdminsParams{TeamID: string(teamID), MemberID: string(memberID)})
+		if countErr != nil {
+			return fmt.Errorf("count other active administrators: %w", countErr)
+		}
+		if otherAdmins == 0 {
+			return app.ErrLastActiveAdministrator
+		}
+	}
+	value := int64(0)
+	if isAdmin {
+		value = 1
+	}
+	count, err := q.SetMemberAdmin(ctx, sqlcgen.SetMemberAdminParams{IsAdmin: value, TeamID: string(teamID), MemberID: string(memberID)})
+	if operationErr := requireAffectedRow(count, err); operationErr != nil {
+		return operationErr
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit administrator status change: %w", err)
+	}
+	return nil
+}
+
 func (r TeamRepository) FindActiveMember(ctx context.Context, teamID, memberID domain.ID) (app.Member, error) {
 	row, err := sqlcgen.New(r.db).FindActiveMember(ctx, sqlcgen.FindActiveMemberParams{TeamID: string(teamID), MemberID: string(memberID)})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -169,7 +222,7 @@ func (r TeamRepository) FindActiveMember(ctx context.Context, teamID, memberID d
 		return app.Member{}, fmt.Errorf("query active team member: %w", err)
 	}
 	return mapMember(row.ID, row.TeamID, row.AccountID, row.DisplayName, row.Email, row.EmailConfirmedAt, row.AvatarColor,
-		row.Position, sql.NullString{}, row.AvatarUpdatedAt)
+		row.Position, sql.NullString{}, row.IsAdmin, row.AvatarUpdatedAt)
 }
 
 func mapTeam(id, name, createdAt string) (app.Team, error) {
@@ -180,10 +233,10 @@ func mapTeam(id, name, createdAt string) (app.Team, error) {
 	return app.Team{ID: domain.ID(id), Name: name, CreatedAt: parsed}, nil
 }
 
-func mapMember(id, teamID, accountID, displayName, email, emailConfirmedAt, color string, position int64, archivedAt sql.NullString, avatarUpdatedAt string) (app.Member, error) {
+func mapMember(id, teamID, accountID, displayName, email, emailConfirmedAt, color string, position int64, archivedAt sql.NullString, isAdmin int64, avatarUpdatedAt string) (app.Member, error) {
 	member := app.Member{
 		ID: domain.ID(id), TeamID: domain.ID(teamID), AccountID: domain.ID(accountID), DisplayName: displayName, Email: email, EmailConfirmedAt: emailConfirmedAt,
-		AvatarColor: color, Position: int(position),
+		AvatarColor: color, Position: int(position), IsAdmin: isAdmin != 0,
 	}
 	if archivedAt.Valid {
 		parsed, err := parseTime(archivedAt.String)

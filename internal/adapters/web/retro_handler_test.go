@@ -961,16 +961,16 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.Contains(t, adminBoard.Body.String(), "Написали участников: 0 из 3", "administrator should see the collection summary without rendered board tabs or panels")
 	require.Contains(t, adminBoard.Body.String(), "<progress", "administrator should see the collection summary without rendered board tabs or panels")
 	require.Contains(t, adminBoard.Body.String(), `id="board-columns"`, "administrator should see the collection summary without rendered board tabs or panels")
-	require.NotContains(t, adminBoard.Body.String(), `role="tablist"`, "administrator should see the collection summary without rendered board tabs or panels")
-	require.NotContains(t, adminBoard.Body.String(), `role="tabpanel"`, "administrator should see the collection summary without rendered board tabs or panels")
-	require.NotContains(t, adminBoard.Body.String(), `data-role="admin"`, "administrator should see the collection summary without rendered board tabs or panels")
-	require.NotContains(t, adminBoard.Body.String(), `id="grouping-submit-form"`, "administrator without a participant session should not render grouping controls")
+	require.Contains(t, adminBoard.Body.String(), `role="tablist"`, "administrator should use the participant board during collection")
+	require.Contains(t, adminBoard.Body.String(), `role="tabpanel"`, "administrator should use the participant board during collection")
+	require.Contains(t, adminBoard.Body.String(), `action="/retrospectives/`+id+`/cards"`, "administrator should be able to add cards during collection")
+	require.NotContains(t, adminBoard.Body.String(), `data-role="admin"`, "administrator identity must not add board metadata")
 	adminFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
 	require.Contains(t, adminFragment.Body.String(), `id="collection-summary-stats"`, "admin collection fragment should update the summary without rendering tabs or panels")
 	require.Contains(t, adminFragment.Body.String(), `hx-swap-oob="outerHTML"`, "admin collection fragment should update the summary without rendering tabs or panels")
-	require.Contains(t, adminFragment.Body.String(), `id="board-columns"`, "admin collection fragment should update the summary without rendering tabs or panels")
-	require.NotContains(t, adminFragment.Body.String(), `role="tablist"`, "admin collection fragment should update the summary without rendering tabs or panels")
-	require.NotContains(t, adminFragment.Body.String(), `role="tabpanel"`, "admin collection fragment should update the summary without rendering tabs or panels")
+	require.Contains(t, adminFragment.Body.String(), `role="tab"`, "admin collection fragment should update the participant tabs")
+	require.Contains(t, adminFragment.Body.String(), `role="tab"`, "admin collection fragment should update the regular participant board")
+	require.Contains(t, adminFragment.Body.String(), `id="board-column-live-`, "admin collection fragment should update the regular participant board")
 	require.NotContains(t, facilitatorBoard.Body.String(), `class="breadcrumbs"`, "board should use the active header navigation without duplicate breadcrumbs")
 	require.Contains(t, facilitatorBoard.Body.String(), `href="/retrospectives"`, "board should use the active header navigation without duplicate breadcrumbs")
 	require.Contains(t, facilitatorBoard.Body.String(), `aria-current="page"`, "board should use the active header navigation without duplicate breadcrumbs")
@@ -996,9 +996,9 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.Contains(t, adminBoard.Body.String(), `class="is-current"`, "after reveal, phase steps should mark the current phase and completed phases")
 	require.Contains(t, adminBoard.Body.String(), `class="phase-step-check"`, "after reveal, phase steps should mark the current phase and completed phases")
 	adminFragment = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
-	require.Contains(t, adminFragment.Body.String(), `role="tablist"`, "after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
-	require.Contains(t, adminFragment.Body.String(), `role="tabpanel"`, "after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
-	require.Contains(t, adminFragment.Body.String(), `id="board-columns"`, "after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
+	require.Contains(t, adminFragment.Body.String(), `role="tab"`, "after reveal, the admin SSE fragment should OOB-render the participant tabs")
+	require.Contains(t, adminFragment.Body.String(), `id="board-column-live-`, "after reveal, the admin SSE fragment should OOB-render board panels")
+	require.Contains(t, adminFragment.Body.String(), `role="tab"`, "after reveal, the admin SSE fragment should OOB-render the participant tabs")
 	require.Contains(t, adminFragment.Body.String(), `hx-swap-oob="outerHTML"`, "after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
 	facilitatorBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{facilitator})
 	require.NotContains(t, facilitatorBoard.Body.String(), "Создать следующее ретро", "board should not offer creation of the next retrospective: %s", facilitatorBoard.Body.String())
@@ -1015,6 +1015,13 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 		res := serve(t, h.handler, http.MethodPost, "/retrospectives/"+id+"/next", url.Values{"csrf": {test.csrf}}.Encode(), []*http.Cookie{test.cookie})
 		assert.Equal(t, http.StatusNotFound, res.Code, "legacy next-retro route status %d, want 404", res.Code)
 	}
+	nextRetro := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
+		"csrf": {facilitatorCSRF}, "title": {"Facilitator next retro"}, "after": {id},
+	}.Encode(), []*http.Cookie{facilitator})
+	require.Equal(t, http.StatusSeeOther, nextRetro.Code, "facilitator should create a follow-up retro: %s", nextRetro.Body.String())
+	nextRetroID := strings.TrimPrefix(nextRetro.Header().Get("Location"), "/retrospectives/")
+	nextRetroBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+nextRetroID, "", []*http.Cookie{facilitator})
+	assert.Equal(t, http.StatusOK, nextRetroBoard.Code, "facilitator-created retro should open")
 }
 
 func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
@@ -1066,7 +1073,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	adminGroup := serve(t, h.handler, http.MethodPost, path+"/group", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "source_kind": {"card"}, "source_id": {firstID}, "target_kind": {"card"}, "target_id": {secondID},
 	}.Encode(), []*http.Cookie{admin})
-	assert.Equal(t, http.StatusForbidden, adminGroup.Code, "admin without participant session must not group entries")
+	assert.NotEqual(t, http.StatusForbidden, adminGroup.Code, "admin should pass member authorization for grouping")
 
 	board := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
 	require.Equal(t, http.StatusOK, board.Code, "load board from second participant")
@@ -1088,12 +1095,10 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	assert.Contains(t, board.Body.String(), `placeholder="Без названия"`, "untitled groups should have a readable placeholder")
 	adminBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
 	assert.Contains(t, adminBoard.Body.String(), "Delivery", "administrator should see the group title")
-	assert.NotContains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should not receive grouping targets")
-	assert.NotContains(t, adminBoard.Body.String(), `data-group-drag=`, "administrator should not receive grouping drag handles")
-	assert.NotContains(t, adminBoard.Body.String(), `data-group-title`, "administrator should not receive group title forms")
-	assert.NotContains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should not receive group title forms")
-	assert.NotContains(t, adminBoard.Body.String(), `class="board-theme-title-save"`, "administrator should not receive the title save action")
-	assert.NotContains(t, adminBoard.Body.String(), `class="compact-actions group-card-actions"`, "administrator should not receive group removal actions")
+	assert.Contains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should receive grouping targets as a participant")
+	assert.Contains(t, adminBoard.Body.String(), `data-group-drag=`, "administrator should receive grouping drag handles as a participant")
+	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should be able to edit group titles as a participant")
+	assert.Contains(t, adminBoard.Body.String(), `class="compact-actions group-card-actions"`, "administrator should receive group removal actions as a participant")
 
 	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='voting', votes_per_column=3 WHERE id=?`, retroID)
 	require.NoError(t, err, "move fixture to a non-grouping revealed phase")
@@ -1478,7 +1483,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	blind := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
 	fragment := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
 	adminBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
-	require.NotContains(t, adminBoard.Body.String(), `id="kudos-entry"`, "administrator without participant session received a kudos form")
+	require.Contains(t, adminBoard.Body.String(), `id="kudos-entry"`, "administrator should receive the regular participant kudos form")
 	require.Contains(t, adminBoard.Body.String(), "Написали участников: 3 из 5", "admin collection table should count distinct quota owner keys and active team members")
 	recipientSelects := regexp.MustCompile(`(?s)<select[^>]*name="recipient_member_id".*?</select>`).FindAllString(blind.Body.String(), -1)
 	require.NotEmpty(t, recipientSelects, "kudos recipient selects include the sender or expose email: %q", recipientSelects)
@@ -1667,7 +1672,7 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 	board := serve(t, h.handler, http.MethodGet, "/retrospectives/"+older, "", []*http.Cookie{participant})
 	require.Regexp(t, `(?s)<div\s+id="kudos-entry"\s+class="recipient-select-control".*?<select\s+id="kudos-entry-select"\s+name="recipient_member_id"`, board.Body.String(), "current retro kudos link should target the recipient field")
 	adminPage := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{admin})
-	require.NotContains(t, adminPage.Body.String(), "Отправить kudos", "administrator should not see the participant kudos action")
+	require.Contains(t, adminPage.Body.String(), "Отправить kudos", "administrator should see the normal participant kudos action")
 }
 
 func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {

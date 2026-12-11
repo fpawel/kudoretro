@@ -42,9 +42,6 @@ CREATE TABLE member_avatars (
     FOREIGN KEY (team_id, member_id) REFERENCES team_members (team_id, id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
-CREATE UNIQUE INDEX team_members_one_active_admin
-    ON team_members (team_id) WHERE is_admin = 1 AND archived_at IS NULL;
-
 CREATE TABLE credential_codes (
     id TEXT PRIMARY KEY,
     account_id TEXT NOT NULL,

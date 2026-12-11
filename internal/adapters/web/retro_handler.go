@@ -19,7 +19,7 @@ const personalKeyChangedMessage = "Пароль изменён во время �
 
 type retrospectivesPageData struct {
 	TeamName         string
-	Role             string
+	CanManageTeam    bool
 	Language         string
 	UserName         string
 	UserAvatar       app.Member
@@ -86,7 +86,8 @@ type boardPageData struct {
 	VotingDoneCount      int
 	VotingParticipants   int
 	VotingNotDone        []app.Member
-	Role                 string
+	IsAdmin              bool
+	CanManageTeam        bool
 	UserID               domain.ID
 	UserName             string
 	UserAvatar           app.Member
@@ -198,46 +199,11 @@ func (*Handler) adminRetrospectives(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(sessionCookieName)
-	if err != nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	sess, ok := h.authorizeMember(w, r)
+	if !ok {
 		return
 	}
-	sess, err := h.verifySession(cookie.Value)
-	if err != nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	err = h.validateAccountSession(r.Context(), &sess)
-	if err != nil {
-		h.clearSessionCookie(w)
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	participantName := ""
-	var participantAvatar app.Member
-	switch sess.Role {
-	case "admin":
-		var ok bool
-		if sess, ok = h.authorize(w, r, "admin"); !ok {
-			return
-		}
-	case "participant":
-		var ok bool
-		if sess, ok = h.authorize(w, r, "participant"); !ok {
-			return
-		}
-		member, memberErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
-		if memberErr != nil {
-			h.clearSessionCookie(w)
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-		participantName, participantAvatar = member.DisplayName, member
-	default:
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
+	participantName, participantAvatar := sess.Member.DisplayName, sess.Member
 	retros, err := h.retros.List(r.Context(), sess.TeamID)
 	if err != nil {
 		internalError(w, r, "Failed to handle request", err)
@@ -250,23 +216,9 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	data := retrospectivesPageData{TeamName: sess.TeamName, Role: sess.Role, Language: pageLanguage(r), Retros: retros, CurrentRetro: current, CSRF: sess.CSRF, UserAvatar: participantAvatar}
-	if sess.Role == "admin" {
-		data.UserName = "Администратор"
-		members, listErr := h.teams.ListMembers(r.Context(), sess.TeamID)
-		if listErr != nil {
-			internalError(w, r, "Failed to load team members", listErr)
-			return
-		}
-		for i := range members {
-			member := &members[i]
-			if member.ArchivedAt == nil {
-				data.Members = append(data.Members, *member)
-			}
-		}
-	} else {
-		data.UserName = participantName
-	}
+	data := retrospectivesPageData{TeamName: sess.TeamName, CanManageTeam: canManageTeam(&sess.Member), Language: pageLanguage(r), Retros: retros, CurrentRetro: current, CSRF: sess.CSRF, UserAvatar: participantAvatar}
+	data.UserName = participantName
+
 	if current != nil {
 		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, current.ID)
 		if boardErr != nil {
@@ -281,46 +233,19 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(sessionCookieName)
-	if err != nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	sess, err := h.verifySession(cookie.Value)
-	if err != nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	err = h.validateAccountSession(r.Context(), &sess)
-	if err != nil {
-		h.clearSessionCookie(w)
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return
-	}
-	switch sess.Role {
-	case "admin":
-		var ok bool
-		if sess, ok = h.authorize(w, r, "admin"); !ok {
-			return
-		}
-	case "participant":
-		var ok bool
-		if sess, ok = h.authorize(w, r, "participant"); !ok {
-			return
-		}
-	default:
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	sess, ok := h.authorizeMember(w, r)
+	if !ok {
 		return
 	}
 	afterID := domain.ID(r.URL.Query().Get("after"))
-	data := retrospectivesPageData{TeamName: sess.TeamName, Role: sess.Role, Language: pageLanguage(r), CSRF: sess.CSRF, New: true, AfterID: afterID}
+	data := retrospectivesPageData{TeamName: sess.TeamName, CanManageTeam: canManageTeam(&sess.Member), Language: pageLanguage(r), CSRF: sess.CSRF, New: true, AfterID: afterID}
 	retrospectives, err := h.retros.List(r.Context(), sess.TeamID)
 	if err != nil {
 		internalError(w, r, "Failed to load retrospectives for title suggestion", err)
 		return
 	}
 	data.TitleDraft = app.SuggestedRetroTitle(retrospectives)
-	if sess.Role == "participant" {
+	if !canManageTeam(&sess.Member) {
 		if afterID == "" {
 			http.NotFound(w, r)
 			return
@@ -331,16 +256,11 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data.FacilitatorID = board.Retro.FacilitatorMemberID
-		member, memberErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
-		if memberErr != nil {
-			h.clearSessionCookie(w)
-			http.Error(w, "Unauthorized", http.StatusUnauthorized)
-			return
-		}
-		data.UserName, data.FacilitatorName = member.DisplayName, member.DisplayName
+		data.UserName, data.FacilitatorName = sess.Member.DisplayName, sess.Member.DisplayName
 	} else {
-		data.UserName = "Администратор"
+		data.UserName = sess.Member.DisplayName
 	}
+
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
 		internalError(w, r, "Failed to load team members", err)
@@ -353,7 +273,7 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 			data.Members = append(data.Members, *member)
 		}
 	}
-	if afterID != "" && sess.Role == "admin" {
+	if afterID != "" && canManageTeam(&sess.Member) {
 		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, afterID)
 		if boardErr == nil {
 			data.FacilitatorID, data.FacilitatorName = board.Retro.FacilitatorMemberID, ""
@@ -371,49 +291,25 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 	var sess session
 	var ok bool
-	var facilitatorID domain.ID
-	var afterID domain.ID
+	var facilitatorID, afterID domain.ID
 	if strings.HasPrefix(r.URL.Path, "/admin/") {
-		sess, ok = h.authorizeAdminPost(w, r)
-		facilitatorID = domain.ID(r.FormValue("facilitator_member_id"))
+		sess, ok = h.authorizeTeamManagerPost(w, r)
 	} else {
-		cookie, cookieErr := r.Cookie(sessionCookieName)
-		if cookieErr != nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
-		verified, verifyErr := h.verifySession(cookie.Value)
-		if verifyErr != nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
-		if validationErr := h.validateAccountSession(r.Context(), &verified); validationErr != nil {
-			h.clearSessionCookie(w)
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
-		switch verified.Role {
-		case "admin":
-			sess, ok = h.authorizeAdminPost(w, r)
-			facilitatorID = domain.ID(r.FormValue("facilitator_member_id"))
-		case "participant":
-			sess, ok = h.authorizeParticipantPost(w, r)
-			afterID = domain.ID(r.FormValue("after"))
-			if ok {
-				board, boardErr := h.retros.Board(r.Context(), sess.TeamID, afterID)
-				if boardErr != nil || board.Retro.Phase == domain.PhaseCollect || board.Retro.FacilitatorMemberID != sess.MemberID {
-					http.NotFound(w, r)
-					return
-				}
-				facilitatorID = board.Retro.FacilitatorMemberID
-			}
-		default:
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
-			return
-		}
+		sess, ok = h.authorizeAuthenticatedMemberPost(w, r)
 	}
 	if !ok {
 		return
+	}
+	if canManageTeam(&sess.Member) {
+		facilitatorID = domain.ID(r.FormValue("facilitator_member_id"))
+	} else {
+		afterID = domain.ID(r.FormValue("after"))
+		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, afterID)
+		if boardErr != nil || board.Retro.Phase == domain.PhaseCollect || board.Retro.FacilitatorMemberID != sess.MemberID {
+			http.NotFound(w, r)
+			return
+		}
+		facilitatorID = board.Retro.FacilitatorMemberID
 	}
 	retro, err := h.retros.Create(r.Context(), sess.TeamID, r.FormValue("title"), facilitatorID)
 	if err != nil {
@@ -438,20 +334,11 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 				active = append(active, members[i])
 			}
 		}
-		userName := "Администратор"
-		facilitatorName := ""
-		if sess.MemberID != "" {
-			member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
-			if err != nil {
-				internalError(w, r, "Failed to validate member session", err)
-				return
-			}
-			userName, facilitatorName = member.DisplayName, member.DisplayName
-		}
 		data := retrospectivesPageData{
-			TeamName: sess.TeamName, Role: sess.Role, Language: pageLanguage(r), UserName: userName, New: true, TitleDraft: r.FormValue("title"), FacilitatorID: facilitatorID, AfterID: afterID, FacilitatorName: facilitatorName, Members: active, CSRF: sess.CSRF,
-			TitleError:       titleError,
-			FacilitatorError: facilitatorError,
+			TeamName: sess.TeamName, CanManageTeam: canManageTeam(&sess.Member), Language: pageLanguage(r), UserName: sess.Member.DisplayName,
+			New: true, TitleDraft: r.FormValue("title"), FacilitatorID: facilitatorID, AfterID: afterID,
+			FacilitatorName: sess.Member.DisplayName, Members: active, CSRF: sess.CSRF,
+			TitleError: titleError, FacilitatorError: facilitatorError,
 		}
 		h.renderStatusWithSession(r.Context(), w, "retrospectives.html", data, http.StatusBadRequest, &sess)
 		return
@@ -466,7 +353,15 @@ func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
 	}
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
-	if err != nil || (sess.Role != "admin" && board.Retro.FacilitatorMemberID != sess.MemberID) {
+	if errors.Is(err, app.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w, r, "Failed to load retrospective before reveal", err)
+		return
+	}
+	if !canFacilitate(&sess.Member, &board.Retro) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -558,7 +453,7 @@ func (h *Handler) changeVote(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) changeKudosReaction(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeParticipantPost(w, r)
+	sess, ok := h.authorizeMemberPost(w, r)
 	if !ok {
 		return
 	}
@@ -635,7 +530,7 @@ func (h *Handler) authorizeVotingPost(w http.ResponseWriter, r *http.Request) (s
 }
 
 func (h *Handler) canManageRetro(r *http.Request, sess *session, retroID domain.ID) (bool, error) {
-	if sess.Role == "admin" {
+	if canManageTeam(&sess.Member) {
 		return true, nil
 	}
 	if sess.MemberID == "" {
@@ -703,7 +598,7 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeParticipantPost(w, r)
+	sess, ok := h.authorizeMemberPost(w, r)
 	if !ok {
 		return
 	}
@@ -725,7 +620,7 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeParticipantPost(w, r)
+	sess, ok := h.authorizeMemberPost(w, r)
 	if !ok {
 		return
 	}
@@ -955,7 +850,7 @@ func ownedEntryLookupError(w http.ResponseWriter, r *http.Request, message strin
 }
 
 func (h *Handler) openRetroCardEdit(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeParticipantPost(w, r)
+	sess, ok := h.authorizeMemberPost(w, r)
 	if !ok {
 		return
 	}
@@ -981,7 +876,7 @@ func (h *Handler) openRetroCardEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) openRetroKudosEdit(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeParticipantPost(w, r)
+	sess, ok := h.authorizeMemberPost(w, r)
 	if !ok {
 		return
 	}
@@ -1006,7 +901,7 @@ func (h *Handler) openRetroKudosEdit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) editRetroKudos(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeParticipantPost(w, r)
+	sess, ok := h.authorizeMemberPost(w, r)
 	if !ok {
 		return
 	}
@@ -1056,7 +951,7 @@ func renderKudosEditConflict(h *Handler, w http.ResponseWriter, r *http.Request,
 }
 
 func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeParticipantPost(w, r)
+	sess, ok := h.authorizeMemberPost(w, r)
 	if !ok {
 		return
 	}
@@ -1084,7 +979,7 @@ func (h *Handler) deleteRetroKudos(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeParticipantPost(w, r)
+	sess, ok := h.authorizeMemberPost(w, r)
 	if !ok {
 		return
 	}
@@ -1130,7 +1025,7 @@ func renderEmptyEntryError(h *Handler, w http.ResponseWriter, r *http.Request, s
 }
 
 func (h *Handler) deleteRetroCard(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeParticipantPost(w, r)
+	sess, ok := h.authorizeMemberPost(w, r)
 	if !ok {
 		return
 	}
@@ -1162,7 +1057,7 @@ func (h *Handler) groupRetroEntries(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if sess.Role != "participant" || sess.MemberID == "" {
+	if sess.MemberID == "" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -1181,7 +1076,7 @@ func (h *Handler) removeCardFromGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if sess.Role != "participant" || sess.MemberID == "" {
+	if sess.MemberID == "" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -1198,7 +1093,7 @@ func (h *Handler) updateGroupTitle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if sess.Role != "participant" || sess.MemberID == "" {
+	if sess.MemberID == "" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -1268,7 +1163,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, IsAdmin: canManageTeam(&sess.Member), CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -1610,7 +1505,7 @@ func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (sessio
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false
 	}
-	if sess.Role != "participant" && sess.Role != "admin" {
+	if sess.MemberID == "" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return session{}, false
 	}
@@ -1621,18 +1516,13 @@ func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (sessio
 	return sess, true
 }
 
-func (h *Handler) authorizeParticipantPost(w http.ResponseWriter, r *http.Request) (session, bool) {
+func (h *Handler) authorizeMemberPost(w http.ResponseWriter, r *http.Request) (session, bool) {
 	sess, ok := h.authorizeBoard(w, r)
 	if !ok {
 		return session{}, false
 	}
 	if sess.MemberID == "" {
 		http.Error(w, "Forbidden", http.StatusForbidden)
-		return session{}, false
-	}
-	if _, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID); err != nil {
-		h.clearSessionCookie(w)
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
@@ -1665,7 +1555,7 @@ func (h *Handler) authorizeSSE(w http.ResponseWriter, r *http.Request) ([]string
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
-	if sess.Role != "participant" && sess.Role != "admin" {
+	if sess.MemberID == "" {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}

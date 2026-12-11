@@ -63,7 +63,7 @@ func (h *Handler) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) renderAvatarError(w http.ResponseWriter, r *http.Request, sess *session, member *app.Member, message string) {
-	data := profilePageData{TeamName: sess.TeamName, Role: sess.Role, Member: *member, CSRF: sess.CSRF, AvatarError: message}
+	data := profilePageData{TeamName: sess.TeamName, Member: *member, CSRF: sess.CSRF, AvatarError: message}
 	h.renderStatusWithSession(r.Context(), w, "profile.html", data, http.StatusBadRequest, sess)
 }
 
@@ -118,7 +118,7 @@ func (h *Handler) deleteOwnAvatar(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteMemberAvatar(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeAdminPost(w, r)
+	sess, ok := h.authorizeTeamManagerPost(w, r)
 	if !ok {
 		return
 	}
@@ -163,7 +163,7 @@ func (h *Handler) avatarImage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if (sess.Role != "admin" && sess.Role != "participant") || h.validateAccountSession(r.Context(), &sess) != nil {
+	if h.validateAccountSession(r.Context(), &sess) != nil || sess.MemberID == "" {
 		http.NotFound(w, r)
 		return
 	}

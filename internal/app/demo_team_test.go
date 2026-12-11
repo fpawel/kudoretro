@@ -159,6 +159,15 @@ func (r *demoTestRepository) CreateMember(_ context.Context, member *Member) err
 	r.members[member.ID] = *member
 	return nil
 }
+func (r *demoTestRepository) SetMemberAdmin(_ context.Context, _, memberID domain.ID, isAdmin bool) error {
+	member, exists := r.members[memberID]
+	if !exists {
+		return ErrNotFound
+	}
+	member.IsAdmin = isAdmin
+	r.members[memberID] = member
+	return nil
+}
 func (*demoTestRepository) UpdateMember(context.Context, domain.ID, domain.ID, string, string) error {
 	return nil
 }
@@ -211,6 +220,14 @@ func TestDemoTeamCreatesMembersAndRejectsDuplicateName(t *testing.T) {
 		assert.Equal(t, email, memberLogin.Email)
 	}
 	assert.Len(t, repository.avatars, memberCount-memberCount/5)
+	admins := 0
+	for _, member := range repository.members {
+		if member.IsAdmin {
+			admins++
+			assert.Equal(t, result.Members[0].Name, member.DisplayName)
+		}
+	}
+	assert.Equal(t, 1, admins)
 	uniqueAvatars := make(map[string]bool)
 	for _, avatar := range repository.avatars {
 		config, format, decodeErr := image.DecodeConfig(bytes.NewReader(avatar.Image))

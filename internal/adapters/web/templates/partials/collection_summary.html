@@ -5,7 +5,7 @@
     class="collection-summary"
     id="collection-summary"
   >
-    {{if eq .Role "admin"}}
+    {{if .IsAdmin}}
       <p class="service-note">Идёт сбор. Карточки и kudos откроются после раскрытия.</p>
       {{template "collection-summary-stats" .}}
     {{else}}
@@ -20,7 +20,7 @@
 
 {{define "collection-summary-update"}}
 {{if and .CanManage (eq .Board.Retro.Phase "collect")}}
-  {{if eq .Role "admin"}}
+  {{if .IsAdmin}}
     {{template "collection-summary-stats" .}}
   {{else}}
     {{template "collection-summary-table" .}}

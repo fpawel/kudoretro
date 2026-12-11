@@ -78,10 +78,10 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	adminCookie := loginPassword(t, h.handler, seededMembers[0].Email, demoPassword)
 	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+seeded[0].id, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, adminBoard.Code, "administrator should view the demo grouping board")
-	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-readonly board-theme-title-readonly--untitled"`, "untitled groups should have a muted read-only label")
-	assert.NotContains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should not receive grouping targets")
-	assert.NotContains(t, adminBoard.Body.String(), `data-group-drag=`, "administrator should not receive grouping drag handles")
-	assert.NotContains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should not receive group title forms")
+	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should be able to edit group titles as a participant")
+	assert.Contains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should use the normal grouping controls")
+	assert.Contains(t, adminBoard.Body.String(), `data-group-drag=`, "administrator should use the normal grouping controls")
+	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should use the normal grouping controls")
 	var namedGroups int
 	for _, theme := range groupingBoard.Themes {
 		assert.GreaterOrEqual(t, len(theme.Cards), 2, "demo group must contain multiple cards")

@@ -5,7 +5,7 @@
   aria-label="Колонки ретроспективы"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  {{if or (ne .Role "admin") (ne .Board.Retro.Phase "collect")}}
+  {{if .Board.Columns}}
     <div
       class="board-tab-list"
       id="board-tab-list"

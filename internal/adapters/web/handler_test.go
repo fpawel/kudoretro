@@ -489,18 +489,18 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 				assert.NotContains(t, body, "Вход выполнен. Доски ретро появятся здесь")
 			}
 			if test.name == "admin" {
-				assert.Contains(t, body, `<span class="site-user-name">Администратор</span>`, "admin name should be plain text")
+				assert.Contains(t, body, `class="site-user-name" href="/profile" title="Administrator"`, "administrator should have a normal participant profile link")
 				assert.Contains(t, body, `href="/admin/members"`)
 				assert.Contains(t, body, `aria-current="page"`)
 				assert.Less(t, strings.Index(body, `href="/admin/members"`), strings.Index(body, `data-theme-toggle`))
-				assert.Less(t, strings.Index(body, `data-theme-toggle`), strings.Index(body, `Администратор</span>`))
-				assert.Less(t, strings.Index(body, `Администратор</span>`), strings.Index(body, `class="nav-logout-link"`))
+				assert.Less(t, strings.Index(body, `data-theme-toggle`), strings.Index(body, `class="site-user-name" href="/profile"`))
+				assert.Less(t, strings.Index(body, `Administrator</a>`), strings.Index(body, `class="nav-logout-link"`))
 			}
 		})
 	}
 }
 
-func TestProfileIsReadOnlyAndParticipantOnly(t *testing.T) {
+func TestProfileIsReadOnlyForParticipantsAndAdmins(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
@@ -511,7 +511,11 @@ func TestProfileIsReadOnlyAndParticipantOnly(t *testing.T) {
 	assert.Contains(t, page.Body.String(), `readonly`)
 	assert.Contains(t, page.Body.String(), `value="alice@example.test"`)
 	assert.NotContains(t, page.Body.String(), `action="/profile/email"`)
-	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{admin}).Code)
+	adminProfile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{admin})
+	assert.Equal(t, http.StatusOK, adminProfile.Code)
+	assert.Contains(t, adminProfile.Body.String(), `id="profile-name"`)
+	assert.Contains(t, adminProfile.Body.String(), `value="admin@example.test"`)
+	assert.Contains(t, adminProfile.Body.String(), `readonly`)
 	assert.Equal(t, http.StatusMethodNotAllowed, serve(t, h.handler, http.MethodPost, "/profile", "display_name=Changed", []*http.Cookie{participant}).Code)
 	for _, oldRoute := range []string{"/profile/name", "/profile/email"} {
 		assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodPost, oldRoute, "display_name=Changed&email=changed@example.test", []*http.Cookie{participant}).Code)
@@ -918,4 +922,67 @@ func testPNG(t *testing.T) []byte {
 	var output bytes.Buffer
 	require.NoError(t, png.Encode(&output, imageData))
 	return output.Bytes()
+}
+
+func TestTeamManagerPrivilegesFollowActiveMembershipAndKeepLastAdmin(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	adminSession := loginAdmin(t, h.handler, h.password)
+	secondAdminSession := loginAdmin(t, h.handler, h.password)
+	participantSessionCookie, _ := participantSession(t, &h, h.team.ID, h.member.ID)
+	adminCSRF := csrfFrom(t, h.handler, adminSession)
+
+	lastAdmin := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.admin.ID)+"/admin", url.Values{
+		"csrf": {adminCSRF}, "is_admin": {"false"},
+	}.Encode(), []*http.Cookie{adminSession})
+	require.Equal(t, http.StatusConflict, lastAdmin.Code)
+	assert.Contains(t, lastAdmin.Body.String(), "В команде должен остаться хотя бы один администратор")
+	lastAdminArchive := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.admin.ID)+"/archive", url.Values{
+		"csrf": {adminCSRF},
+	}.Encode(), []*http.Cookie{adminSession})
+	require.Equal(t, http.StatusConflict, lastAdminArchive.Code)
+	assert.Contains(t, lastAdminArchive.Body.String(), "В команде должен остаться хотя бы один администратор")
+
+	ordinaryPage := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participantSessionCookie})
+	require.Equal(t, http.StatusOK, ordinaryPage.Code)
+	ordinaryCSRFMatch := regexp.MustCompile(`name="csrf-token" content="([^"]+)"`).FindStringSubmatch(ordinaryPage.Body.String())
+	require.Len(t, ordinaryCSRFMatch, 2)
+	ordinaryCSRF := ordinaryCSRFMatch[1]
+	ordinaryResponse := serve(t, h.handler, http.MethodPost, "/admin/members", url.Values{
+		"csrf": {ordinaryCSRF}, "members": {"Someone <someone@example.test>"},
+	}.Encode(), []*http.Cookie{participantSessionCookie})
+	assert.Equal(t, http.StatusForbidden, ordinaryResponse.Code, "ordinary participant must be denied direct team-management POST")
+
+	createRetro := url.Values{"csrf": {adminCSRF}, "title": {"Membership permissions"}, "facilitator_member_id": {string(h.member.ID)}}
+	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", createRetro.Encode(), []*http.Cookie{adminSession})
+	require.Equal(t, http.StatusSeeOther, created.Code)
+	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+
+	promote := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/admin", url.Values{
+		"csrf": {adminCSRF}, "is_admin": {"true"},
+	}.Encode(), []*http.Cookie{adminSession})
+	require.Equal(t, http.StatusOK, promote.Code)
+	demote := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.admin.ID)+"/admin", url.Values{
+		"csrf": {adminCSRF}, "is_admin": {"false"},
+	}.Encode(), []*http.Cookie{adminSession})
+	require.Equal(t, http.StatusOK, demote.Code)
+
+	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{secondAdminSession}).Code,
+		"a second already-open session must lose team management access immediately")
+	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{secondAdminSession})
+	assert.Equal(t, http.StatusOK, profile.Code, "demotion must not remove participant access")
+
+	startVoting := url.Values{"csrf": {adminCSRF}, "budget": {"3"}}
+	for _, action := range []struct {
+		path string
+		form url.Values
+	}{
+		{path: "/admin/retrospectives", form: url.Values{"csrf": {adminCSRF}, "title": {"Unauthorized"}, "facilitator_member_id": {string(h.member.ID)}}},
+		{path: "/admin/retrospectives/" + retroID + "/reveal", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/voting/start", form: startVoting},
+		{path: "/retrospectives/" + retroID + "/voting/finish", form: startVoting},
+	} {
+		response := serve(t, h.handler, http.MethodPost, action.path, action.form.Encode(), []*http.Cookie{secondAdminSession})
+		assert.Equal(t, http.StatusForbidden, response.Code, "demoted member must not retain leading rights at %s", action.path)
+	}
 }

@@ -120,6 +120,7 @@ type TeamRepository interface {
 	CreateMember(context.Context, *Member) error
 	UpdateMemberName(context.Context, domain.ID, domain.ID, string) error
 	ArchiveMember(context.Context, domain.ID, domain.ID, time.Time) error
+	SetMemberAdmin(context.Context, domain.ID, domain.ID, bool) error
 	FindActiveMember(context.Context, domain.ID, domain.ID) (Member, error)
 }
 
@@ -178,6 +179,13 @@ func (s TeamService) AddMember(ctx context.Context, teamID domain.ID, displayNam
 func (s TeamService) ArchiveMember(ctx context.Context, teamID, memberID domain.ID) error {
 	if err := s.repository.ArchiveMember(ctx, teamID, memberID, time.Now().UTC()); err != nil {
 		return fmt.Errorf("archive team member: %w", err)
+	}
+	return nil
+}
+
+func (s TeamService) SetMemberAdmin(ctx context.Context, teamID, memberID domain.ID, isAdmin bool) error {
+	if err := s.repository.SetMemberAdmin(ctx, teamID, memberID, isAdmin); err != nil {
+		return fmt.Errorf("update team member administrator status: %w", err)
 	}
 	return nil
 }

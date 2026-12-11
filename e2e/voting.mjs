@@ -1125,6 +1125,142 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   return usedNames;
 };
 
+const adminParticipantScenario = async (memberLogins, adminName) => {
+  await mkdir(artifacts, { recursive: true });
+  const adminAccount = memberLogins.get(adminName);
+  assert.ok(adminAccount, `missing administrator account for ${adminName}`);
+  const admin = await login(adminAccount);
+  const rosterResponse = await admin.goto(`${baseURL}/admin/members`);
+  assert.equal(rosterResponse.status(), 200, "the first demo member should have team management rights");
+  await admin.goto(`${baseURL}/retrospectives/new`);
+  const retroTitle = `Admin participant ${Date.now()}`;
+  await admin.locator("#title").fill(retroTitle);
+  await admin.locator("#facilitator").selectOption({ label: adminName });
+  await admin.getByRole("button", { name: "Создать" }).click();
+  await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+  const retroID = new URL(admin.url()).pathname.split("/").at(-1);
+
+  const regularTab = admin.locator('#board-tab-list [role="tab"][data-column-id]').first();
+  const columnID = await regularTab.getAttribute("data-column-id");
+  assert.ok(columnID, "new retrospective should have a regular column");
+  await regularTab.click();
+  const cardBody = `Admin authored card ${Date.now()}`;
+  const cardForm = admin.locator(`#board-column-inputs-${columnID} form.column-entry`);
+  await cardForm.locator('textarea[name="body"]').fill(cardBody);
+  await cardForm.getByRole("button", { name: "Добавить" }).click();
+  await expect(admin.locator(".owned-item").filter({ hasText: cardBody })).toBeVisible();
+
+  const recipientName = [...memberLogins.keys()].find(name => name !== adminName);
+  assert.ok(recipientName, "the fixture needs a kudos recipient other than the administrator");
+  const kudosBody = `Admin authored kudos ${Date.now()}`;
+  const profileResponse = await admin.goto(`${baseURL}/profile`);
+  assert.equal(profileResponse.status(), 200, "administrator should have a regular participant profile");
+  await expect(admin.locator("h1")).toContainText("Профиль");
+  await admin.goto(`${baseURL}/retrospectives/${retroID}`);
+
+  for (const theme of ["light", "dark"]) {
+    await admin.emulateMedia({ colorScheme: theme });
+    await admin.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await admin.setViewportSize({ width, height: 900 });
+      await admin.locator("#retro-live").screenshot({ path: path.join(artifacts, `admin-collect-${width}-${theme}.png`) });
+    }
+  }
+  await admin.setViewportSize({ width: 1440, height: 1100 });
+  await admin.waitForTimeout(2100); // Лимит сервиса не позволяет добавлять карточку и kudos чаще одного раза в две секунды.
+  await admin.locator("#tab-kudos").click();
+  const kudosForm = admin.locator('#panel-kudos form.column-entry[aria-label="Отправить kudos"]');
+  await kudosForm.locator("[data-recipient-trigger]").click();
+  await kudosForm.locator("[data-recipient-listbox]").getByRole("option", { name: recipientName, exact: true }).click();
+  await kudosForm.locator('textarea[name="message"]').fill(kudosBody);
+  await kudosForm.getByRole("button", { name: "Отправить kudos" }).click();
+  await expect(admin.locator(".owned-item").filter({ hasText: kudosBody })).toBeVisible();
+  await admin.goto(`${baseURL}/retrospectives/${retroID}`);
+  await admin.once("dialog", dialog => dialog.accept());
+  await admin.getByRole("button", { name: "Раскрыть карточки" }).click();
+  await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  await admin.locator("#voting-budget").selectOption("1");
+  await admin.once("dialog", dialog => dialog.accept());
+  await admin.getByRole("button", { name: "Начать голосование" }).click();
+  await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");
+
+  const participant = await login(memberLogins.get(recipientName), retroTitle, "voting");
+  const csrf = await participant.locator('meta[name="csrf-token"]').getAttribute("content");
+  assert.ok(csrf, "participant session should expose its CSRF token");
+  const forbiddenPaths = [
+    ["/admin/members", { members: "Unauthorized <unauthorized@example.test>" }],
+    ["/admin/retrospectives", { title: "Unauthorized", facilitator_member_id: "" }],
+    [`/admin/retrospectives/${retroID}/reveal`, {}],
+    [`/retrospectives/${retroID}/voting/start`, { budget: "1" }],
+    [`/retrospectives/${retroID}/voting/finish`, {}],
+  ];
+  for (const [pathname, values] of forbiddenPaths) {
+    const status = await participant.evaluate(async ({ pathname, values, csrf }) => {
+      const response = await fetch(pathname, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ csrf, ...values }),
+      });
+      return response.status;
+    }, { pathname, values, csrf });
+    assert.equal(status, 403, `ordinary participant POST to ${pathname} must be forbidden`);
+  }
+
+  await admin.locator('#board-tab-list [role="tab"][data-column-id]').first().click();
+  const card = admin.locator(".board-column-live > .board-card").filter({ hasText: cardBody });
+  const like = card.locator(".board-vote-controls button");
+  await expect(like).toHaveAttribute("aria-label", "Нравится");
+  await like.click();
+  await expect(like).toHaveAttribute("aria-label", "Убрать голос");
+  const adminMessage = admin.locator(".kudos-message-text").filter({ hasText: kudosBody }).locator("xpath=ancestor::li");
+  await admin.locator("#tab-kudos").click();
+  await chooseKudosReaction(adminMessage, "👏");
+  await expect(adminMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toBeVisible();
+
+  const staleAdminSession = await login(adminAccount, retroTitle, "voting");
+  await admin.goto(`${baseURL}/admin/members`);
+  const adminRow = admin.locator(".roster-table tbody tr").filter({ hasText: adminName });
+  await adminRow.getByRole("button", { name: "Снять права администратора" }).click();
+  await expect(admin.getByText("В команде должен остаться хотя бы один администратор")).toBeVisible();
+  await expect(adminRow.getByRole("button", { name: "Снять права администратора" })).toBeVisible();
+
+  const participantRow = admin.locator(".roster-table tbody tr").filter({ hasText: recipientName });
+  await participantRow.getByRole("button", { name: "Сделать администратором" }).click();
+  await expect(participantRow.getByRole("button", { name: "Снять права администратора" })).toBeVisible();
+
+  await admin.goto(`${baseURL}/retrospectives/new`);
+  const delegatedRetroTitle = `Delegated facilitator ${Date.now()}`;
+  await admin.locator("#title").fill(delegatedRetroTitle);
+  await admin.locator("#facilitator").selectOption({ label: recipientName });
+  await admin.getByRole("button", { name: "Создать" }).click();
+  await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+  const delegatedRetroID = new URL(admin.url()).pathname.split("/").at(-1);
+
+  await admin.goto(`${baseURL}/admin/members`);
+  await admin.locator(".roster-table tbody tr").filter({ hasText: adminName })
+    .getByRole("button", { name: "Снять права администратора" }).click();
+  await expect(admin.getByText("Права администратора сняты")).toBeVisible();
+  const staleCSRF = await staleAdminSession.locator('meta[name="csrf-token"]').getAttribute("content");
+  assert.ok(staleCSRF, "the already-open administrator session should keep its CSRF token");
+  const staleStatus = await staleAdminSession.evaluate(async ({ delegatedRetroID, staleCSRF }) => {
+    const response = await fetch(`/admin/retrospectives/${delegatedRetroID}/reveal`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ csrf: staleCSRF }),
+    });
+    return response.status;
+  }, { delegatedRetroID, staleCSRF });
+  assert.equal(staleStatus, 403, "a stale session must lose facilitator rights as soon as its admin flag is removed");
+  const demotedProfile = await staleAdminSession.goto(`${baseURL}/profile`);
+  assert.equal(demotedProfile.status(), 200, "a demoted administrator remains a regular team participant");
+  await staleAdminSession.close();
+  await participant.close();
+  return adminName;
+};
+
 const screenshotScenario = async account => {
   const memberEmail = typeof account === "string" ? account : account.email;
   const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
@@ -1325,6 +1461,7 @@ try {
   }
 
   browser = await chromium.launch({ headless: true });
+  await adminParticipantScenario(memberLogins, facilitatorName);
   const usedNames = await groupingScenario(memberLogins, facilitatorName);
   const screenshotUser = [...memberLogins.keys()].find(name => !usedNames.includes(name));
   assert.ok(screenshotUser, "the fixture needs a free account for the screenshot scenario");

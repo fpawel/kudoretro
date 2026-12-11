@@ -221,6 +221,12 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 		if addErr != nil {
 			return DemoTeamResult{}, fmt.Errorf("add demo member %d: %w", index+1, addErr)
 		}
+		if index == 0 {
+			if err := s.teams.SetMemberAdmin(ctx, team.ID, member.ID, true); err != nil {
+				return DemoTeamResult{}, fmt.Errorf("make first demo member administrator: %w", err)
+			}
+			member.IsAdmin = true
+		}
 		result.Members = append(result.Members, DemoMemberLogin{Name: member.DisplayName, Email: member.Email})
 		members = append(members, member)
 		if (index+1)%5 != 0 {

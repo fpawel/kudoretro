@@ -20,6 +20,11 @@
           <td>{{.Email}}</td>
           <td>
             <div class="compact-actions">
+              <form method="post" action="/admin/members/{{.ID}}/admin">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="is_admin" value="{{if .IsAdmin}}false{{else}}true{{end}}">
+                <button class="secondary outline" type="submit">{{if .IsAdmin}}Снять права администратора{{else}}Сделать администратором{{end}}</button>
+              </form>
               <a
                 class="secondary outline"
                 role="button"

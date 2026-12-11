@@ -41,7 +41,7 @@
               <li><span class="team-name">{{.TeamName}}</span></li>
             {{end}}
           </ul>
-          {{if .Role}}
+          {{if .HasSession}}
             <ul class="site-nav">
               <li>
                 <a
@@ -77,7 +77,7 @@
               </details>
             </li>
           {{end}}
-          {{if and .Role (eq .Role "admin")}}
+          {{if .CanManageTeam}}
             <li>
               <a
                 href="/admin/members"
@@ -126,14 +126,10 @@
               </svg>
             </button>
           </li>
-          {{if .Role}}
+          {{if .HasSession}}
             <li class="site-user-identity">
-              {{if eq .Role "participant"}}
-                {{template "member-avatar" (avatar .UserAvatar "sm" "")}}
-                <a class="site-user-name" href="/profile" title="{{.UserName}}">{{.UserName}}</a>
-              {{else}}
-                <span class="site-user-name">Администратор</span>
-              {{end}}
+              {{template "member-avatar" (avatar .UserAvatar "sm" "")}}
+              <a class="site-user-name" href="/profile" title="{{.UserName}}">{{.UserName}}</a>
             </li>
             <li>
               <form method="post" action="/logout">

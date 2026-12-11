@@ -63,6 +63,7 @@ type session struct {
 	Expires     int64            `json:"e"`
 	AuthVersion int64            `json:"v,omitempty"`
 	PersonalKey *app.PersonalKey `json:"k,omitempty"`
+	Member      app.Member       `json:"-"`
 }
 
 type adminPageData struct {
@@ -99,7 +100,6 @@ type profileNotice struct {
 
 type profilePageData struct {
 	TeamName     string
-	Role         string
 	Member       app.Member
 	NameDraft    string
 	HasNameDraft bool
@@ -128,7 +128,6 @@ type teamSelectionPageData struct {
 type privacyPageData struct {
 	BackHref   string
 	TeamName   string
-	Role       string
 	CSRF       string
 	UserName   string
 	UserAvatar app.Member
@@ -165,7 +164,8 @@ type pageView struct {
 	Language        string
 	Title           string
 	TeamName        string
-	Role            string
+	HasSession      bool
+	CanManageTeam   bool
 	Memberships     []app.Member
 	CurrentMemberID domain.ID
 	CSRF            string
@@ -279,9 +279,6 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 			return pageHeadingData{Title: title, Action: action, FormID: formID}
 		},
 		"boardColumn": func(data boardPageData, column domain.RetroColumn) boardColumnTemplateData {
-			if data.Role == "admin" {
-				data.OOB = false
-			}
 			return boardColumnTemplateData{Data: data, Column: column}
 		},
 		"tabKey": boardTabKey,
@@ -383,6 +380,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /admin/members/{id}/edit", handler.editMemberPage)
 	mux.HandleFunc("POST /admin/members/{id}/edit", handler.updateMember)
 	mux.HandleFunc("POST /admin/members/{id}/activation", handler.resendActivation)
+	mux.HandleFunc("POST /admin/members/{id}/admin", handler.setMemberAdmin)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
 	mux.HandleFunc("GET /admin/members/{id}/archive/confirm", handler.confirmArchiveMemberPage)
 	mux.HandleFunc("GET /admin/retrospectives", handler.adminRetrospectives)
@@ -547,7 +545,7 @@ func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request) (sessio
 		return session{}, false
 	}
 	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Expires <= time.Now().Unix() || sess.AccountID == "" || sess.PersonalKey == nil || (sess.Role != "team-selection" && sess.Role != "participant" && sess.Role != "admin") {
+	if err != nil || sess.Expires <= time.Now().Unix() || sess.AccountID == "" || sess.PersonalKey == nil || (sess.Role != "team-selection" && sess.Role != "participant") {
 		h.clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false
@@ -556,12 +554,8 @@ func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request) (sessio
 }
 
 func (h *Handler) setMemberSession(w http.ResponseWriter, r *http.Request, account *app.PasswordAccount, member *app.Member) error {
-	role := "participant"
-	if member.IsAdmin {
-		role = "admin"
-	}
 	key := account.PersonalKey
-	return h.setSessionCookie(w, r, &session{Role: role, AccountID: account.AccountID, TeamID: member.TeamID, MemberID: member.ID, TeamName: member.TeamName, AuthVersion: account.AuthVersion, PersonalKey: &key, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	return h.setSessionCookie(w, r, &session{Role: "participant", AccountID: account.AccountID, TeamID: member.TeamID, MemberID: member.ID, TeamName: member.TeamName, AuthVersion: account.AuthVersion, PersonalKey: &key, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
 }
 
 func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
@@ -569,44 +563,18 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := profilePageData{TeamName: sess.TeamName, Role: sess.Role, Member: member, CSRF: sess.CSRF}
+	data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF}
 	if message := avatarMessage(r); message != "" {
 		data.Messages = append(data.Messages, profileNotice{Text: message})
 	}
 	h.renderWithSession(r.Context(), w, "profile.html", data, &sess)
 }
 func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
-	cookie, err := r.Cookie(sessionCookieName)
-	if err != nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	sess, ok := h.authorizeMember(w, r)
+	if !ok {
 		return session{}, app.Member{}, false
 	}
-	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Expires <= time.Now().Unix() {
-		h.clearSessionCookie(w)
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return session{}, app.Member{}, false
-	}
-	if validationErr := h.validateAccountSession(r.Context(), &sess); validationErr != nil {
-		h.clearSessionCookie(w)
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return session{}, app.Member{}, false
-	}
-	if sess.Role == "admin" {
-		http.NotFound(w, r)
-		return session{}, app.Member{}, false
-	}
-	if sess.Role != "participant" {
-		http.Redirect(w, r, "/teams", http.StatusSeeOther)
-		return session{}, app.Member{}, false
-	}
-	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
-	if err != nil {
-		h.clearSessionCookie(w)
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
-		return session{}, app.Member{}, false
-	}
-	return sess, member, true
+	return sess, sess.Member, true
 }
 func (h *Handler) validateAccountSession(ctx context.Context, sess *session) error {
 	if sess.Role != "team-selection" && sess.PersonalKey == nil {
@@ -617,9 +585,7 @@ func (h *Handler) validateAccountSession(ctx context.Context, sess *session) err
 		return err
 	}
 	sess.Role = "participant"
-	if member.IsAdmin {
-		sess.Role = "admin"
-	}
+	sess.Member = member
 	sess.TeamName = member.TeamName
 	return nil
 }
@@ -640,8 +606,24 @@ func (h *Handler) authorizeProfilePost(w http.ResponseWriter, r *http.Request) (
 	return sess, member, true
 }
 
+func (h *Handler) authorizeAuthenticatedMemberPost(w http.ResponseWriter, r *http.Request) (session, bool) {
+	sess, ok := h.authorizeMember(w, r)
+	if !ok {
+		return session{}, false
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return session{}, false
+	}
+	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return session{}, false
+	}
+	return sess, true
+}
+
 func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorize(w, r, "admin")
+	sess, ok := h.authorizeTeamManager(w, r)
 	if !ok {
 		return
 	}
@@ -649,7 +631,7 @@ func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorize(w, r, "admin")
+	sess, ok := h.authorizeTeamManager(w, r)
 	if !ok {
 		return
 	}
@@ -657,7 +639,7 @@ func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) editMemberPage(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorize(w, r, "admin")
+	sess, ok := h.authorizeTeamManager(w, r)
 	if !ok {
 		return
 	}
@@ -672,7 +654,7 @@ func (h *Handler) editMemberPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeAdminPost(w, r)
+	sess, ok := h.authorizeTeamManagerPost(w, r)
 	if !ok {
 		return
 	}
@@ -721,7 +703,7 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 }
 
 func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeAdminPost(w, r)
+	sess, ok := h.authorizeTeamManagerPost(w, r)
 	if !ok {
 		return
 	}
@@ -762,7 +744,7 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeAdminPost(w, r)
+	sess, ok := h.authorizeTeamManagerPost(w, r)
 	if !ok {
 		return
 	}
@@ -788,12 +770,16 @@ func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeAdminPost(w, r)
+	sess, ok := h.authorizeTeamManagerPost(w, r)
 	if !ok {
 		return
 	}
 	memberID := domain.ID(r.PathValue("id"))
 	if err := h.teams.ArchiveMember(r.Context(), sess.TeamID, memberID); err != nil {
+		if errors.Is(err, app.ErrLastActiveAdministrator) {
+			h.renderAdminStatus(w, r, &sess, "В команде должен остаться хотя бы один администратор", http.StatusConflict)
+			return
+		}
 		h.renderAdminStatus(w, r, &sess, "Не удалось архивировать участника", http.StatusNotFound)
 		return
 	}
@@ -801,8 +787,33 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 	h.renderAdminStatus(w, r, &sess, "Участник архивирован", http.StatusOK)
 }
 
+func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeTeamManagerPost(w, r)
+	if !ok {
+		return
+	}
+	memberID := domain.ID(r.PathValue("id"))
+	isAdmin := r.FormValue("is_admin") == "true"
+	if err := h.teams.SetMemberAdmin(r.Context(), sess.TeamID, memberID, isAdmin); err != nil {
+		switch {
+		case errors.Is(err, app.ErrLastActiveAdministrator):
+			h.renderAdminStatus(w, r, &sess, "В команде должен остаться хотя бы один администратор", http.StatusConflict)
+		case errors.Is(err, app.ErrNotFound):
+			http.NotFound(w, r)
+		default:
+			internalError(w, r, "Failed to update team member administrator status", err)
+		}
+		return
+	}
+	message := "Права администратора сняты"
+	if isAdmin {
+		message = "Права администратора выданы"
+	}
+	h.renderAdminStatus(w, r, &sess, message, http.StatusOK)
+}
+
 func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorize(w, r, "admin")
+	sess, ok := h.authorizeTeamManager(w, r)
 	if !ok {
 		return
 	}
@@ -844,9 +855,9 @@ func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
 				http.Redirect(w, r, "/teams", http.StatusSeeOther)
 				return
 			}
-			if h.validateAccountSession(r.Context(), &sess) == nil && (sess.Role == "participant" || sess.Role == "admin") {
-				data := privacyPageData{BackHref: "/retrospectives", TeamName: sess.TeamName, Role: sess.Role, CSRF: sess.CSRF}
-				if sess.Role == "participant" {
+			if h.validateAccountSession(r.Context(), &sess) == nil && sess.Role == "participant" {
+				data := privacyPageData{BackHref: "/retrospectives", TeamName: sess.TeamName, CSRF: sess.CSRF}
+				if sess.MemberID != "" {
 					member, memberErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
 					if memberErr != nil {
 						internalError(w, r, "Failed to load privacy page member", memberErr)
@@ -1043,8 +1054,8 @@ func (h *Handler) participantHome(w http.ResponseWriter, r *http.Request) {
 	h.retrospectivesPage(w, r)
 }
 
-func (h *Handler) authorizeAdminPost(w http.ResponseWriter, r *http.Request) (session, bool) {
-	sess, ok := h.authorize(w, r, "admin")
+func (h *Handler) authorizeTeamManagerPost(w http.ResponseWriter, r *http.Request) (session, bool) {
+	sess, ok := h.authorizeTeamManager(w, r)
 	if !ok {
 		return session{}, false
 	}
@@ -1059,7 +1070,7 @@ func (h *Handler) authorizeAdminPost(w http.ResponseWriter, r *http.Request) (se
 	return sess, true
 }
 
-func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, role string) (session, bool) {
+func (h *Handler) authorizeMember(w http.ResponseWriter, r *http.Request) (session, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -1075,12 +1086,20 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, role string)
 		http.Redirect(w, r, "/teams", http.StatusSeeOther)
 		return session{}, false
 	}
-	if validationErr := h.validateAccountSession(r.Context(), &sess); validationErr != nil {
+	if err := h.validateAccountSession(r.Context(), &sess); err != nil {
 		h.clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false
 	}
-	if sess.Role != role {
+	return sess, true
+}
+
+func (h *Handler) authorizeTeamManager(w http.ResponseWriter, r *http.Request) (session, bool) {
+	sess, ok := h.authorizeMember(w, r)
+	if !ok {
+		return session{}, false
+	}
+	if !canManageTeam(&sess.Member) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return session{}, false
 	}
@@ -1177,6 +1196,11 @@ func (h *Handler) renderStatusWithSession(ctx context.Context, w http.ResponseWr
 		}
 		view.Memberships = memberships
 		view.CurrentMemberID = sess.MemberID
+		view.HasSession = sess.MemberID != ""
+		view.CanManageTeam = canManageTeam(&sess.Member)
+		if sess.MemberID != "" {
+			view.UserName, view.UserAvatar = sess.Member.DisplayName, sess.Member
+		}
 	}
 	w.WriteHeader(status)
 	if err := h.page.ExecuteTemplate(w, name, view); err != nil {
@@ -1220,9 +1244,9 @@ func makePageView(name string, data any, status int) pageView {
 	}
 	switch page := data.(type) {
 	case adminPageData:
-		view.Title, view.TeamName, view.Role = "Участники · KudoRetro", page.TeamName, "admin"
+		view.Title, view.TeamName = "Участники · KudoRetro", page.TeamName
 		view.CSRF = page.CSRF
-		view.UserName, view.ActiveNav = "Администратор", "members"
+		view.UserName, view.ActiveNav, view.HasSession, view.CanManageTeam = "Администратор", "members", true, true
 		if page.NewMember {
 			view.Title = "Добавить участников · KudoRetro"
 		}
@@ -1234,7 +1258,7 @@ func makePageView(name string, data any, status int) pageView {
 		view.Auth = true
 		addMessage(page.Message, false)
 	case retrospectivesPageData:
-		view.Title, view.TeamName, view.Role, view.Language = "Ретроспективы · KudoRetro", page.TeamName, page.Role, page.Language
+		view.Title, view.TeamName, view.Language = "Ретроспективы · KudoRetro", page.TeamName, page.Language
 		view.CSRF = page.CSRF
 		view.CSRFMeta = page.CSRF
 		view.UserAvatar = page.UserAvatar
@@ -1242,37 +1266,30 @@ func makePageView(name string, data any, status int) pageView {
 		if page.New {
 			view.Title = "Новое ретро · KudoRetro"
 		}
-		if page.Role == "admin" {
-			view.UserName = "Администратор"
-		} else {
-			view.UserName = page.UserName
-		}
+		view.UserName = page.UserName
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
 	case boardPageData:
-		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.WithSSE, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, true, page.Language
+		view.Title, view.CSRFMeta, view.WithHTMX, view.WithSSE, view.Language = page.Board.Retro.Title+" · KudoRetro", page.CSRF, true, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
 		view.RetroTitle = page.Board.Retro.Title
 		view.UserAvatar = page.UserAvatar
 		view.ActiveNav, view.UserName = "retrospectives", page.UserName
-		if page.Role == "admin" {
-			view.UserName = "Администратор"
-		}
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
 	case archiveConfirmPageData:
-		view.Title, view.TeamName, view.Role, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, "admin", page.CSRF
-		view.UserName, view.ActiveNav = "Администратор", "members"
+		view.Title, view.TeamName, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, page.CSRF
+		view.UserName, view.ActiveNav, view.HasSession, view.CanManageTeam = "Администратор", "members", true, true
 	case memberFormPageData:
-		view.Title, view.TeamName, view.Role, view.CSRF = "Изменить участника · KudoRetro", page.TeamName, "admin", page.CSRF
-		view.UserName, view.ActiveNav = "Администратор", "members"
+		view.Title, view.TeamName, view.CSRF = "Изменить участника · KudoRetro", page.TeamName, page.CSRF
+		view.UserName, view.ActiveNav, view.HasSession, view.CanManageTeam = "Администратор", "members", true, true
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
 	case profilePageData:
-		view.Title, view.TeamName, view.Role, view.CSRF = "Профиль · KudoRetro", page.TeamName, page.Role, page.CSRF
+		view.Title, view.TeamName, view.CSRF = "Профиль · KudoRetro", page.TeamName, page.CSRF
 		view.CSRFMeta, view.WithHTMX = page.CSRF, true
 		view.UserName = page.Member.DisplayName
 		view.UserAvatar = page.Member
@@ -1286,7 +1303,7 @@ func makePageView(name string, data any, status int) pageView {
 		view.Title, view.PrivacyPage = "О приватности · KudoRetro", true
 		view.Document = true
 		view.PrivacyGuest = page.BackHref == "/login"
-		view.TeamName, view.Role, view.CSRF = page.TeamName, page.Role, page.CSRF
+		view.TeamName, view.CSRF = page.TeamName, page.CSRF
 		view.UserName, view.UserAvatar = page.UserName, page.UserAvatar
 	}
 	if name == "archive_confirm.html" {

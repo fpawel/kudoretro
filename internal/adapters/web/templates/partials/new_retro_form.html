@@ -15,7 +15,7 @@
     {{if .TitleError}}
       <small id="retro-title-error" class="field-error">{{.TitleError}}</small>
     {{end}}
-    {{if eq .Role "participant"}}
+    {{if not .CanManageTeam}}
       <label>Ведущий</label>
       <input value="{{.FacilitatorName}}" disabled>
       <input type="hidden" name="facilitator_member_id" value="{{.FacilitatorID}}">
