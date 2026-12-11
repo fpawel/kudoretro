@@ -401,6 +401,7 @@ const captureKudosReactionStates = async (page, phase) => {
       }));
       assert.ok(pillPopupBounds && pillButtonBounds && pillCardBounds && pillDetailsBounds, "picker on a message with pills should have bounds");
       assert.ok(Math.abs(pillDetailsBounds.height - pillButtonBounds.height) <= 1, "open details with pills should be the same height as its summary");
+      assert.equal(await pillPopup.evaluate(options => getComputedStyle(options).margin), "0px", "reaction picker panel should not inherit the Pico group margin");
       const upGap = pillButtonBounds.y - pillPopupBounds.y - pillPopupBounds.height;
       assert.ok(upGap >= 3 && upGap <= 8, `picker should have a 3-8px gap above its button: ${JSON.stringify({ upGap, picker: pillDetailsBounds, button: pillButtonBounds, popup: pillPopupBounds, styles: await pillPicker.evaluate(element => ({ margin: getComputedStyle(element).margin, summaryMargin: getComputedStyle(element.querySelector("summary")).margin, bottom: getComputedStyle(element.querySelector(".kudos-reaction-picker-options")).bottom, top: getComputedStyle(element.querySelector(".kudos-reaction-picker-options")).top })) })}`);
       assert.ok(pillPopupBounds.x >= pillCardBounds.x - 1 && pillPopupBounds.x + pillPopupBounds.width <= pillCardBounds.x + pillCardBounds.width + 1, "picker with pills should stay within the recipient card horizontally");

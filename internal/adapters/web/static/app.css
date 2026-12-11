@@ -817,13 +817,14 @@ img.member-avatar {
   position: absolute;
   z-index: 30;
   top: auto;
-  bottom: calc(100% - 0.65rem);
+  bottom: calc(100% + 0.35rem);
   right: 0;
   left: auto;
   display: flex;
   width: max-content;
   align-items: center;
   gap: 0.2rem;
+  margin: 0;
   padding: 0.25rem;
   border: 1px solid color-mix(in srgb, var(--retro-accent) 60%, transparent);
   border-radius: var(--pico-border-radius);
