@@ -8,6 +8,7 @@ This extension adds support for Server Sent Events to htmx.  See /www/extensions
 (function() {
   /** @type {import("../htmx").HtmxInternalApi} */
   var api
+  var pageIsLeaving = false
 
   htmx.defineExtension('sse', {
 
@@ -20,6 +21,9 @@ This extension adds support for Server Sent Events to htmx.  See /www/extensions
     init: function(apiRef) {
       // store a reference to the internal API.
       api = apiRef
+
+      window.addEventListener('pagehide', function() { pageIsLeaving = true }, { once: true })
+      window.addEventListener('beforeunload', function() { pageIsLeaving = true }, { once: true })
 
       // set a function in the public API for creating new EventSource objects
       if (htmx.createEventSource == undefined) {
@@ -197,6 +201,12 @@ This extension adds support for Server Sent Events to htmx.  See /www/extensions
     var source = htmx.createEventSource(url)
 
     source.onerror = function(err) {
+      // Не сообщаем об ошибке, когда браузер закрывает SSE при уходе со страницы.
+      if (pageIsLeaving) {
+        source.close()
+        return
+      }
+
       // Log an error event
       api.triggerErrorEvent(elt, 'htmx:sseError', { error: err, source })
 
