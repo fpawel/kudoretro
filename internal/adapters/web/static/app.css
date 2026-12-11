@@ -81,12 +81,14 @@ body {
 }
 
 .site-header {
+  padding-block: 0;
   border-bottom: 1px solid var(--pico-muted-border-color);
   background: var(--pico-card-background-color);
 }
 
 .site-header nav {
-  min-height: 4rem;
+  min-height: 68px;
+  margin-block: 0;
 }
 
 .brand {
@@ -97,17 +99,36 @@ body {
 }
 
 .team-name {
+  display: block;
+  width: 100%;
+  max-width: 16rem;
+  min-width: 0;
+  overflow: hidden;
   color: var(--pico-muted-color);
   font-size: 0.8rem;
   font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .site-brand {
   gap: 0.6rem;
+  min-width: 0;
+  flex: 0 0 auto;
 }
 
 .site-brand > li {
+  min-width: 0;
   padding-inline: 0;
+}
+
+.site-brand > li:first-child {
+  flex: 0 0 auto;
+}
+
+.site-brand > li:last-child {
+  flex: 0 1 auto;
+  min-width: 5rem;
 }
 
 .site-nav a {
@@ -1294,7 +1315,7 @@ img.member-avatar {
 /* Компоновка страниц и навигация */
 .site-nav-bar {
   display: flex;
-  min-height: 4.25rem;
+  min-height: 68px;
   align-items: center;
   justify-content: space-between;
   gap: 1.25rem;
@@ -1307,6 +1328,10 @@ img.member-avatar {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.site-nav-bar > ul > li {
+  padding-block: 0;
 }
 
 .site-nav {

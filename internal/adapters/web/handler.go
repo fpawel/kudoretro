@@ -1260,7 +1260,9 @@ func makePageView(name string, data any, status int) pageView {
 		view.CSRF = page.CSRF
 		view.CSRFMeta = page.CSRF
 		view.UserAvatar = page.UserAvatar
-		view.ActiveNav = "retrospectives"
+		if !page.New {
+			view.ActiveNav = "retrospectives"
+		}
 		if page.New {
 			view.Title = "Новое ретро · KudoRetro"
 		}
@@ -1273,7 +1275,7 @@ func makePageView(name string, data any, status int) pageView {
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
 		view.RetroTitle = page.Board.Retro.Title
 		view.UserAvatar = page.UserAvatar
-		view.ActiveNav, view.UserName = "retrospectives", page.UserName
+		view.UserName = page.UserName
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
