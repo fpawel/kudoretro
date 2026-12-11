@@ -72,14 +72,13 @@ type boardPageData struct {
 	CanAddCards          bool
 	CanGroup             bool
 	CanVote              bool
-	CanReact             bool
 	CanMarkVotingDone    bool
 	VotingKeyChanged     bool
 	VoteBudget           int
 	VoteRemaining        map[domain.ID]int
 	OwnVotes             map[app.VoteEntry]int
 	OwnKudosVotes        map[domain.ID]bool
-	KudosReactions       map[domain.ID][]kudosReactionView
+	KudosReactions       map[domain.ID]kudosReactionMessageView
 	KudosVoteBudget      int
 	KudosVoteUsed        int
 	KudosVoteRemaining   int
@@ -148,12 +147,24 @@ type kudosRecipientGroup struct {
 	Avatar    app.Member
 }
 
-type kudosReactionView struct {
-	Kind     app.KudosReactionKind
-	Emoji    string
-	Count    int
-	Own      bool
-	CanReact bool
+type kudosReactionPillView struct {
+	Kind      app.KudosReactionKind
+	Emoji     string
+	Count     int
+	Own       bool
+	CanToggle bool
+	ShowCount bool
+}
+
+type kudosReactionPickerOption struct {
+	Kind  app.KudosReactionKind
+	Emoji string
+	Own   bool
+}
+
+type kudosReactionMessageView struct {
+	Pills  []kudosReactionPillView
+	Picker []kudosReactionPickerOption
 }
 
 type kudosRecipientCardTemplateData struct {
@@ -1257,7 +1268,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID][]kudosReactionView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Role: sess.Role, UserID: sess.MemberID, CanManage: sess.Role == "admin" || sess.MemberID == board.Retro.FacilitatorMemberID, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: sess.Role == "participant" && hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -1350,40 +1361,18 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		})
 	}
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
+	var reactionState app.KudosReactionState
 	if board.Retro.Phase == domain.PhaseVoting || board.Retro.Phase == domain.PhaseDiscussion {
-		data.CanReact = hasMember
 		kudosIDs := make([]domain.ID, 0, len(board.Kudos))
 		for index := range board.Kudos {
 			kudosIDs = append(kudosIDs, board.Kudos[index].ID)
 		}
-		reactionState, err := h.retros.KudosReactionState(
+		reactionState, err = h.retros.KudosReactionState(
 			r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID, kudosIDs,
 			board.Retro.Phase == domain.PhaseDiscussion,
 		)
 		if err != nil {
 			return boardPageData{}, err
-		}
-		for index := range board.Kudos {
-			kudos := &board.Kudos[index]
-			for _, reaction := range []struct {
-				kind  app.KudosReactionKind
-				emoji string
-			}{
-				{app.KudosReactionClap, "👏"},
-				{app.KudosReactionHeart, "❤️"},
-				{app.KudosReactionFire, "🔥"},
-				{app.KudosReactionLaugh, "😂"},
-			} {
-				count := reactionState.Totals[kudos.ID][reaction.kind]
-				canReact := data.CanReact && kudos.RecipientMemberID != sess.MemberID
-				if !canReact && (board.Retro.Phase != domain.PhaseDiscussion || count == 0) {
-					continue
-				}
-				data.KudosReactions[kudos.ID] = append(data.KudosReactions[kudos.ID], kudosReactionView{
-					Kind: reaction.kind, Emoji: reaction.emoji, Count: count,
-					Own: reactionState.Own[kudos.ID][reaction.kind], CanReact: canReact,
-				})
-			}
 		}
 	}
 	if board.Retro.Phase == domain.PhaseVoting {
@@ -1414,13 +1403,37 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 			}
 		}
 		data.VotingDone = status.IsDone
-		if status.IsDone {
-			data.CanReact = false
-			for kudosID := range data.KudosReactions {
-				for reactionIndex := range data.KudosReactions[kudosID] {
-					data.KudosReactions[kudosID][reactionIndex].CanReact = false
+	}
+	if board.Retro.Phase == domain.PhaseVoting || board.Retro.Phase == domain.PhaseDiscussion {
+		reactionKinds := [...]struct {
+			Kind  app.KudosReactionKind
+			Emoji string
+		}{
+			{app.KudosReactionClap, "👏"},
+			{app.KudosReactionHeart, "❤️"},
+			{app.KudosReactionFire, "🔥"},
+			{app.KudosReactionLaugh, "😂"},
+		}
+		canReact := hasMember && !data.VotingDone
+		for index := range board.Kudos {
+			kudos := &board.Kudos[index]
+			canToggle := canReact && kudos.RecipientMemberID != sess.MemberID
+			message := kudosReactionMessageView{}
+			for _, reaction := range reactionKinds {
+				own := reactionState.Own[kudos.ID][reaction.Kind]
+				count := reactionState.Totals[kudos.ID][reaction.Kind]
+				if board.Retro.Phase == domain.PhaseVoting {
+					if own {
+						message.Pills = append(message.Pills, kudosReactionPillView{Kind: reaction.Kind, Emoji: reaction.Emoji, Own: true, CanToggle: canToggle})
+					}
+				} else if count > 0 {
+					message.Pills = append(message.Pills, kudosReactionPillView{Kind: reaction.Kind, Emoji: reaction.Emoji, Count: count, Own: own, CanToggle: canToggle, ShowCount: true})
+				}
+				if canToggle {
+					message.Picker = append(message.Picker, kudosReactionPickerOption{Kind: reaction.Kind, Emoji: reaction.Emoji, Own: own})
 				}
 			}
+			data.KudosReactions[kudos.ID] = message
 		}
 	}
 	for columnID, groups := range data.KudosGroups {

@@ -700,6 +700,7 @@ img.member-avatar {
 }
 
 .kudos-messages li {
+  position: relative;
   display: grid;
   grid-template-columns: 0.9rem minmax(0, 1fr);
   align-items: start;
@@ -730,6 +731,7 @@ img.member-avatar {
 .kudos-message-content {
   grid-column: 2;
   min-width: 0;
+  padding-right: 1.75rem;
   white-space: normal;
 }
 
@@ -740,10 +742,12 @@ img.member-avatar {
 }
 
 .kudos-reaction-picker {
-  position: relative;
+  position: absolute;
+  top: 0.55rem;
+  right: 0.65rem;
   display: inline-block;
-  margin-inline-start: 0.25rem;
-  vertical-align: middle;
+  margin: 0;
+  z-index: 1;
 }
 
 .kudos-reaction-picker > summary {
@@ -765,6 +769,12 @@ img.member-avatar {
 
 .kudos-reaction-picker > summary::-webkit-details-marker {
   display: none;
+}
+
+.kudos-reaction-picker > summary::after,
+.kudos-reaction-picker > summary::marker {
+  display: none;
+  content: none;
 }
 
 .kudos-messages li:hover .kudos-reaction-picker > summary,
@@ -799,7 +809,8 @@ img.member-avatar {
   position: absolute;
   z-index: 20;
   top: calc(100% + 0.2rem);
-  left: 0;
+  right: 0;
+  left: auto;
   display: flex;
   align-items: center;
   gap: 0.2rem;
@@ -2018,6 +2029,10 @@ button.nav-logout-link:hover {
 .voting-not-done-list li > span:last-child {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.kudos-recipient:has(.kudos-reaction-picker[open]) {
+  padding-bottom: 3.75rem;
 }
 
 .voting-start-form {

@@ -212,6 +212,14 @@ func TestKudosReactionsArePrivateInVotingAndSummedInDiscussion(t *testing.T) {
 	require.Equal(t, http.StatusOK, adminDonePage.Code)
 	assert.NotContains(t, adminDonePage.Body.String(), `class="kudos-reaction-picker"`, "a finished voter cannot choose reactions")
 	assert.Contains(t, adminDonePage.Body.String(), `class="kudos-reaction-pill is-selected"`, "a finished voter can still see their selected reaction")
+	doneMessageStart := strings.Index(adminDonePage.Body.String(), `data-kudos-id="`+string(kudos.ID)+`"`)
+	require.NotEqual(t, -1, doneMessageStart)
+	doneMessageEnd := strings.Index(adminDonePage.Body.String()[doneMessageStart:], "</li>")
+	require.NotEqual(t, -1, doneMessageEnd)
+	doneMessageHTML := adminDonePage.Body.String()[doneMessageStart : doneMessageStart+doneMessageEnd]
+	assert.Contains(t, doneMessageHTML, `aria-label="👏"`, "a finished voter sees their reaction without a count")
+	assert.NotContains(t, doneMessageHTML, `aria-label="👏:`, "a finished voter does not get a reaction count in the accessible name")
+	assert.NotContains(t, doneMessageHTML, ">👏 0<", "a finished voter does not see a zero reaction count")
 
 	request = httptest.NewRequestWithContext(ctx, http.MethodPost, path+"/reactions/add", strings.NewReader(reactionForm(adminCSRF).Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -273,6 +281,7 @@ func TestKudosReactionsArePrivateInVotingAndSummedInDiscussion(t *testing.T) {
 	assert.Contains(t, bobDiscussionPage.Body.String(), `aria-pressed="false"`)
 	assert.Contains(t, adminDiscussionPage.Body.String(), `class="kudos-reaction-pill`, "discussion shows reaction pills")
 	assert.Contains(t, adminDiscussionPage.Body.String(), `<span>1</span>`, "non-self total is shown beside the emoji")
+	assert.Contains(t, adminDiscussionPage.Body.String(), `aria-label="Убрать реакцию 👏: 1"`, "discussion reaction pill announces its positive count")
 	assert.Contains(t, bobDiscussionPage.Body.String(), `<span>1</span>`)
 	assert.Contains(t, recipientDiscussionPage.Body.String(), `class="kudos-reaction-pill"`, "recipients still see discussion totals on kudos addressed to them")
 	assert.NotContains(t, recipientDiscussionPage.Body.String(), `class="kudos-reaction-picker"`, "recipients never get reaction controls on their kudos")

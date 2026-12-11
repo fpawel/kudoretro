@@ -204,6 +204,11 @@ const chooseKudosReaction = async (message, emoji) => {
   await picker.getByRole("button", { name: `Поставить реакцию ${emoji}`, exact: true }).click();
 };
 
+const assertVotingReactionPillsHaveNoCounts = async (page, label) => {
+  const pills = await page.locator(".kudos-reaction-pill").allTextContents();
+  for (const pill of pills) assert.equal(/\d/.test(pill), false, `${label} reaction pill must not show a count: ${pill}`);
+};
+
 const assertNoHorizontalOverflow = async (page, label) => {
   const state = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -233,11 +238,41 @@ const captureKudosReactionStates = async (page, phase) => {
       await page.setViewportSize({ width, height: 900 });
       await assertNoHorizontalOverflow(page, `kudos ${phase} at ${width}px`);
 
+      const positions = await panel.locator(".kudos-reaction-picker").evaluateAll(pickers => pickers.map(picker => {
+        const message = picker.closest("li");
+        const summary = picker.querySelector("summary");
+        const text = message.querySelector(".kudos-message-text");
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const messageRect = message.getBoundingClientRect();
+        const summaryRect = summary.getBoundingClientRect();
+        return {
+          lines: range.getClientRects().length,
+          top: summaryRect.top - messageRect.top,
+          right: messageRect.right - summaryRect.right,
+        };
+      }));
+      const singleLine = positions.find(position => position.lines === 1);
+      const multiLine = positions.find(position => position.lines > 1);
+      assert.ok(singleLine, `kudos fixture needs a one-line message at ${width}px`);
+      assert.ok(multiLine, `kudos fixture needs a multi-line message at ${width}px`);
+      assert.ok(Math.abs(singleLine.top - multiLine.top) <= 1, `picker top differs by more than 1px at ${width}px`);
+      assert.ok(Math.abs(singleLine.right - multiLine.right) <= 1, `picker right differs by more than 1px at ${width}px`);
+
+      const summaryStyles = await messageWithoutReactions.locator(".kudos-reaction-picker > summary").evaluate(summary => ({
+        after: getComputedStyle(summary, "::after").content,
+        marker: getComputedStyle(summary, "::marker").content,
+      }));
+      assert.equal(summaryStyles.after, "none", "picker summary should not render Pico's chevron");
+      assert.equal(summaryStyles.marker, "none", "picker summary should not render a marker");
+
       await page.mouse.move(0, 0);
+      await messageWithoutReactions.hover();
       await messageWithoutReactions.screenshot({
         path: path.join(artifacts, `kudos-reaction-empty-${width}-${theme}.png`),
       });
       await page.mouse.move(0, 0);
+      await messageWithReactions.hover();
       await messageWithReactions.screenshot({
         path: path.join(artifacts, `kudos-reaction-pills-${width}-${theme}.png`),
       });
@@ -246,7 +281,14 @@ const captureKudosReactionStates = async (page, phase) => {
       await picker.locator("summary").click();
       await expect(picker).toHaveAttribute("open", "");
       await expect(picker.locator(".kudos-reaction-option")).toHaveCount(4);
-      await messageWithoutReactions.screenshot({
+      const popupBounds = await picker.locator(".kudos-reaction-picker-options").boundingBox();
+      const recipientBounds = await messageWithoutReactions.locator("xpath=../..").boundingBox();
+      assert.ok(popupBounds && recipientBounds, "reaction picker and recipient card should have bounds");
+      assert.ok(popupBounds.x >= recipientBounds.x - 1, "reaction picker should stay inside the recipient card on the left");
+      assert.ok(popupBounds.x + popupBounds.width <= recipientBounds.x + recipientBounds.width + 1, "reaction picker should stay inside the recipient card on the right");
+      assert.ok(popupBounds.y >= recipientBounds.y - 1, "reaction picker should stay inside the recipient card at the top");
+      assert.ok(popupBounds.y + popupBounds.height <= recipientBounds.y + recipientBounds.height + 1, "reaction picker should stay inside the recipient card at the bottom");
+      await messageWithoutReactions.locator("xpath=../..").screenshot({
         path: path.join(artifacts, `kudos-reaction-picker-${width}-${theme}.png`),
       });
       await page.keyboard.press("Escape");
@@ -673,6 +715,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const firstKudosMessage = kudosTargetCard.locator(".kudos-messages li").first();
   await chooseKudosReaction(firstKudosMessage, "👏");
   await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toHaveAttribute("aria-pressed", "true");
+  await assertVotingReactionPillsHaveNoCounts(first, "voting after reaction");
   await second.locator('#tab-kudos').click();
   await assertSelectedBoardTabMatchesPanel(second);
   const secondKudosTarget = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) });
@@ -691,9 +734,15 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(0);
   await expect(firstKudosMessage.locator(".kudos-reactions .kudos-reaction-pill")).toHaveCount(1);
   await expect(firstKudosMessage.locator(".kudos-reactions button")).toHaveCount(0);
+  await expect(firstKudosMessage.locator(".kudos-reactions .kudos-reaction-pill")).toHaveText("👏");
+  const finishedReactionPill = firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="👏"]');
+  await expect(finishedReactionPill).toHaveCount(1);
+  await expect(finishedReactionPill).toHaveClass(/is-selected/);
+  await assertVotingReactionPillsHaveNoCounts(first, "voting after marking done");
   await first.getByRole("button", { name: "Продолжить голосование" }).click();
   await expect(leader.locator("#voting-progress")).toContainText("Закончили: 0 из 10", { timeout: 20000 });
   await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(1);
+  await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toBeEnabled();
   await chooseKudosReaction(firstKudosMessage, "❤️");
   await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию ❤️"]')).toHaveAttribute("aria-pressed", "true");
 

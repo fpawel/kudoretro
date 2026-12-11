@@ -34,14 +34,35 @@
         </svg>
         <div class="kudos-message-content">
           <span class="kudos-message-text">{{$kudos.Message}}</span>
-          {{$reactionViews := index $data.KudosReactions $kudos.ID}}
-          {{$hasPills := false}}
-          {{$canReact := false}}
-          {{range $reactionViews}}
-            {{if or .Own (and (eq $data.Board.Retro.Phase "discussion") (gt .Count 0))}}{{$hasPills = true}}{{end}}
-            {{if .CanReact}}{{$canReact = true}}{{end}}
+          {{$reactionMessage := index $data.KudosReactions $kudos.ID}}
+          {{if $reactionMessage.Pills}}
+            <div class="kudos-reactions" aria-label="Реакции">
+              {{range $reactionMessage.Pills}}
+                {{if .CanToggle}}
+                <form
+                  method="post"
+                  action="/retrospectives/{{$data.Board.Retro.ID}}/reactions/{{if .Own}}remove{{else}}add{{end}}"
+                  hx-post="/retrospectives/{{$data.Board.Retro.ID}}/reactions/{{if .Own}}remove{{else}}add{{end}}"
+                  hx-swap="none"
+                >
+                  <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+                  <input type="hidden" name="kudos_id" value="{{$kudos.ID}}">
+                  <input type="hidden" name="kind" value="{{.Kind}}">
+                  <button
+                    class="kudos-reaction-pill{{if .Own}} is-selected{{end}}"
+                    type="submit"
+                    aria-pressed="{{.Own}}"
+                    aria-label="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}{{if .ShowCount}}: {{.Count}}{{end}}"
+                    title="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}"
+                  >{{.Emoji}}{{if .ShowCount}} <span>{{.Count}}</span>{{end}}</button>
+                </form>
+                {{else}}
+                  <span class="kudos-reaction-pill{{if .Own}} is-selected{{end}}" aria-label="{{.Emoji}}{{if .ShowCount}}: {{.Count}}{{end}}">{{.Emoji}}{{if .ShowCount}} {{.Count}}{{end}}</span>
+                {{end}}
+              {{end}}
+            </div>
           {{end}}
-          {{if $canReact}}
+          {{if $reactionMessage.Picker}}
             <details class="kudos-reaction-picker">
               <summary aria-label="Добавить реакцию" title="Добавить реакцию">
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -50,7 +71,7 @@
                 </svg>
               </summary>
               <div class="kudos-reaction-picker-options" role="group" aria-label="Выбрать реакцию">
-                {{range $reactionViews}}
+                {{range $reactionMessage.Picker}}
                   <form
                     method="post"
                     action="/retrospectives/{{$data.Board.Retro.ID}}/reactions/{{if .Own}}remove{{else}}add{{end}}"
@@ -71,35 +92,6 @@
                 {{end}}
               </div>
             </details>
-          {{end}}
-          {{if $hasPills}}
-            <div class="kudos-reactions" aria-label="Реакции">
-              {{range $reactionViews}}
-                {{if or .Own (and (eq $data.Board.Retro.Phase "discussion") (gt .Count 0))}}
-                  {{if .CanReact}}
-                  <form
-                    method="post"
-                    action="/retrospectives/{{$data.Board.Retro.ID}}/reactions/{{if .Own}}remove{{else}}add{{end}}"
-                    hx-post="/retrospectives/{{$data.Board.Retro.ID}}/reactions/{{if .Own}}remove{{else}}add{{end}}"
-                    hx-swap="none"
-                  >
-                    <input type="hidden" name="csrf" value="{{$data.CSRF}}">
-                    <input type="hidden" name="kudos_id" value="{{$kudos.ID}}">
-                    <input type="hidden" name="kind" value="{{.Kind}}">
-                    <button
-                      class="kudos-reaction-pill{{if .Own}} is-selected{{end}}"
-                      type="submit"
-                      aria-pressed="{{.Own}}"
-                      aria-label="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}"
-                      title="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}"
-                    >{{.Emoji}}{{if and (eq $data.Board.Retro.Phase "discussion") (gt .Count 0)}} <span>{{.Count}}</span>{{end}}</button>
-                  </form>
-                  {{else}}
-                    <span class="kudos-reaction-pill{{if .Own}} is-selected{{end}}" aria-label="{{.Emoji}}: {{.Count}}">{{.Emoji}} {{.Count}}</span>
-                  {{end}}
-                {{end}}
-              {{end}}
-            </div>
           {{end}}
         </div>
       </li>
