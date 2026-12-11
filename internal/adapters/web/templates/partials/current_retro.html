@@ -17,7 +17,7 @@
         role="button"
         href="/retrospectives/{{.CurrentRetro.ID}}"
       >Открыть доску</a>
-      {{if eq .Role "participant"}}
+      {{if .UserName}}
         <a
           class="secondary outline"
           role="button"

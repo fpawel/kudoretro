@@ -5,6 +5,7 @@ import "errors"
 var (
 	ErrNotFound                   = errors.New("not found")
 	ErrDuplicateEmail             = errors.New("email already exists in team")
+	ErrLastActiveAdministrator    = errors.New("team must keep an active administrator")
 	ErrRateLimited                = errors.New("login request rate limited")
 	ErrInvalidRetro               = errors.New("invalid retrospective")
 	ErrTeamAlreadyExists          = errors.New("team already exists")

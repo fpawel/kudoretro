@@ -2,7 +2,7 @@
 <section aria-labelledby="all-retros-title">
   <header class="retro-list-heading">
     <h1 id="all-retros-title">Все ретро</h1>
-    {{if eq .Role "admin"}}
+    {{if .CanManageTeam}}
       <a
         class="compact-icon-link retro-create-button secondary outline"
         role="button"
@@ -52,7 +52,7 @@
   {{else}}
     <article class="empty-state">
       <p>Ретро ещё нет.</p>
-      {{if ne .Role "admin"}}
+      {{if not .CanManageTeam}}
         <span>Попросите администратора создать первое.</span>
       {{end}}
     </article>

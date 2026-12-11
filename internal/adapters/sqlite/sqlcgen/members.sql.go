@@ -29,6 +29,24 @@ func (q *Queries) ArchiveMember(ctx context.Context, arg ArchiveMemberParams) (i
 	return result.RowsAffected()
 }
 
+const countOtherActiveAdmins = `-- name: CountOtherActiveAdmins :one
+SELECT COUNT(*) FROM team_members
+WHERE team_id = ?1 AND id <> ?2
+  AND is_admin = 1 AND archived_at IS NULL
+`
+
+type CountOtherActiveAdminsParams struct {
+	TeamID   string
+	MemberID string
+}
+
+func (q *Queries) CountOtherActiveAdmins(ctx context.Context, arg CountOtherActiveAdminsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOtherActiveAdmins, arg.TeamID, arg.MemberID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createMember = `-- name: CreateMember :exec
 INSERT INTO team_members (id, team_id, account_id, display_name, position)
 SELECT CAST(?1 AS TEXT), CAST(?2 AS TEXT), CAST(?3 AS TEXT),
@@ -58,7 +76,7 @@ const findActiveMember = `-- name: FindActiveMember :one
 SELECT m.id, m.team_id, m.account_id, m.display_name, a.email,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
-       m.position, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at
+       m.position, m.is_admin, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at
 FROM team_members m JOIN accounts a ON a.id = m.account_id
 LEFT JOIN member_avatars mv ON mv.team_id = m.team_id AND mv.member_id = m.id
 WHERE m.team_id = ?1 AND m.id = ?2 AND m.archived_at IS NULL
@@ -78,6 +96,7 @@ type FindActiveMemberRow struct {
 	EmailConfirmedAt string
 	AvatarColor      string
 	Position         int64
+	IsAdmin          int64
 	AvatarUpdatedAt  string
 }
 
@@ -93,6 +112,7 @@ func (q *Queries) FindActiveMember(ctx context.Context, arg FindActiveMemberPara
 		&i.EmailConfirmedAt,
 		&i.AvatarColor,
 		&i.Position,
+		&i.IsAdmin,
 		&i.AvatarUpdatedAt,
 	)
 	return i, err
@@ -114,10 +134,27 @@ func (q *Queries) GetMemberAccountID(ctx context.Context, arg GetMemberAccountID
 	return account_id, err
 }
 
+const getMemberAdminStatus = `-- name: GetMemberAdminStatus :one
+SELECT is_admin FROM team_members
+WHERE team_id = ?1 AND id = ?2 AND archived_at IS NULL
+`
+
+type GetMemberAdminStatusParams struct {
+	TeamID   string
+	MemberID string
+}
+
+func (q *Queries) GetMemberAdminStatus(ctx context.Context, arg GetMemberAdminStatusParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getMemberAdminStatus, arg.TeamID, arg.MemberID)
+	var is_admin int64
+	err := row.Scan(&is_admin)
+	return is_admin, err
+}
+
 const listMembers = `-- name: ListMembers :many
 SELECT m.id, m.team_id, m.account_id, m.display_name, accounts.email,
        CAST(COALESCE(accounts.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
-       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at,
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at, m.is_admin,
        CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at
 FROM team_members m JOIN accounts ON accounts.id = m.account_id
 LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
@@ -134,6 +171,7 @@ type ListMembersRow struct {
 	AvatarColor      string
 	Position         int64
 	ArchivedAt       sql.NullString
+	IsAdmin          int64
 	AvatarUpdatedAt  string
 }
 
@@ -156,6 +194,7 @@ func (q *Queries) ListMembers(ctx context.Context, teamID string) ([]ListMembers
 			&i.AvatarColor,
 			&i.Position,
 			&i.ArchivedAt,
+			&i.IsAdmin,
 			&i.AvatarUpdatedAt,
 		); err != nil {
 			return nil, err
@@ -188,6 +227,25 @@ func (q *Queries) MemberEmailExists(ctx context.Context, arg MemberEmailExistsPa
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const setMemberAdmin = `-- name: SetMemberAdmin :execrows
+UPDATE team_members SET is_admin = CAST(?1 AS INTEGER)
+WHERE team_id = ?2 AND id = ?3 AND archived_at IS NULL
+`
+
+type SetMemberAdminParams struct {
+	IsAdmin  int64
+	TeamID   string
+	MemberID string
+}
+
+func (q *Queries) SetMemberAdmin(ctx context.Context, arg SetMemberAdminParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setMemberAdmin, arg.IsAdmin, arg.TeamID, arg.MemberID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateMemberName = `-- name: UpdateMemberName :execrows

@@ -10,8 +10,8 @@
   {{if and .CanManage (eq .Board.Retro.Phase "collect")}}
     <form
       method="post"
-      action="/admin/retrospectives/{{.Board.Retro.ID}}/reveal"
-      hx-post="/admin/retrospectives/{{.Board.Retro.ID}}/reveal"
+      action="/retrospectives/{{.Board.Retro.ID}}/reveal"
+      hx-post="/retrospectives/{{.Board.Retro.ID}}/reveal"
       hx-confirm="Завершить сбор и раскрыть карточки?"
     >
       <input type="hidden" name="csrf" value="{{.CSRF}}">

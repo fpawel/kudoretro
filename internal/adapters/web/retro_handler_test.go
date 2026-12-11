@@ -487,7 +487,7 @@ func TestOwnerTagsAllowCrossDeviceEditsAndIsolateParticipants(t *testing.T) {
 		require.NoError(t, err)
 	}
 	admin := loginAdmin(t, h.handler, h.password)
-	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Owner tag isolation"}, "facilitator_member_id": {string(h.member.ID)},
 	}.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create retro: %s", created.Body.String())
@@ -769,7 +769,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	adminCookie := loginAdmin(t, h.handler, h.password)
 	adminCSRF := csrfFrom(t, h.handler, adminCookie)
 	createForm := url.Values{"csrf": {adminCSRF}, "title": {"Retro 1"}, "facilitator_member_id": {string(h.member.ID)}}
-	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", createForm.Encode(), []*http.Cookie{adminCookie})
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", createForm.Encode(), []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create retrospective: %s", created.Body.String())
 	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
 	var columnID string
@@ -893,7 +893,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, editResponse.Code, "edit with valid token: %s", editResponse.Body.String())
 	assert.True(t, strings.HasSuffix(editResponse.Header().Get("Location"), "#tab-"+columnID), "edit card Location = %q, want column tab", editResponse.Header().Get("Location"))
 	revealForm := url.Values{"csrf": {adminCSRF}}
-	revealed := serveWithHeaders(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", revealForm.Encode(), []*http.Cookie{adminCookie}, http.Header{"HX-Request": {"true"}})
+	revealed := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+retroID+"/reveal", revealForm.Encode(), []*http.Cookie{adminCookie}, http.Header{"HX-Request": {"true"}})
 	require.Equal(t, http.StatusNoContent, revealed.Code, "reveal response = %d: %s", revealed.Code, revealed.Body.String())
 	require.Equal(t, "true", revealed.Header().Get("HX-Refresh"), "reveal response = %d: %s", revealed.Code, revealed.Body.String())
 	require.Empty(t, revealed.Header().Get("HX-Redirect"), "reveal response = %d: %s", revealed.Code, revealed.Body.String())
@@ -938,17 +938,17 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	}
 	admin := loginAdmin(t, h.handler, h.password)
 	form := url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Facilitator"}, "facilitator_member_id": {string(h.member.ID)}}
-	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", form.Encode(), []*http.Cookie{admin})
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", form.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create status %d", created.Code)
 	id := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
 	facilitator, facilitatorCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
 	ordinary, ordinaryCSRF := participantSession(t, &h, h.team.ID, member.ID)
 	facilitatorBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{facilitator})
 	ordinaryBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{ordinary})
-	require.Contains(t, facilitatorBoard.Body.String(), `id="collection-summary"`, "facilitator should see the collapsed collection table above their board columns")
-	require.Contains(t, facilitatorBoard.Body.String(), "<summary>Ход сбора</summary>", "facilitator should see the collapsed collection table above their board columns")
-	require.Contains(t, facilitatorBoard.Body.String(), `id="board-columns"`, "facilitator should see the collapsed collection table above their board columns")
-	require.Contains(t, facilitatorBoard.Body.String(), "Написали участников: 0 из 3", "facilitator should see the collapsed collection table above their board columns")
+	require.Contains(t, facilitatorBoard.Body.String(), `id="collection-summary"`, "facilitator should see collection stats above their board columns")
+	require.Contains(t, facilitatorBoard.Body.String(), `class="collection-summary-metrics"`, "facilitator should see collection metric tiles")
+	require.Contains(t, facilitatorBoard.Body.String(), "Написали участников: 0 из 3", "facilitator should see collection progress")
+	require.NotContains(t, facilitatorBoard.Body.String(), `collection-summary-table`, "collection summary table should be removed")
 	require.NotContains(t, ordinaryBoard.Body.String(), `id="collection-summary"`, "ordinary participants should see the columns without the facilitator summary")
 	require.Contains(t, ordinaryBoard.Body.String(), `id="board-columns"`, "ordinary participants should see the columns without the facilitator summary")
 	require.Contains(t, ordinaryBoard.Body.String(), `id="grouping-submit-container"`, "participant grouping container should be ready for an SSE transition after reveal")
@@ -961,16 +961,16 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.Contains(t, adminBoard.Body.String(), "Написали участников: 0 из 3", "administrator should see the collection summary without rendered board tabs or panels")
 	require.Contains(t, adminBoard.Body.String(), "<progress", "administrator should see the collection summary without rendered board tabs or panels")
 	require.Contains(t, adminBoard.Body.String(), `id="board-columns"`, "administrator should see the collection summary without rendered board tabs or panels")
-	require.NotContains(t, adminBoard.Body.String(), `role="tablist"`, "administrator should see the collection summary without rendered board tabs or panels")
-	require.NotContains(t, adminBoard.Body.String(), `role="tabpanel"`, "administrator should see the collection summary without rendered board tabs or panels")
-	require.NotContains(t, adminBoard.Body.String(), `data-role="admin"`, "administrator should see the collection summary without rendered board tabs or panels")
-	require.NotContains(t, adminBoard.Body.String(), `id="grouping-submit-form"`, "administrator without a participant session should not render grouping controls")
+	require.Contains(t, adminBoard.Body.String(), `role="tablist"`, "administrator should use the participant board during collection")
+	require.Contains(t, adminBoard.Body.String(), `role="tabpanel"`, "administrator should use the participant board during collection")
+	require.Contains(t, adminBoard.Body.String(), `action="/retrospectives/`+id+`/cards"`, "administrator should be able to add cards during collection")
+	require.NotContains(t, adminBoard.Body.String(), `data-role="admin"`, "administrator identity must not add board metadata")
 	adminFragment := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
 	require.Contains(t, adminFragment.Body.String(), `id="collection-summary-stats"`, "admin collection fragment should update the summary without rendering tabs or panels")
 	require.Contains(t, adminFragment.Body.String(), `hx-swap-oob="outerHTML"`, "admin collection fragment should update the summary without rendering tabs or panels")
-	require.Contains(t, adminFragment.Body.String(), `id="board-columns"`, "admin collection fragment should update the summary without rendering tabs or panels")
-	require.NotContains(t, adminFragment.Body.String(), `role="tablist"`, "admin collection fragment should update the summary without rendering tabs or panels")
-	require.NotContains(t, adminFragment.Body.String(), `role="tabpanel"`, "admin collection fragment should update the summary without rendering tabs or panels")
+	require.Contains(t, adminFragment.Body.String(), `role="tab"`, "admin collection fragment should update the participant tabs")
+	require.Contains(t, adminFragment.Body.String(), `role="tab"`, "admin collection fragment should update the regular participant board")
+	require.Contains(t, adminFragment.Body.String(), `id="board-column-live-`, "admin collection fragment should update the regular participant board")
 	require.NotContains(t, facilitatorBoard.Body.String(), `class="breadcrumbs"`, "board should use the active header navigation without duplicate breadcrumbs")
 	require.Contains(t, facilitatorBoard.Body.String(), `href="/retrospectives"`, "board should use the active header navigation without duplicate breadcrumbs")
 	require.Contains(t, facilitatorBoard.Body.String(), `aria-current="page"`, "board should use the active header navigation without duplicate breadcrumbs")
@@ -985,7 +985,10 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.NotContains(t, facilitatorBoard.Body.String(), "Фасилитатор", "board should use the Russian UI term for the facilitator")
 	require.Contains(t, facilitatorBoard.Body.String(), "Завершить сбор", "phase button visibility does not match facilitator permissions")
 	require.NotContains(t, ordinaryBoard.Body.String(), "Завершить сбор", "phase button visibility does not match facilitator permissions")
-	path := "/admin/retrospectives/" + id + "/reveal"
+	for _, oldPath := range []string{"/admin/retrospectives", "/admin/retrospectives/" + id + "/reveal"} {
+		assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodPost, oldPath, "", []*http.Cookie{admin}).Code)
+	}
+	path := "/retrospectives/" + id + "/reveal"
 	res := serve(t, h.handler, http.MethodPost, path, url.Values{"csrf": {ordinaryCSRF}}.Encode(), []*http.Cookie{ordinary})
 	assert.Equal(t, http.StatusForbidden, res.Code, "ordinary participant reveal")
 	res = serve(t, h.handler, http.MethodPost, path, url.Values{"csrf": {facilitatorCSRF}}.Encode(), []*http.Cookie{facilitator})
@@ -996,9 +999,9 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.Contains(t, adminBoard.Body.String(), `class="is-current"`, "after reveal, phase steps should mark the current phase and completed phases")
 	require.Contains(t, adminBoard.Body.String(), `class="phase-step-check"`, "after reveal, phase steps should mark the current phase and completed phases")
 	adminFragment = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id+"/fragment", "", []*http.Cookie{admin})
-	require.Contains(t, adminFragment.Body.String(), `role="tablist"`, "after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
-	require.Contains(t, adminFragment.Body.String(), `role="tabpanel"`, "after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
-	require.Contains(t, adminFragment.Body.String(), `id="board-columns"`, "after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
+	require.Contains(t, adminFragment.Body.String(), `role="tab"`, "after reveal, the admin SSE fragment should OOB-render the participant tabs")
+	require.Contains(t, adminFragment.Body.String(), `id="board-column-live-`, "after reveal, the admin SSE fragment should OOB-render board panels")
+	require.Contains(t, adminFragment.Body.String(), `role="tab"`, "after reveal, the admin SSE fragment should OOB-render the participant tabs")
 	require.Contains(t, adminFragment.Body.String(), `hx-swap-oob="outerHTML"`, "after reveal, the admin SSE fragment should OOB-render the board tabs and panels")
 	facilitatorBoard = serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{facilitator})
 	require.NotContains(t, facilitatorBoard.Body.String(), "Создать следующее ретро", "board should not offer creation of the next retrospective: %s", facilitatorBoard.Body.String())
@@ -1015,6 +1018,13 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 		res := serve(t, h.handler, http.MethodPost, "/retrospectives/"+id+"/next", url.Values{"csrf": {test.csrf}}.Encode(), []*http.Cookie{test.cookie})
 		assert.Equal(t, http.StatusNotFound, res.Code, "legacy next-retro route status %d, want 404", res.Code)
 	}
+	nextRetro := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
+		"csrf": {facilitatorCSRF}, "title": {"Facilitator next retro"}, "after": {id},
+	}.Encode(), []*http.Cookie{facilitator})
+	require.Equal(t, http.StatusSeeOther, nextRetro.Code, "facilitator should create a follow-up retro: %s", nextRetro.Body.String())
+	nextRetroID := strings.TrimPrefix(nextRetro.Header().Get("Location"), "/retrospectives/")
+	nextRetroBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+nextRetroID, "", []*http.Cookie{facilitator})
+	assert.Equal(t, http.StatusOK, nextRetroBoard.Code, "facilitator-created retro should open")
 }
 
 func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
@@ -1023,7 +1033,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob", "bob@example.com")
 	require.NoError(t, err, "create second participant")
 	admin := loginAdmin(t, h.handler, h.password)
-	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Grouping controls"}, "facilitator_member_id": {string(h.member.ID)},
 	}.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create retro: %d %s", created.Code, created.Body.String())
@@ -1066,7 +1076,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	adminGroup := serve(t, h.handler, http.MethodPost, path+"/group", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "source_kind": {"card"}, "source_id": {firstID}, "target_kind": {"card"}, "target_id": {secondID},
 	}.Encode(), []*http.Cookie{admin})
-	assert.Equal(t, http.StatusForbidden, adminGroup.Code, "admin without participant session must not group entries")
+	assert.NotEqual(t, http.StatusForbidden, adminGroup.Code, "admin should pass member authorization for grouping")
 
 	board := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
 	require.Equal(t, http.StatusOK, board.Code, "load board from second participant")
@@ -1088,12 +1098,10 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	assert.Contains(t, board.Body.String(), `placeholder="Без названия"`, "untitled groups should have a readable placeholder")
 	adminBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
 	assert.Contains(t, adminBoard.Body.String(), "Delivery", "administrator should see the group title")
-	assert.NotContains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should not receive grouping targets")
-	assert.NotContains(t, adminBoard.Body.String(), `data-group-drag=`, "administrator should not receive grouping drag handles")
-	assert.NotContains(t, adminBoard.Body.String(), `data-group-title`, "administrator should not receive group title forms")
-	assert.NotContains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should not receive group title forms")
-	assert.NotContains(t, adminBoard.Body.String(), `class="board-theme-title-save"`, "administrator should not receive the title save action")
-	assert.NotContains(t, adminBoard.Body.String(), `class="compact-actions group-card-actions"`, "administrator should not receive group removal actions")
+	assert.Contains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should receive grouping targets as a participant")
+	assert.Contains(t, adminBoard.Body.String(), `data-group-drag=`, "administrator should receive grouping drag handles as a participant")
+	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should be able to edit group titles as a participant")
+	assert.Contains(t, adminBoard.Body.String(), `class="compact-actions group-card-actions"`, "administrator should receive group removal actions as a participant")
 
 	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='voting', votes_per_column=3 WHERE id=?`, retroID)
 	require.NoError(t, err, "move fixture to a non-grouping revealed phase")
@@ -1122,7 +1130,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	assert.Contains(t, board.Body.String(), "First grouped card", "removed card should be standalone after singleton cleanup")
 	assert.Contains(t, board.Body.String(), "Second grouped card", "remaining card should be standalone after singleton cleanup")
 
-	collectCreated := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
+	collectCreated := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Still collecting"}, "facilitator_member_id": {string(h.member.ID)},
 	}.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, collectCreated.Code, "create collection-phase retro")
@@ -1138,7 +1146,7 @@ func TestCollectionProgressExcludesParticipantsAfterDeletingLastEntry(t *testing
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	admin := loginAdmin(t, h.handler, h.password)
-	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Collection progress"}, "facilitator_member_id": {string(h.member.ID)},
 	}.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create retro: %d %s", created.Code, created.Body.String())
@@ -1186,7 +1194,7 @@ func TestEntryQuotasPersistAndEnforceAllLimits(t *testing.T) {
 	}
 	admin := loginAdmin(t, h.handler, h.password)
 	csrf := csrfFrom(t, h.handler, admin)
-	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
 		"csrf": {csrf}, "title": {"Quota test"}, "facilitator_member_id": {string(h.member.ID)},
 	}.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create retro: %d %s", created.Code, created.Body.String())
@@ -1328,7 +1336,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 		require.NoError(t, err)
 	}
 	admin := loginAdmin(t, h.handler, h.password)
-	created := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Kudos retro"}, "facilitator_member_id": {string(h.member.ID)}}.Encode(), []*http.Cookie{admin})
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Kudos retro"}, "facilitator_member_id": {string(h.member.ID)}}.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, created.Code, "create retro: %d %s", created.Code, created.Body.String())
 	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
 	path := "/retrospectives/" + retroID
@@ -1478,7 +1486,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	blind := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
 	fragment := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
 	adminBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
-	require.NotContains(t, adminBoard.Body.String(), `id="kudos-entry"`, "administrator without participant session received a kudos form")
+	require.Contains(t, adminBoard.Body.String(), `id="kudos-entry"`, "administrator should receive the regular participant kudos form")
 	require.Contains(t, adminBoard.Body.String(), "Написали участников: 3 из 5", "admin collection table should count distinct quota owner keys and active team members")
 	recipientSelects := regexp.MustCompile(`(?s)<select[^>]*name="recipient_member_id".*?</select>`).FindAllString(blind.Body.String(), -1)
 	require.NotEmpty(t, recipientSelects, "kudos recipient selects include the sender or expose email: %q", recipientSelects)
@@ -1554,7 +1562,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	wrongColumn := url.Values{"csrf": {aliceCSRF}, "column_id": {regularColumn}, "recipient_member_id": {string(bob.ID)}, "message": {"Неправильная колонка"}}
 	response = serve(t, h.handler, http.MethodPost, path+"/kudos", wrongColumn.Encode(), []*http.Cookie{aliceCookie})
 	require.Equal(t, http.StatusNotFound, response.Code, "kudos in regular column")
-	reveal := serve(t, h.handler, http.MethodPost, "/admin/retrospectives/"+retroID+"/reveal", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie})
+	reveal := serve(t, h.handler, http.MethodPost, "/retrospectives/"+retroID+"/reveal", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{aliceCookie})
 	require.Equal(t, http.StatusSeeOther, reveal.Code, "reveal response %d: %s", reveal.Code, reveal.Body.String())
 	assertNoEditTokenCookie(t, reveal)
 	for _, query := range []string{
@@ -1649,7 +1657,7 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 	require.NotContains(t, noRetro.Body.String(), "Отправить kudos", "participant without a collecting retro should not see a current-retro card or kudos action")
 	admin := loginAdmin(t, h.handler, h.password)
 	create := func(title string) string {
-		response := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {title}, "facilitator_member_id": {string(h.member.ID)}}.Encode(), []*http.Cookie{admin})
+		response := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}, "title": {title}, "facilitator_member_id": {string(h.member.ID)}}.Encode(), []*http.Cookie{admin})
 		require.Equal(t, http.StatusSeeOther, response.Code, "create %s: %d %s", title, response.Code, response.Body.String())
 		return strings.TrimPrefix(response.Header().Get("Location"), "/retrospectives/")
 	}
@@ -1667,7 +1675,7 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 	board := serve(t, h.handler, http.MethodGet, "/retrospectives/"+older, "", []*http.Cookie{participant})
 	require.Regexp(t, `(?s)<div\s+id="kudos-entry"\s+class="recipient-select-control".*?<select\s+id="kudos-entry-select"\s+name="recipient_member_id"`, board.Body.String(), "current retro kudos link should target the recipient field")
 	adminPage := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{admin})
-	require.NotContains(t, adminPage.Body.String(), "Отправить kudos", "administrator should not see the participant kudos action")
+	require.Contains(t, adminPage.Body.String(), "Отправить kudos", "administrator should see the normal participant kudos action")
 }
 
 func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {
@@ -1675,7 +1683,7 @@ func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {
 	h := newHarness(t, &fakeMailer{})
 	adminCookie := loginAdmin(t, h.handler, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}, "title": {"Access"}, "facilitator_member_id": {string(h.member.ID)}}
-	response := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{adminCookie})
+	response := serve(t, h.handler, http.MethodPost, "/retrospectives", create.Encode(), []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusSeeOther, response.Code, "create retrospective response = %d", response.Code)
 	retroID := strings.TrimPrefix(response.Header().Get("Location"), "/retrospectives/")
 	board := serve(t, h.handler, http.MethodGet, "/retrospectives/"+retroID, "", nil)
@@ -1701,7 +1709,7 @@ func TestSSEPublishesGenericBoardChange(t *testing.T) {
 	}
 	adminCookie := loginAdmin(t, h.handler, h.password)
 	create := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}, "title": {"Live"}, "facilitator_member_id": {string(h.member.ID)}}
-	response := serve(t, h.handler, http.MethodPost, "/admin/retrospectives", create.Encode(), []*http.Cookie{adminCookie})
+	response := serve(t, h.handler, http.MethodPost, "/retrospectives", create.Encode(), []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusSeeOther, response.Code, "create retrospective response = %d", response.Code)
 	retroID := strings.TrimPrefix(response.Header().Get("Location"), "/retrospectives/")
 	var kudosColumn string

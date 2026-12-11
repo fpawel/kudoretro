@@ -1,7 +1,7 @@
 -- name: ListMembers :many
 SELECT m.id, m.team_id, m.account_id, m.display_name, accounts.email,
        CAST(COALESCE(accounts.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
-       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at,
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at, m.is_admin,
        CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at
 FROM team_members m JOIN accounts ON accounts.id = m.account_id
 LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
@@ -35,7 +35,20 @@ WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at I
 SELECT m.id, m.team_id, m.account_id, m.display_name, a.email,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
-       m.position, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at
+       m.position, m.is_admin, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at
 FROM team_members m JOIN accounts a ON a.id = m.account_id
 LEFT JOIN member_avatars mv ON mv.team_id = m.team_id AND mv.member_id = m.id
 WHERE m.team_id = sqlc.arg(team_id) AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL;
+
+-- name: GetMemberAdminStatus :one
+SELECT is_admin FROM team_members
+WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at IS NULL;
+
+-- name: CountOtherActiveAdmins :one
+SELECT COUNT(*) FROM team_members
+WHERE team_id = sqlc.arg(team_id) AND id <> sqlc.arg(member_id)
+  AND is_admin = 1 AND archived_at IS NULL;
+
+-- name: SetMemberAdmin :execrows
+UPDATE team_members SET is_admin = CAST(sqlc.arg(is_admin) AS INTEGER)
+WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at IS NULL;
