@@ -281,6 +281,9 @@ const captureKudosReactionStates = async (page, phase) => {
       await picker.locator("summary").click();
       await expect(picker).toHaveAttribute("open", "");
       await expect(picker.locator(".kudos-reaction-option")).toHaveCount(4);
+      const firstOption = picker.locator(".kudos-reaction-option").first();
+      await expect(firstOption).not.toBeFocused();
+      assert.equal(await firstOption.evaluate(option => option.matches(":focus-visible")), false, "mouse opening should not focus the first reaction");
       const popupBounds = await picker.locator(".kudos-reaction-picker-options").boundingBox();
       const recipientBounds = await messageWithoutReactions.locator("xpath=../..").boundingBox();
       assert.ok(popupBounds && recipientBounds, "reaction picker and recipient card should have bounds");
@@ -288,9 +291,23 @@ const captureKudosReactionStates = async (page, phase) => {
       assert.ok(popupBounds.x + popupBounds.width <= recipientBounds.x + recipientBounds.width + 1, "reaction picker should stay inside the recipient card on the right");
       assert.ok(popupBounds.y >= recipientBounds.y - 1, "reaction picker should stay inside the recipient card at the top");
       assert.ok(popupBounds.y + popupBounds.height <= recipientBounds.y + recipientBounds.height + 1, "reaction picker should stay inside the recipient card at the bottom");
+      const optionBounds = await picker.locator(".kudos-reaction-option").evaluateAll(options => options.map(option => {
+        const rect = option.getBoundingClientRect();
+        return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      }));
+      assert.equal(optionBounds.length, 4, "picker should display all four reaction options");
+      for (const option of optionBounds) {
+        assert.ok(option.x >= popupBounds.x - 1 && option.x + option.width <= popupBounds.x + popupBounds.width + 1, "reaction option should fit inside its popup");
+        assert.ok(Math.abs(option.y - optionBounds[0].y) <= 1, "reaction options should stay on one row");
+        assert.equal(option.width, optionBounds[0].width, "reaction options should have equal width");
+        assert.equal(option.height, optionBounds[0].height, "reaction options should have equal height");
+      }
       await messageWithoutReactions.locator("xpath=../..").screenshot({
         path: path.join(artifacts, `kudos-reaction-picker-${width}-${theme}.png`),
       });
+      await page.keyboard.press("Tab");
+      await expect(firstOption).toBeFocused();
+      assert.equal(await firstOption.evaluate(option => option.matches(":focus-visible")), true, "keyboard focus should be visible on a reaction");
       await page.keyboard.press("Escape");
       await expect(picker).not.toHaveAttribute("open", "");
       await picker.locator("summary").click();

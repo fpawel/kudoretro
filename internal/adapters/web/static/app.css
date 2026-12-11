@@ -812,6 +812,7 @@ img.member-avatar {
   right: 0;
   left: auto;
   display: flex;
+  width: max-content;
   align-items: center;
   gap: 0.2rem;
   padding: 0.3rem;
@@ -841,12 +842,28 @@ img.member-avatar {
   font-size: 1.1rem;
   line-height: 1;
   cursor: pointer;
+  box-shadow: none;
 }
 
-.kudos-reaction-option:hover,
-.kudos-reaction-option.is-selected {
-  border-color: var(--pico-muted-border-color);
-  background: var(--retro-entry-surface);
+.kudos-reaction-option:hover:not(.is-selected) {
+  color: var(--pico-primary);
+}
+
+.kudos-reaction-option.is-selected,
+.kudos-reaction-pill:is(button):hover,
+.kudos-reaction-pill.is-selected {
+  border-color: color-mix(in srgb, var(--pico-primary) 40%, var(--pico-muted-border-color));
+  background: color-mix(in srgb, var(--pico-primary) 12%, var(--retro-entry-surface));
+  color: var(--pico-primary);
+}
+
+.kudos-reaction-option:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+
+.kudos-reaction-option:focus-visible {
+  box-shadow: none;
 }
 
 .kudos-reactions {
@@ -871,13 +888,6 @@ img.member-avatar {
   font-size: 0.85rem;
   line-height: 1.2;
   white-space: nowrap;
-}
-
-.kudos-reaction-pill:is(button):hover,
-.kudos-reaction-pill.is-selected {
-  border-color: color-mix(in srgb, var(--pico-primary) 40%, var(--pico-muted-border-color));
-  background: color-mix(in srgb, var(--pico-primary) 12%, var(--retro-entry-surface));
-  color: var(--pico-primary);
 }
 
 .kudos-reaction-pill:is(button) {
