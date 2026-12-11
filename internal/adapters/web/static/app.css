@@ -741,7 +741,11 @@ img.member-avatar {
 
 .kudos-reaction-picker {
   position: relative;
-  display: inline-block;
+  display: flex;
+  align-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  line-height: 0;
   margin: 0;
   vertical-align: middle;
   z-index: 2;
@@ -749,6 +753,7 @@ img.member-avatar {
 
 .kudos-reaction-picker > summary {
   display: inline-grid;
+  flex: 0 0 auto;
   box-sizing: border-box;
   width: 1.5rem;
   height: 1.5rem;
@@ -812,7 +817,7 @@ img.member-avatar {
   position: absolute;
   z-index: 30;
   top: auto;
-  bottom: calc(100% + 0.35rem);
+  bottom: calc(100% - 0.65rem);
   right: 0;
   left: auto;
   display: flex;
@@ -820,10 +825,10 @@ img.member-avatar {
   align-items: center;
   gap: 0.2rem;
   padding: 0.25rem;
-  border: 1px solid var(--pico-dropdown-border-color);
+  border: 1px solid color-mix(in srgb, var(--retro-accent) 60%, transparent);
   border-radius: var(--pico-border-radius);
-  background: var(--pico-dropdown-background-color);
-  box-shadow: var(--pico-dropdown-box-shadow);
+  background: color-mix(in srgb, var(--retro-accent) 12%, var(--pico-card-background-color));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--retro-accent) 25%, rgb(0 0 0 / 0.35));
 }
 
 .kudos-reaction-picker--opens-down .kudos-reaction-picker-options {
@@ -859,11 +864,15 @@ img.member-avatar {
 }
 
 .kudos-reaction-option:hover:not(.is-selected) {
-  background: var(--pico-secondary-background);
-  color: var(--pico-primary);
+  background: color-mix(in srgb, var(--retro-accent) 22%, transparent);
 }
 
-.kudos-reaction-option.is-selected,
+.kudos-reaction-option.is-selected {
+  border-color: var(--retro-accent);
+  background: color-mix(in srgb, var(--retro-accent) 22%, transparent);
+  color: var(--retro-accent);
+}
+
 .kudos-reaction-pill:is(button):hover,
 .kudos-reaction-pill.is-selected {
   border-color: color-mix(in srgb, var(--pico-primary) 40%, var(--pico-muted-border-color));

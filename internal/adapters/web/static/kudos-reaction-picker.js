@@ -31,11 +31,6 @@ document.addEventListener("toggle", event => {
   if (event.target.matches?.(".kudos-reaction-picker")) positionReactionPicker(event.target);
 }, true);
 
-document.addEventListener("click", event => {
-  const summary = event.target.closest?.(".kudos-reaction-picker > summary");
-  if (summary) positionReactionPicker(summary.parentElement);
-});
-
 document.addEventListener("pointerdown", event => {
   document.querySelectorAll(".kudos-reaction-picker[open]").forEach(picker => {
     if (!picker.contains(event.target)) picker.open = false;
