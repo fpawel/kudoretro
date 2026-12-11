@@ -833,8 +833,16 @@ const assertPrivacyNavStaysOnHeaderLine = async (page, width) => {
   assert.ok(Math.abs(positions.privacyCenter - positions.themeCenter) < 1, `privacy icon wrapped or misaligned at ${width}px: ${JSON.stringify(positions)}`);
 };
 
-const editEntriesAndCheckActionAlignment = async (account, recipientName) => {
+const editEntriesAndCheckActionAlignment = async (account, recipientName, updateAccount) => {
   const page = await login(account, "Спринт 3", "collect");
+  const consoleErrors = [];
+  let fragmentRequests = 0;
+  page.on("console", message => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("request", request => {
+    if (request.url().includes("/fragment")) fragmentRequests++;
+  });
   const firstColumnTab = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
   const columnID = await firstColumnTab.getAttribute("data-column-id");
   assert.ok(columnID, "collect retro should have a regular column");
@@ -867,6 +875,32 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName) => {
   await expect(ownKudos.locator(".owned-entry-edit textarea")).toBeVisible();
   await assertOwnedEditActionsAligned(page, "kudos");
   await page.getByRole("button", { name: "Отмена" }).click();
+  const liveColumn = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
+  await liveColumn.click();
+  const liveColumnID = await liveColumn.getAttribute("data-column-id");
+  assert.ok(liveColumnID, "live-update fixture should have a regular column");
+
+  await page.locator(".site-user-name").click();
+  await expect(page).toHaveURL(/\/profile(?:\?|$)/);
+  await page.goBack();
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+  const [restoredResponse] = await Promise.all([
+    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+    page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))),
+  ]);
+  assert.ok(restoredResponse, "pageshow persisted should reload the restored board");
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+  const requestsBeforeUpdate = fragmentRequests;
+
+  const updatePage = await login(updateAccount, "Спринт 3", "collect");
+  await updatePage.locator(`#tab-${liveColumnID}`).click();
+  const updateForm = updatePage.locator(`#board-column-inputs-${liveColumnID} form.column-entry`);
+  const liveCard = `E2E bfcache update ${Date.now()}`;
+  await updateForm.locator('textarea[name="body"]').fill(liveCard);
+  await updateForm.getByRole("button", { name: "Добавить" }).click();
+  await expect(updatePage.locator(".owned-item").filter({ hasText: liveCard })).toBeVisible({ timeout: 20000 });
+  await expect.poll(() => fragmentRequests, { timeout: 20000 }).toBeGreaterThan(requestsBeforeUpdate);
+  assert.deepEqual(consoleErrors, [], "back-forward cache restore and live update should not log console errors");
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
@@ -881,7 +915,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   assert.ok(firstName, "the fixture needs a kudos recipient other than the facilitator");
   const secondName = [...memberLogins.keys()].find(name => name !== facilitatorName && name !== firstName);
   assert.ok(secondName, "the fixture needs a second participant");
-  await editEntriesAndCheckActionAlignment(memberLogins.get(secondName), firstName);
+  await editEntriesAndCheckActionAlignment(memberLogins.get(secondName), firstName, memberLogins.get(firstName));
   const first = await login(memberLogins.get(firstName));
   const second = await login(memberLogins.get(secondName));
   const usedNames = [facilitatorName, firstName, secondName];
