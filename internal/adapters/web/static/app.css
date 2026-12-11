@@ -700,7 +700,6 @@ img.member-avatar {
 }
 
 .kudos-messages li {
-  position: relative;
   display: grid;
   grid-template-columns: 0.9rem minmax(0, 1fr);
   align-items: start;
@@ -731,7 +730,6 @@ img.member-avatar {
 .kudos-message-content {
   grid-column: 2;
   min-width: 0;
-  padding-right: 1.75rem;
   white-space: normal;
 }
 
@@ -742,16 +740,16 @@ img.member-avatar {
 }
 
 .kudos-reaction-picker {
-  position: absolute;
-  top: 0.55rem;
-  right: 0.65rem;
+  position: relative;
   display: inline-block;
   margin: 0;
-  z-index: 1;
+  vertical-align: middle;
+  z-index: 2;
 }
 
 .kudos-reaction-picker > summary {
   display: inline-grid;
+  box-sizing: border-box;
   width: 1.5rem;
   height: 1.5rem;
   margin: 0;
@@ -761,6 +759,7 @@ img.member-avatar {
   border-radius: 50%;
   background: transparent;
   color: var(--pico-muted-color);
+  line-height: 1;
   cursor: pointer;
   list-style: none;
   opacity: 0;
@@ -775,6 +774,10 @@ img.member-avatar {
 .kudos-reaction-picker > summary::marker {
   display: none;
   content: none;
+}
+
+.kudos-reaction-picker[open] > summary {
+  margin-bottom: 0;
 }
 
 .kudos-messages li:hover .kudos-reaction-picker > summary,
@@ -807,15 +810,16 @@ img.member-avatar {
 
 .kudos-reaction-picker-options {
   position: absolute;
-  z-index: 20;
-  top: calc(100% + 0.2rem);
+  z-index: 30;
+  top: 50%;
   right: 0;
   left: auto;
+  transform: translateY(-50%);
   display: flex;
   width: max-content;
   align-items: center;
-  gap: 0.2rem;
-  padding: 0.3rem;
+  gap: 0.1rem;
+  padding: 0.05rem 0.2rem;
   border: 1px solid var(--pico-muted-border-color);
   border-radius: var(--pico-border-radius);
   background: var(--pico-card-background-color);
@@ -830,8 +834,8 @@ img.member-avatar {
 
 .kudos-reaction-option {
   display: inline-grid;
-  width: 2rem;
-  height: 2rem;
+  width: 1.2rem;
+  height: 1.2rem;
   margin: 0;
   padding: 0;
   place-items: center;
@@ -839,7 +843,7 @@ img.member-avatar {
   border-radius: var(--pico-border-radius);
   background: transparent;
   color: var(--pico-color);
-  font-size: 1.1rem;
+  font-size: 1rem;
   line-height: 1;
   cursor: pointer;
   box-shadow: none;
@@ -872,6 +876,16 @@ img.member-avatar {
   align-items: center;
   gap: 0.25rem;
   margin-top: 0.35rem;
+}
+
+.kudos-reactions--inline {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-top: 0;
+}
+
+.kudos-reactions--inline .kudos-reaction-picker {
+  transform: translateY(-0.2rem);
 }
 
 .kudos-reaction-pill {
@@ -2039,10 +2053,6 @@ button.nav-logout-link:hover {
 .voting-not-done-list li > span:last-child {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.kudos-recipient:has(.kudos-reaction-picker[open]) {
-  padding-bottom: 3.75rem;
 }
 
 .voting-start-form {

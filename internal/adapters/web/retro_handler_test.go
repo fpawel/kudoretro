@@ -276,7 +276,7 @@ func TestKudosReactionsArePrivateInVotingAndSummedInDiscussion(t *testing.T) {
 	require.NotEqual(t, -1, messageStart, "unreacted kudos message should be rendered")
 	messageEnd := strings.Index(noReactionHTML[messageStart:], "</li>")
 	require.NotEqual(t, -1, messageEnd, "unreacted kudos message should have a closing list item")
-	assert.NotContains(t, noReactionHTML[messageStart:messageStart+messageEnd], `class="kudos-reactions"`, "messages without reactions should not render an empty row")
+	assert.NotContains(t, noReactionHTML[messageStart:messageStart+messageEnd], `class="kudos-reaction-pill`, "messages without reactions should not render a reaction pill")
 	assert.Contains(t, adminDiscussionPage.Body.String(), `aria-pressed="true"`)
 	assert.Contains(t, bobDiscussionPage.Body.String(), `aria-pressed="false"`)
 	assert.Contains(t, adminDiscussionPage.Body.String(), `class="kudos-reaction-pill`, "discussion shows reaction pills")
