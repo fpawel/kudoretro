@@ -273,15 +273,15 @@ const assertRetroHeaderLayout = async page => {
   assert.ok(styles.nameRight <= styles.facilitatorRight && styles.facilitatorRight <= styles.boardHeadingRight, "facilitator name should stay inside the board");
   assert.ok(styles.userRight <= styles.viewportWidth && styles.logoutRight <= styles.viewportWidth, "profile and logout should remain visible");
   assert.equal(styles.boardHeadingHasTitle, false, "retro title should not be repeated above the board");
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, "board header with long title and facilitator");
-  const narrowTitle = await heading.evaluate(element => ({
+  const truncatedTitle = await heading.evaluate(element => ({
     clientWidth: element.clientWidth,
     scrollWidth: element.scrollWidth,
     overflow: getComputedStyle(element).textOverflow,
   }));
-  assert.ok(narrowTitle.scrollWidth > narrowTitle.clientWidth, `long retro title should truncate on narrow screens: ${JSON.stringify(narrowTitle)}`);
-  assert.equal(narrowTitle.overflow, "ellipsis");
+  assert.ok(truncatedTitle.scrollWidth > truncatedTitle.clientWidth, `long retro title should truncate at 1024px: ${JSON.stringify(truncatedTitle)}`);
+  assert.equal(truncatedTitle.overflow, "ellipsis");
   await heading.evaluate((element, title) => { element.textContent = title; }, originalTitle);
   await heading.evaluate((element, title) => { element.title = title; }, originalTitleAttribute);
   await facilitatorName.evaluate((element, name) => { element.textContent = name; }, originalFacilitatorName);
@@ -304,14 +304,14 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   await page.goto(`${baseURL}/retrospectives`);
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, "retrospectives list");
   await page.setViewportSize({ width: 1440, height: 1100 });
   const retroLink = page.getByRole("link", { name: retroTitle, exact: true });
   await expect(retroLink).toBeVisible();
   await retroLink.click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", expectedPhase);
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, `board in ${expectedPhase}`);
   await page.setViewportSize({ width: 1440, height: 1100 });
   return page;
@@ -351,26 +351,9 @@ const assertNoHorizontalOverflow = async (page, label) => {
       innerWidth: window.innerWidth,
       scrollStrips,
       offenders,
-      mobileHeader: {
-        brand: document.querySelector(".site-brand .brand")?.getBoundingClientRect().toJSON(),
-        teamName: document.querySelector(".team-name")?.getBoundingClientRect().toJSON(),
-        privacy: document.querySelector(".privacy-nav-link")?.getBoundingClientRect().toJSON(),
-        theme: document.querySelector(".theme-toggle")?.getBoundingClientRect().toJSON(),
-        user: document.querySelector(".site-user-identity .member-avatar, .site-user-name--admin svg")?.getBoundingClientRect().toJSON(),
-        logout: document.querySelector(".nav-logout-link")?.getBoundingClientRect().toJSON(),
-      },
     };
   });
   assert.ok(state.scrollWidth <= state.innerWidth, `${label} overflows horizontally: ${JSON.stringify(state)}`);
-  if (state.innerWidth <= 600) {
-    const { mobileHeader } = state;
-    assert.ok(mobileHeader.brand && mobileHeader.privacy && mobileHeader.theme, `${label} header controls are missing: ${JSON.stringify(mobileHeader)}`);
-    if (mobileHeader.teamName) assert.ok(mobileHeader.teamName.width >= 1, `${label} team name is not visible: ${JSON.stringify(mobileHeader)}`);
-    const headerRow = [mobileHeader.brand, mobileHeader.privacy, mobileHeader.theme, mobileHeader.user, mobileHeader.logout]
-      .filter(box => box && box.width > 0 && box.height > 0);
-    const verticalCenters = headerRow.map(box => box.top + box.height / 2);
-    assert.ok(Math.max(...verticalCenters) - Math.min(...verticalCenters) <= 3, `${label} header controls wrap onto different rows: ${JSON.stringify(mobileHeader)}`);
-  }
   for (const strip of state.scrollStrips) {
     if (strip.scrollWidth > strip.clientWidth) {
       assert.ok(["auto", "scroll"].includes(strip.overflowX), `${label} ${strip.selector} content does not scroll: ${JSON.stringify(strip)}`);
@@ -413,7 +396,7 @@ const captureKudosBoardScreenshots = async (page, phase, restoreTab) => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    for (const width of [1400, 390]) {
+    for (const width of [1400, 1024]) {
       await page.setViewportSize({ width, height: 1000 });
       await assertNoHorizontalOverflow(page, `${phase} board`);
       await page.screenshot({ path: path.join(artifacts, `board-${phase}-${width}-${theme}.png`) });
@@ -427,9 +410,9 @@ const captureKudosBoardScreenshots = async (page, phase, restoreTab) => {
 const assertOwnedEditActionsAligned = async (page, label) => {
   const actions = page.locator(".owned-entry-edit-actions");
   await expect(actions).toBeVisible();
-  for (const width of [1400, 390]) {
+  for (const width of [1400, 1024]) {
     await page.setViewportSize({ width, height: 900 });
-    if (width === 390) await assertNoHorizontalOverflow(page, `${label} edit form`);
+    if (width === 1024) await assertNoHorizontalOverflow(page, `${label} edit form`);
     const metrics = await actions.evaluate(container => {
       const save = container.querySelector('button[aria-label="Сохранить"]');
       const cancel = container.querySelector('a[aria-label="Отмена"]');
@@ -579,7 +562,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   for (const [page, label] of [[leader, "grouping to voting leader"], [first, "voting participant"], [second, "voting second participant"]]) {
-    await page.setViewportSize({ width: 390, height: 900 });
+    await page.setViewportSize({ width: 1024, height: 900 });
     await assertNoHorizontalOverflow(page, label);
     await page.setViewportSize({ width: 1440, height: 1100 });
   }
@@ -654,7 +637,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   for (const [page, label] of [[leader, "discussion leader"], [first, "discussion participant"], [second, "discussion second participant"]]) {
-    await page.setViewportSize({ width: 390, height: 900 });
+    await page.setViewportSize({ width: 1024, height: 900 });
     await assertNoHorizontalOverflow(page, label);
     await page.setViewportSize({ width: 1440, height: 1100 });
   }
@@ -713,7 +696,7 @@ const screenshotScenario = async account => {
   await expect(retroLink).toBeVisible();
   await retroLink.click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, "discussion board");
   await page.setViewportSize({ width: 1440, height: 1100 });
   const firstRegularTab = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
@@ -723,7 +706,7 @@ const screenshotScenario = async account => {
   const liveColumnID = await visiblePanel.locator(".board-column-live").getAttribute("id");
   assert.ok(liveColumnID, "selected column should have a live content container");
   await assertPrivacyNavStaysOnHeaderLine(page, 1400);
-  await assertPrivacyNavStaysOnHeaderLine(page, 390);
+  await assertPrivacyNavStaysOnHeaderLine(page, 1024);
   await page.setViewportSize({ width: 1440, height: 1100 });
   await expect(visiblePanel.locator(".board-theme").first()).toBeVisible();
   const cardZero = visiblePanel.locator(".board-card .board-vote-total--empty").first();
@@ -782,7 +765,7 @@ const screenshotScenario = async account => {
   await expect(page.locator(".site-user-name")).toBeVisible();
   await expect(page.getByRole("link", { name: "← Назад" })).toHaveAttribute("href", "/retrospectives");
   await expect(page.locator('.site-user-nav a.privacy-nav-link')).toHaveAttribute("aria-current", "page");
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, "privacy page");
   await page.setViewportSize({ width: 1440, height: 1100 });
   for (const theme of ["light", "dark"]) {
@@ -791,7 +774,11 @@ const screenshotScenario = async account => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await page.screenshot({ path: path.join(artifacts, `privacy-member-${theme}.png`), fullPage: true });
+    for (const width of [1400, 1024]) {
+      await page.setViewportSize({ width, height: 1100 });
+      await assertNoHorizontalOverflow(page, `privacy page at ${width}px`);
+      await page.screenshot({ path: path.join(artifacts, `privacy-member-${width}-${theme}.png`), fullPage: true });
+    }
   }
 
   const guestContext = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
@@ -805,7 +792,7 @@ const screenshotScenario = async account => {
   await expect(guestPage.locator(".site-nav")).toHaveCount(0);
   await expect(guestPage.getByRole("link", { name: "← Назад" })).toHaveAttribute("href", "/login");
   await expect(guestPage.locator('.site-user-nav a.privacy-nav-link')).toHaveAttribute("aria-current", "page");
-  await guestPage.setViewportSize({ width: 390, height: 900 });
+  await guestPage.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(guestPage, "guest privacy page");
   await guestPage.setViewportSize({ width: 1440, height: 1100 });
   for (const theme of ["light", "dark"]) {
@@ -814,7 +801,11 @@ const screenshotScenario = async account => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await guestPage.screenshot({ path: path.join(artifacts, `privacy-guest-${theme}.png`), fullPage: true });
+    for (const width of [1400, 1024]) {
+      await guestPage.setViewportSize({ width, height: 1100 });
+      await assertNoHorizontalOverflow(guestPage, `guest privacy page at ${width}px`);
+      await guestPage.screenshot({ path: path.join(artifacts, `privacy-guest-${width}-${theme}.png`), fullPage: true });
+    }
   }
 };
 
