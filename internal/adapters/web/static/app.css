@@ -16,6 +16,10 @@
   --phase-collect-background: #e0f2fe;
   --phase-grouping-color: #166534;
   --phase-grouping-background: #dcfce7;
+  --phase-voting-color: #6b21a8;
+  --phase-voting-background: #f3e8ff;
+  --phase-discussion-color: #9a3412;
+  --phase-discussion-background: #ffedd5;
 }
 
 html {
@@ -36,6 +40,10 @@ html {
   --phase-collect-background: #082f49;
   --phase-grouping-color: #bbf7d0;
   --phase-grouping-background: #14532d;
+  --phase-voting-color: #e9d5ff;
+  --phase-voting-background: #581c87;
+  --phase-discussion-color: #fed7aa;
+  --phase-discussion-background: #7c2d12;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -53,6 +61,10 @@ html {
     --phase-collect-background: #082f49;
     --phase-grouping-color: #bbf7d0;
     --phase-grouping-background: #14532d;
+    --phase-voting-color: #e9d5ff;
+    --phase-voting-background: #581c87;
+    --phase-discussion-color: #fed7aa;
+    --phase-discussion-background: #7c2d12;
   }
 }
 
@@ -736,6 +748,10 @@ img.member-avatar {
   white-space: normal;
 }
 
+.kudos-message-content--picker-only {
+  padding-inline-end: 1rem;
+}
+
 .kudos-message-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -751,6 +767,21 @@ img.member-avatar {
   margin: 0;
   vertical-align: middle;
   z-index: 2;
+}
+
+.kudos-reaction-picker-anchor {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  height: 0;
+  vertical-align: text-top;
+  line-height: 0;
+}
+
+.kudos-reaction-picker-anchor .kudos-reaction-picker {
+  position: absolute;
+  top: 0;
+  left: 0;
 }
 
 .kudos-reaction-picker > summary {
@@ -901,9 +932,7 @@ img.member-avatar {
 }
 
 .kudos-reactions--inline {
-  display: inline-flex;
-  align-items: baseline;
-  vertical-align: text-bottom;
+  display: inline;
   margin-top: 0;
 }
 
@@ -966,6 +995,16 @@ img.member-avatar {
 .phase-badge--grouping {
   color: var(--phase-grouping-color);
   background: var(--phase-grouping-background);
+}
+
+.phase-badge--voting {
+  color: var(--phase-voting-color);
+  background: var(--phase-voting-background);
+}
+
+.phase-badge--discussion {
+  color: var(--phase-discussion-color);
+  background: var(--phase-discussion-background);
 }
 
 .phase-badge--unknown {
@@ -2270,7 +2309,7 @@ button.nav-logout-link:hover {
 }
 
 .board-card--grouped > p {
-  padding-inline-end: 1.5rem;
+  padding-inline-end: 3rem;
 }
 
 .group-card-actions {

@@ -171,6 +171,7 @@ type pageView struct {
 	CSRF            string
 	CSRFMeta        string
 	WithHTMX        bool
+	WithSSE         bool
 	Messages        []pageMessage
 	UserName        string
 	UserAvatar      app.Member
@@ -1250,7 +1251,7 @@ func makePageView(name string, data any, status int) pageView {
 			addMessage(message, true)
 		}
 	case boardPageData:
-		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, page.Language
+		view.Title, view.Role, view.CSRFMeta, view.WithHTMX, view.WithSSE, view.Language = page.Board.Retro.Title+" · KudoRetro", page.Role, page.CSRF, true, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
 		view.RetroTitle = page.Board.Retro.Title
 		view.UserAvatar = page.UserAvatar

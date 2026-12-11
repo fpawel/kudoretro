@@ -21,6 +21,9 @@
     <script src="/static/copy-link.js" defer></script>
     {{if .WithHTMX}}
       <script src="/static/htmx.min.js"></script>
+    {{end}}
+    {{if .WithSSE}}
+      <script src="/static/sse-leave.js"></script>
       <script src="/static/htmx-ext-sse.js"></script>
     {{end}}
   </head>

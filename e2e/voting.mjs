@@ -209,6 +209,83 @@ const assertVotingReactionPillsHaveNoCounts = async (page, label) => {
   for (const pill of pills) assert.equal(/\d/.test(pill), false, `${label} reaction pill must not show a count: ${pill}`);
 };
 
+const assertKudosInlinePickerLayout = async (page, label) => {
+  const messages = page.locator("#panel-kudos .kudos-messages li:not(:has(.kudos-reaction-pill))");
+  const metrics = await messages.evaluateAll(items => items.map(item => {
+    const text = item.querySelector(".kudos-message-text");
+    const content = item.querySelector(".kudos-message-content");
+    const summary = item.querySelector(".kudos-reaction-picker > summary");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const lines = [...range.getClientRects()].filter(rect => rect.width && rect.height);
+    const itemBounds = item.getBoundingClientRect();
+    const itemStyle = getComputedStyle(item);
+    return {
+      text: text.textContent,
+      textHeight: content.getBoundingClientRect().height,
+      itemHeight: itemBounds.height,
+      verticalPadding: parseFloat(itemStyle.paddingTop) + parseFloat(itemStyle.paddingBottom),
+      contentWidth: content.clientWidth,
+      finalLineWidth: lines.at(-1)?.width ?? 0,
+      finalLineTop: lines.at(-1)?.top ?? 0,
+      pickerTop: summary?.getBoundingClientRect().top ?? null,
+    };
+  }));
+  assert.ok(metrics.length, `${label} should have kudos messages without reaction pills`);
+  for (const item of metrics) {
+    assert.ok(Math.abs(item.itemHeight - item.textHeight - item.verticalPadding) <= 1,
+      `${label}: empty reaction picker must not add message height: ${JSON.stringify(item)}`);
+    if (item.pickerTop !== null) {
+      assert.ok(item.pickerTop <= item.finalLineTop + 1,
+        `${label}: picker should stay level with the last text line: ${JSON.stringify(item)}`);
+    }
+  }
+  const longLine = metrics.find(item => item.text.includes("Спасибо за быстрый ответ"));
+  assert.ok(longLine, `${label}: long-line kudos fixture should be present`);
+  assert.ok(longLine.finalLineWidth >= longLine.contentWidth * 0.72,
+    `${label}: fixture should nearly fill the final line: ${JSON.stringify(longLine)}`);
+};
+
+const assertCardVoteTotalsDoNotOverlapText = async (page, label) => {
+  const totalBadges = page.locator(".board-tab-panel:not([hidden]) .board-card .board-vote-total");
+  if (!(await totalBadges.count())) return;
+  const overlaps = await totalBadges.evaluateAll(totals => totals.flatMap(total => {
+    const text = total.closest(".board-card")?.querySelector("p");
+    if (!text) return [{ error: "vote total has no card text" }];
+    const badge = total.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const lineRects = [...range.getClientRects()];
+    return lineRects.some(line => badge.left < line.right && badge.right > line.left && badge.top < line.bottom && badge.bottom > line.top)
+      ? [{ badge: { left: badge.left, top: badge.top, right: badge.right, bottom: badge.bottom }, text: lineRects.map(line => ({ left: line.left, top: line.top, right: line.right, bottom: line.bottom })) }]
+      : [];
+  }));
+  assert.deepEqual(overlaps, [], `${label}: vote total must not overlap card text`);
+};
+
+const assertRetroPhaseBadges = async page => {
+  const styles = await page.locator(".retro-table .phase-badge").evaluateAll(badges => badges.map(badge => {
+    const style = getComputedStyle(badge);
+    return {
+      display: style.display,
+      padding: style.padding,
+      radius: style.borderRadius,
+      background: style.backgroundColor,
+      label: badge.textContent.trim(),
+    };
+  }));
+  assert.ok(styles.some(style => style.label === "Голосование"), "retro list should include a voting phase badge");
+  assert.ok(styles.some(style => style.label === "Обсуждение"), "retro list should include a discussion phase badge");
+  assert.ok(styles.length >= 4, "retro list should show phase badges for all demo phases");
+  const first = styles[0];
+  for (const style of styles) {
+    assert.equal(style.display, "inline-block", `${style.label} should use the shared phase pill layout`);
+    assert.notEqual(style.background, "rgba(0, 0, 0, 0)", `${style.label} should have a visible pill background`);
+    assert.equal(style.padding, first.padding, `${style.label} should use consistent pill padding`);
+    assert.equal(style.radius, first.radius, `${style.label} should use consistent pill corners`);
+  }
+};
+
 const captureKudosReactionStates = async (page, phase) => {
   const panel = page.locator("#panel-kudos");
   const messageWithReactions = panel.locator(".kudos-messages li:has(.kudos-reaction-pill)").first();
@@ -227,6 +304,7 @@ const captureKudosReactionStates = async (page, phase) => {
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 900 });
       await assertNoHorizontalOverflow(page, `kudos ${phase} at ${width}px`);
+      await panel.locator(".kudos-reaction-picker[open]").evaluateAll(pickers => pickers.forEach(picker => { picker.open = false; }));
 
       const summaryStyles = await messageWithoutReactions.locator(".kudos-reaction-picker > summary").evaluate(summary => ({
         after: getComputedStyle(summary, "::after").content,
@@ -266,14 +344,40 @@ const captureKudosReactionStates = async (page, phase) => {
       const textBounds = await messageWithoutReactions.locator(".kudos-message-text").boundingBox();
       assert.ok(emptyLiBefore && emptySummaryBounds && textBounds, "message without pills should have text and an inline picker");
       assert.ok(
-        emptySummaryBounds.y + emptySummaryBounds.height <= textBounds.y + textBounds.height + 2,
-        `inline picker should stay level with the last text line: ${JSON.stringify({ summary: emptySummaryBounds, text: textBounds })}`,
+        emptySummaryBounds.y <= textBounds.y + 1,
+        `inline picker should start at the last text line: ${JSON.stringify({ summary: emptySummaryBounds, text: textBounds })}`,
       );
+      const emptyRecipient = messageWithoutReactions.locator("xpath=../..");
+      const emptyCardBefore = await emptyRecipient.boundingBox();
       await emptySummary.click();
       await expect(emptyPicker).toHaveAttribute("open", "");
       await expect(emptyPicker.locator(".kudos-reaction-option")).toHaveCount(4);
+      const emptyPopup = emptyPicker.locator(".kudos-reaction-picker-options");
+      const emptyPopupBounds = await emptyPopup.boundingBox();
+      const emptyButtonBounds = await emptySummary.boundingBox();
+      const emptyDetailsBounds = await emptyPicker.boundingBox();
       const emptyLiAfter = await messageWithoutReactions.boundingBox();
-      assert.ok(emptyLiAfter && Math.abs(emptyLiAfter.height - emptyLiBefore.height) <= 1, "opening an inline picker should not change message height");
+      const emptyCardAfter = await emptyRecipient.boundingBox();
+      assert.ok(emptyPopupBounds && emptyButtonBounds && emptyDetailsBounds && emptyLiAfter && emptyCardAfter, "empty reaction picker and its message should have bounds");
+      assert.ok(Math.abs(emptyDetailsBounds.height - emptyButtonBounds.height) <= 1, "empty picker details should match its summary height");
+      const opensDown = await emptyPicker.evaluate(element => element.classList.contains("kudos-reaction-picker--opens-down"));
+      const emptyGap = opensDown
+        ? emptyPopupBounds.y - emptyButtonBounds.y - emptyButtonBounds.height
+        : emptyButtonBounds.y - emptyPopupBounds.y - emptyPopupBounds.height;
+      assert.ok(emptyGap >= 3 && emptyGap <= 8, `picker without pills should have a 3-8px gap above its button: ${emptyGap}`);
+      assert.ok(emptyPopupBounds.y + emptyPopupBounds.height <= emptyButtonBounds.y || emptyPopupBounds.y >= emptyButtonBounds.y + emptyButtonBounds.height, "picker panel should not overlap its button");
+      assert.ok(Math.abs(emptyLiAfter.height - emptyLiBefore.height) <= 1, "opening a picker without pills should not change message height");
+      assert.ok(emptyCardBefore && Math.abs(emptyCardAfter.height - emptyCardBefore.height) <= 1, "opening a picker without pills should not change recipient card height");
+      const emptyOptions = await emptyPicker.locator(".kudos-reaction-option").evaluateAll(options => options.map(option => {
+        const rect = option.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return hit === option || option.contains(hit);
+      }));
+      assert.equal(emptyOptions.length, 4, "picker without pills should show four options");
+      assert.ok(emptyOptions.every(Boolean), "all empty-picker options should receive pointer hits");
+      await emptyRecipient.screenshot({
+        path: path.join(artifacts, `kudos-reaction-picker-empty-${width}-${theme}.png`),
+      });
 
       await page.setViewportSize({ width, height: 400 });
       await firstMessageInCard.scrollIntoViewIfNeeded();
@@ -445,7 +549,7 @@ const captureKudosReactionStates = async (page, phase) => {
       await expect(pillPicker).not.toHaveAttribute("open", "");
       await emptySummary.click();
       await expect(emptyPicker).toHaveAttribute("open", "");
-      await messageWithoutReactions.locator(".kudos-message-text").click();
+      await page.mouse.click(5, 5);
       await expect(emptyPicker).not.toHaveAttribute("open", "");
     }
   }
@@ -564,6 +668,7 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   await page.setViewportSize({ width: 1440, height: 1100 });
   const retroLink = page.getByRole("link", { name: retroTitle, exact: true });
   await expect(retroLink).toBeVisible();
+  await assertRetroPhaseBadges(page);
   await retroLink.click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", expectedPhase);
   await page.setViewportSize({ width: 1024, height: 900 });
@@ -728,8 +833,16 @@ const assertPrivacyNavStaysOnHeaderLine = async (page, width) => {
   assert.ok(Math.abs(positions.privacyCenter - positions.themeCenter) < 1, `privacy icon wrapped or misaligned at ${width}px: ${JSON.stringify(positions)}`);
 };
 
-const editEntriesAndCheckActionAlignment = async (account, recipientName) => {
+const editEntriesAndCheckActionAlignment = async (account, recipientName, updateAccount) => {
   const page = await login(account, "Спринт 3", "collect");
+  const consoleErrors = [];
+  let fragmentRequests = 0;
+  page.on("console", message => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("request", request => {
+    if (request.url().includes("/fragment")) fragmentRequests++;
+  });
   const firstColumnTab = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
   const columnID = await firstColumnTab.getAttribute("data-column-id");
   assert.ok(columnID, "collect retro should have a regular column");
@@ -762,6 +875,33 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName) => {
   await expect(ownKudos.locator(".owned-entry-edit textarea")).toBeVisible();
   await assertOwnedEditActionsAligned(page, "kudos");
   await page.getByRole("button", { name: "Отмена" }).click();
+  const liveColumn = page.locator('#board-tab-list [role="tab"][data-column-id]').first();
+  await liveColumn.click();
+  const liveColumnID = await liveColumn.getAttribute("data-column-id");
+  assert.ok(liveColumnID, "live-update fixture should have a regular column");
+
+  await page.locator(".site-user-name").click();
+  await expect(page).toHaveURL(/\/profile(?:\?|$)/);
+  await page.goBack();
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+  const [restoredResponse] = await Promise.all([
+    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+    page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))),
+  ]);
+  assert.ok(restoredResponse, "pageshow persisted should reload the restored board");
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+  const requestsBeforeUpdate = fragmentRequests;
+
+  const updatePage = await login(updateAccount, "Спринт 3", "collect");
+  await updatePage.locator(`#tab-${liveColumnID}`).click();
+  const updateForm = updatePage.locator(`#board-column-inputs-${liveColumnID} form.column-entry`);
+  const liveCard = `E2E bfcache update ${Date.now()}`;
+  await updateForm.locator('textarea[name="body"]').fill(liveCard);
+  await updateForm.getByRole("button", { name: "Добавить" }).click();
+  await expect(updatePage.locator(".owned-item").filter({ hasText: liveCard })).toBeVisible({ timeout: 20000 });
+  await expect.poll(() => fragmentRequests, { timeout: 20000 }).toBeGreaterThan(requestsBeforeUpdate);
+  assert.deepEqual(consoleErrors, [], "back-forward cache restore and live update should not log console errors");
+  await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
 const groupingScenario = async (memberLogins, facilitatorName) => {
@@ -770,11 +910,12 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const leader = await login(facilitatorAccount);
 
   const kudosNames = await leader.locator(".kudos-recipient h3").allTextContents();
-  const firstName = kudosNames.map(name => name.trim()).find(name => name !== facilitatorName);
+  const longLineRecipient = (await leader.locator(".kudos-recipient").filter({ hasText: "Спасибо за быстрый ответ" }).locator("h3").textContent())?.trim();
+  const firstName = kudosNames.map(name => name.trim()).find(name => name !== facilitatorName && name !== longLineRecipient);
   assert.ok(firstName, "the fixture needs a kudos recipient other than the facilitator");
   const secondName = [...memberLogins.keys()].find(name => name !== facilitatorName && name !== firstName);
   assert.ok(secondName, "the fixture needs a second participant");
-  await editEntriesAndCheckActionAlignment(memberLogins.get(secondName), firstName);
+  await editEntriesAndCheckActionAlignment(memberLogins.get(secondName), firstName, memberLogins.get(firstName));
   const first = await login(memberLogins.get(firstName));
   const second = await login(memberLogins.get(secondName));
   const usedNames = [facilitatorName, firstName, secondName];
@@ -822,6 +963,25 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     await assertNoHorizontalOverflow(page, label);
     await page.setViewportSize({ width: 1440, height: 1100 });
   }
+  await first.locator("#tab-kudos").click();
+  await assertSelectedBoardTabMatchesPanel(first);
+  for (const theme of ["light", "dark"]) {
+    await first.emulateMedia({ colorScheme: theme });
+    await first.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await first.setViewportSize({ width, height: 900 });
+      await assertKudosInlinePickerLayout(first, `voting kudos at ${width}px in ${theme} theme`);
+      const sample = first.locator('#panel-kudos .kudos-messages li:has(.kudos-reaction-picker):not(:has(.kudos-reaction-pill))').filter({ hasText: "Спасибо за быстрый ответ" });
+      await sample.hover();
+      await sample.screenshot({ path: path.join(artifacts, `kudos-voting-inline-${width}-${theme}.png`) });
+    }
+  }
+  await first.setViewportSize({ width: 1440, height: 1100 });
+  await first.locator(`#tab-${columnID}`).click();
+  await assertSelectedBoardTabMatchesPanel(first);
   await captureKudosBoardScreenshots(first, "voting", first.locator(`#tab-${columnID}`));
 
   await first.locator(`#tab-${columnID}`).click();
@@ -907,6 +1067,17 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   for (const [page, label] of [[leader, "discussion leader"], [first, "discussion participant"], [second, "discussion second participant"]]) {
     await page.setViewportSize({ width: 1024, height: 900 });
     await assertNoHorizontalOverflow(page, label);
+    for (const tab of await page.locator('#board-tab-list [role="tab"]').all()) {
+      await tab.click();
+      await assertSelectedBoardTabMatchesPanel(page);
+      await assertCardVoteTotalsDoNotOverlapText(page, `${label} at 1024px`);
+    }
+    await page.setViewportSize({ width: 1400, height: 900 });
+    for (const tab of await page.locator('#board-tab-list [role="tab"]').all()) {
+      await tab.click();
+      await assertSelectedBoardTabMatchesPanel(page);
+      await assertCardVoteTotalsDoNotOverlapText(page, `${label} at 1400px`);
+    }
     await page.setViewportSize({ width: 1440, height: 1100 });
   }
   await captureKudosBoardScreenshots(leader, "discussion", leader.locator(`#tab-${columnID}`));
@@ -962,6 +1133,10 @@ const screenshotScenario = async account => {
   context.setDefaultNavigationTimeout(15000);
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   const page = await context.newPage();
+  const consoleErrors = [];
+  page.on("console", message => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
   sessions.push({ context, page });
   await page.goto(`${baseURL}/login`);
   await page.locator("#email").fill(memberEmail);
@@ -969,6 +1144,20 @@ const screenshotScenario = async account => {
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   await page.goto(`${baseURL}/retrospectives`);
+  await mkdir(artifacts, { recursive: true });
+  await assertRetroPhaseBadges(page);
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.locator(".retro-table").screenshot({ path: path.join(artifacts, `retro-phases-${width}-${theme}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
   const retroLink = page.getByRole("link", { name: "Спринт 5", exact: true });
   await expect(retroLink).toBeVisible();
   await retroLink.click();
@@ -1016,6 +1205,12 @@ const screenshotScenario = async account => {
     await assertEntryBoundary(group);
     await assertEntryBoundary(groupedCard);
     await visiblePanel.screenshot({ path: path.join(artifacts, `voting-${theme}.png`) });
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 900 });
+      await assertCardVoteTotalsDoNotOverlapText(page, `discussion vote totals at ${width}px in ${theme} theme`);
+      await visiblePanel.screenshot({ path: path.join(artifacts, `discussion-vote-totals-${width}-${theme}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 1100 });
 
     await page.locator("#tab-kudos").click();
     await assertSelectedBoardTabMatchesPanel(page);
@@ -1035,6 +1230,11 @@ const screenshotScenario = async account => {
     await firstRegularTab.click();
     await assertSelectedBoardTabMatchesPanel(page);
   }
+
+  const consoleErrorsBeforeNavigation = consoleErrors.length;
+  await page.goto(`${baseURL}/retrospectives`);
+  await expect(page.locator(".retro-table")).toBeVisible();
+  assert.deepEqual(consoleErrors.slice(consoleErrorsBeforeNavigation), [], "leaving a board should not log console errors");
 
   await mkdir(artifacts, { recursive: true });
   await page.goto(`${baseURL}/privacy`);
