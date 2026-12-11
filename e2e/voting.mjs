@@ -344,14 +344,40 @@ const captureKudosReactionStates = async (page, phase) => {
       const textBounds = await messageWithoutReactions.locator(".kudos-message-text").boundingBox();
       assert.ok(emptyLiBefore && emptySummaryBounds && textBounds, "message without pills should have text and an inline picker");
       assert.ok(
-        emptySummaryBounds.y + emptySummaryBounds.height <= textBounds.y + textBounds.height + 2,
-        `inline picker should stay level with the last text line: ${JSON.stringify({ summary: emptySummaryBounds, text: textBounds })}`,
+        emptySummaryBounds.y <= textBounds.y + 1,
+        `inline picker should start at the last text line: ${JSON.stringify({ summary: emptySummaryBounds, text: textBounds })}`,
       );
+      const emptyRecipient = messageWithoutReactions.locator("xpath=../..");
+      const emptyCardBefore = await emptyRecipient.boundingBox();
       await emptySummary.click();
       await expect(emptyPicker).toHaveAttribute("open", "");
       await expect(emptyPicker.locator(".kudos-reaction-option")).toHaveCount(4);
+      const emptyPopup = emptyPicker.locator(".kudos-reaction-picker-options");
+      const emptyPopupBounds = await emptyPopup.boundingBox();
+      const emptyButtonBounds = await emptySummary.boundingBox();
+      const emptyDetailsBounds = await emptyPicker.boundingBox();
       const emptyLiAfter = await messageWithoutReactions.boundingBox();
-      assert.ok(emptyLiAfter && Math.abs(emptyLiAfter.height - emptyLiBefore.height) <= 1, "opening an inline picker should not change message height");
+      const emptyCardAfter = await emptyRecipient.boundingBox();
+      assert.ok(emptyPopupBounds && emptyButtonBounds && emptyDetailsBounds && emptyLiAfter && emptyCardAfter, "empty reaction picker and its message should have bounds");
+      assert.ok(Math.abs(emptyDetailsBounds.height - emptyButtonBounds.height) <= 1, "empty picker details should match its summary height");
+      const opensDown = await emptyPicker.evaluate(element => element.classList.contains("kudos-reaction-picker--opens-down"));
+      const emptyGap = opensDown
+        ? emptyPopupBounds.y - emptyButtonBounds.y - emptyButtonBounds.height
+        : emptyButtonBounds.y - emptyPopupBounds.y - emptyPopupBounds.height;
+      assert.ok(emptyGap >= 3 && emptyGap <= 8, `picker without pills should have a 3-8px gap above its button: ${emptyGap}`);
+      assert.ok(emptyPopupBounds.y + emptyPopupBounds.height <= emptyButtonBounds.y || emptyPopupBounds.y >= emptyButtonBounds.y + emptyButtonBounds.height, "picker panel should not overlap its button");
+      assert.ok(Math.abs(emptyLiAfter.height - emptyLiBefore.height) <= 1, "opening a picker without pills should not change message height");
+      assert.ok(emptyCardBefore && Math.abs(emptyCardAfter.height - emptyCardBefore.height) <= 1, "opening a picker without pills should not change recipient card height");
+      const emptyOptions = await emptyPicker.locator(".kudos-reaction-option").evaluateAll(options => options.map(option => {
+        const rect = option.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return hit === option || option.contains(hit);
+      }));
+      assert.equal(emptyOptions.length, 4, "picker without pills should show four options");
+      assert.ok(emptyOptions.every(Boolean), "all empty-picker options should receive pointer hits");
+      await emptyRecipient.screenshot({
+        path: path.join(artifacts, `kudos-reaction-picker-empty-${width}-${theme}.png`),
+      });
 
       await page.setViewportSize({ width, height: 400 });
       await firstMessageInCard.scrollIntoViewIfNeeded();

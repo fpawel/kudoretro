@@ -36,7 +36,7 @@
         <div class="kudos-message-content{{if and $reactionMessage.Picker (not $reactionMessage.Pills)}} kudos-message-content--picker-only{{end}}">
           <span class="kudos-message-text">{{$kudos.Message}}</span>
           {{- if $reactionMessage.Pills -}}
-            <span class="kudos-reactions" aria-label="Реакции">
+            <div class="kudos-reactions" aria-label="Реакции">
           {{- else if $reactionMessage.Picker -}}
             <span class="kudos-reactions kudos-reactions--inline" aria-label="Реакции"><span class="kudos-reaction-picker-anchor">
           {{- end -}}
@@ -95,7 +95,7 @@
             </details>
           {{- end -}}
           {{- if $reactionMessage.Pills -}}
-            </span>
+            </div>
           {{else if $reactionMessage.Picker -}}
             </span></span>
           {{end}}

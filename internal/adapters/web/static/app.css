@@ -774,23 +774,14 @@ img.member-avatar {
   display: inline-block;
   width: 0;
   height: 0;
-  vertical-align: baseline;
+  vertical-align: text-top;
   line-height: 0;
 }
 
-.kudos-reactions--inline .kudos-reaction-picker {
+.kudos-reaction-picker-anchor .kudos-reaction-picker {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  display: block;
-  width: 0;
-  height: 0;
-}
-
-.kudos-reactions--inline .kudos-reaction-picker > summary {
-  position: absolute;
-  inset-block-start: -1.25rem;
-  inset-inline-start: 0;
+  top: 0;
+  left: 0;
 }
 
 .kudos-reaction-picker > summary {
