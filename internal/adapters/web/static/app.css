@@ -1065,8 +1065,30 @@ img.member-avatar {
   min-width: 34rem;
 }
 
-.retro-table td:nth-child(2) {
+.retro-table td:nth-child(2),
+.retro-table td:nth-child(3) {
   white-space: nowrap;
+}
+
+.retro-list-facilitator,
+.current-retro-facilitator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.retro-list-facilitator-name {
+  display: inline-block;
+  max-width: 15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.retro-list-facilitator--archived .retro-list-facilitator-name {
+  color: var(--pico-muted-color);
 }
 
 .new-retro {
@@ -1636,6 +1658,7 @@ button.nav-logout-link:hover {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  flex-wrap: wrap;
   margin: 0;
 }
 

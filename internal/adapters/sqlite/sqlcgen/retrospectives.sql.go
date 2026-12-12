@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"database/sql"
 )
 
 const claimRetrospectiveForReveal = `-- name: ClaimRetrospectiveForReveal :execrows
@@ -208,8 +209,14 @@ func (q *Queries) ListRetroColumns(ctx context.Context, retroID string) ([]Retro
 }
 
 const listRetrospectives = `-- name: ListRetrospectives :many
-SELECT id, team_id, title, phase, facilitator_member_id, created_at
-FROM retrospectives WHERE team_id = ?1 ORDER BY created_at DESC, id
+SELECT r.id, r.team_id, r.title, r.phase, r.facilitator_member_id, r.created_at,
+       m.id AS member_id, m.team_id AS member_team_id, m.account_id, m.display_name,
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at, m.is_admin,
+       CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM retrospectives r
+JOIN team_members m ON m.team_id = r.team_id AND m.id = r.facilitator_member_id
+LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
+WHERE r.team_id = ?1 ORDER BY r.created_at DESC, r.id
 `
 
 type ListRetrospectivesRow struct {
@@ -219,6 +226,15 @@ type ListRetrospectivesRow struct {
 	Phase               string
 	FacilitatorMemberID string
 	CreatedAt           string
+	MemberID            string
+	MemberTeamID        string
+	AccountID           string
+	DisplayName         string
+	AvatarColor         string
+	Position            int64
+	ArchivedAt          sql.NullString
+	IsAdmin             int64
+	AvatarUpdatedAt     string
 }
 
 func (q *Queries) ListRetrospectives(ctx context.Context, teamID string) ([]ListRetrospectivesRow, error) {
@@ -237,6 +253,15 @@ func (q *Queries) ListRetrospectives(ctx context.Context, teamID string) ([]List
 			&i.Phase,
 			&i.FacilitatorMemberID,
 			&i.CreatedAt,
+			&i.MemberID,
+			&i.MemberTeamID,
+			&i.AccountID,
+			&i.DisplayName,
+			&i.AvatarColor,
+			&i.Position,
+			&i.ArchivedAt,
+			&i.IsAdmin,
+			&i.AvatarUpdatedAt,
 		); err != nil {
 			return nil, err
 		}

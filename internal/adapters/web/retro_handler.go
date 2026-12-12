@@ -23,8 +23,8 @@ type retrospectivesPageData struct {
 	Language         string
 	UserName         string
 	UserAvatar       app.Member
-	Retros           []domain.Retrospective
-	CurrentRetro     *domain.Retrospective
+	Retros           []app.RetrospectiveListItem
+	CurrentRetro     *app.RetrospectiveListItem
 	CurrentCardCount int
 	Members          []app.Member
 	CSRF             string
@@ -217,9 +217,9 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, "Failed to handle request", err)
 		return
 	}
-	var current *domain.Retrospective
-	for i := len(retros) - 1; i >= 0; i-- {
-		if retros[i].Phase == domain.PhaseCollect {
+	var current *app.RetrospectiveListItem
+	for i := range retros {
+		if retros[i].Retro.Phase != domain.PhaseResults {
 			current = &retros[i]
 			break
 		}
@@ -228,7 +228,7 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 	data.UserName = participantName
 
 	if current != nil {
-		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, current.ID)
+		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, current.Retro.ID)
 		if boardErr != nil {
 			internalError(w, r, "Failed to load current retrospective", boardErr)
 			return
@@ -252,7 +252,11 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, "Failed to load retrospectives for title suggestion", err)
 		return
 	}
-	data.TitleDraft = app.SuggestedRetroTitle(retrospectives)
+	retroValues := make([]domain.Retrospective, 0, len(retrospectives))
+	for i := range retrospectives {
+		retroValues = append(retroValues, retrospectives[i].Retro)
+	}
+	data.TitleDraft = app.SuggestedRetroTitle(retroValues)
 	if !canManageTeam(&sess.Member) {
 		if afterID == "" {
 			http.NotFound(w, r)

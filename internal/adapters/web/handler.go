@@ -329,6 +329,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		},
 		"count":      cardCountLabel,
 		"date":       formatDate,
+		"dateOnly":   formatDateOnly,
 		"kudosCount": kudosCountLabel,
 		"memberIsActive": func(members []app.Member, memberID domain.ID) bool {
 			for index := range members {
@@ -1346,6 +1347,8 @@ func presentPhase(phase domain.RetroPhase, language string) phasePresentation {
 			return phasePresentation{Label: "Voting", Class: "phase-badge--voting"}
 		case domain.PhaseDiscussion:
 			return phasePresentation{Label: "Discussion", Class: "phase-badge--discussion"}
+		case domain.PhaseResults:
+			return phasePresentation{Label: "Results", Class: "phase-badge--discussion"}
 		default:
 			return phasePresentation{Label: "Unknown phase", Class: "phase-badge--unknown"}
 		}
@@ -1359,6 +1362,8 @@ func presentPhase(phase domain.RetroPhase, language string) phasePresentation {
 		return phasePresentation{Label: "Голосование", Class: "phase-badge--voting"}
 	case domain.PhaseDiscussion:
 		return phasePresentation{Label: "Обсуждение", Class: "phase-badge--discussion"}
+	case domain.PhaseResults:
+		return phasePresentation{Label: "Итоги", Class: "phase-badge--discussion"}
 	default:
 		return phasePresentation{Label: "Неизвестный этап", Class: "phase-badge--unknown"}
 	}
@@ -1412,6 +1417,14 @@ func formatDate(date time.Time, language string) string {
 		return date.Format("Jan 2, 2006 15:04")
 	}
 	return date.Format("02.01.2006 15:04")
+}
+
+func formatDateOnly(date time.Time, language string) string {
+	date = date.In(displayLocation())
+	if language == "en" {
+		return date.Format("Jan 2, 2006")
+	}
+	return date.Format("02.01.2006")
 }
 
 func kudosCountLabel(count int, _ string) string {

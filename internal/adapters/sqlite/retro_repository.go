@@ -54,18 +54,24 @@ func (r RetroRepository) CreateRetrospective(ctx context.Context, retro *domain.
 	return nil
 }
 
-func (r RetroRepository) ListRetrospectives(ctx context.Context, teamID domain.ID) ([]domain.Retrospective, error) {
+func (r RetroRepository) ListRetrospectives(ctx context.Context, teamID domain.ID) ([]app.RetrospectiveListItem, error) {
 	rows, err := sqlcgen.New(r.db).ListRetrospectives(ctx, string(teamID))
 	if err != nil {
 		return nil, fmt.Errorf("query team retrospectives: %w", err)
 	}
-	var retros []domain.Retrospective
-	for _, row := range rows {
+	var retros []app.RetrospectiveListItem
+	for i := range rows {
+		row := &rows[i]
 		retro, err := mapRetrospective(row.ID, row.TeamID, row.Title, row.Phase, row.FacilitatorMemberID, row.CreatedAt)
 		if err != nil {
 			return nil, err
 		}
-		retros = append(retros, retro)
+		facilitator, err := mapMember(row.MemberID, row.MemberTeamID, row.AccountID, row.DisplayName, "",
+			"", row.AvatarColor, row.Position, row.ArchivedAt, row.IsAdmin, row.AvatarUpdatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("map retrospective facilitator: %w", err)
+		}
+		retros = append(retros, app.RetrospectiveListItem{Retro: retro, Facilitator: facilitator})
 	}
 	return retros, nil
 }
