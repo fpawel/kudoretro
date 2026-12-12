@@ -28,7 +28,6 @@
   >
     {{if .ShowActionItemsTab}}
       <div class="retro-action-items-content">
-        <h2 id="retro-action-items-title">Договорённости · {{len .Board.ActionItems}}</h2>
         {{if .ActionItemError}}<p class="action-item-error" role="alert">{{.ActionItemError}}</p>{{end}}
         {{if .Board.ActionItems}}
           <ol class="retro-action-item-list">

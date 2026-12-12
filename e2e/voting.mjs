@@ -1047,9 +1047,20 @@ const assertActionItemsTab = async (page, width, phase, label) => {
     await expect(createForm.locator("#action-item-new-body")).toHaveAttribute("placeholder", "Новая договорённость");
     await expect(createForm.locator("#action-item-new-responsible")).toHaveAttribute("aria-label", "Ответственный");
     await expect(createForm.locator("#action-item-new-responsible option").first()).toHaveText("Без ответственного");
+    await assertActionItemControlsCompact(createForm, `${label} ${phase} create`);
     await expect(quickToggle).toHaveAttribute("aria-label", "Добавить договорённость");
     await expect(quickToggle).toHaveAttribute("title", "Добавить договорённость");
   }
+};
+
+const assertActionItemControlsCompact = async (form, label) => {
+  const geometry = await form.locator(".action-item-control-row").evaluate(row => {
+    const select = row.querySelector("select").getBoundingClientRect();
+    const actions = row.querySelector(".owned-entry-edit-actions, .owned-icon-button").getBoundingClientRect();
+    return { selectWidth: select.width, gap: actions.left - select.right };
+  });
+  assert.ok(geometry.selectWidth <= 280, `${label}: responsible select is ${geometry.selectWidth}px wide`);
+  assert.ok(geometry.gap >= -1 && geometry.gap <= 12, `${label}: action button is not beside the select: ${JSON.stringify(geometry)}`);
 };
 
 const captureKudosBoardScreenshots = async (page, phase, restoreTab) => {
@@ -1627,6 +1638,15 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
         bodies: elements.filter(element => element.textContent.length === 500).map(element => {
           const style = getComputedStyle(element);
           const rect = element.getBoundingClientRect();
+          const textRange = document.createRange();
+          textRange.selectNodeContents(element);
+          const textRects = [...textRange.getClientRects()].map(textRect => ({
+            left: textRect.left,
+            right: textRect.right,
+            top: textRect.top,
+            bottom: textRect.bottom,
+          }));
+          const actions = element.closest("li").querySelector(".retro-action-item-actions").getBoundingClientRect();
           return {
             length: element.textContent.length,
             width: rect.width,
@@ -1634,6 +1654,9 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
             whiteSpace: style.whiteSpace,
             textOverflow: style.textOverflow,
             lineClamp: style.webkitLineClamp,
+            textRects,
+            actions: { left: actions.left, right: actions.right, top: actions.top, bottom: actions.bottom },
+            overlapsActions: textRects.some(textRect => textRect.right > actions.left && textRect.left < actions.right && textRect.bottom > actions.top && textRect.top < actions.bottom),
           };
         }),
         documentWidth: document.documentElement.scrollWidth,
@@ -1641,6 +1664,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
       }));
       assert.equal(longContentState.bodies.length, 30, `${width}px ${theme}: expected all long action items`);
       assert.ok(longContentState.bodies.every(body => body.width > 0 && body.scrollWidth <= body.width && body.whiteSpace === "pre-wrap" && body.textOverflow !== "ellipsis" && body.lineClamp === "none"), `${width}px ${theme}: long action item text was clipped: ${JSON.stringify(longContentState.bodies[0])}`);
+      assert.ok(longContentState.bodies.every(body => !body.overlapsActions), `${width}px ${theme}: action item icons overlap text: ${JSON.stringify(longContentState.bodies.find(body => body.overlapsActions))}`);
       assert.ok(longContentState.documentWidth <= longContentState.viewportWidth, `${width}px ${theme}: long action items overflow the page`);
     }
   }
@@ -1654,6 +1678,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const actionItemRowAfterFixtures = leader.locator(".retro-action-item-list li").filter({ hasText: discussionActionText });
   const actionItemIDAfterFixtures = await actionItemRowAfterFixtures.locator('input[name="action_item_id"]').first().inputValue();
   await actionItemRowAfterFixtures.locator('form[action*="/action-items/edit"] button').click();
+  await assertActionItemControlsCompact(leader.locator(".action-item-edit-form"), "action-item edit");
   const editActionBody = leader.locator(`#action-item-body-${actionItemIDAfterFixtures}`);
   await expect(editActionBody).toBeVisible();
   const updatedActionText = `Keep the checklist current ${Date.now()}`;
