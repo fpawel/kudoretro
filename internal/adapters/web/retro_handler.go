@@ -39,66 +39,69 @@ type retrospectivesPageData struct {
 }
 
 type boardPageData struct {
-	Board                domain.RetroBoard
-	CollectionProgress   app.CollectionProgress
-	CollectionCardCount  int
-	CollectionKudosCount int
-	TeamName             string
-	Language             string
-	Messages             []string
-	SelectedTab          string
-	EditEntryID          domain.ID
-	EditActionItemID     domain.ID
-	ActionItemDraft      actionItemDraft
-	ActionItemError      string
-	ActionItemMembers    []app.Member
-	CardGroups           map[domain.ID][]domain.Card
-	ColumnItems          map[domain.ID][]boardColumnItem
-	ColumnTitles         map[domain.ID]string
-	CardRemaining        map[domain.ID]int
-	KudosRemaining       int
-	CardAvailable        bool
-	KudosAvailable       bool
-	CardDraft            string
-	CardDraftColumn      domain.ID
-	KudosDraft           string
-	KudosRecipient       domain.ID
-	KudosRecipientError  string
-	KudosRecipientsNoted map[domain.ID]bool
-	KudosEditDrafts      map[domain.ID]kudosEditDraft
-	CardEditDrafts       map[domain.ID]cardEditDraft
-	OwnCards             []domain.Card
-	OwnKudos             []domain.Kudos
-	Members              []app.Member
-	KudosGroups          map[domain.ID][]kudosRecipientGroup
-	FacilitatorName      string
-	Facilitator          app.Member
-	CSRF                 string
-	CanManage            bool
-	CanManageActionItems bool
-	CanAddCards          bool
-	CanGroup             bool
-	CanVote              bool
-	CanMarkVotingDone    bool
-	VotingKeyChanged     bool
-	VoteBudget           int
-	VoteRemaining        map[domain.ID]int
-	OwnVotes             map[app.VoteEntry]int
-	OwnKudosVotes        map[domain.ID]bool
-	KudosReactions       map[domain.ID]kudosReactionMessageView
-	KudosVoteBudget      int
-	KudosVoteUsed        int
-	KudosVoteRemaining   int
-	VotingDone           bool
-	VotingDoneCount      int
-	VotingParticipants   int
-	VotingNotDone        []app.Member
-	VotingNotDoneMore    int
-	CanManageTeam        bool
-	UserID               domain.ID
-	UserName             string
-	UserAvatar           app.Member
-	OOB                  bool
+	Board                   domain.RetroBoard
+	CollectionProgress      app.CollectionProgress
+	CollectionCardCount     int
+	CollectionKudosCount    int
+	TeamName                string
+	Language                string
+	Messages                []string
+	SelectedTab             string
+	EditEntryID             domain.ID
+	EditActionItemID        domain.ID
+	ActionItemDraft         actionItemDraft
+	ActionItemError         string
+	ActionItemMembers       []app.Member
+	ActionItemMemberAvatars map[domain.ID]app.Member
+	ActionItemDraftQuick    bool
+	ShowActionItemsTab      bool
+	CardGroups              map[domain.ID][]domain.Card
+	ColumnItems             map[domain.ID][]boardColumnItem
+	ColumnTitles            map[domain.ID]string
+	CardRemaining           map[domain.ID]int
+	KudosRemaining          int
+	CardAvailable           bool
+	KudosAvailable          bool
+	CardDraft               string
+	CardDraftColumn         domain.ID
+	KudosDraft              string
+	KudosRecipient          domain.ID
+	KudosRecipientError     string
+	KudosRecipientsNoted    map[domain.ID]bool
+	KudosEditDrafts         map[domain.ID]kudosEditDraft
+	CardEditDrafts          map[domain.ID]cardEditDraft
+	OwnCards                []domain.Card
+	OwnKudos                []domain.Kudos
+	Members                 []app.Member
+	KudosGroups             map[domain.ID][]kudosRecipientGroup
+	FacilitatorName         string
+	Facilitator             app.Member
+	CSRF                    string
+	CanManage               bool
+	CanManageActionItems    bool
+	CanAddCards             bool
+	CanGroup                bool
+	CanVote                 bool
+	CanMarkVotingDone       bool
+	VotingKeyChanged        bool
+	VoteBudget              int
+	VoteRemaining           map[domain.ID]int
+	OwnVotes                map[app.VoteEntry]int
+	OwnKudosVotes           map[domain.ID]bool
+	KudosReactions          map[domain.ID]kudosReactionMessageView
+	KudosVoteBudget         int
+	KudosVoteUsed           int
+	KudosVoteRemaining      int
+	VotingDone              bool
+	VotingDoneCount         int
+	VotingParticipants      int
+	VotingNotDone           []app.Member
+	VotingNotDoneMore       int
+	CanManageTeam           bool
+	UserID                  domain.ID
+	UserName                string
+	UserAvatar              app.Member
+	OOB                     bool
 }
 
 type actionItemDraft struct {
@@ -482,9 +485,10 @@ func (h *Handler) addActionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
+	quickAdd := r.FormValue("source") == "quick"
 	_, err := h.retros.AddActionItem(r.Context(), sess.TeamID, retroID, r.FormValue("body"), domain.ID(r.FormValue("responsible_member_id")))
 	if err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, "", r.FormValue("body"), domain.ID(r.FormValue("responsible_member_id")), err)
+		h.actionItemMutationError(w, r, &sess, retroID, "", r.FormValue("body"), domain.ID(r.FormValue("responsible_member_id")), quickAdd, err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
@@ -521,6 +525,7 @@ func (h *Handler) openActionItemEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.EditActionItemID = itemID
+	data.SelectedTab = "action-items"
 	data.ActionItemDraft = actionItemDraft{Present: true, Body: selected.Body, ResponsibleID: selected.ResponsibleMemberID}
 	h.renderWithSession(r.Context(), w, "retro_board.html", data, &sess)
 }
@@ -538,7 +543,7 @@ func (h *Handler) updateActionItem(w http.ResponseWriter, r *http.Request) {
 	body := r.FormValue("body")
 	responsibleID := domain.ID(r.FormValue("responsible_member_id"))
 	if err := h.retros.UpdateActionItem(r.Context(), sess.TeamID, retroID, itemID, body, responsibleID); err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, itemID, body, responsibleID, err)
+		h.actionItemMutationError(w, r, &sess, retroID, itemID, body, responsibleID, false, err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
@@ -554,13 +559,13 @@ func (h *Handler) deleteActionItem(w http.ResponseWriter, r *http.Request) {
 	}
 	retroID := domain.ID(r.PathValue("id"))
 	if err := h.retros.DeleteActionItem(r.Context(), sess.TeamID, retroID, domain.ID(r.FormValue("action_item_id"))); err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, domain.ID(r.FormValue("action_item_id")), "", "", err)
+		h.actionItemMutationError(w, r, &sess, retroID, domain.ID(r.FormValue("action_item_id")), "", "", false, err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
 }
 
-func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request, sess *session, retroID, itemID domain.ID, body string, responsibleID domain.ID, cause error) {
+func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request, sess *session, retroID, itemID domain.ID, body string, responsibleID domain.ID, quickAdd bool, cause error) {
 	if errors.Is(cause, app.ErrNotFound) {
 		http.NotFound(w, r)
 		return
@@ -585,6 +590,7 @@ func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request
 	}
 	data.EditActionItemID = itemID
 	data.ActionItemDraft = actionItemDraft{Present: true, Body: body, ResponsibleID: responsibleID}
+	data.ActionItemDraftQuick = quickAdd
 	switch {
 	case errors.Is(cause, app.ErrInvalidActionItem):
 		data.ActionItemDraft.BodyError = "Введите текст длиной не больше 500 символов."
@@ -1346,7 +1352,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, ShowActionItemsTab: board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft), ActionItemMemberAvatars: make(map[domain.ID]app.Member)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -1377,6 +1383,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	}
 	for i := range members {
 		member := &members[i]
+		data.ActionItemMemberAvatars[member.ID] = *member
 		if member.ArchivedAt == nil {
 			data.ActionItemMembers = append(data.ActionItemMembers, *member)
 		}

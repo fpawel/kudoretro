@@ -5,7 +5,7 @@
   aria-label="Колонки ретроспективы"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  {{if .Board.Columns}}
+  {{if or .Board.Columns .ShowActionItemsTab}}
     <div
       class="board-tab-list"
       id="board-tab-list"
@@ -15,6 +15,7 @@
       {{range $index, $column := .Board.Columns}}
         {{template "board-tab" (boardColumn $ $column)}}
       {{end}}
+      {{template "action-items-tab" .}}
     </div>
   {{end}}
 </section>
@@ -25,6 +26,7 @@
   {{range $index, $column := .Board.Columns}}
     {{template "board-tab-panel" (boardColumn $ $column)}}
   {{end}}
+  {{template "action-items" .}}
 </div>
 {{end}}
 

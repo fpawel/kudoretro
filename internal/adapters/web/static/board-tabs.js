@@ -1,7 +1,7 @@
 (() => {
   let selectedVotingBudget = "";
 
-  const tabs = () => [...document.querySelectorAll("#board-tab-list [role='tab']")];
+  const tabs = () => [...document.querySelectorAll("#board-tab-list [role='tab']")].filter(tab => !tab.hidden);
 
   const selectTab = (tab, focus = false) => {
     if (!tab) return;

@@ -121,7 +121,46 @@
         </form>
       {{end}}
     {{else if and .CanManage (eq .Board.Retro.Phase "discussion")}}
-      <span class="phase-quick-add-slot" aria-hidden="true"></span>
+      {{if .CanManageActionItems}}
+        <div class="action-item-quick-add">
+          <button
+            class="phase-icon-button secondary outline action-item-quick-toggle"
+            type="button"
+            aria-label="Добавить договорённость"
+            title="Добавить договорённость"
+            aria-expanded="false"
+            aria-controls="action-item-quick-popover"
+            data-action-item-quick-toggle
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+          <div class="action-item-quick-popover" id="action-item-quick-popover" data-action-item-quick-popover hidden>
+            <form class="action-item-quick-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-post="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-swap="none">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <input type="hidden" name="source" value="quick">
+              <label class="visually-hidden" for="action-item-quick-body">Новая договорённость</label>
+              <textarea id="action-item-quick-body" name="body" aria-label="Новая договорённость" placeholder="Новая договорённость" rows="3" maxlength="500" hx-preserve="true">{{if and .ActionItemDraftQuick .ActionItemDraft.Present}}{{.ActionItemDraft.Body}}{{end}}</textarea>
+              {{if and .ActionItemDraftQuick .ActionItemDraft.BodyError}}<small role="alert">{{.ActionItemDraft.BodyError}}</small>{{end}}
+              <div class="action-item-quick-control-row">
+                <label class="visually-hidden" for="action-item-quick-responsible">Ответственный</label>
+                <select id="action-item-quick-responsible" name="responsible_member_id" aria-label="Ответственный" hx-preserve="true">
+                  <option value="">Без ответственного</option>
+                  {{if and .ActionItemDraftQuick .ActionItemDraft.Present .ActionItemDraft.ResponsibleID (not (memberIsActive .ActionItemMembers .ActionItemDraft.ResponsibleID))}}
+                    <option value="{{.ActionItemDraft.ResponsibleID}}" selected>Участник не в активном составе</option>
+                  {{end}}
+                  {{range .ActionItemMembers}}
+                    <option value="{{.ID}}" {{if and $.ActionItemDraftQuick $.ActionItemDraft.Present (eq .ID $.ActionItemDraft.ResponsibleID)}}selected{{end}}>{{.DisplayName}}</option>
+                  {{end}}
+                </select>
+                <button class="owned-icon-button" type="submit" aria-label="Добавить договорённость" title="Добавить договорённость">
+                  <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-7-7 7 7-7 7" /></svg>
+                </button>
+              </div>
+              {{if and .ActionItemDraftQuick .ActionItemDraft.ResponsibleError}}<small role="alert">{{.ActionItemDraft.ResponsibleError}}</small>{{end}}
+            </form>
+          </div>
+        </div>
+      {{end}}
       <form class="finish-discussion-form phase-transition-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/discussion/finish" hx-post="/retrospectives/{{.Board.Retro.ID}}/discussion/finish" hx-confirm="Обсуждение завершится, договорённости и доска станут доступны только для чтения.">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button class="primary" type="submit">Завершить обсуждение</button>

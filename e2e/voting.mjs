@@ -982,24 +982,12 @@ const capturePhasePanel = async (page, role, phase) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
-const assertActionItemsSidebar = async (page, width, phase, label) => {
+const assertActionItemsTab = async (page, width, phase, label) => {
   await page.setViewportSize({ width, height: 900 });
   await assertCompactBoardButtons(page, `${label} ${phase} ${width}px`);
-  const sidebar = page.locator("#retro-action-items");
-  await expect(sidebar).toBeVisible();
-  const createForm = page.locator(".action-item-create-form");
-  if (await createForm.count()) {
-    const formHeight = await createForm.evaluate(element => element.getBoundingClientRect().height);
-    assert.ok(formHeight <= 140, `${label} ${phase} ${width}px: action-item form is ${formHeight}px tall`);
-    const addButton = createForm.getByRole("button", { name: "Добавить договорённость" });
-    await expect(addButton).toHaveAttribute("aria-label", "Добавить договорённость");
-    await expect(addButton).toHaveAttribute("title", "Добавить договорённость");
-    const addButtonWidth = await addButton.evaluate(element => element.getBoundingClientRect().width);
-    assert.ok(addButtonWidth <= 40, `${label} ${phase} ${width}px: add icon is ${addButtonWidth}px wide`);
-    await expect(createForm.locator("#action-item-new-body")).toHaveAttribute("placeholder", "Новая договорённость");
-    await expect(createForm.locator("#action-item-new-responsible")).toHaveAttribute("aria-label", "Ответственный");
-    await expect(createForm.locator("#action-item-new-responsible option").first()).toHaveText("Без ответственного");
-  }
+  const actionTab = page.locator("#tab-action-items");
+  const actionPanel = page.locator("#panel-action-items");
+  await expect(actionTab).toBeVisible();
   const tabLayout = await page.locator("#board-tab-list").evaluate(list => {
     list.scrollLeft = 0;
     const listRect = list.getBoundingClientRect();
@@ -1021,40 +1009,62 @@ const assertActionItemsSidebar = async (page, width, phase, label) => {
   for (let index = 0; index < await tabs.count(); index++) {
     await tabs.nth(index).click();
     await assertSelectedBoardTabMatchesPanel(page);
-    await expect(sidebar).toBeVisible();
-    const geometry = await page.evaluate(() => {
-      const panel = document.querySelector("#retro-action-items");
-      const layout = document.querySelector(".retro-board-layout");
-      const visibleCards = [...document.querySelectorAll(".board-tab-panel:not([hidden]) :is(.board-card, .board-theme, .kudos-recipient)")];
-      const panelRect = panel.getBoundingClientRect();
-      const layoutRect = layout.getBoundingClientRect();
-      const overlaps = visibleCards.filter(card => {
-        const rect = card.getBoundingClientRect();
-        return rect.left < panelRect.right && rect.right > panelRect.left && rect.top < panelRect.bottom && rect.bottom > panelRect.top;
-      }).map(card => card.className);
-      return {
-        panelRight: panelRect.right,
-        layoutRight: layoutRect.right,
-        overlaps,
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-      };
-    });
-    assert.ok(geometry.panelRight <= geometry.layoutRight + 1, `${label} ${phase} ${width}px: sidebar escaped the board container: ${JSON.stringify(geometry)}`);
-    assert.deepEqual(geometry.overlaps, [], `${label} ${phase} ${width}px: sidebar overlaps board entries`);
-    assert.ok(geometry.scrollWidth <= geometry.innerWidth, `${label} ${phase} ${width}px: page overflows horizontally`);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${label} ${phase} ${width}px: page overflows horizontally`);
   }
+  await actionTab.click();
+  await expect(actionPanel).toBeVisible();
+  if (await actionPanel.locator(".retro-action-item-list > li").count() > 0) {
+    await expect(actionPanel.locator(".retro-action-item-list > li").first().locator(".retro-action-item-number")).toHaveText("1.");
+  }
+  const geometry = await actionPanel.evaluate(panel => {
+    const bounds = panel.getBoundingClientRect();
+    const content = panel.querySelector(".retro-action-items-content").getBoundingClientRect();
+    return {
+      panelWidth: bounds.width,
+      contentWidth: content.width,
+      scrollWidth: panel.scrollWidth,
+      clientWidth: panel.clientWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    };
+  });
+  assert.ok(Math.abs(geometry.panelWidth - geometry.contentWidth) <= 1, `${label} ${phase} ${width}px: action items do not use full tab width`);
+  assert.ok(geometry.scrollWidth <= geometry.clientWidth, `${label} ${phase} ${width}px: action items overflow horizontally`);
+  assert.ok(geometry.documentWidth <= geometry.viewportWidth, `${label} ${phase} ${width}px: page overflows horizontally`);
 
-  const documentHeight = await page.evaluate(() => document.documentElement.scrollHeight);
-  if (documentHeight > 900) {
-    await page.evaluate(() => window.scrollTo(0, 0));
-    const topBeforeScroll = await sidebar.evaluate(element => element.getBoundingClientRect().top);
-    await page.evaluate(() => window.scrollTo(0, Math.min(300, document.documentElement.scrollHeight - window.innerHeight)));
-    await expect.poll(() => sidebar.evaluate((element, top) => element.getBoundingClientRect().top < top, topBeforeScroll)).toBe(true);
-    const stickyBounds = await sidebar.boundingBox();
-    assert.ok(stickyBounds && stickyBounds.y >= 0 && stickyBounds.y + stickyBounds.height <= 900, `${label} ${phase} ${width}px: panel left the viewport while scrolling`);
-    await page.evaluate(() => window.scrollTo(0, 0));
+  const createForm = actionPanel.locator(".action-item-create-form");
+  const quickToggle = page.locator("[data-action-item-quick-toggle]");
+  if (label === "participant" || phase === "results") {
+    await expect(createForm).toHaveCount(0);
+    await expect(actionPanel.locator(".action-item-edit-form")).toHaveCount(0);
+    await expect(quickToggle).toHaveCount(0);
+  } else {
+    await expect(createForm).toBeVisible();
+    const formHeight = await createForm.evaluate(element => element.getBoundingClientRect().height);
+    assert.ok(formHeight <= 140, `${label} ${phase} ${width}px: action-item form is ${formHeight}px tall`);
+    const addButton = createForm.getByRole("button", { name: "Добавить договорённость" });
+    await expect(addButton).toHaveAttribute("aria-label", "Добавить договорённость");
+    await expect(addButton).toHaveAttribute("title", "Добавить договорённость");
+    const addButtonWidth = await addButton.evaluate(element => element.getBoundingClientRect().width);
+    assert.ok(addButtonWidth <= 40, `${label} ${phase} ${width}px: add icon is ${addButtonWidth}px wide`);
+    await expect(createForm.locator("#action-item-new-body")).toHaveAttribute("placeholder", "Новая договорённость");
+    await expect(createForm.locator("#action-item-new-responsible")).toHaveAttribute("aria-label", "Ответственный");
+    await expect(createForm.locator("#action-item-new-responsible option").first()).toHaveText("Без ответственного");
+    await assertActionItemControlsCompact(createForm, `${label} ${phase} create`);
+    await expect(quickToggle).toHaveAttribute("aria-label", "Добавить договорённость");
+    await expect(quickToggle).toHaveAttribute("title", "Добавить договорённость");
   }
+};
+
+const assertActionItemControlsCompact = async (form, label) => {
+  const geometry = await form.locator(".action-item-control-row, .action-item-quick-control-row").evaluate(row => {
+    const select = row.querySelector("select").getBoundingClientRect();
+    const actions = row.querySelector(".owned-entry-edit-actions, .owned-icon-button").getBoundingClientRect();
+    return { selectWidth: select.width, gap: actions.left - select.right, paddingRight: Number.parseFloat(getComputedStyle(row.querySelector("select")).paddingRight) };
+  });
+  assert.ok(geometry.selectWidth <= 280, `${label}: responsible select is ${geometry.selectWidth}px wide`);
+  assert.ok(geometry.gap >= -1 && geometry.gap <= 12, `${label}: action button is not beside the select: ${JSON.stringify(geometry)}`);
+  assert.ok(geometry.paddingRight >= 32, `${label}: select has only ${geometry.paddingRight}px of right padding`);
 };
 
 const captureKudosBoardScreenshots = async (page, phase, restoreTab) => {
@@ -1481,24 +1491,36 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(second.locator(".board-vote-controls, .kudos-vote-control")).toHaveCount(0);
 
   const unsavedActionDraft = `Unsaved action draft ${Date.now()}`;
+  await leader.locator("#tab-action-items").click();
+  await assertSelectedBoardTabMatchesPanel(leader);
   await leader.locator("#action-item-new-body").fill(unsavedActionDraft);
   await leader.locator("#action-item-new-responsible").selectOption({ label: secondName });
   const secondReactionMessage = second.locator(".kudos-messages li").filter({ has: second.locator(".kudos-reaction-picker") }).first();
   const secondReactionKudosID = await secondReactionMessage.locator('input[name="kudos_id"]').first().inputValue();
   const leaderReactionMessage = leader.locator(`.kudos-messages li[data-kudos-id="${secondReactionKudosID}"]`);
+  const discussionActionText = `Align the next release checklist ${Date.now()}`;
+  const selectedTabBeforeAction = `tab-${columnID}`;
+  await leader.locator(`#${selectedTabBeforeAction}`).click();
+  await assertSelectedBoardTabMatchesPanel(leader);
+  const actionQuickToggle = leader.locator("[data-action-item-quick-toggle]");
+  await actionQuickToggle.click();
+  const quickForm = leader.locator(".action-item-quick-form");
+  await assertActionItemControlsCompact(quickForm, "quick action-item create");
+  await quickForm.locator("#action-item-quick-body").fill(discussionActionText);
+  await quickForm.locator("#action-item-quick-responsible").selectOption({ label: secondName });
   const leaderFragmentUpdate = leader.waitForResponse(response => response.url().includes(`/retrospectives/${new URL(leader.url()).pathname.split("/")[2]}/fragment`) && response.status() === 200, { timeout: 20000 });
   await chooseKudosReaction(secondReactionMessage, "😂");
   await leaderFragmentUpdate;
+  await expect(actionQuickToggle).toHaveAttribute("aria-expanded", "true");
+  await expect(quickForm.locator("#action-item-quick-body")).toHaveValue(discussionActionText);
+  await expect(quickForm.locator("#action-item-quick-responsible")).toHaveValue(await quickForm.locator("#action-item-quick-responsible option").filter({ hasText: secondName }).getAttribute("value"));
   await expect(leader.locator("#action-item-new-body")).toHaveValue(unsavedActionDraft);
   await expect(leader.locator("#action-item-new-responsible")).toHaveValue(await leader.locator(`#action-item-new-responsible option`).filter({ hasText: secondName }).getAttribute("value"));
   await expect(leaderReactionMessage.locator('.kudos-reaction-pill[aria-label^="Поставить реакцию 😂"]')).toContainText("2");
 
-  const discussionActionText = `Align the next release checklist ${Date.now()}`;
   const actionCreateForm = leader.locator(".action-item-create-form");
-  const secondDiscussionTab = leader.locator('#board-tab-list [role="tab"]').nth(1);
-  await secondDiscussionTab.click();
-  await assertSelectedBoardTabMatchesPanel(leader);
-  const selectedTabBeforeAction = await leader.locator('#board-tab-list [role="tab"][aria-selected="true"]').getAttribute("id");
+  await actionCreateForm.locator("#action-item-new-body").evaluate(element => { element.value = ""; });
+  await actionCreateForm.locator("#action-item-new-responsible").evaluate(element => { element.value = ""; });
   await leader.evaluate(() => window.scrollTo(0, Math.min(220, document.documentElement.scrollHeight - window.innerHeight)));
   const pageScrollBeforeAction = await leader.evaluate(() => window.scrollY);
   await second.setViewportSize({ width: 1024, height: 600 });
@@ -1520,10 +1542,13 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   };
   second.on("response", onParticipantFragmentResponse);
   const participantFragmentRequest = second.waitForRequest(request => request.url().startsWith(fragmentURL), { timeout: 20000 });
-  await actionCreateForm.locator('textarea[name="body"]').fill(discussionActionText);
-  await actionCreateForm.locator('select[name="responsible_member_id"]').selectOption({ label: secondName });
-  await actionCreateForm.locator("textarea[name='body']").press("Control+Enter");
-  await expect(leader.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
+  await quickForm.locator("#action-item-quick-body").press("Control+Enter");
+  await expect(leader.locator("#tab-action-items .board-tab-count")).toHaveText("1", { timeout: 20000 });
+  await expect(leader.locator("#action-item-quick-popover")).toBeHidden();
+  await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", selectedTabBeforeAction);
+  await expect(leader).toHaveURL(new RegExp(`#${selectedTabBeforeAction}$`));
+  await expect(leader.locator("#tab-action-items .board-tab-count")).toHaveText("1");
+  await expect(leader.locator("#retro-board-action")).toContainText("Договорённостей 1");
   try {
     await participantFragmentRequest;
     await second.evaluate(() => window.scrollTo(0, Math.min(220, document.documentElement.scrollHeight - window.innerHeight)));
@@ -1531,7 +1556,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     assert.ok(participantScrollDuringFragment > 0, "participant should scroll while the board fragment is in flight");
     assert.equal(participantFragmentResponseReceived, false, "fragment response should still be in flight when the participant scrolls");
     await emulateNetwork(0);
-    await expect(second.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
+    await expect(second.locator("#tab-action-items .board-tab-count")).toHaveText("1");
     await expect.poll(() => second.evaluate(() => window.scrollY)).toBe(participantScrollDuringFragment);
   } finally {
     second.off("response", onParticipantFragmentResponse);
@@ -1540,21 +1565,10 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   }
   await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", selectedTabBeforeAction);
   await expect.poll(() => leader.evaluate(() => window.scrollY)).toBe(pageScrollBeforeAction);
+  await leader.locator("#tab-action-items").click();
+  await assertSelectedBoardTabMatchesPanel(leader);
   const actionItemRow = leader.locator(".retro-action-item-list li").filter({ hasText: discussionActionText });
   const actionItemID = await actionItemRow.locator('input[name="action_item_id"]').first().inputValue();
-  const sidebarFixtureIDs = Array.from({ length: 24 }, () => `e2e-sidebar-${randomUUID()}`);
-  const sidebarRetroID = new URL(leader.url()).pathname.split("/")[2];
-  const sidebarFixtureRows = sidebarFixtureIDs.map((id, index) =>
-    `INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, created_at) SELECT '${id}', team_id, id, 'Sidebar scroll fixture ${String(index + 1).padStart(2, "0")}', NULL, '2026-02-01T00:00:${String(index).padStart(2, "0")}.000000000Z' FROM retrospectives WHERE id = '${sidebarRetroID}';`,
-  ).join("\n");
-  execFileSync("sqlite3", [databasePath, sidebarFixtureRows], { encoding: "utf8" });
-  await leader.reload();
-  await second.reload();
-  await expect(leader.locator("#retro-action-items .retro-action-item-list > li")).toHaveCount(sidebarFixtureIDs.length + 1);
-  await expect(second.locator("#retro-action-items .retro-action-item-list > li")).toHaveCount(sidebarFixtureIDs.length + 1);
-  const sidebarList = leader.locator("#retro-action-items .retro-action-item-list");
-  const listDimensions = await sidebarList.evaluate(list => ({ scrollHeight: list.scrollHeight, clientHeight: list.clientHeight }));
-  assert.ok(listDimensions.scrollHeight > listDimensions.clientHeight, `action item list should scroll inside the panel: ${JSON.stringify(listDimensions)}`);
   const secondCSRF = await second.locator('meta[name="csrf-token"]').getAttribute("content");
   const retroPath = new URL(leader.url()).pathname;
   for (const [suffix, form] of [
@@ -1569,41 +1583,120 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   }
   await expect(second.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
 
-  await actionItemRow.locator('form[action$="/action-items/edit"] button').click();
-  const editActionBody = leader.locator(`#action-item-body-${actionItemID}`);
+  await leader.locator(`#tab-${columnID}`).click();
+  await actionQuickToggle.click();
+  await expect(leader.locator("#action-item-quick-popover")).toBeVisible();
+  await quickForm.locator(".owned-icon-button").click();
+  await expect(quickForm.locator('[role="alert"]')).toHaveText("Введите текст длиной не больше 500 символов.");
+  await expect(leader.locator("#action-item-quick-popover")).toBeVisible();
+  await expect(quickForm.locator("#action-item-quick-body")).toHaveValue("");
+  const unavailableResponsibleID = randomUUID();
+  await quickForm.locator("#action-item-quick-responsible").evaluate((select, id) => select.add(new Option("Unavailable participant", id)), unavailableResponsibleID);
+  await quickForm.locator("#action-item-quick-responsible").selectOption(unavailableResponsibleID);
+  const responsibleDraft = `Keep this quick draft ${Date.now()}`;
+  await quickForm.locator("#action-item-quick-body").fill(responsibleDraft);
+  await quickForm.locator(".owned-icon-button").click();
+  await expect(quickForm.locator('[role="alert"]')).toHaveText("Этого участника нет в команде, выберите другого");
+  await expect(quickForm.locator("#action-item-quick-body")).toHaveValue(responsibleDraft);
+  await expect(quickForm.locator("#action-item-quick-responsible")).toHaveValue(unavailableResponsibleID);
+  await leader.keyboard.press("Escape");
+  await expect(leader.locator("#action-item-quick-popover")).toBeHidden();
+  await actionQuickToggle.click();
+  await expect(leader.locator("#action-item-quick-popover")).toBeVisible();
+  await leader.locator("#retro-board-action .phase-panel-status").click();
+  await expect(leader.locator("#action-item-quick-popover")).toBeHidden();
+
+  const longFixtureIDs = Array.from({ length: 30 }, () => `e2e-long-${randomUUID()}`);
+  const longFixtureBodies = longFixtureIDs.map((_, index) => `Long action item ${String(index + 1).padStart(2, "0")} `.padEnd(500, "x"));
+  const longRetroID = new URL(leader.url()).pathname.split("/")[2];
+  const longFixtureRows = longFixtureIDs.map((id, index) => {
+    const body = longFixtureBodies[index].replaceAll("'", "''");
+    const second = String(index).padStart(2, "0");
+    return `INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, created_at) SELECT '${id}', team_id, id, '${body}', NULL, '2026-03-01T00:00:${second}.000000000Z' FROM retrospectives WHERE id = '${longRetroID}';`;
+  }).join("\n");
+  execFileSync("sqlite3", [databasePath, longFixtureRows], { encoding: "utf8" });
+  await leader.reload();
+  await second.reload();
+  await leader.locator("#tab-action-items").click();
+  await second.locator("#tab-action-items").click();
+  await expect(leader.locator("#panel-action-items .retro-action-item-list > li")).toHaveCount(31);
+  await expect(second.locator("#tab-action-items .board-tab-count")).toHaveText("31");
+  await leader.locator(`#tab-${columnID}`).click();
+  await actionQuickToggle.click();
+  const limitDraft = `Attempt 31st agreement ${Date.now()}`;
+  await quickForm.locator("#action-item-quick-body").fill(limitDraft);
+  await quickForm.locator(".owned-icon-button").click();
+  await expect(quickForm.locator('[role="alert"]')).toHaveText("Можно записать не больше 30 договорённостей");
+  await expect(quickForm.locator("#action-item-quick-body")).toHaveValue(limitDraft);
+  await expect(leader.locator("#action-item-quick-popover")).toBeVisible();
+  await leader.keyboard.press("Escape");
+  await leader.locator("#tab-action-items").click();
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await leader.setViewportSize({ width, height: 900 });
+      const longContentState = await leader.locator("#panel-action-items .retro-action-item-body").evaluateAll(elements => ({
+        bodies: elements.filter(element => element.textContent.length === 500).map(element => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          const textRange = document.createRange();
+          textRange.selectNodeContents(element);
+          const textRects = [...textRange.getClientRects()].map(textRect => ({
+            left: textRect.left,
+            right: textRect.right,
+            top: textRect.top,
+            bottom: textRect.bottom,
+          }));
+          const actions = element.closest("li").querySelector(".retro-action-item-actions").getBoundingClientRect();
+          return {
+            length: element.textContent.length,
+            width: rect.width,
+            scrollWidth: element.scrollWidth,
+            whiteSpace: style.whiteSpace,
+            textOverflow: style.textOverflow,
+            lineClamp: style.webkitLineClamp,
+            textRects,
+            actions: { left: actions.left, right: actions.right, top: actions.top, bottom: actions.bottom },
+            overlapsActions: textRects.some(textRect => textRect.right > actions.left && textRect.left < actions.right && textRect.bottom > actions.top && textRect.top < actions.bottom),
+          };
+        }),
+        documentWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+      }));
+      assert.equal(longContentState.bodies.length, 30, `${width}px ${theme}: expected all long action items`);
+      const clippedBodies = longContentState.bodies.filter(body => body.width <= 0 || body.scrollWidth > body.width + 1 || body.whiteSpace !== "pre-wrap" || body.textOverflow === "ellipsis" || body.lineClamp !== "none");
+      assert.equal(clippedBodies.length, 0, `${width}px ${theme}: long action item text was clipped: ${JSON.stringify(clippedBodies[0])}`);
+      assert.ok(longContentState.bodies.every(body => !body.overlapsActions), `${width}px ${theme}: action item icons overlap text: ${JSON.stringify(longContentState.bodies.find(body => body.overlapsActions))}`);
+      assert.ok(longContentState.documentWidth <= longContentState.viewportWidth, `${width}px ${theme}: long action items overflow the page`);
+    }
+  }
+  execFileSync("sqlite3", [databasePath, `DELETE FROM action_items WHERE id IN (${longFixtureIDs.map(id => `'${id}'`).join(",")})`], { encoding: "utf8" });
+  await leader.reload();
+  await second.reload();
+  await leader.locator("#tab-action-items").click();
+  await second.locator("#tab-action-items").click();
+  await expect(leader.locator("#tab-action-items .board-tab-count")).toHaveText("1");
+
+  const actionItemRowAfterFixtures = leader.locator(".retro-action-item-list li").filter({ hasText: discussionActionText });
+  const actionItemIDAfterFixtures = await actionItemRowAfterFixtures.locator('input[name="action_item_id"]').first().inputValue();
+  await actionItemRowAfterFixtures.locator('form[action*="/action-items/edit"] button').click();
+  await assertActionItemControlsCompact(leader.locator(".action-item-edit-form"), "action-item edit");
+  const editActionBody = leader.locator(`#action-item-body-${actionItemIDAfterFixtures}`);
   await expect(editActionBody).toBeVisible();
   const updatedActionText = `Keep the checklist current ${Date.now()}`;
   await editActionBody.fill(updatedActionText);
-  await sidebarList.evaluate(list => { list.scrollTop = Math.min(140, list.scrollHeight - list.clientHeight); });
-  const actionListScrollAtSwap = leader.evaluate(() => new Promise(resolve => {
-    const onSwap = event => {
-      if (event.detail.target?.id !== "retro-action-items") return;
-      document.body.removeEventListener("htmx:oobBeforeSwap", onSwap);
-      resolve(document.querySelector("#retro-action-items .retro-action-item-list")?.scrollTop ?? 0);
-    };
-    document.body.addEventListener("htmx:oobBeforeSwap", onSwap);
-  }));
   await leader.locator(".action-item-edit-form").getByRole("button", { name: "Сохранить" }).click();
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible({ timeout: 20000 });
   await expect(second.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible({ timeout: 20000 });
-  const actionListScrollBeforeSwap = await actionListScrollAtSwap;
-  await expect.poll(async () => sidebarList.evaluate((list, beforeSwap) => list.scrollTop === Math.min(beforeSwap, list.scrollHeight - list.clientHeight), actionListScrollBeforeSwap)).toBe(true);
-  const preservedListScroll = await sidebarList.evaluate((list, beforeSwap) => ({
-    actual: list.scrollTop,
-    expected: Math.min(beforeSwap, list.scrollHeight - list.clientHeight),
-  }), actionListScrollBeforeSwap);
-  assert.equal(preservedListScroll.actual, preservedListScroll.expected, "action item list scroll should be preserved after the OOB update");
-  await leader.goto(`${baseURL}${retroPath}`);
+  await leader.goto(`${baseURL}${retroPath}#tab-action-items`);
+  await leader.locator("#tab-action-items").click();
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible();
-  await leader.reload();
-  await expect(leader.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible();
-  execFileSync("sqlite3", [databasePath, `DELETE FROM action_items WHERE id IN (${sidebarFixtureIDs.map(id => `'${id}'`).join(",")})`], { encoding: "utf8" });
-  await leader.reload();
-  await second.reload();
 
   await mkdir(artifacts, { recursive: true });
-  await leader.locator(".action-item-create-form textarea").fill("");
-  await leader.locator(".action-item-create-form textarea").evaluate(element => element.blur());
   for (const theme of ["light", "dark"]) {
     for (const page of [leader, second]) {
       await page.emulateMedia({ colorScheme: theme });
@@ -1635,10 +1728,18 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
           await leader.locator(".action-item-create-form textarea").fill("");
           await leader.locator(".action-item-create-form textarea").evaluate(element => element.blur());
         }
-        await assertActionItemsSidebar(page, width, "discussion", role);
-        await page.locator('#board-tab-list [role="tab"]').first().click();
-        await assertSelectedBoardTabMatchesPanel(page);
-        await page.screenshot({ path: path.join(artifacts, `discussion-action-items-panel-${role}-${width}-${theme}.png`), fullPage: true });
+        await assertActionItemsTab(page, width, "discussion", role);
+        if (width === 1024) {
+          await page.screenshot({ path: path.join(artifacts, `discussion-action-items-tab-${role}-${width}-${theme}.png`), fullPage: true });
+        }
+        if (page === leader && width === 1024) {
+          await page.locator(`#tab-${columnID}`).click();
+          await page.locator("[data-action-item-quick-toggle]").click();
+          await expect(page.locator("#action-item-quick-popover")).toBeVisible();
+          await page.screenshot({ path: path.join(artifacts, `discussion-action-items-quick-add-facilitator-${width}-${theme}.png`), fullPage: true });
+          await page.keyboard.press("Escape");
+          await page.locator("#tab-action-items").click();
+        }
       }
     }
   }
@@ -1650,28 +1751,17 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await updatedActionRow.locator('form[action$="/action-items/delete"] button').click();
   await expect(leader.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей", { timeout: 20000 });
   await expect(second.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей", { timeout: 20000 });
-  const retroIDForLimit = new URL(leader.url()).pathname.split("/")[2];
-  const limitIDs = Array.from({ length: 30 }, () => `e2e-limit-${randomUUID()}`);
-  const limitRows = limitIDs.map((id, index) =>
-    `INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, created_at) SELECT '${id}', team_id, id, 'Existing limit item ${index}', NULL, '2026-01-01T00:00:00.000000000Z' FROM retrospectives WHERE id = '${retroIDForLimit}';`,
-  ).join("\n");
-  execFileSync("sqlite3", [databasePath, limitRows], { encoding: "utf8" });
-  const limitDraft = `Attempt 31st agreement ${Date.now()}`;
-  await leader.locator("#action-item-new-body").fill(limitDraft);
-  await leader.locator(".action-item-create-form").getByRole("button", { name: "Добавить договорённость" }).click();
-  await expect(leader.locator(".action-item-create-form")).toContainText("Можно записать не больше 30 договорённостей");
-  await expect(leader.locator("#action-item-new-body")).toHaveValue(limitDraft);
-  execFileSync("sqlite3", [databasePath, `DELETE FROM action_items WHERE id IN (${limitIDs.map(id => `'${id}'`).join(",")})`], { encoding: "utf8" });
-  await leader.reload();
-  await second.reload();
-  await expect(leader.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей");
   const finalActionText = `Send release notes ${Date.now()}`;
   await leader.locator(".action-item-create-form textarea").fill(finalActionText);
-  await leader.locator(".action-item-create-form").getByRole("button", { name: "Добавить договорённость" }).click();
-  await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible({ timeout: 20000 });
+  await leader.locator(".action-item-create-form textarea").press("Control+Enter");
+  await expect(leader.locator("#tab-action-items .board-tab-count")).toHaveText("1", { timeout: 20000 });
+  await expect(second.locator("#tab-action-items .board-tab-count")).toHaveText("1", { timeout: 20000 });
+  await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toHaveCount(1);
 
   await leader.reload();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  await leader.locator("#tab-action-items").click();
+  await expect(leader.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
   await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
 
   leader.once("dialog", dialog => dialog.dismiss());
@@ -1715,11 +1805,9 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
       }, theme);
       const role = page === leader ? "facilitator" : "participant";
       for (const width of [1024, 1400]) {
-        await assertActionItemsSidebar(page, width, "results", role);
-        if (page === second) {
-          await page.locator('#board-tab-list [role="tab"]').first().click();
-          await assertSelectedBoardTabMatchesPanel(page);
-          await page.screenshot({ path: path.join(artifacts, `results-action-items-panel-participant-${width}-${theme}.png`), fullPage: true });
+        await assertActionItemsTab(page, width, "results", role);
+        if (page === second && width === 1024) {
+          await page.screenshot({ path: path.join(artifacts, `results-action-items-tab-participant-${width}-${theme}.png`), fullPage: true });
         }
       }
     }
@@ -1731,13 +1819,16 @@ const emptyDiscussionScenario = async account => {
   assert.ok(account, "missing account for empty discussion fixture");
   const page = await login(account, "E2E Empty Discussion", "discussion", "admin");
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  await page.locator("#tab-action-items").click();
   await expect(page.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей");
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Завершить обсуждение" }).click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
   await assertCompactBoardButtons(page, "board results");
+  await page.locator("#tab-action-items").click();
   await expect(page.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей");
   await expect(page.locator(".finish-discussion-form, .action-item-create-form, .action-item-edit-form")).toHaveCount(0);
+  await expect(page.locator("[data-action-item-quick-toggle]")).toHaveCount(0);
 };
 
 const adminParticipantScenario = async (memberLogins, adminName) => {
