@@ -115,6 +115,7 @@
               <li>
                 <span class="retro-action-item-number" aria-hidden="true">{{add1 $index}}.</span>
                 <p class="retro-action-item-body">{{$item.Body}}</p>
+                <small class="retro-action-item-status{{if $item.Completed}} retro-action-item-status--completed{{end}}">{{if $item.Completed}}Выполнено{{else}}Открыта{{end}}</small>
                 {{if $item.ResponsibleName}}
                   <small class="retro-action-item-responsible">
                     Ответственный:

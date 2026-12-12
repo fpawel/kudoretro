@@ -288,6 +288,9 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		},
 		"boardCount": boardColumnCount,
 		"add1":       func(value int) int { return value + 1 },
+		"actionItemToggle": func(item domain.ActionItem, canToggle bool, csrf, source string, retroID domain.ID, status string) actionItemToggleData {
+			return actionItemToggleData{Item: item, CanToggle: canToggle, CSRF: csrf, Source: source, RetroID: retroID, Status: status}
+		},
 		"entryDeleteConfirmation": func(text string) string {
 			runes := []rune(text)
 			if len(runes) > 60 {
@@ -412,6 +415,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/action-items/edit", handler.openActionItemEdit)
 	mux.HandleFunc("POST /retrospectives/{id}/action-items/update", handler.updateActionItem)
 	mux.HandleFunc("POST /retrospectives/{id}/action-items/delete", handler.deleteActionItem)
+	mux.HandleFunc("POST /action-items/toggle", handler.toggleTeamActionItem)
 	mux.HandleFunc("POST /retrospectives/{id}/discussion/finish", handler.finishDiscussion)
 	mux.HandleFunc("GET /login", handler.participantLoginPage)
 	mux.HandleFunc("GET /privacy", handler.privacyPage)
@@ -424,6 +428,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /password/recover", handler.passwordRecovery)
 	mux.HandleFunc("GET /team", handler.participantHome)
 	mux.HandleFunc("GET /retrospectives", handler.retrospectivesPage)
+	mux.HandleFunc("GET /action-items", handler.teamActionItemsPage)
 	mux.HandleFunc("GET /retrospectives/{id}", handler.retroBoard)
 	mux.HandleFunc("GET /retrospectives/{id}/fragment", handler.boardFragment)
 	mux.HandleFunc("GET /retrospectives/{id}/export.md", handler.exportRetroResults)
@@ -1258,6 +1263,8 @@ func makePageView(name string, data any, status int) pageView {
 		data = *page
 	case *privacyPageData:
 		data = *page
+	case *teamActionItemsPageData:
+		data = *page
 	}
 	view := pageView{Language: "ru", Title: "KudoRetro", Data: data}
 	addMessage := func(text string, isError bool) {
@@ -1302,6 +1309,10 @@ func makePageView(name string, data any, status int) pageView {
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
+	case teamActionItemsPageData:
+		view.Title, view.TeamName, view.ActiveNav = "Договорённости · KudoRetro", page.TeamName, "action-items"
+		view.CSRF = page.CSRF
+		view.WithHTMX = true
 	case boardPageData:
 		view.Title, view.CSRFMeta, view.WithHTMX, view.WithSSE, view.Language = page.Board.Retro.Title+" · KudoRetro", page.CSRF, true, true, page.Language
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName

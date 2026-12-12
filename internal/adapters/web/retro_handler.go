@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -55,6 +56,8 @@ type boardPageData struct {
 	ActionItemError         string
 	ActionItemMembers       []app.Member
 	ActionItemMemberAvatars map[domain.ID]app.Member
+	ActionItemToggleAllowed map[domain.ID]bool
+	PreviousActionItems     []domain.ActionItem
 	ActionItemDraftQuick    bool
 	ShowActionItemsTab      bool
 	ResultsHighlights       []resultsHighlight
@@ -112,12 +115,31 @@ type boardPageData struct {
 	OOB                     bool
 }
 
+type teamActionItemsPageData struct {
+	TeamName                string
+	Language                string
+	CSRF                    string
+	Status                  string
+	Items                   []domain.ActionItem
+	Members                 map[domain.ID]app.Member
+	ActionItemToggleAllowed map[domain.ID]bool
+}
+
 type actionItemDraft struct {
 	Present          bool
 	Body             string
 	ResponsibleID    domain.ID
 	BodyError        string
 	ResponsibleError string
+}
+
+type actionItemToggleData struct {
+	Item      domain.ActionItem
+	CSRF      string
+	CanToggle bool
+	Source    string
+	RetroID   domain.ID
+	Status    string
 }
 
 type boardColumnItem struct {
@@ -1554,7 +1576,7 @@ func (h *Handler) exportRetroResults(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanReassignFacilitator: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase != domain.PhaseResults, CanModerateEntries: canModerateEntries(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, ShowActionItemsTab: board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft), ActionItemMemberAvatars: make(map[domain.ID]app.Member)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanReassignFacilitator: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase != domain.PhaseResults, CanModerateEntries: canModerateEntries(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, ShowActionItemsTab: board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft), ActionItemMemberAvatars: make(map[domain.ID]app.Member), ActionItemToggleAllowed: make(map[domain.ID]bool)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -1601,6 +1623,29 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 		if board.Retro.Phase == domain.PhaseCollect && hasMember && member.ArchivedAt == nil && member.ID != sess.MemberID {
 			data.Members = append(data.Members, *member)
+		}
+	}
+	teamRetros, err := h.retros.List(r.Context(), sess.TeamID)
+	if err != nil {
+		return boardPageData{}, fmt.Errorf("list retrospectives for action item permissions: %w", err)
+	}
+	for i := range data.Board.ActionItems {
+		item := &data.Board.ActionItems[i]
+		item.RetroTitle = board.Retro.Title
+		item.RetroCreatedAt = board.Retro.CreatedAt
+		item.RetroPhase = board.Retro.Phase
+		item.RetroFacilitatorMemberID = board.Retro.FacilitatorMemberID
+		item.Number = i + 1
+		data.ActionItemToggleAllowed[item.ID] = canToggleActionItemStatus(&sess.Member, item, teamRetros)
+	}
+	if board.Retro.Phase != domain.PhaseResults {
+		data.PreviousActionItems, err = h.retros.ListTeamActionItems(r.Context(), sess.TeamID, "open", board.Retro.ID)
+		if err != nil {
+			return boardPageData{}, fmt.Errorf("list previous open action items: %w", err)
+		}
+		for i := range data.PreviousActionItems {
+			item := &data.PreviousActionItems[i]
+			data.ActionItemToggleAllowed[item.ID] = canToggleActionItemStatus(&sess.Member, item, teamRetros)
 		}
 	}
 	for _, column := range board.Columns {

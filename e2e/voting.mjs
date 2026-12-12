@@ -16,6 +16,12 @@ const startedAt = performance.now();
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "kudoretro-voting-e2e-"));
 const databasePath = path.join(temporaryDirectory, "kudoretro.db");
 const emptyDiscussionID = randomUUID();
+const teamActionItemsFixture = {
+  previousRetroID: randomUUID(),
+  currentRetroID: randomUUID(),
+  columnIDs: [randomUUID(), randomUUID(), randomUUID()],
+  itemIDs: [randomUUID(), randomUUID(), randomUUID(), randomUUID()],
+};
 const facilitatorTransferRetroID = randomUUID();
 const facilitatorTransferColumnIDs = [randomUUID(), randomUUID(), randomUUID()];
 const facilitatorTransferCardIDs = [randomUUID(), randomUUID()];
@@ -802,6 +808,123 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   return page;
 };
 
+const loginDirect = async account => {
+  const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
+  context.setDefaultTimeout(10000);
+  context.setDefaultNavigationTimeout(15000);
+  await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+  const page = await context.newPage();
+  sessions.push({ context, page });
+  await page.goto(`${baseURL}/login`);
+  await page.locator("#email").fill(account.email);
+  await page.locator("#password").fill(account.password);
+  await page.getByRole("button", { name: "Войти" }).click();
+  await page.waitForURL(/\/team(?:\?|$)/);
+  return page;
+};
+
+const teamActionItemsScenario = async (memberLogins, adminBoard) => {
+  const participantEmail = execFileSync("sqlite3", [databasePath, `SELECT a.email
+    FROM team_members m JOIN accounts a ON a.id=m.account_id
+    WHERE m.archived_at IS NULL AND m.is_admin=0
+      AND NOT EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id=m.team_id AND r.facilitator_member_id=m.id AND r.phase <> 'results')
+      AND NOT EXISTS (SELECT 1 FROM action_items ai WHERE ai.team_id=m.team_id AND ai.responsible_member_id=m.id AND ai.completed=0)
+    ORDER BY m.position, m.id LIMIT 1;`], { encoding: "utf8" }).trim();
+  const participantAccount = [...memberLogins.values()].find(account => account.email === participantEmail);
+  assert.ok(adminBoard && participantAccount, "the fixture needs an admin session and a regular participant");
+  const currentRetroURL = `${baseURL}/retrospectives/${teamActionItemsFixture.currentRetroID}`;
+  const participantBoard = await loginDirect(participantAccount);
+  const teamPage = await adminBoard.context().newPage();
+  await adminBoard.goto(currentRetroURL);
+  await participantBoard.goto(currentRetroURL);
+  await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  await expect(participantBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  const initialOpenCount = Number((await adminBoard.locator(".phase-open-action-items-toggle").getAttribute("title")).match(/\d+$/)?.[0]);
+  assert.ok(initialOpenCount >= 3, "the next retro popover should include open action items from previous retros");
+
+  await adminBoard.locator("[data-open-action-items-toggle]").click();
+  await expect(adminBoard.locator("#phase-open-action-items-popup")).toBeVisible();
+  await participantBoard.locator("[data-open-action-items-toggle]").click();
+  await expect(participantBoard.locator("#phase-open-action-items-popup")).toBeVisible();
+  assert.ok(await participantBoard.locator("#phase-open-action-items-popup input[type=checkbox]").evaluateAll(inputs => inputs.length > 0 && inputs.every(input => input.disabled)), "participants cannot change previous action item status from the phase popover");
+
+  await teamPage.goto(`${baseURL}/action-items`);
+  await expect(teamPage.locator('.site-action-items-link[aria-current="page"]')).toBeVisible();
+  await expect(teamPage.locator(".team-action-item-list > li").filter({ hasText: "Review deployment checklist" })).toBeVisible();
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await teamPage.emulateMedia({ colorScheme: theme });
+    await teamPage.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await teamPage.setViewportSize({ width: 1024, height: 900 });
+    await teamPage.screenshot({ path: path.join(artifacts, `team-action-items-1024-${theme}.png`), fullPage: true });
+  }
+  const firstItem = teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`);
+  await firstItem.locator("xpath=..//input[@type='checkbox']").check();
+  await expect(teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`)).toHaveCount(0);
+  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
+  await expect(adminBoard.locator("#phase-open-action-items-popup")).toBeVisible();
+  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
+  await expect(participantBoard.locator("#phase-open-action-items-popup")).toBeVisible();
+
+  const secondPreviousItem = adminBoard.locator(`#phase-open-action-items-popup input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[1]}"]`);
+  await secondPreviousItem.locator("xpath=..//input[@type='checkbox']").check();
+  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 2), { timeout: 20000 });
+  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 2), { timeout: 20000 });
+  await expect(participantBoard.locator(`#phase-open-action-items-popup input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[1]}"]`)).toHaveCount(0);
+
+  for (const theme of ["light", "dark"]) {
+    await adminBoard.emulateMedia({ colorScheme: theme });
+    await adminBoard.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await adminBoard.setViewportSize({ width: 1024, height: 900 });
+    await adminBoard.screenshot({ path: path.join(artifacts, `team-action-items-popover-1024-${theme}.png`), fullPage: true });
+  }
+  await adminBoard.keyboard.press("Escape");
+  await participantBoard.keyboard.press("Escape");
+
+  await adminBoard.locator("#voting-budget").selectOption("1");
+  adminBoard.once("dialog", dialog => dialog.accept());
+  await adminBoard.getByRole("button", { name: "Начать голосование" }).click();
+  await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  await expect(participantBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  adminBoard.once("dialog", dialog => dialog.accept());
+  await adminBoard.getByRole("button", { name: "Завершить голосование" }).click();
+  await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await expect(participantBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await adminBoard.locator("#tab-action-items").click();
+  await participantBoard.locator("#tab-action-items").click();
+  await expect(adminBoard.locator(".retro-previous-action-items li").filter({ hasText: "Review alert thresholds" })).toBeVisible();
+  await expect(participantBoard.locator(".retro-previous-action-items li").filter({ hasText: "Review alert thresholds" }).locator("input[type=checkbox]")).toBeDisabled();
+  for (const theme of ["light", "dark"]) {
+    await adminBoard.emulateMedia({ colorScheme: theme });
+    await adminBoard.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await adminBoard.setViewportSize({ width: 1024, height: 900 });
+    await adminBoard.screenshot({ path: path.join(artifacts, `team-action-items-previous-retros-1024-${theme}.png`), fullPage: true });
+  }
+
+  const newActionText = `Track action item export ${Date.now()}`;
+  await adminBoard.locator(".action-item-create-form textarea").fill(newActionText);
+  await adminBoard.locator(".action-item-create-form textarea").press("Control+Enter");
+  const currentItem = adminBoard.locator(".retro-action-item-list > li").filter({ hasText: newActionText });
+  await expect(currentItem).toBeVisible({ timeout: 20000 });
+  await currentItem.locator('.action-item-completion-form input[type="checkbox"]').check();
+  await expect(currentItem.locator('.action-item-completion-form input[type="checkbox"]')).toBeChecked();
+  adminBoard.once("dialog", dialog => dialog.accept());
+  await adminBoard.getByRole("button", { name: "Завершить обсуждение" }).click();
+  await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  const exported = await adminBoard.request.get(`${currentRetroURL}/export.md`);
+  assert.equal(exported.status(), 200);
+  assert.ok((await exported.text()).includes(`[x] ${newActionText}`), "completed action items are exported as a Markdown task list");
+};
+
 const seededRoleForRetro = (account, retroTitle) => {
   const email = account.email.replaceAll("'", "''");
   const title = retroTitle.replaceAll("'", "''");
@@ -907,7 +1030,7 @@ const assertCompactBoardButtons = async (page, label) => {
 };
 
 const assertIconButtonGeometry = async (page, label) => {
-  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .group-card-actions button")]
+  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .group-card-actions button, .phase-open-action-items-toggle")]
     .filter(button => button.getClientRects().length > 0 && button.querySelector(":scope > svg"))
     .flatMap(button => {
       const svg = button.querySelector(":scope > svg");
@@ -1820,6 +1943,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const actionItemRowAfterFixtures = leader.locator(".retro-action-item-list li").filter({ hasText: discussionActionText });
   const actionItemIDAfterFixtures = await actionItemRowAfterFixtures.locator('input[name="action_item_id"]').first().inputValue();
   await actionItemRowAfterFixtures.locator('form[action*="/action-items/edit"] button').click();
+  await expect(actionItemRowAfterFixtures.locator('.action-item-completion-form input[type="checkbox"]')).toBeVisible();
   await assertActionItemControlsCompact(leader.locator(".action-item-edit-form"), "action-item edit");
   const editActionBody = leader.locator(`#action-item-body-${actionItemIDAfterFixtures}`);
   await expect(editActionBody).toBeVisible();
@@ -2341,8 +2465,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const demotedProfile = await staleAdminSession.goto(`${baseURL}/profile`);
   assert.equal(demotedProfile.status(), 200, "a demoted administrator remains a regular team participant");
   await staleAdminSession.close();
-  await participant.close();
-  return adminName;
+  return { adminName, promotedAdminPage: participant };
 };
 
 const verifyRetroList = async page => {
@@ -2599,6 +2722,28 @@ try {
     SELECT '${emptyDiscussionID}', team_id, 'E2E Empty Discussion', 'discussion', id, '2026-01-01T00:00:00Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
     INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    SELECT '${teamActionItemsFixture.previousRetroID}', team_id, 'E2E Previous Actions', 'results', id, '2026-02-01T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member03@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    SELECT '${teamActionItemsFixture.currentRetroID}', team_id, 'E2E Next Actions', 'grouping', id, '2026-03-01T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member04@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES
+      ('${teamActionItemsFixture.columnIDs[0]}', '${teamActionItemsFixture.currentRetroID}', 'What went well?', 'regular', 0),
+      ('${teamActionItemsFixture.columnIDs[1]}', '${teamActionItemsFixture.currentRetroID}', 'What could improve?', 'regular', 1),
+      ('${teamActionItemsFixture.columnIDs[2]}', '${teamActionItemsFixture.currentRetroID}', 'Kudos', 'kudos', 2);
+    INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at)
+    SELECT '${teamActionItemsFixture.itemIDs[0]}', team_id, '${teamActionItemsFixture.previousRetroID}', 'Review deployment checklist', id, 0, '2026-02-02T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member05@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at)
+    SELECT '${teamActionItemsFixture.itemIDs[1]}', team_id, '${teamActionItemsFixture.previousRetroID}', 'Document rollback steps', NULL, 0, '2026-02-03T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at)
+    SELECT '${teamActionItemsFixture.itemIDs[2]}', team_id, '${teamActionItemsFixture.previousRetroID}', 'Review alert thresholds', NULL, 0, '2026-02-04T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at)
+    SELECT '${teamActionItemsFixture.itemIDs[3]}', team_id, '${teamActionItemsFixture.previousRetroID}', 'Keep an incident log', NULL, 1, '2026-02-05T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
     SELECT '${retroListFixtures.collect}', team_id, 'E2E list collect', 'collect', id, '2030-01-01T10:00:00.000000000Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
     INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
@@ -2621,10 +2766,12 @@ try {
   }
 
   browser = await chromium.launch({ headless: true });
-  await adminParticipantScenario(memberLogins, facilitatorName);
+  const adminSessions = await adminParticipantScenario(memberLogins, facilitatorName);
+  await teamActionItemsScenario(memberLogins, adminSessions.promotedAdminPage);
   const usedNames = await groupingScenario(memberLogins, facilitatorName);
   await facilitatorReassignmentScenario(memberLogins);
-  const screenshotUser = [...memberLogins.keys()].find(name => !usedNames.includes(name));
+  const screenshotUser = [...memberLogins.entries()].find(([name, account]) => !usedNames.includes(name) &&
+    execFileSync("sqlite3", [databasePath, `SELECT count(*) FROM team_members WHERE account_id=(SELECT id FROM accounts WHERE email='${account.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim() === "1")?.[0];
   assert.ok(screenshotUser, "the fixture needs a free account for the screenshot scenario");
   await screenshotScenario(memberLogins.get(screenshotUser));
   await emptyDiscussionScenario(memberLogins.get(facilitatorName));

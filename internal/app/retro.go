@@ -128,6 +128,9 @@ type RetroRepository interface {
 	CreateActionItem(context.Context, *domain.ActionItem) error
 	UpdateActionItem(context.Context, domain.ID, domain.ID, domain.ID, string, domain.ID) error
 	DeleteActionItem(context.Context, domain.ID, domain.ID, domain.ID) error
+	ListTeamActionItems(context.Context, domain.ID, string, domain.ID) ([]domain.ActionItem, error)
+	GetTeamActionItem(context.Context, domain.ID, domain.ID) (domain.ActionItem, error)
+	SetActionItemCompleted(context.Context, domain.ID, domain.ID, bool) error
 	FinishDiscussion(context.Context, domain.ID, domain.ID) error
 	EnsureVotingMemberKey(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error)
 	VotingMemberKeyChanged(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error)
@@ -253,6 +256,28 @@ func (s RetroService) DeleteActionItem(ctx context.Context, teamID, retroID, ite
 		return err
 	}
 	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) ListTeamActionItems(ctx context.Context, teamID domain.ID, status string, excludeRetroID domain.ID) ([]domain.ActionItem, error) {
+	return s.repository.ListTeamActionItems(ctx, teamID, status, excludeRetroID)
+}
+
+func (s RetroService) TeamActionItem(ctx context.Context, teamID, itemID domain.ID) (domain.ActionItem, error) {
+	return s.repository.GetTeamActionItem(ctx, teamID, itemID)
+}
+
+func (s RetroService) SetActionItemCompleted(ctx context.Context, teamID, itemID domain.ID, completed bool) error {
+	retros, err := s.repository.ListRetrospectives(ctx, teamID)
+	if err != nil {
+		return fmt.Errorf("list team retrospectives before action item completion change: %w", err)
+	}
+	if err := s.repository.SetActionItemCompleted(ctx, teamID, itemID, completed); err != nil {
+		return err
+	}
+	for i := range retros {
+		s.publish(ctx, retros[i].Retro.ID)
+	}
 	return nil
 }
 

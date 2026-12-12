@@ -77,8 +77,11 @@ func TestRenderResultsMarkdownGolden(t *testing.T) {
 			untitledCardFirst,
 			untitledCardSecond,
 		},
-		Themes:      []domain.Theme{{ID: "theme", ColumnID: columnGood.ID, Title: "Тема *важная*", Position: themePosition, Cards: []domain.Card{groupedCard}, VoteCount: &threeVotes}, {ID: "theme-untitled", ColumnID: columnGood.ID, Position: 1, Cards: []domain.Card{untitledCardFirst, untitledCardSecond}, VoteCount: &twoVotes}, {ID: "theme-empty", ColumnID: columnImprove.ID, Title: "Группа без голосов", Position: 0}},
-		ActionItems: []domain.ActionItem{{Body: "Договорённость: *важно*", ResponsibleName: "Саша [архив]"}},
+		Themes: []domain.Theme{{ID: "theme", ColumnID: columnGood.ID, Title: "Тема *важная*", Position: themePosition, Cards: []domain.Card{groupedCard}, VoteCount: &threeVotes}, {ID: "theme-untitled", ColumnID: columnGood.ID, Position: 1, Cards: []domain.Card{untitledCardFirst, untitledCardSecond}, VoteCount: &twoVotes}, {ID: "theme-empty", ColumnID: columnImprove.ID, Title: "Группа без голосов", Position: 0}},
+		ActionItems: []domain.ActionItem{
+			{Body: "Договорённость: *важно*", ResponsibleName: "Саша [архив]"},
+			{Body: "Завершённая договорённость", Completed: true},
+		},
 	}
 	messageOne := domain.Kudos{ID: "message-one", RecipientName: "Мария", Message: "Молодец! [текст](url)"}
 	messageTwo := domain.Kudos{ID: "message-two", RecipientName: "Мария", Message: "Спасибо"}

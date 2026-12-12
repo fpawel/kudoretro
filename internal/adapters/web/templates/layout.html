@@ -37,6 +37,9 @@
         {{else if not .Auth}}
           <ul class="site-brand">
             <li><a href="/retrospectives" class="brand" {{if and (eq .ActiveNav "retrospectives") (not .RetroTitle)}}aria-current="page"{{end}}>KudoRetro</a></li>
+            {{if .HasSession}}
+              <li><a class="site-action-items-link" href="/action-items" {{if eq .ActiveNav "action-items"}}aria-current="page"{{end}}>Договорённости</a></li>
+            {{end}}
             {{if .TeamName}}
               <li class="site-team-name-item"><span class="team-name" title="{{.TeamName}}">{{.TeamName}}</span></li>
             {{end}}

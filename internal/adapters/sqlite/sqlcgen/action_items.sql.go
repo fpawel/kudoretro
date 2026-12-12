@@ -83,6 +83,66 @@ func (q *Queries) GetActionItemMutationState(ctx context.Context, arg GetActionI
 	return i, err
 }
 
+const getTeamActionItem = `-- name: GetTeamActionItem :one
+WITH numbered AS (
+    SELECT ai.id, ai.team_id, ai.retro_id, ai.body, ai.responsible_member_id, ai.completed, ai.created_at, CAST(ROW_NUMBER() OVER (PARTITION BY ai.retro_id ORDER BY ai.created_at, ai.id) AS INTEGER) AS item_number
+    FROM action_items ai
+    WHERE ai.team_id = ?1 AND ai.id = ?2
+)
+SELECT ai.id, ai.team_id, ai.retro_id, ai.body, ai.responsible_member_id, ai.completed,
+       COALESCE(m.display_name, CAST('' AS TEXT)) AS responsible_name,
+       CAST(COALESCE(m.archived_at IS NOT NULL, 0) AS INTEGER) AS responsible_archived,
+       ai.created_at, r.title AS retro_title, r.created_at AS retro_created_at, r.phase AS retro_phase,
+       r.facilitator_member_id AS retro_facilitator_member_id, ai.item_number
+FROM numbered ai
+JOIN retrospectives r ON r.team_id = ai.team_id AND r.id = ai.retro_id
+LEFT JOIN team_members m ON m.team_id = ai.team_id AND m.id = ai.responsible_member_id
+`
+
+type GetTeamActionItemParams struct {
+	TeamID string
+	ID     string
+}
+
+type GetTeamActionItemRow struct {
+	ID                       string
+	TeamID                   string
+	RetroID                  string
+	Body                     string
+	ResponsibleMemberID      sql.NullString
+	Completed                int64
+	ResponsibleName          string
+	ResponsibleArchived      int64
+	CreatedAt                string
+	RetroTitle               string
+	RetroCreatedAt           string
+	RetroPhase               string
+	RetroFacilitatorMemberID string
+	ItemNumber               int64
+}
+
+func (q *Queries) GetTeamActionItem(ctx context.Context, arg GetTeamActionItemParams) (GetTeamActionItemRow, error) {
+	row := q.db.QueryRowContext(ctx, getTeamActionItem, arg.TeamID, arg.ID)
+	var i GetTeamActionItemRow
+	err := row.Scan(
+		&i.ID,
+		&i.TeamID,
+		&i.RetroID,
+		&i.Body,
+		&i.ResponsibleMemberID,
+		&i.Completed,
+		&i.ResponsibleName,
+		&i.ResponsibleArchived,
+		&i.CreatedAt,
+		&i.RetroTitle,
+		&i.RetroCreatedAt,
+		&i.RetroPhase,
+		&i.RetroFacilitatorMemberID,
+		&i.ItemNumber,
+	)
+	return i, err
+}
+
 const insertActionItem = `-- name: InsertActionItem :execrows
 INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, created_at)
 SELECT ?1, ?2, ?3, ?4,
@@ -123,7 +183,7 @@ func (q *Queries) InsertActionItem(ctx context.Context, arg InsertActionItemPara
 }
 
 const listActionItems = `-- name: ListActionItems :many
-SELECT ai.id, ai.team_id, ai.retro_id, ai.body, ai.responsible_member_id,
+SELECT ai.id, ai.team_id, ai.retro_id, ai.body, ai.responsible_member_id, ai.completed,
        COALESCE(m.display_name, CAST('' AS TEXT)) AS responsible_name, ai.created_at
 FROM action_items ai
 LEFT JOIN team_members m ON m.team_id = ai.team_id AND m.id = ai.responsible_member_id
@@ -142,6 +202,7 @@ type ListActionItemsRow struct {
 	RetroID             string
 	Body                string
 	ResponsibleMemberID sql.NullString
+	Completed           int64
 	ResponsibleName     string
 	CreatedAt           string
 }
@@ -161,6 +222,7 @@ func (q *Queries) ListActionItems(ctx context.Context, arg ListActionItemsParams
 			&i.RetroID,
 			&i.Body,
 			&i.ResponsibleMemberID,
+			&i.Completed,
 			&i.ResponsibleName,
 			&i.CreatedAt,
 		); err != nil {
@@ -175,6 +237,107 @@ func (q *Queries) ListActionItems(ctx context.Context, arg ListActionItemsParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const listTeamActionItems = `-- name: ListTeamActionItems :many
+WITH numbered AS (
+    SELECT ai.id, ai.team_id, ai.retro_id, ai.body, ai.responsible_member_id, ai.completed, ai.created_at, CAST(ROW_NUMBER() OVER (PARTITION BY ai.retro_id ORDER BY ai.created_at, ai.id) AS INTEGER) AS item_number
+    FROM action_items ai
+    WHERE ai.team_id = ?3
+)
+SELECT ai.id, ai.team_id, ai.retro_id, ai.body, ai.responsible_member_id, ai.completed,
+       COALESCE(m.display_name, CAST('' AS TEXT)) AS responsible_name,
+       CAST(COALESCE(m.archived_at IS NOT NULL, 0) AS INTEGER) AS responsible_archived,
+       ai.created_at, r.title AS retro_title, r.created_at AS retro_created_at, r.phase AS retro_phase,
+       r.facilitator_member_id AS retro_facilitator_member_id, ai.item_number
+FROM numbered ai
+JOIN retrospectives r ON r.team_id = ai.team_id AND r.id = ai.retro_id
+LEFT JOIN team_members m ON m.team_id = ai.team_id AND m.id = ai.responsible_member_id
+WHERE (CAST(?1 AS TEXT) = 'all' OR (CAST(?1 AS TEXT) = 'open' AND ai.completed = 0) OR (CAST(?1 AS TEXT) = 'done' AND ai.completed = 1))
+  AND (CAST(?2 AS TEXT) IS NULL OR ai.retro_id <> CAST(?2 AS TEXT))
+ORDER BY ai.completed, r.created_at DESC, r.id, ai.item_number
+`
+
+type ListTeamActionItemsParams struct {
+	Status         string
+	ExcludeRetroID sql.NullString
+	TeamID         string
+}
+
+type ListTeamActionItemsRow struct {
+	ID                       string
+	TeamID                   string
+	RetroID                  string
+	Body                     string
+	ResponsibleMemberID      sql.NullString
+	Completed                int64
+	ResponsibleName          string
+	ResponsibleArchived      int64
+	CreatedAt                string
+	RetroTitle               string
+	RetroCreatedAt           string
+	RetroPhase               string
+	RetroFacilitatorMemberID string
+	ItemNumber               int64
+}
+
+func (q *Queries) ListTeamActionItems(ctx context.Context, arg ListTeamActionItemsParams) ([]ListTeamActionItemsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTeamActionItems, arg.Status, arg.ExcludeRetroID, arg.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTeamActionItemsRow{}
+	for rows.Next() {
+		var i ListTeamActionItemsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.RetroID,
+			&i.Body,
+			&i.ResponsibleMemberID,
+			&i.Completed,
+			&i.ResponsibleName,
+			&i.ResponsibleArchived,
+			&i.CreatedAt,
+			&i.RetroTitle,
+			&i.RetroCreatedAt,
+			&i.RetroPhase,
+			&i.RetroFacilitatorMemberID,
+			&i.ItemNumber,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setActionItemCompleted = `-- name: SetActionItemCompleted :execrows
+UPDATE action_items
+SET completed = CAST(?1 AS INTEGER)
+WHERE action_items.team_id = ?2 AND action_items.id = ?3
+AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = ?2 AND r.id = action_items.retro_id)
+`
+
+type SetActionItemCompletedParams struct {
+	Completed int64
+	TeamID    string
+	ID        string
+}
+
+func (q *Queries) SetActionItemCompleted(ctx context.Context, arg SetActionItemCompletedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setActionItemCompleted, arg.Completed, arg.TeamID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const transitionDiscussionToResults = `-- name: TransitionDiscussionToResults :execrows

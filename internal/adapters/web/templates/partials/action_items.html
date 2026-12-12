@@ -29,6 +29,22 @@
     {{if .ShowActionItemsTab}}
       <div class="retro-action-items-content">
         {{if .ActionItemError}}<p class="action-item-error" role="alert">{{.ActionItemError}}</p>{{end}}
+        {{if and (eq .Board.Retro.Phase "discussion") .PreviousActionItems}}
+          <section class="retro-previous-action-items" aria-labelledby="retro-previous-action-items-title">
+            <h2 id="retro-previous-action-items-title">С прошлых ретро</h2>
+            <ol class="retro-previous-action-item-list">
+              {{range $item := .PreviousActionItems}}
+                <li>
+                  <span class="retro-action-item-number">{{$item.Number}}.</span>
+                  <p class="retro-action-item-body">{{$item.Body}}</p>
+                  {{template "action-item-completion-control" (actionItemToggle $item (index $.ActionItemToggleAllowed $item.ID) $.CSRF "board" $.Board.Retro.ID "")}}
+                  <a class="retro-previous-action-item-retro" href="/retrospectives/{{$item.RetroID}}#tab-action-items">{{$item.RetroTitle}} · {{dateOnly $item.RetroCreatedAt $.Language}}</a>
+                </li>
+              {{end}}
+            </ol>
+            <a class="retro-previous-action-items-all" href="/action-items">Все договорённости</a>
+          </section>
+        {{end}}
         {{if .Board.ActionItems}}
           <ol class="retro-action-item-list">
             {{range $index, $item := .Board.ActionItems}}
@@ -61,8 +77,10 @@
                     </div>
                     {{if $data.ActionItemDraft.ResponsibleError}}<small role="alert">{{$data.ActionItemDraft.ResponsibleError}}</small>{{end}}
                   </form>
+                  {{template "action-item-completion-control" (actionItemToggle $item (index $data.ActionItemToggleAllowed $item.ID) $data.CSRF "board" $data.Board.Retro.ID "")}}
                 {{else}}
                   <p class="retro-action-item-body">{{$item.Body}}</p>
+                  {{if $item.Completed}}<small class="retro-action-item-status">Выполнено</small>{{end}}
                   {{if $item.ResponsibleName}}
                     <small class="retro-action-item-responsible">
                       Ответственный:
@@ -72,8 +90,10 @@
                       <span>{{$item.ResponsibleName}}</span>
                     </small>
                   {{end}}
-                  {{if $data.CanManageActionItems}}
+                  {{if or $data.CanManageActionItems (index $data.ActionItemToggleAllowed $item.ID)}}
                     <div class="compact-actions retro-action-item-actions">
+                      {{template "action-item-completion-control" (actionItemToggle $item (index $data.ActionItemToggleAllowed $item.ID) $data.CSRF "board" $data.Board.Retro.ID "")}}
+                      {{if $data.CanManageActionItems}}
                       <form method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/action-items/edit#tab-action-items">
                         <input type="hidden" name="csrf" value="{{$data.CSRF}}">
                         <input type="hidden" name="action_item_id" value="{{$item.ID}}">
@@ -84,6 +104,11 @@
                         <input type="hidden" name="action_item_id" value="{{$item.ID}}">
                         <button class="owned-icon-button owned-delete" type="submit" aria-label="Удалить договорённость" title="Удалить договорённость"><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg></button>
                       </form>
+                      {{end}}
+                    </div>
+                  {{else}}
+                    <div class="compact-actions retro-action-item-actions">
+                      {{template "action-item-completion-control" (actionItemToggle $item false $data.CSRF "board" $data.Board.Retro.ID "")}}
                     </div>
                   {{end}}
                 {{end}}

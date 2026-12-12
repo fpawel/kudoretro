@@ -222,8 +222,13 @@ func renderResultsMarkdown(data *boardPageData) string {
 	if len(data.Board.ActionItems) == 0 {
 		output.WriteString("Пока нет договорённостей.\n")
 	} else {
-		for index, item := range data.Board.ActionItems {
-			fmt.Fprintf(&output, "%d. %s", index+1, markdownText(item.Body, "\\\n   "))
+		for index := range data.Board.ActionItems {
+			item := &data.Board.ActionItems[index]
+			state := "[ ]"
+			if item.Completed {
+				state = "[x]"
+			}
+			fmt.Fprintf(&output, "%d. %s %s", index+1, state, markdownText(item.Body, "\\\n   "))
 			if item.ResponsibleName != "" {
 				fmt.Fprintf(&output, "\n   Ответственный: %s", markdownText(item.ResponsibleName, "   "))
 			}

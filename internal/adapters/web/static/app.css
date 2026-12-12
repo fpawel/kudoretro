@@ -3001,8 +3001,15 @@ button.nav-logout-link:hover {
 }
 
 .retro-action-item-list > li > .action-item-edit-form {
-  grid-column: 2 / -1;
+  grid-column: 2;
   grid-row: 1 / span 2;
+}
+
+.retro-action-item-list > li > .action-item-completion-form {
+  grid-column: 3;
+  grid-row: 1;
+  margin: 0;
+  padding: 0.15rem;
 }
 
 .retro-action-item-body {
@@ -3588,6 +3595,274 @@ button.nav-logout-link:hover {
   fill: currentColor;
   stroke: currentColor;
   stroke-width: 1.8;
+}
+
+.site-action-items-link {
+  white-space: nowrap;
+}
+
+.site-action-items-link[aria-current="page"] {
+  color: var(--pico-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+}
+
+.team-action-item-filters {
+  display: flex;
+  gap: 1.1rem;
+  margin: 0 0 1rem;
+  border-bottom: 1px solid var(--pico-muted-border-color);
+}
+
+.team-action-item-filters a {
+  display: inline-block;
+  padding: 0.4rem 0.1rem;
+  color: var(--pico-muted-color);
+  text-decoration: none;
+}
+
+.team-action-item-filters a[aria-current="page"] {
+  border-bottom: 2px solid var(--pico-primary);
+  color: var(--pico-color);
+  font-weight: 600;
+}
+
+.team-action-item-list,
+.retro-previous-action-item-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-action-item-list > li,
+.retro-previous-action-item-list > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.35rem 0.75rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--retro-entry-surface);
+}
+
+.team-action-item-number {
+  grid-column: 1;
+  grid-row: 1;
+  color: var(--pico-muted-color);
+}
+
+.team-action-item-body {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.team-action-item--completed .team-action-item-body,
+.retro-action-item--completed .retro-action-item-body {
+  color: var(--pico-muted-color);
+}
+
+.team-action-item-meta {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+  min-width: 0;
+  color: var(--pico-muted-color);
+  font-size: 0.9rem;
+}
+
+.team-action-item-responsible {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.team-action-item-responsible--archived {
+  color: var(--pico-muted-color);
+  opacity: 0.72;
+}
+
+.team-action-item-retro {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.team-action-item-list .action-item-completion-form {
+  display: grid;
+  grid-column: 3;
+  grid-row: 1;
+  width: auto;
+  margin: 0;
+  padding: 0.15rem;
+}
+
+.team-action-item-list .action-item-completion-form input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+}
+
+.team-action-items-empty {
+  margin: 0;
+  color: var(--pico-muted-color);
+}
+
+.retro-previous-action-items {
+  margin-block-end: 1.25rem;
+  padding: 0.85rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: color-mix(in srgb, var(--retro-accent) 5%, var(--pico-card-background-color));
+}
+
+.retro-previous-action-items h2 {
+  margin: 0 0 0.65rem;
+  font-size: 1rem;
+}
+
+.retro-previous-action-item-list {
+  margin-block-end: 0.6rem;
+}
+
+.retro-previous-action-item-list > li {
+  padding: 0.5rem 0.6rem;
+}
+
+.retro-previous-action-item-list .retro-action-item-body {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.retro-previous-action-item-list .action-item-completion-form {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.retro-previous-action-item-retro {
+  grid-column: 2 / -1;
+  color: var(--pico-muted-color);
+  font-size: 0.85rem;
+}
+
+.retro-previous-action-items-all {
+  font-size: 0.9rem;
+}
+
+.retro-action-item-status {
+  grid-column: 2;
+  grid-row: 3;
+  color: var(--pico-muted-color);
+}
+
+.retro-action-item-status--completed {
+  color: var(--pico-primary);
+}
+
+.retro-action-item-actions .action-item-completion-form {
+  margin: 0;
+  padding: 0.15rem;
+}
+
+.retro-action-item-actions .action-item-completion-form input[type="checkbox"],
+.action-item-control-row .action-item-completion-form input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+}
+
+.phase-open-action-items {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.phase-open-action-items-toggle {
+  display: inline-flex;
+  width: auto;
+  min-width: 0;
+  height: 28px;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0 0.45rem;
+  font-size: 0.78rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.phase-open-action-items-toggle svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+
+.phase-open-action-items-popup {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  width: min(28rem, 42vw);
+  max-height: min(60vh, 30rem);
+  overflow: auto;
+}
+
+.phase-open-action-items-popup[hidden] {
+  display: none;
+}
+
+.phase-open-action-items-list {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0 0 0.65rem;
+  padding: 0;
+  list-style: none;
+}
+
+.phase-open-action-items-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.2rem 0.5rem;
+  min-width: 0;
+}
+
+.phase-open-action-items-list > li > span {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.phase-open-action-items-list > li > a {
+  grid-column: 1;
+  color: var(--pico-muted-color);
+  font-size: 0.8rem;
+}
+
+.phase-open-action-items-list .action-item-completion-form {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 0.15rem;
+}
+
+.phase-open-action-items-list .action-item-completion-form input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
 }
 
 /* Общий размер иконок-кнопок доски и навигационных действий. */
