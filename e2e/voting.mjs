@@ -1291,6 +1291,25 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const groupID = await newTheme.getAttribute("data-group-id");
   assert.ok(groupID, "new group should have an ID");
   await captureKudosBoardScreenshots(leader, "grouping", leader.locator(`#tab-${columnID}`));
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await leader.setViewportSize({ width: 1024, height: 900 });
+    await leader.locator(`#tab-${columnID}`).click();
+    const standaloneModerationCard = leader.locator(`#board-column-live-${columnID} > .board-card`).first();
+    await standaloneModerationCard.hover();
+    await standaloneModerationCard.screenshot({ path: path.join(artifacts, `moderation-card-delete-facilitator-1024-${theme}.png`) });
+    await leader.locator("#tab-kudos").click();
+    const moderationKudosMessage = leader.locator("#panel-kudos .kudos-messages li").first();
+    await moderationKudosMessage.hover();
+    await moderationKudosMessage.screenshot({ path: path.join(artifacts, `moderation-kudos-delete-facilitator-1024-${theme}.png`) });
+  }
+  await leader.setViewportSize({ width: 1440, height: 1100 });
+  await leader.locator(`#tab-${columnID}`).click();
 
   leader.once("dialog", dialog => dialog.accept());
   await leader.getByRole("button", { name: "Начать голосование" }).click();
@@ -1373,9 +1392,23 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
     await leader.setViewportSize({ width: 1024, height: 900 });
-    const moderatedCard = leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText }).first();
-    await moderatedCard.hover();
-    await moderatedCard.screenshot({ path: path.join(artifacts, `moderation-card-delete-facilitator-1024-${theme}.png`) });
+    await leader.mouse.move(5, 5);
+    const moderationIconStyles = await Promise.all([
+      leader.locator(`#${panelID} .board-column-live > .board-card .moderated-card-delete svg`).first(),
+      leader.locator(`#${panelID} .board-theme .moderated-card-delete svg`).first(),
+      leader.locator("#panel-kudos .kudos-message-delete svg").first(),
+    ].map(icon => icon.evaluate(element => {
+      const style = getComputedStyle(element);
+      return {
+        fill: style.fill,
+        stroke: element.getAttribute("stroke"),
+        strokeWidth: style.strokeWidth,
+        path: element.querySelector("path").getAttribute("d"),
+      };
+    })));
+    assert.ok(moderationIconStyles.every(style => style.fill === "none" && style.stroke === "currentColor"), `${theme}: moderation trash icons should be outline SVGs`);
+    assert.deepEqual(moderationIconStyles[1], moderationIconStyles[0], `${theme}: grouped card trash icon should match standalone card`);
+    assert.deepEqual(moderationIconStyles[2], moderationIconStyles[0], `${theme}: kudos trash icon should match card`);
   }
   await leader.setViewportSize({ width: 1440, height: 1100 });
   const moderatedCard = leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText }).first();
