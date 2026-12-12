@@ -265,6 +265,32 @@ input[readonly] {
   min-width: 0;
 }
 
+.retro-board-layout {
+  min-width: 0;
+}
+
+.retro-board-layout:has(> #retro-action-items:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 20rem);
+  align-items: start;
+  gap: 1rem;
+}
+
+.retro-board-layout:has(> #retro-action-items:not([hidden])) > .board-tabs {
+  grid-column: 1;
+  grid-row: 1;
+  width: 100%;
+  min-width: 0;
+}
+
+.retro-board-layout:has(> #retro-action-items:not([hidden])) .board-column-live[data-column-kind="regular"]:not([data-phase="collect"]) {
+  grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+}
+
+.retro-board-layout:has(> #retro-action-items:not([hidden])) .board-theme-cards {
+  grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+}
+
 .board-column {
   min-width: 0;
   min-height: 0;
@@ -2339,23 +2365,44 @@ button.nav-logout-link:hover {
 }
 
 .retro-action-items {
-  margin-block-start: 1.5rem;
+  position: sticky;
+  top: 1rem;
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  min-width: 0;
+  max-height: calc(100vh - 2rem);
+  flex-direction: column;
+  margin: 0;
   padding: 1rem 1.25rem;
   border: 1px solid var(--pico-muted-border-color);
   border-radius: var(--pico-border-radius);
   background: var(--pico-card-background-color);
+  overflow: hidden;
 }
 
 .retro-action-items h2 {
-  margin-block-end: 0.75rem;
+  flex: 0 0 auto;
+  margin-block-end: 0.5rem;
   font-size: 1.15rem;
+}
+
+.retro-action-items .action-item-create-form {
+  flex: 0 0 auto;
+  width: 100%;
+  margin-block-end: 0.75rem;
 }
 
 .retro-action-item-list {
   display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
   gap: 0.65rem;
-  margin: 0 0 1rem;
+  margin: 0;
   padding-inline-start: 1.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .retro-action-item-list > li {
@@ -2411,7 +2458,29 @@ button.nav-logout-link:hover {
 }
 
 .retro-action-items-empty {
-  margin: 0 0 1rem;
+  margin: 0;
+  color: var(--pico-muted-color);
+}
+
+.retro-action-items[hidden] {
+  display: none;
+}
+
+.retro-action-items > .action-item-error {
+  flex: 0 0 auto;
+  margin-block-end: 0.5rem;
+}
+
+.retro-action-items > .retro-action-item-list,
+.retro-action-items > .retro-action-items-empty {
+  min-height: 0;
+}
+
+.retro-action-items > .retro-action-item-list {
+  max-height: calc(100vh - 14rem);
+}
+
+.retro-action-items > .retro-action-items-empty {
   color: var(--pico-muted-color);
 }
 

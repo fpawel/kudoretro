@@ -7,8 +7,28 @@
   {{if and (ne .Board.Retro.Phase "discussion") (ne .Board.Retro.Phase "results")}}hidden{{end}}
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  <h2 id="retro-action-items-title">Договорённости</h2>
+  <h2 id="retro-action-items-title">Договорённости · {{len .Board.ActionItems}}</h2>
   {{if .ActionItemError}}<p class="action-item-error" role="alert">{{.ActionItemError}}</p>{{end}}
+  {{if .CanManageActionItems}}
+    <form class="action-item-create-form column-entry" method="post" action="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-post="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-swap="none">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label for="action-item-new-body">Новая договорённость</label>
+      <textarea id="action-item-new-body" name="body" rows="3" maxlength="500" required hx-preserve="true">{{if and .ActionItemDraft.Present (not .EditActionItemID)}}{{.ActionItemDraft.Body}}{{end}}</textarea>
+      {{if and .ActionItemDraft.Present (not .EditActionItemID) .ActionItemDraft.BodyError}}<small role="alert">{{.ActionItemDraft.BodyError}}</small>{{end}}
+      <label for="action-item-new-responsible">Ответственный</label>
+      {{if and .ActionItemDraft.Present (not .EditActionItemID) .ActionItemDraft.ResponsibleError}}<small role="alert">{{.ActionItemDraft.ResponsibleError}}</small>{{end}}
+      <select id="action-item-new-responsible" name="responsible_member_id" hx-preserve="true">
+        <option value="">Не назначен</option>
+        {{if and .ActionItemDraft.Present (not .EditActionItemID) .ActionItemDraft.ResponsibleID (not (memberIsActive .ActionItemMembers .ActionItemDraft.ResponsibleID))}}
+          <option value="{{.ActionItemDraft.ResponsibleID}}" selected>Участник не в активном составе</option>
+        {{end}}
+        {{range .ActionItemMembers}}
+          <option value="{{.ID}}" {{if and (not $.EditActionItemID) (eq .ID $.ActionItemDraft.ResponsibleID) $.ActionItemDraft.Present}}selected{{end}}>{{.DisplayName}}</option>
+        {{end}}
+      </select>
+      <button class="primary" type="submit">Добавить договорённость</button>
+    </form>
+  {{end}}
   {{if .Board.ActionItems}}
     <ol class="retro-action-item-list">
       {{range .Board.ActionItems}}
@@ -65,26 +85,6 @@
     </ol>
   {{else}}
     <p class="retro-action-items-empty">Пока нет договорённостей</p>
-  {{end}}
-  {{if .CanManageActionItems}}
-    <form class="action-item-create-form column-entry" method="post" action="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-post="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-swap="none">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label for="action-item-new-body">Новая договорённость</label>
-      <textarea id="action-item-new-body" name="body" rows="3" maxlength="500" required hx-preserve="true">{{if and .ActionItemDraft.Present (not .EditActionItemID)}}{{.ActionItemDraft.Body}}{{end}}</textarea>
-      {{if and .ActionItemDraft.Present (not .EditActionItemID) .ActionItemDraft.BodyError}}<small role="alert">{{.ActionItemDraft.BodyError}}</small>{{end}}
-      <label for="action-item-new-responsible">Ответственный</label>
-      {{if and .ActionItemDraft.Present (not .EditActionItemID) .ActionItemDraft.ResponsibleError}}<small role="alert">{{.ActionItemDraft.ResponsibleError}}</small>{{end}}
-      <select id="action-item-new-responsible" name="responsible_member_id" hx-preserve="true">
-        <option value="">Не назначен</option>
-        {{if and .ActionItemDraft.Present (not .EditActionItemID) .ActionItemDraft.ResponsibleID (not (memberIsActive .ActionItemMembers .ActionItemDraft.ResponsibleID))}}
-          <option value="{{.ActionItemDraft.ResponsibleID}}" selected>Участник не в активном составе</option>
-        {{end}}
-        {{range .ActionItemMembers}}
-          <option value="{{.ID}}" {{if and (not $.EditActionItemID) (eq .ID $.ActionItemDraft.ResponsibleID) $.ActionItemDraft.Present}}selected{{end}}>{{.DisplayName}}</option>
-        {{end}}
-      </select>
-      <button class="primary" type="submit">Добавить договорённость</button>
-    </form>
   {{end}}
 </section>
 {{end}}

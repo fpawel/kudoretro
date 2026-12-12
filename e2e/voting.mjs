@@ -345,10 +345,16 @@ const captureKudosReactionStates = async (page, phase) => {
       const emptyPicker = messageWithoutReactions.locator(".kudos-reaction-picker");
       const emptyLiBefore = await messageWithoutReactions.boundingBox();
       const emptySummaryBounds = await emptySummary.boundingBox();
-      const textBounds = await messageWithoutReactions.locator(".kudos-message-text").boundingBox();
+      const textLocator = messageWithoutReactions.locator(".kudos-message-text");
+      const textBounds = await textLocator.boundingBox();
       assert.ok(emptyLiBefore && emptySummaryBounds && textBounds, "message without pills should have text and an inline picker");
+      const lastTextLineTop = await textLocator.evaluate(element => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return [...range.getClientRects()].at(-1)?.top;
+      });
       assert.ok(
-        emptySummaryBounds.y <= textBounds.y + 1,
+        Number.isFinite(lastTextLineTop) && emptySummaryBounds.y >= lastTextLineTop - 1 && emptySummaryBounds.y <= lastTextLineTop + 4,
         `inline picker should start at the last text line: ${JSON.stringify({ summary: emptySummaryBounds, text: textBounds })}`,
       );
       const emptyRecipient = messageWithoutReactions.locator("xpath=../..");
@@ -856,6 +862,50 @@ const assertSelectedBoardTabMatchesPanel = async page => {
   assert.ok(state.tabs.every(tab => tab.selected === "true" || tab.borderBottomColor !== selectedColor), `unselected tab shares the selected underline: ${JSON.stringify(state)}`);
 };
 
+const assertActionItemsSidebar = async (page, width, phase, label) => {
+  await page.setViewportSize({ width, height: 900 });
+  const sidebar = page.locator("#retro-action-items");
+  await expect(sidebar).toBeVisible();
+  const tabs = page.locator('#board-tab-list [role="tab"]');
+  for (let index = 0; index < await tabs.count(); index++) {
+    await tabs.nth(index).click();
+    await assertSelectedBoardTabMatchesPanel(page);
+    await expect(sidebar).toBeVisible();
+    const geometry = await page.evaluate(() => {
+      const panel = document.querySelector("#retro-action-items");
+      const layout = document.querySelector(".retro-board-layout");
+      const visibleCards = [...document.querySelectorAll(".board-tab-panel:not([hidden]) :is(.board-card, .board-theme, .kudos-recipient)")];
+      const panelRect = panel.getBoundingClientRect();
+      const layoutRect = layout.getBoundingClientRect();
+      const overlaps = visibleCards.filter(card => {
+        const rect = card.getBoundingClientRect();
+        return rect.left < panelRect.right && rect.right > panelRect.left && rect.top < panelRect.bottom && rect.bottom > panelRect.top;
+      }).map(card => card.className);
+      return {
+        panelRight: panelRect.right,
+        layoutRight: layoutRect.right,
+        overlaps,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      };
+    });
+    assert.ok(geometry.panelRight <= geometry.layoutRight + 1, `${label} ${phase} ${width}px: sidebar escaped the board container: ${JSON.stringify(geometry)}`);
+    assert.deepEqual(geometry.overlaps, [], `${label} ${phase} ${width}px: sidebar overlaps board entries`);
+    assert.ok(geometry.scrollWidth <= geometry.innerWidth, `${label} ${phase} ${width}px: page overflows horizontally`);
+  }
+
+  const documentHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+  if (documentHeight > 900) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const topBeforeScroll = await sidebar.evaluate(element => element.getBoundingClientRect().top);
+    await page.evaluate(() => window.scrollTo(0, Math.min(300, document.documentElement.scrollHeight - window.innerHeight)));
+    await expect.poll(() => sidebar.evaluate((element, top) => element.getBoundingClientRect().top < top, topBeforeScroll)).toBe(true);
+    const stickyBounds = await sidebar.boundingBox();
+    assert.ok(stickyBounds && stickyBounds.y >= 0 && stickyBounds.y + stickyBounds.height <= 900, `${label} ${phase} ${width}px: panel left the viewport while scrolling`);
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+};
+
 const captureKudosBoardScreenshots = async (page, phase, restoreTab) => {
   const kudosTab = page.locator("#tab-kudos");
   await kudosTab.click();
@@ -1245,13 +1295,34 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
 
   const discussionActionText = `Align the next release checklist ${Date.now()}`;
   const actionCreateForm = leader.locator(".action-item-create-form");
+  const secondDiscussionTab = leader.locator('#board-tab-list [role="tab"]').nth(1);
+  await secondDiscussionTab.click();
+  await assertSelectedBoardTabMatchesPanel(leader);
+  const selectedTabBeforeAction = await leader.locator('#board-tab-list [role="tab"][aria-selected="true"]').getAttribute("id");
+  await leader.evaluate(() => window.scrollTo(0, Math.min(220, document.documentElement.scrollHeight - window.innerHeight)));
+  const pageScrollBeforeAction = await leader.evaluate(() => window.scrollY);
   await actionCreateForm.locator('textarea[name="body"]').fill(discussionActionText);
   await actionCreateForm.locator('select[name="responsible_member_id"]').selectOption({ label: secondName });
   await actionCreateForm.getByRole("button", { name: "Добавить договорённость" }).click();
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
   await expect(second.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
+  await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", selectedTabBeforeAction);
+  await expect.poll(() => leader.evaluate(() => window.scrollY)).toBe(pageScrollBeforeAction);
   const actionItemRow = leader.locator(".retro-action-item-list li").filter({ hasText: discussionActionText });
   const actionItemID = await actionItemRow.locator('input[name="action_item_id"]').first().inputValue();
+  const sidebarFixtureIDs = Array.from({ length: 24 }, () => `e2e-sidebar-${randomUUID()}`);
+  const sidebarRetroID = new URL(leader.url()).pathname.split("/")[2];
+  const sidebarFixtureRows = sidebarFixtureIDs.map((id, index) =>
+    `INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, created_at) SELECT '${id}', team_id, id, 'Sidebar scroll fixture ${String(index + 1).padStart(2, "0")}', NULL, '2026-02-01T00:00:${String(index).padStart(2, "0")}.000000000Z' FROM retrospectives WHERE id = '${sidebarRetroID}';`,
+  ).join("\n");
+  execFileSync("sqlite3", [databasePath, sidebarFixtureRows], { encoding: "utf8" });
+  await leader.reload();
+  await second.reload();
+  await expect(leader.locator("#retro-action-items .retro-action-item-list > li")).toHaveCount(sidebarFixtureIDs.length + 1);
+  await expect(second.locator("#retro-action-items .retro-action-item-list > li")).toHaveCount(sidebarFixtureIDs.length + 1);
+  const sidebarList = leader.locator("#retro-action-items .retro-action-item-list");
+  const listDimensions = await sidebarList.evaluate(list => ({ scrollHeight: list.scrollHeight, clientHeight: list.clientHeight }));
+  assert.ok(listDimensions.scrollHeight > listDimensions.clientHeight, `action item list should scroll inside the panel: ${JSON.stringify(listDimensions)}`);
   const secondCSRF = await second.locator('meta[name="csrf-token"]').getAttribute("content");
   const retroPath = new URL(leader.url()).pathname;
   for (const [suffix, form] of [
@@ -1271,15 +1342,36 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(editActionBody).toBeVisible();
   const updatedActionText = `Keep the checklist current ${Date.now()}`;
   await editActionBody.fill(updatedActionText);
+  await sidebarList.evaluate(list => { list.scrollTop = Math.min(140, list.scrollHeight - list.clientHeight); });
+  const actionListScrollAtSwap = leader.evaluate(() => new Promise(resolve => {
+    const onSwap = event => {
+      if (event.detail.target?.id !== "retro-action-items") return;
+      document.body.removeEventListener("htmx:oobBeforeSwap", onSwap);
+      resolve(document.querySelector("#retro-action-items .retro-action-item-list")?.scrollTop ?? 0);
+    };
+    document.body.addEventListener("htmx:oobBeforeSwap", onSwap);
+  }));
   await leader.locator(".action-item-edit-form").getByRole("button", { name: "Сохранить" }).click();
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible({ timeout: 20000 });
   await expect(second.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible({ timeout: 20000 });
+  const actionListScrollBeforeSwap = await actionListScrollAtSwap;
+  await expect.poll(async () => sidebarList.evaluate((list, beforeSwap) => list.scrollTop === Math.min(beforeSwap, list.scrollHeight - list.clientHeight), actionListScrollBeforeSwap)).toBe(true);
+  const preservedListScroll = await sidebarList.evaluate((list, beforeSwap) => ({
+    actual: list.scrollTop,
+    expected: Math.min(beforeSwap, list.scrollHeight - list.clientHeight),
+  }), actionListScrollBeforeSwap);
+  assert.equal(preservedListScroll.actual, preservedListScroll.expected, "action item list scroll should be preserved after the OOB update");
   await leader.goto(`${baseURL}${retroPath}`);
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible();
   await leader.reload();
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible();
+  execFileSync("sqlite3", [databasePath, `DELETE FROM action_items WHERE id IN (${sidebarFixtureIDs.map(id => `'${id}'`).join(",")})`], { encoding: "utf8" });
+  await leader.reload();
+  await second.reload();
 
   await mkdir(artifacts, { recursive: true });
+  await leader.locator(".action-item-create-form textarea").fill("");
+  await leader.locator(".action-item-create-form textarea").evaluate(element => element.blur());
   for (const theme of ["light", "dark"]) {
     for (const page of [leader, second]) {
       await page.emulateMedia({ colorScheme: theme });
@@ -1287,9 +1379,10 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
         localStorage.setItem("kudoretro-theme", selectedTheme);
         document.documentElement.dataset.theme = selectedTheme;
       }, theme);
-      if (page === leader) {
-        for (const width of [1024, 1400]) {
-          await leader.setViewportSize({ width, height: 900 });
+      const role = page === leader ? "facilitator" : "participant";
+      for (const width of [1024, 1400]) {
+        await page.setViewportSize({ width, height: 900 });
+        if (page === leader) {
           await collectStylePage.emulateMedia({ colorScheme: theme });
           await collectStylePage.evaluate(selectedTheme => {
             localStorage.setItem("kudoretro-theme", selectedTheme);
@@ -1307,20 +1400,15 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
               return actual === expected;
             }, { message: `${selector} background should match the collect card field at ${width}px in ${theme} theme` }).toBe(true);
           }
+          await leader.locator(".action-item-create-form textarea").fill("");
+          await leader.locator(".action-item-create-form textarea").evaluate(element => element.blur());
         }
+        await assertActionItemsSidebar(page, width, "discussion", role);
+        await page.locator('#board-tab-list [role="tab"]').first().click();
+        await assertSelectedBoardTabMatchesPanel(page);
+        await page.screenshot({ path: path.join(artifacts, `discussion-action-items-panel-${role}-${width}-${theme}.png`), fullPage: true });
       }
-      await page.setViewportSize({ width: 1024, height: 900 });
-      if (page === leader) {
-        await leader.locator(".action-item-create-form textarea").fill("");
-        await leader.locator(".action-item-create-form textarea").evaluate(element => element.blur());
-      }
-      const role = page === leader ? "facilitator" : "participant";
-      await page.screenshot({ path: path.join(artifacts, `discussion-action-items-${role}-1024-${theme}.png`), fullPage: true });
     }
-    await leader.setViewportSize({ width: 1400, height: 900 });
-    await second.setViewportSize({ width: 1400, height: 900 });
-    await assertNoHorizontalOverflow(leader, `discussion action items at 1400px in ${theme} theme`);
-    await assertNoHorizontalOverflow(second, `participant action items at 1400px in ${theme} theme`);
   }
   await leader.setViewportSize({ width: 1440, height: 1100 });
   await second.setViewportSize({ width: 1440, height: 1100 });
@@ -1341,7 +1429,10 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await leader.locator(".action-item-create-form").getByRole("button", { name: "Добавить договорённость" }).click();
   await expect(leader.locator(".action-item-create-form")).toContainText("Можно записать не больше 30 договорённостей");
   await expect(leader.locator("#action-item-new-body")).toHaveValue(limitDraft);
-  execFileSync("sqlite3", [databasePath, `DELETE FROM action_items WHERE id = '${limitIDs[0]}'`], { encoding: "utf8" });
+  execFileSync("sqlite3", [databasePath, `DELETE FROM action_items WHERE id IN (${limitIDs.map(id => `'${id}'`).join(",")})`], { encoding: "utf8" });
+  await leader.reload();
+  await second.reload();
+  await expect(leader.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей");
   const finalActionText = `Send release notes ${Date.now()}`;
   await leader.locator(".action-item-create-form textarea").fill(finalActionText);
   await leader.locator(".action-item-create-form").getByRole("button", { name: "Добавить договорённость" }).click();
@@ -1384,9 +1475,15 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
         localStorage.setItem("kudoretro-theme", selectedTheme);
         document.documentElement.dataset.theme = selectedTheme;
       }, theme);
-      await page.setViewportSize({ width: 1024, height: 900 });
       const role = page === leader ? "facilitator" : "participant";
-      await page.screenshot({ path: path.join(artifacts, `results-action-items-${role}-1024-${theme}.png`), fullPage: true });
+      for (const width of [1024, 1400]) {
+        await assertActionItemsSidebar(page, width, "results", role);
+        if (page === second) {
+          await page.locator('#board-tab-list [role="tab"]').first().click();
+          await assertSelectedBoardTabMatchesPanel(page);
+          await page.screenshot({ path: path.join(artifacts, `results-action-items-panel-participant-${width}-${theme}.png`), fullPage: true });
+        }
+      }
     }
   }
   return usedNames;
