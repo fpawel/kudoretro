@@ -16,21 +16,17 @@ Stage 5, Grouping: participants can group cards by dragging cards within a colum
 
 Stage 5, Voting: participants get a separate vote budget for each regular column, can cast one like per card or group, and can vote for kudos recipients within the kudos column budget. The facilitator or an administrator can start and finish voting, participants can change votes until it ends, and results become visible in Discussion. Card and group results sort by vote count, then by the random order persisted once in the database.
 
-## Next: Stage 5, Kudos reactions
+Stage 5, Kudos reactions: participants can react to individual kudos messages during Voting and Discussion. Discussion shows reaction totals; the private reaction rows are aggregated and deleted when the discussion ends.
 
-- Add a fixed set of positive reactions to individual kudos messages only: 👏, ❤️, 🔥, and 😂. Reactions are available from Voting through Results; each participant can have one reaction of each type per message, and clicking it again removes it. Participants cannot react to kudos addressed to themselves. There are no negative reactions or other reaction types.
-- Store reactions in `kudos_reactions` using an HMAC key derived from the retro, participant, kudos message, and reaction type, without storing a participant ID. During Voting, show each participant only their own reactions and hide all counts. Reveal nonzero counts to everyone from Discussion onward. Reactions do not affect votes or kudos ordering, and their counts remain available in Results and future exports.
-- Refresh reactions through the existing single `/fragment` request with `hx-swap-oob`, preserving input drafts, and extend `team seed-demo` with partial reactions.
+Stage 6, Discussion and results: facilitators can create, edit, and delete up to 30 action items during Discussion, with an optional active team member responsible. Finishing the discussion moves the board to a read-only Results phase and retains vote and kudos reaction totals.
 
 ## Stage: Authentication and privacy
 
 - [ADR 0001](https://github.com/fpawel/kudoretro/blob/main/docs/adr/0001-password-authentication.md) is implemented: one password sign-in form, account activation and recovery codes, immutable email addresses, and administrator accounts with normal voting rights.
 - Apply [ADR 0002](https://github.com/fpawel/kudoretro/blob/main/docs/adr/0002-anonymity-threat-model.md): [#39](https://github.com/fpawel/kudoretro/issues/39) moves anonymity keys to participant-specific secrets and encrypted sessions.
 
-## Stage 6: Discussion and results
+## Next: Stage 6, Full results and export
 
-- Discuss items in descending vote order.
-- Add action items with an optional owner.
 - Show results, including a “Sprint kudos” section ordered by votes and then by kudos count.
 - Export results as Markdown.
 

@@ -78,6 +78,13 @@ type KudosReaction struct {
 	ReactionKey string
 }
 
+type KudosReactionTotal struct {
+	RetroID       string
+	KudosID       string
+	Kind          string
+	ReactionCount int64
+}
+
 type KudosVote struct {
 	RetroID           string
 	VoterKey          string

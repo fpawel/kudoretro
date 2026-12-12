@@ -46,6 +46,10 @@ type boardPageData struct {
 	Messages             []string
 	SelectedTab          string
 	EditEntryID          domain.ID
+	EditActionItemID     domain.ID
+	ActionItemDraft      actionItemDraft
+	ActionItemError      string
+	ActionItemMembers    []app.Member
 	CardGroups           map[domain.ID][]domain.Card
 	ColumnItems          map[domain.ID][]boardColumnItem
 	ColumnTitles         map[domain.ID]string
@@ -69,6 +73,7 @@ type boardPageData struct {
 	Facilitator          app.Member
 	CSRF                 string
 	CanManage            bool
+	CanManageActionItems bool
 	CanAddCards          bool
 	CanGroup             bool
 	CanVote              bool
@@ -91,6 +96,13 @@ type boardPageData struct {
 	UserName             string
 	UserAvatar           app.Member
 	OOB                  bool
+}
+
+type actionItemDraft struct {
+	Present       bool
+	Body          string
+	ResponsibleID domain.ID
+	BodyError     string
 }
 
 type boardColumnItem struct {
@@ -415,6 +427,157 @@ func (h *Handler) finishVoting(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.retros.FinishVoting(r.Context(), sess.TeamID, retroID); err != nil {
 		h.votingMutationError(w, r, retroID, err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) loadActionItemBoard(w http.ResponseWriter, r *http.Request, sess *session, requireDiscussion bool) (domain.RetroBoard, bool) {
+	retroID := domain.ID(r.PathValue("id"))
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if errors.Is(err, app.ErrNotFound) {
+		http.NotFound(w, r)
+		return domain.RetroBoard{}, false
+	}
+	if err != nil {
+		internalError(w, r, "Failed to load retrospective for action items", err)
+		return domain.RetroBoard{}, false
+	}
+	if !canFacilitate(&sess.Member, &board.Retro) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return domain.RetroBoard{}, false
+	}
+	if requireDiscussion && board.Retro.Phase != domain.PhaseDiscussion {
+		http.Error(w, "Discussion is not available", http.StatusConflict)
+		return domain.RetroBoard{}, false
+	}
+	return board, true
+}
+
+func (h *Handler) addActionItem(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := h.loadActionItemBoard(w, r, &sess, true); !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	_, err := h.retros.AddActionItem(r.Context(), sess.TeamID, retroID, r.FormValue("body"), domain.ID(r.FormValue("responsible_member_id")))
+	if err != nil {
+		h.actionItemMutationError(w, r, &sess, retroID, r.FormValue("body"), domain.ID(r.FormValue("responsible_member_id")), err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) openActionItemEdit(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	board, ok := h.loadActionItemBoard(w, r, &sess, true)
+	if !ok {
+		return
+	}
+	itemID := domain.ID(r.FormValue("action_item_id"))
+	var selected *domain.ActionItem
+	for index := range board.ActionItems {
+		if board.ActionItems[index].ID == itemID {
+			selected = &board.ActionItems[index]
+			break
+		}
+	}
+	if selected == nil {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := h.boardData(r, &sess, &board, nil)
+	if err != nil {
+		internalError(w, r, "Failed to render action item edit form", err)
+		return
+	}
+	data.EditActionItemID = itemID
+	data.ActionItemDraft = actionItemDraft{Present: true, Body: selected.Body, ResponsibleID: selected.ResponsibleMemberID}
+	h.renderWithSession(r.Context(), w, "retro_board.html", data, &sess)
+}
+
+func (h *Handler) updateActionItem(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := h.loadActionItemBoard(w, r, &sess, true); !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	itemID := domain.ID(r.FormValue("action_item_id"))
+	body := r.FormValue("body")
+	responsibleID := domain.ID(r.FormValue("responsible_member_id"))
+	if err := h.retros.UpdateActionItem(r.Context(), sess.TeamID, retroID, itemID, body, responsibleID); err != nil {
+		h.actionItemMutationError(w, r, &sess, retroID, body, responsibleID, err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) deleteActionItem(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := h.loadActionItemBoard(w, r, &sess, true); !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	if err := h.retros.DeleteActionItem(r.Context(), sess.TeamID, retroID, domain.ID(r.FormValue("action_item_id"))); err != nil {
+		h.actionItemMutationError(w, r, &sess, retroID, "", "", err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request, sess *session, retroID domain.ID, body string, responsibleID domain.ID, cause error) {
+	if errors.Is(cause, app.ErrActionItemUnavailable) {
+		http.Error(w, "Action item is unavailable or the limit has been reached", http.StatusConflict)
+		return
+	}
+	if !errors.Is(cause, app.ErrInvalidActionItem) {
+		internalError(w, r, "Failed to change retrospective action item", cause)
+		return
+	}
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		internalError(w, r, "Failed to reload board after invalid action item", err)
+		return
+	}
+	data, err := h.boardData(r, sess, &board, nil)
+	if err != nil {
+		internalError(w, r, "Failed to render board after invalid action item", err)
+		return
+	}
+	data.ActionItemDraft = actionItemDraft{Present: true, Body: body, ResponsibleID: responsibleID, BodyError: "Введите текст длиной не больше 500 символов."}
+	h.renderStatusWithSession(r.Context(), w, "retro_board.html", data, http.StatusBadRequest, sess)
+}
+
+func (h *Handler) finishDiscussion(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := h.loadActionItemBoard(w, r, &sess, false); !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	if err := h.retros.FinishDiscussion(r.Context(), sess.TeamID, retroID); err != nil {
+		switch {
+		case errors.Is(err, app.ErrDiscussionUnavailable):
+			http.Error(w, "Discussion has already finished", http.StatusConflict)
+		case errors.Is(err, app.ErrNotFound):
+			http.NotFound(w, r)
+		default:
+			internalError(w, r, "Failed to finish retrospective discussion", err)
+		}
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
@@ -1138,7 +1301,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -1169,6 +1332,9 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	}
 	for i := range members {
 		member := &members[i]
+		if member.ArchivedAt == nil {
+			data.ActionItemMembers = append(data.ActionItemMembers, *member)
+		}
 		if member.ID == board.Retro.FacilitatorMemberID {
 			data.FacilitatorName, data.Facilitator = member.DisplayName, *member
 		}
@@ -1211,7 +1377,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		items := data.ColumnItems[columnID]
 		sort.Slice(items, func(left, right int) bool {
 			first, second := &items[left], &items[right]
-			if board.Retro.Phase == domain.PhaseDiscussion {
+			if board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults {
 				firstVotes, secondVotes := boardItemVoteCount(first), boardItemVoteCount(second)
 				if firstVotes != secondVotes {
 					return firstVotes > secondVotes
@@ -1232,14 +1398,14 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	}
 	groupKudosByRecipient(board.Kudos, data.KudosGroups)
 	var reactionState app.KudosReactionState
-	if board.Retro.Phase == domain.PhaseVoting || board.Retro.Phase == domain.PhaseDiscussion {
+	if board.Retro.Phase == domain.PhaseVoting || board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults {
 		kudosIDs := make([]domain.ID, 0, len(board.Kudos))
 		for index := range board.Kudos {
 			kudosIDs = append(kudosIDs, board.Kudos[index].ID)
 		}
 		reactionState, err = h.retros.KudosReactionState(
 			r.Context(), *sess.PersonalKey, sess.TeamID, board.Retro.ID, sess.MemberID, kudosIDs,
-			board.Retro.Phase == domain.PhaseDiscussion,
+			board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults,
 		)
 		if err != nil {
 			return boardPageData{}, err
@@ -1274,7 +1440,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 		data.VotingDone = status.IsDone
 	}
-	if board.Retro.Phase == domain.PhaseVoting || board.Retro.Phase == domain.PhaseDiscussion {
+	if board.Retro.Phase == domain.PhaseVoting || board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults {
 		reactionKinds := [...]struct {
 			Kind  app.KudosReactionKind
 			Emoji string
@@ -1284,7 +1450,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 			{app.KudosReactionFire, "🔥"},
 			{app.KudosReactionLaugh, "😂"},
 		}
-		canReact := hasMember && !data.VotingDone
+		canReact := hasMember && !data.VotingDone && (board.Retro.Phase == domain.PhaseVoting || board.Retro.Phase == domain.PhaseDiscussion)
 		for index := range board.Kudos {
 			kudos := &board.Kudos[index]
 			canToggle := canReact && kudos.RecipientMemberID != sess.MemberID
@@ -1320,7 +1486,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 				}
 			}
 		}
-		if board.Retro.Phase == domain.PhaseDiscussion {
+		if board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults {
 			sort.Slice(groups, func(left, right int) bool {
 				if groups[left].VoteCount != groups[right].VoteCount {
 					return groups[left].VoteCount > groups[right].VoteCount

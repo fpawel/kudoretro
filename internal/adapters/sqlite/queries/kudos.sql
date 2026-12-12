@@ -141,10 +141,30 @@ WHERE r.team_id = sqlc.arg(team_id) AND kr.retro_id = sqlc.arg(retro_id)
 ORDER BY kr.kudos_id, kr.kind, kr.reaction_key;
 
 -- name: ListKudosReactionTotals :many
-SELECT kr.kudos_id, CAST(kr.kind AS TEXT) AS kind, CAST(count(*) AS INTEGER) AS reaction_count
-FROM kudos_reactions kr
-JOIN retrospectives r ON r.id = kr.retro_id AND r.phase = 'discussion'
-WHERE r.team_id = sqlc.arg(team_id) AND kr.retro_id = sqlc.arg(retro_id)
-  AND kr.kudos_id IN (sqlc.slice('kudos_ids'))
-GROUP BY kr.kudos_id, kr.kind
-ORDER BY kr.kudos_id, kr.kind;
+SELECT totals.kudos_id, totals.kind, totals.reaction_count
+FROM (
+    SELECT kr.kudos_id, CAST(kr.kind AS TEXT) AS kind, CAST(count(*) AS INTEGER) AS reaction_count
+    FROM kudos_reactions kr
+    JOIN retrospectives r ON r.id = kr.retro_id AND r.phase = 'discussion'
+    WHERE r.team_id = sqlc.arg(team_id) AND kr.retro_id = sqlc.arg(retro_id)
+    GROUP BY kr.kudos_id, kr.kind
+    UNION ALL
+    SELECT totals.kudos_id, CAST(totals.kind AS TEXT) AS kind, totals.reaction_count
+    FROM kudos_reaction_totals totals
+    JOIN retrospectives r ON r.id = totals.retro_id AND r.phase = 'results'
+    WHERE r.team_id = sqlc.arg(team_id) AND totals.retro_id = sqlc.arg(retro_id)
+) totals
+WHERE totals.kudos_id IN (sqlc.slice('kudos_ids'))
+ORDER BY totals.kudos_id, totals.kind;
+
+-- name: SaveKudosReactionTotals :exec
+INSERT INTO kudos_reaction_totals (retro_id, kudos_id, kind, reaction_count)
+SELECT reactions.retro_id, reactions.kudos_id, CAST(reactions.kind AS TEXT), CAST(count(*) AS INTEGER)
+FROM kudos_reactions reactions
+JOIN retrospectives r ON r.id = reactions.retro_id AND r.team_id = sqlc.arg(team_id) AND r.phase = 'results'
+WHERE reactions.retro_id = sqlc.arg(retro_id)
+GROUP BY reactions.retro_id, reactions.kudos_id, reactions.kind;
+
+-- name: DeleteKudosReactionsForResults :exec
+DELETE FROM kudos_reactions
+WHERE retro_id = sqlc.arg(retro_id);

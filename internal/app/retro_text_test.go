@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 type textTestRepository struct {
 	cardBody       string
 	kudosText      string
+	actionBody     string
 	reactionPhase  domain.RetroPhase
 	reactionChange bool
 	reactionKey    string
@@ -81,6 +83,17 @@ func (*textTestRepository) ListOwnKudosReactions(context.Context, domain.ID, dom
 func (*textTestRepository) ListKudosReactionTotals(context.Context, domain.ID, domain.ID, []domain.ID) ([]KudosReactionTotal, error) {
 	return nil, nil
 }
+func (r *textTestRepository) CreateActionItem(_ context.Context, item *domain.ActionItem) error {
+	r.actionBody = item.Body
+	return nil
+}
+func (*textTestRepository) UpdateActionItem(context.Context, domain.ID, domain.ID, domain.ID, string, domain.ID) error {
+	return nil
+}
+func (*textTestRepository) DeleteActionItem(context.Context, domain.ID, domain.ID, domain.ID) error {
+	return nil
+}
+func (*textTestRepository) FinishDiscussion(context.Context, domain.ID, domain.ID) error { return nil }
 func (*textTestRepository) EnsureVotingMemberKey(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error) {
 	return false, nil
 }
@@ -159,6 +172,20 @@ func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 		require.NoError(t, service.UpdateOwnedKudos(context.Background(), PersonalKey{}, "sender", "retro", "kudos", "recipient", input), "UpdateOwnedKudos")
 		assert.Equal(t, want, repo.kudosText)
 	})
+}
+
+func TestActionItemTextIsNormalizedAndLimited(t *testing.T) {
+	t.Parallel()
+	repository := &textTestRepository{}
+	service := NewRetroService(repository, TeamService{}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+	item, err := service.AddActionItem(context.Background(), "team", "retro", "  first line  \r\n\r\n\r\nsecond line \t ", "")
+	require.NoError(t, err)
+	assert.Equal(t, "first line\n\nsecond line", item.Body)
+	assert.Equal(t, item.Body, repository.actionBody)
+	_, err = service.AddActionItem(context.Background(), "team", "retro", " \n ", "")
+	require.ErrorIs(t, err, ErrInvalidActionItem)
+	_, err = service.AddActionItem(context.Background(), "team", "retro", strings.Repeat("a", 501), "")
+	assert.ErrorIs(t, err, ErrInvalidActionItem)
 }
 
 func TestPersonalKeyCheckUsesSeparateHMACDomain(t *testing.T) {

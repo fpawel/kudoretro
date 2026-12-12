@@ -76,6 +76,9 @@ func (*demoTestRetros) Vote(context.Context, PersonalKey, domain.ID, domain.ID, 
 func (*demoTestRetros) ChangeKudosReaction(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, KudosReactionKind, bool) (domain.RetroPhase, error) {
 	return domain.PhaseDiscussion, nil
 }
+func (*demoTestRetros) AddActionItem(_ context.Context, teamID, retroID domain.ID, body string, responsibleID domain.ID) (domain.ActionItem, error) {
+	return domain.ActionItem{ID: domain.NewID(), TeamID: teamID, RetroID: retroID, Body: body, ResponsibleMemberID: responsibleID}, nil
+}
 func (*demoTestRetros) SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error {
 	return nil
 }

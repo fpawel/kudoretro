@@ -208,6 +208,16 @@ CREATE TABLE kudos_reactions (
     FOREIGN KEY (retro_id, kudos_id) REFERENCES kudos (retro_id, id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
+CREATE TABLE kudos_reaction_totals (
+    retro_id TEXT NOT NULL,
+    kudos_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('clap', 'heart', 'fire', 'laugh')),
+    reaction_count INTEGER NOT NULL CHECK (reaction_count > 0),
+    PRIMARY KEY (retro_id, kudos_id, kind),
+    FOREIGN KEY (retro_id, kudos_id) REFERENCES kudos (retro_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (retro_id) REFERENCES retrospectives (id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
 CREATE INDEX kudos_by_retro_column_position
     ON kudos (retro_id, column_id, position, id);
 
@@ -235,6 +245,7 @@ CREATE INDEX action_items_by_team_status
 
 -- +goose Down
 DROP TABLE action_items;
+DROP TABLE kudos_reaction_totals;
 DROP TABLE kudos_pair;
 DROP TABLE kudos;
 DROP TABLE kudos_vote_totals;

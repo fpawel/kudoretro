@@ -149,7 +149,103 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 			board.Themes[index].Cards = append(board.Themes[index].Cards, mapped)
 		}
 	}
+	if retro.Phase == domain.PhaseDiscussion || retro.Phase == domain.PhaseResults {
+		actionItems, listErr := q.ListActionItems(ctx, sqlcgen.ListActionItemsParams{TeamID: string(teamID), RetroID: string(retroID)})
+		if listErr != nil {
+			return domain.RetroBoard{}, fmt.Errorf("query retrospective action items: %w", listErr)
+		}
+		for _, row := range actionItems {
+			createdAt, parseErr := parseTime(row.CreatedAt)
+			if parseErr != nil {
+				return domain.RetroBoard{}, parseErr
+			}
+			item := domain.ActionItem{
+				ID: domain.ID(row.ID), TeamID: domain.ID(row.TeamID), RetroID: domain.ID(row.RetroID),
+				Body: row.Body, ResponsibleName: row.ResponsibleName, CreatedAt: createdAt,
+			}
+			if row.ResponsibleMemberID.Valid {
+				item.ResponsibleMemberID = domain.ID(row.ResponsibleMemberID.String)
+			}
+			board.ActionItems = append(board.ActionItems, item)
+		}
+	}
 	return board, nil
+}
+
+func (r RetroRepository) CreateActionItem(ctx context.Context, item *domain.ActionItem) error {
+	rows, err := sqlcgen.New(r.db).InsertActionItem(ctx, sqlcgen.InsertActionItemParams{
+		ID: string(item.ID), TeamID: string(item.TeamID), RetroID: string(item.RetroID), Body: item.Body,
+		ResponsibleMemberID: nullableIDTextParam(item.ResponsibleMemberID), CreatedAt: formatTime(item.CreatedAt),
+	})
+	if err != nil {
+		return fmt.Errorf("insert retrospective action item: %w", err)
+	}
+	if rows == 0 {
+		return app.ErrActionItemUnavailable
+	}
+	return nil
+}
+
+func (r RetroRepository) UpdateActionItem(ctx context.Context, teamID, retroID, itemID domain.ID, body string, responsibleMemberID domain.ID) error {
+	rows, err := sqlcgen.New(r.db).UpdateActionItem(ctx, sqlcgen.UpdateActionItemParams{
+		TeamID: string(teamID), RetroID: string(retroID), ID: string(itemID), Body: body,
+		ResponsibleMemberID: nullableIDTextParam(responsibleMemberID),
+	})
+	if err != nil {
+		return fmt.Errorf("update retrospective action item: %w", err)
+	}
+	if rows == 0 {
+		return app.ErrActionItemUnavailable
+	}
+	return nil
+}
+
+func (r RetroRepository) DeleteActionItem(ctx context.Context, teamID, retroID, itemID domain.ID) error {
+	rows, err := sqlcgen.New(r.db).DeleteActionItem(ctx, sqlcgen.DeleteActionItemParams{
+		TeamID: string(teamID), RetroID: string(retroID), ID: string(itemID),
+	})
+	if err != nil {
+		return fmt.Errorf("delete retrospective action item: %w", err)
+	}
+	if rows == 0 {
+		return app.ErrActionItemUnavailable
+	}
+	return nil
+}
+
+func (r RetroRepository) FinishDiscussion(ctx context.Context, teamID, retroID domain.ID) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin discussion completion: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	rows, err := q.TransitionDiscussionToResults(ctx, sqlcgen.TransitionDiscussionToResultsParams{
+		TeamID: string(teamID), RetroID: string(retroID),
+	})
+	if err != nil {
+		return fmt.Errorf("finish retrospective discussion: %w", err)
+	}
+	if rows == 0 {
+		owned, ownErr := q.TeamOwnsRetrospective(ctx, sqlcgen.TeamOwnsRetrospectiveParams{TeamID: string(teamID), RetroID: string(retroID)})
+		if ownErr != nil {
+			return fmt.Errorf("check retrospective before discussion completion: %w", ownErr)
+		}
+		if !owned {
+			return app.ErrNotFound
+		}
+		return app.ErrDiscussionUnavailable
+	}
+	if err := q.SaveKudosReactionTotals(ctx, sqlcgen.SaveKudosReactionTotalsParams{TeamID: string(teamID), RetroID: string(retroID)}); err != nil {
+		return fmt.Errorf("save kudos reaction totals: %w", err)
+	}
+	if err := q.DeleteKudosReactionsForResults(ctx, string(retroID)); err != nil {
+		return fmt.Errorf("delete kudos reactions after discussion: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit retrospective discussion completion: %w", err)
+	}
+	return nil
 }
 
 func (r RetroRepository) EnsureTeamRetrospective(ctx context.Context, teamID, retroID domain.ID) error {
@@ -1315,4 +1411,11 @@ func mapKudos(id, retroID, columnID, recipientID, recipientName, recipientColor,
 
 func textParam(value string) sql.NullString {
 	return sql.NullString{String: value, Valid: true}
+}
+
+func nullableIDTextParam(value domain.ID) sql.NullString {
+	if value == "" {
+		return sql.NullString{}
+	}
+	return textParam(string(value))
 }

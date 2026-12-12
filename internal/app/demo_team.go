@@ -101,6 +101,7 @@ type DemoRetroService interface {
 	StartVoting(context.Context, domain.ID, domain.ID, int) error
 	Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	ChangeKudosReaction(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, KudosReactionKind, bool) (domain.RetroPhase, error)
+	AddActionItem(context.Context, domain.ID, domain.ID, string, domain.ID) (domain.ActionItem, error)
 	// SeedDemoVote нужен только для заполнения синтетических голосов демо-ретро.
 	SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
@@ -381,6 +382,20 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 				kind := reactionKinds[(memberIndex+kudosIndex)%len(reactionKinds)]
 				if _, err := s.retros.ChangeKudosReaction(ctx, PersonalKey{}, teamID, retroID, member.ID, kudos.ID, kind, true); err != nil {
 					return fmt.Errorf("seed discussion kudos reaction: %w", err)
+				}
+			}
+		}
+		if len(members) > 0 {
+			for _, item := range []struct {
+				body          string
+				responsibleID domain.ID
+			}{
+				{body: "Обновить критерии готовности перед следующим релизом", responsibleID: members[1%len(members)].ID},
+				{body: "Добавить короткую проверку восстановления после выкладки"},
+				{body: "Обсудить новый формат дежурств на планировании", responsibleID: members[2%len(members)].ID},
+			} {
+				if _, err := s.retros.AddActionItem(ctx, teamID, retroID, item.body, item.responsibleID); err != nil {
+					return fmt.Errorf("seed discussion action item: %w", err)
 				}
 			}
 		}

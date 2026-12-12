@@ -125,6 +125,93 @@ func TestVotingMutationDistinguishesPermissionAndBoardErrors(t *testing.T) {
 	}
 }
 
+func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Action", "bob-action@example.test")
+	require.NoError(t, err)
+	retro, err := h.retros.Create(context.Background(), h.team.ID, "Action items", h.member.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'discussion' WHERE id = ?`, retro.ID)
+	require.NoError(t, err)
+	facilitatorCookie, facilitatorCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	bobCookie, bobCSRF := participantSession(t, &h, h.team.ID, bob.ID)
+	base := "/retrospectives/" + string(retro.ID)
+	hxHeaders := http.Header{"HX-Request": {"true"}}
+
+	add := url.Values{"csrf": {facilitatorCSRF}, "body": {"Write a release checklist"}, "responsible_member_id": {string(bob.ID)}}
+	added := serveWithHeaders(t, h.handler, http.MethodPost, base+"/action-items", add.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
+	require.Equal(t, http.StatusNoContent, added.Code)
+	board, err := h.retros.Board(context.Background(), h.team.ID, retro.ID)
+	require.NoError(t, err)
+	require.Len(t, board.ActionItems, 1)
+	itemID := board.ActionItems[0].ID
+
+	fragment := serve(t, h.handler, http.MethodGet, base+"/fragment", "", []*http.Cookie{bobCookie})
+	require.Equal(t, http.StatusOK, fragment.Code)
+	assert.Contains(t, fragment.Body.String(), "Write a release checklist", "the other participant should receive a new action item through the fragment")
+	assert.Contains(t, fragment.Body.String(), "Bob Action")
+	assert.NotContains(t, fragment.Body.String(), "action-item-create-form")
+	assert.NotContains(t, fragment.Body.String(), "action-item-edit-form")
+
+	for _, test := range []struct {
+		path string
+		form url.Values
+	}{
+		{path: base + "/action-items", form: url.Values{"csrf": {bobCSRF}, "body": {"Unauthorized"}}},
+		{path: base + "/action-items/update", form: url.Values{"csrf": {bobCSRF}, "action_item_id": {string(itemID)}, "body": {"Unauthorized"}}},
+		{path: base + "/action-items/delete", form: url.Values{"csrf": {bobCSRF}, "action_item_id": {string(itemID)}}},
+		{path: base + "/discussion/finish", form: url.Values{"csrf": {bobCSRF}}},
+	} {
+		response := serve(t, h.handler, http.MethodPost, test.path, test.form.Encode(), []*http.Cookie{bobCookie})
+		assert.Equal(t, http.StatusForbidden, response.Code, test.path)
+	}
+
+	editForm := url.Values{"csrf": {facilitatorCSRF}, "action_item_id": {string(itemID)}}
+	editPage := serve(t, h.handler, http.MethodPost, base+"/action-items/edit", editForm.Encode(), []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusOK, editPage.Code)
+	assert.Contains(t, editPage.Body.String(), `id="action-item-body-`+string(itemID)+`"`)
+	update := url.Values{"csrf": {facilitatorCSRF}, "action_item_id": {string(itemID)}, "body": {"Keep the release checklist current"}, "responsible_member_id": {string(bob.ID)}}
+	updated := serveWithHeaders(t, h.handler, http.MethodPost, base+"/action-items/update", update.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
+	require.Equal(t, http.StatusNoContent, updated.Code)
+
+	participantBoard := serve(t, h.handler, http.MethodGet, base, "", []*http.Cookie{bobCookie})
+	require.Equal(t, http.StatusOK, participantBoard.Code)
+	assert.Contains(t, participantBoard.Body.String(), "Keep the release checklist current", "action items should remain after a full page reload")
+	assert.NotContains(t, participantBoard.Body.String(), "finish-discussion-form")
+	assert.NotContains(t, participantBoard.Body.String(), "action-item-create-form")
+
+	deleteForm := url.Values{"csrf": {facilitatorCSRF}, "action_item_id": {string(itemID)}}
+	deleted := serveWithHeaders(t, h.handler, http.MethodPost, base+"/action-items/delete", deleteForm.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
+	require.Equal(t, http.StatusNoContent, deleted.Code)
+	fragment = serve(t, h.handler, http.MethodGet, base+"/fragment", "", []*http.Cookie{bobCookie})
+	assert.NotContains(t, fragment.Body.String(), "Keep the release checklist current", "the deleted action item should disappear from the participant fragment")
+	assert.Contains(t, fragment.Body.String(), "Пока нет договорённостей")
+
+	_, err = h.retros.AddActionItem(context.Background(), h.team.ID, retro.ID, "Send release notes", bob.ID)
+	require.NoError(t, err)
+	finish := url.Values{"csrf": {facilitatorCSRF}}
+	finished := serveWithHeaders(t, h.handler, http.MethodPost, base+"/discussion/finish", finish.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
+	require.Equal(t, http.StatusNoContent, finished.Code)
+	for _, cookie := range []*http.Cookie{facilitatorCookie, bobCookie} {
+		result := serve(t, h.handler, http.MethodGet, base+"/fragment", "", []*http.Cookie{cookie})
+		require.Equal(t, http.StatusOK, result.Code)
+		assert.Contains(t, result.Body.String(), `data-phase="results"`)
+		assert.Contains(t, result.Body.String(), "Send release notes")
+		assert.NotContains(t, result.Body.String(), "action-item-create-form")
+		assert.NotContains(t, result.Body.String(), "finish-discussion-form")
+	}
+	err = h.retros.FinishDiscussion(context.Background(), h.team.ID, retro.ID)
+	require.ErrorIs(t, err, app.ErrDiscussionUnavailable, "a repeated phase transition must be rejected")
+
+	emptyRetro, err := h.retros.Create(context.Background(), h.team.ID, "Empty discussion", h.member.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'discussion' WHERE id = ?`, emptyRetro.ID)
+	require.NoError(t, err)
+	emptyFinish := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(emptyRetro.ID)+"/discussion/finish", finish.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
+	assert.Equal(t, http.StatusNoContent, emptyFinish.Code, "discussion can finish without any action items")
+}
+
 func TestKudosReactionsArePrivateInVotingAndSummedInDiscussion(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
@@ -812,7 +899,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	for _, target := range []string{`id="board-column-live-`, `id="retro-phase-live"`, `id="retro-board-action"`} {
 		assert.Contains(t, fragment.Body.String(), target, "board update fragment")
 	}
-	assert.Equal(t, 10, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
+	assert.Equal(t, 11, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
 	body := "Скрытый текст обратной связи"
 	cardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {body}}
 	added := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), []*http.Cookie{participantCookie})
@@ -923,7 +1010,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	revealedFragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
 	require.NotContains(t, revealedFragment.Body.String(), "<textarea", "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
 	require.NotContains(t, revealedFragment.Body.String(), `class="column-owned"`, "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
-	assert.Equal(t, 12, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
+	assert.Equal(t, 13, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
 	assert.Contains(t, revealedFragment.Body.String(), "grouping-submit-form")
 	response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), ownCookies)
 	assert.Equal(t, http.StatusNotFound, response.Code, "card submission after reveal")
