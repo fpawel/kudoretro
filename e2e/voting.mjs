@@ -560,6 +560,9 @@ const assertRetroHeaderLayout = async page => {
   const heading = page.locator(".site-retro-title");
   const originalTitle = await heading.textContent();
   const originalTitleAttribute = await heading.getAttribute("title");
+  const teamName = page.locator(".site-brand .team-name");
+  const originalTeamName = await teamName.textContent();
+  const originalTeamNameAttribute = await teamName.getAttribute("title");
   const facilitatorName = page.locator(".retro-facilitator > span:last-child");
   const originalFacilitatorName = await facilitatorName.textContent();
   const originalFacilitatorTitle = await facilitatorName.getAttribute("title");
@@ -568,6 +571,11 @@ const assertRetroHeaderLayout = async page => {
     const longTitle = "A deliberately long retrospective title that must shorten to leave room for the profile and logout";
     element.textContent = longTitle;
     element.title = longTitle;
+  });
+  await teamName.evaluate(element => {
+    const longName = "Демо команда с очень длинным названием для проверки обрезки в хлебных крошках";
+    element.textContent = longName;
+    element.title = longName;
   });
   await facilitatorName.evaluate(element => {
     const longName = "Елена Морозова с исключительно длинным полным именем ведущего ретроспективы";
@@ -583,6 +591,9 @@ const assertRetroHeaderLayout = async page => {
     const leaderNameStyle = getComputedStyle(leaderName);
     const leaderNameBox = leaderName.getBoundingClientRect();
     const user = document.querySelector(".site-user-name").getBoundingClientRect();
+    const brandLink = document.querySelector(".site-brand .brand").getBoundingClientRect();
+    const teamName = document.querySelector(".site-brand .team-name").getBoundingClientRect();
+    const retroSeparator = document.querySelector(".site-retro-title-separator").getBoundingClientRect();
     const logout = document.querySelector(".nav-logout-link").getBoundingClientRect();
     return {
       current: element.getAttribute("aria-current"),
@@ -592,7 +603,7 @@ const assertRetroHeaderLayout = async page => {
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth,
       fontSize: headingStyle.fontSize,
-      navFontSize: getComputedStyle(document.querySelector(".site-nav a")).fontSize,
+      navFontSize: getComputedStyle(document.querySelector(".site-brand")).fontSize,
       fontWeight: headingStyle.fontWeight,
       phaseCenter: phaseSteps.top + phaseSteps.height / 2,
       facilitatorCenter: facilitator.top + facilitator.height / 2,
@@ -605,11 +616,21 @@ const assertRetroHeaderLayout = async page => {
       nameOverflow: leaderNameStyle.textOverflow,
       nameWhiteSpace: leaderNameStyle.whiteSpace,
       nameTitle: leaderName.title,
+      teamNameWhiteSpace: getComputedStyle(document.querySelector(".team-name")).whiteSpace,
+      teamNameOverflow: getComputedStyle(document.querySelector(".team-name")).textOverflow,
+      teamNameClientWidth: document.querySelector(".team-name").clientWidth,
+      teamNameScrollWidth: document.querySelector(".team-name").scrollWidth,
+      teamNameTitle: document.querySelector(".team-name").title,
       facilitatorLabel: document.querySelector(".retro-facilitator > span:first-child").textContent,
       hasAvatar: document.querySelector(".retro-facilitator .member-avatar") !== null,
       boardHeadingRight: document.querySelector(".board-phase-leader").getBoundingClientRect().right,
       userRight: user.right,
       logoutRight: logout.right,
+      brandLinkRight: brandLink.right,
+      teamNameLeft: teamName.left,
+      teamNameWidth: teamName.width,
+      teamNameRight: teamName.right,
+      separatorLeft: retroSeparator.left,
       viewportWidth: window.innerWidth,
       boardHeadingHasTitle: document.querySelector(".board-heading h1") !== null,
     };
@@ -628,12 +649,56 @@ const assertRetroHeaderLayout = async page => {
   assert.equal(styles.nameWhiteSpace, "nowrap", "facilitator name should stay on one line");
   assert.equal(styles.nameTitle, "Елена Морозова с исключительно длинным полным именем ведущего ретроспективы", "full facilitator name should remain available on hover");
   assert.equal(styles.facilitatorLabel, "Ведёт", "facilitator label should remain visible");
+  assert.equal(styles.teamNameWhiteSpace, "nowrap", "team name should remain on one navigation line");
+  assert.equal(styles.teamNameOverflow, "ellipsis", "long team name should use an ellipsis");
+  assert.ok(styles.teamNameScrollWidth > styles.teamNameClientWidth, "test team name should be shortened at 1024px");
+  assert.equal(styles.teamNameTitle, "Демо команда с очень длинным названием для проверки обрезки в хлебных крошках", "full team name should remain available on hover");
   assert.equal(styles.hasAvatar, true, "facilitator avatar should remain visible");
   assert.ok(styles.nameRight <= styles.facilitatorRight && styles.facilitatorRight <= styles.boardHeadingRight, "facilitator name should stay inside the board");
   assert.ok(styles.userRight <= styles.viewportWidth && styles.logoutRight <= styles.viewportWidth, "profile and logout should remain visible");
+  assert.ok(styles.brandLinkRight <= styles.teamNameLeft, `team name should not overlap the brand: ${styles.brandLinkRight} > ${styles.teamNameLeft}`);
+  assert.ok(styles.teamNameWidth >= 80, `team name should remain visible beside the logo: ${styles.teamNameWidth}px`);
+  assert.ok(styles.teamNameRight <= styles.separatorLeft, `team name should not overlap the retrospective title: ${styles.teamNameRight} > ${styles.separatorLeft}`);
   assert.equal(styles.boardHeadingHasTitle, false, "retro title should not be repeated above the board");
   await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, "board header with long title and facilitator");
+  await expect(page.locator('.site-header .site-brand a[href="/retrospectives"]')).toHaveCount(1);
+  await expect(page.locator(".site-header .site-nav")).toHaveCount(0);
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    const headerHeights = [];
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 1100 });
+      const state = await page.locator(".site-header").evaluate(header => {
+        const nav = header.querySelector(".site-nav-bar");
+        const brand = header.querySelector(".site-brand").getBoundingClientRect();
+        const user = header.querySelector(".site-user-nav").getBoundingClientRect();
+        const team = header.querySelector(".team-name").getBoundingClientRect();
+        const separator = header.querySelector(".site-retro-title-separator").getBoundingClientRect();
+        const retroTitle = header.querySelector(".site-retro-title").getBoundingClientRect();
+        return {
+          height: header.getBoundingClientRect().height,
+          flexWrap: getComputedStyle(nav).flexWrap,
+          brandTop: brand.top,
+          userTop: user.top,
+          userBottom: user.bottom,
+          brandBottom: brand.bottom,
+          teamToSeparator: separator.left - team.right,
+          separatorToRetro: retroTitle.left - separator.right,
+        };
+      });
+      headerHeights.push(state.height);
+      assert.equal(state.flexWrap, "nowrap", `board header must not wrap at ${width}px`);
+      assert.ok(Math.abs(state.teamToSeparator - state.separatorToRetro) <= 2, `breadcrumb gaps should match at ${width}px in ${theme} theme: ${state.teamToSeparator}px vs ${state.separatorToRetro}px`);
+      assert.ok(Math.abs((state.brandTop + state.brandBottom) / 2 - (state.userTop + state.userBottom) / 2) <= 1, `board header groups should remain vertically aligned at ${width}px`);
+      if (width === 1024) await page.locator(".site-header").screenshot({ path: path.join(artifacts, `header-board-1024-${theme}.png`) });
+    }
+    assert.ok(Math.abs(headerHeights[0] - headerHeights[1]) <= 1, `board header height should not jump between widths: ${headerHeights.join(", ")}`);
+  }
   const truncatedTitle = await heading.evaluate(element => ({
     clientWidth: element.clientWidth,
     scrollWidth: element.scrollWidth,
@@ -643,8 +708,48 @@ const assertRetroHeaderLayout = async page => {
   assert.equal(truncatedTitle.overflow, "ellipsis");
   await heading.evaluate((element, title) => { element.textContent = title; }, originalTitle);
   await heading.evaluate((element, title) => { element.title = title; }, originalTitleAttribute);
+  await teamName.evaluate((element, name) => { element.textContent = name; }, originalTeamName);
+  await teamName.evaluate((element, title) => { element.title = title; }, originalTeamNameAttribute);
   await facilitatorName.evaluate((element, name) => { element.textContent = name; }, originalFacilitatorName);
   await facilitatorName.evaluate((element, title) => { element.title = title; }, originalFacilitatorTitle);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
+const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPrefix = "") => {
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    const heights = [];
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 1100 });
+      const state = await page.locator(".site-header").evaluate(header => {
+        const nav = header.querySelector(".site-nav-bar");
+        const brand = header.querySelector(".site-brand").getBoundingClientRect();
+        const user = header.querySelector(".site-user-nav").getBoundingClientRect();
+        return {
+          height: header.getBoundingClientRect().height,
+          flexWrap: getComputedStyle(nav).flexWrap,
+          brandCenter: brand.top + brand.height / 2,
+          userCenter: user.top + user.height / 2,
+          logoCurrent: header.querySelector('.site-brand a[href="/retrospectives"]')?.getAttribute("aria-current"),
+          retroLinks: header.querySelectorAll('a[href="/retrospectives"]').length,
+          teamNameWhiteSpace: getComputedStyle(header.querySelector(".team-name")).whiteSpace,
+        };
+      });
+      heights.push(state);
+      assert.equal(state.flexWrap, "nowrap", `${label} header should not wrap at ${width}px`);
+      assert.ok(Math.abs(state.brandCenter - state.userCenter) <= 1, `${label} header groups should align vertically at ${width}px`);
+      assert.equal(state.retroLinks, 1, `${label} header should have one link to the retrospective list`);
+      assert.equal(state.teamNameWhiteSpace, "nowrap", `${label} team name should not wrap at ${width}px`);
+      if (screenshotPrefix && width === 1024) {
+        await page.locator(".site-header").screenshot({ path: path.join(artifacts, `${screenshotPrefix}-${width}-${theme}.png`) });
+      }
+    }
+    assert.ok(Math.abs(heights[0].height - heights[1].height) <= 1, `${label} header height should not jump between widths: ${JSON.stringify(heights)}`);
+  }
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
@@ -1130,8 +1235,14 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const adminAccount = memberLogins.get(adminName);
   assert.ok(adminAccount, `missing administrator account for ${adminName}`);
   const admin = await login(adminAccount);
+  await admin.goto(`${baseURL}/retrospectives`);
+  await expect(admin.locator('.site-header .site-brand a[href="/retrospectives"]')).toHaveAttribute("aria-current", "page");
+  await expect(admin.locator(".site-nav")).toHaveCount(0);
+  await assertHeaderStableAcrossWidthsAndThemes(admin, "retrospectives list", "header-list");
   const rosterResponse = await admin.goto(`${baseURL}/admin/members`);
   assert.equal(rosterResponse.status(), 200, "the first demo member should have team management rights");
+  await expect(admin.locator('.site-header .site-user-nav a[href="/admin/members"]')).toHaveAttribute("aria-current", "page");
+  await assertHeaderStableAcrossWidthsAndThemes(admin, "administrator roster");
   const recipientName = [...memberLogins.keys()].find(name => name !== adminName);
   assert.ok(recipientName, "the fixture needs a kudos recipient other than the administrator");
   await admin.goto(`${baseURL}/retrospectives/new`);
@@ -1167,6 +1278,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const profileResponse = await admin.goto(`${baseURL}/profile`);
   assert.equal(profileResponse.status(), 200, "administrator should have a regular participant profile");
   await expect(admin.locator("h1")).toContainText("Профиль");
+  await assertHeaderStableAcrossWidthsAndThemes(admin, "administrator profile");
   await admin.goto(`${baseURL}/retrospectives/${retroID}`);
 
   for (const theme of ["light", "dark"]) {
@@ -1199,6 +1311,12 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");
 
   const participant = await login(memberLogins.get(recipientName), retroTitle, "voting");
+  await expect(participant.locator('.site-header .site-user-nav a[href="/admin/members"]')).toHaveCount(0);
+  const participantRosterStatus = await participant.evaluate(async () => (await fetch("/admin/members")).status);
+  assert.equal(participantRosterStatus, 403, "ordinary participant must not open the admin roster");
+  await participant.goto(`${baseURL}/profile`);
+  await assertHeaderStableAcrossWidthsAndThemes(participant, "participant profile");
+  await participant.goto(`${baseURL}/retrospectives/${retroID}`);
   const csrf = await participant.locator('meta[name="csrf-token"]').getAttribute("content");
   assert.ok(csrf, "participant session should expose its CSRF token");
   const forbiddenPaths = [
@@ -1387,7 +1505,7 @@ const screenshotScenario = async account => {
 
   await mkdir(artifacts, { recursive: true });
   await page.goto(`${baseURL}/privacy`);
-  await expect(page.locator(".site-nav")).toBeVisible();
+  await expect(page.locator(".site-nav")).toHaveCount(0);
   await expect(page.locator(".site-user-name")).toBeVisible();
   await expect(page.getByRole("link", { name: "← Назад" })).toHaveAttribute("href", "/retrospectives");
   await expect(page.locator('.site-user-nav a.privacy-nav-link')).toHaveAttribute("aria-current", "page");

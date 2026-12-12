@@ -81,12 +81,14 @@ body {
 }
 
 .site-header {
+  padding-block: 0;
   border-bottom: 1px solid var(--pico-muted-border-color);
   background: var(--pico-card-background-color);
 }
 
 .site-header nav {
-  min-height: 4rem;
+  min-height: 68px;
+  margin-block: 0;
 }
 
 .brand {
@@ -97,21 +99,36 @@ body {
 }
 
 .team-name {
+  display: block;
+  width: 100%;
+  max-width: 16rem;
+  min-width: 0;
+  overflow: hidden;
   color: var(--pico-muted-color);
   font-size: 0.8rem;
   font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .site-brand {
   gap: 0.6rem;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .site-brand > li {
+  min-width: 0;
   padding-inline: 0;
 }
 
-.site-nav a {
-  white-space: nowrap;
+.site-brand > li:first-child {
+  flex: 0 0 auto;
+}
+
+.site-brand > .site-team-name-item {
+  flex: 0 1 auto;
+  min-width: 5rem;
 }
 
 .page-content {
@@ -969,11 +986,6 @@ img.member-avatar {
   margin-block-end: 0;
 }
 
-.site-nav [aria-disabled="true"] {
-  color: var(--pico-muted-color);
-  cursor: not-allowed;
-}
-
 .board-phase {
   margin-bottom: 0.75rem;
 }
@@ -1294,7 +1306,7 @@ img.member-avatar {
 /* Компоновка страниц и навигация */
 .site-nav-bar {
   display: flex;
-  min-height: 4.25rem;
+  min-height: 68px;
   align-items: center;
   justify-content: space-between;
   gap: 1.25rem;
@@ -1309,13 +1321,8 @@ img.member-avatar {
   list-style: none;
 }
 
-.site-nav {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.site-nav > li {
-  min-width: 0;
+.site-nav-bar > ul > li {
+  padding-block: 0;
 }
 
 .site-retro-title-separator {
@@ -1344,7 +1351,6 @@ img.member-avatar {
   white-space: nowrap;
 }
 
-.site-nav a[aria-current="page"],
 .site-user-nav a[aria-current="page"] {
   color: var(--pico-primary);
   font-weight: 700;
