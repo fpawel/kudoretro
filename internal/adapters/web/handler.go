@@ -287,6 +287,13 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		},
 		"boardCount": boardColumnCount,
 		"add1":       func(value int) int { return value + 1 },
+		"entryDeleteConfirmation": func(text string) string {
+			runes := []rune(text)
+			if len(runes) > 60 {
+				text = string(runes[:60]) + "…"
+			}
+			return "Удалить запись «" + text + "»? Восстановить нельзя."
+		},
 		"ownedCard": func(data boardPageData, card domain.Card) ownedCardTemplateData {
 			return ownedCardTemplateData{Data: data, Card: card}
 		},
@@ -420,6 +427,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/cards/edit", handler.openRetroCardEdit)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/update", handler.editRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/delete", handler.deleteRetroCard)
+	mux.HandleFunc("POST /retrospectives/{id}/entries/delete", handler.deleteModeratedEntry)
 	mux.HandleFunc("POST /retrospectives/{id}/kudos", handler.addRetroKudos)
 	mux.HandleFunc("POST /retrospectives/{id}/kudos/edit", handler.openRetroKudosEdit)
 	mux.HandleFunc("POST /retrospectives/{id}/kudos/update", handler.editRetroKudos)

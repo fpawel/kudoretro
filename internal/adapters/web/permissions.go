@@ -12,3 +12,15 @@ func canManageTeam(member *app.Member) bool {
 func canFacilitate(member *app.Member, retro *domain.Retrospective) bool {
 	return canManageTeam(member) || retro.FacilitatorMemberID == member.ID
 }
+
+func canModerateEntries(member *app.Member, retro *domain.Retrospective) bool {
+	if !canFacilitate(member, retro) {
+		return false
+	}
+	switch retro.Phase {
+	case domain.PhaseGrouping, domain.PhaseVoting, domain.PhaseDiscussion, domain.PhaseResults:
+		return true
+	default:
+		return false
+	}
+}

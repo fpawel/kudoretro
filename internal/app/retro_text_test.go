@@ -52,6 +52,9 @@ func (r *textTestRepository) UpdateOwnedCard(_ context.Context, _, _, _ domain.I
 func (*textTestRepository) DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error {
 	return nil
 }
+func (*textTestRepository) DeleteModeratedEntry(context.Context, domain.ID, domain.ID, domain.ID, ModeratedEntryKind) error {
+	return nil
+}
 func (*textTestRepository) RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error {
 	return nil
 }

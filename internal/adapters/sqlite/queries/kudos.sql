@@ -70,6 +70,33 @@ WHERE kudos.retro_id = sqlc.arg(retro_id) AND kudos.id = sqlc.arg(kudos_id) AND 
   )
 RETURNING column_id, recipient_member_id;
 
+-- name: GetModeratedKudos :one
+SELECT CAST(r.phase AS TEXT) AS phase, k.recipient_member_id
+FROM kudos k JOIN retrospectives r ON r.id = k.retro_id
+WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id) AND k.id = sqlc.arg(kudos_id);
+
+-- name: DeleteModeratedKudos :execrows
+DELETE FROM kudos
+WHERE kudos.team_id = sqlc.arg(team_id) AND kudos.retro_id = sqlc.arg(retro_id) AND kudos.id = sqlc.arg(kudos_id)
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = kudos.team_id
+    AND r.id = kudos.retro_id AND r.phase IN ('grouping', 'voting', 'discussion', 'results'));
+
+-- name: DeleteVotesForRemovedKudosRecipient :exec
+DELETE FROM kudos_votes
+WHERE kudos_votes.retro_id = sqlc.arg(retro_id) AND kudos_votes.recipient_member_id = sqlc.arg(recipient_id)
+  AND NOT EXISTS (SELECT 1 FROM kudos k WHERE k.retro_id = sqlc.arg(retro_id)
+    AND k.recipient_member_id = sqlc.arg(recipient_id))
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = sqlc.arg(team_id)
+    AND r.id = sqlc.arg(retro_id) AND r.phase IN ('grouping', 'voting', 'discussion', 'results'));
+
+-- name: DeleteVoteTotalsForRemovedKudosRecipient :exec
+DELETE FROM kudos_vote_totals
+WHERE kudos_vote_totals.retro_id = sqlc.arg(retro_id) AND kudos_vote_totals.recipient_member_id = sqlc.arg(recipient_id)
+  AND NOT EXISTS (SELECT 1 FROM kudos k WHERE k.retro_id = sqlc.arg(retro_id)
+    AND k.recipient_member_id = sqlc.arg(recipient_id))
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = sqlc.arg(team_id)
+    AND r.id = sqlc.arg(retro_id) AND r.phase IN ('grouping', 'voting', 'discussion', 'results'));
+
 -- name: InsertKudosPair :execrows
 INSERT INTO kudos_pair (retro_id, pair_key)
 VALUES (sqlc.arg(retro_id), sqlc.arg(pair_key))
