@@ -117,36 +117,6 @@ func (h *Handler) deleteOwnAvatar(w http.ResponseWriter, r *http.Request) {
 	redirectAfterHTMX(w, r, "/profile?message=avatar-deleted")
 }
 
-func (h *Handler) deleteMemberAvatar(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeTeamManagerPost(w, r)
-	if !ok {
-		return
-	}
-	memberID := domain.ID(r.PathValue("id"))
-	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
-	if err != nil {
-		internalError(w, r, "Failed to find member for avatar deletion", err)
-		return
-	}
-	found := false
-	for i := range members {
-		member := members[i]
-		if member.ID == memberID {
-			found = true
-			break
-		}
-	}
-	if !found {
-		http.NotFound(w, r)
-		return
-	}
-	if err := h.avatars.Delete(r.Context(), sess.TeamID, memberID); err != nil {
-		internalError(w, r, "Failed to delete member avatar", err)
-		return
-	}
-	redirectAfterHTMX(w, r, "/admin/members/"+string(memberID)+"/edit?message=avatar-deleted") //nolint:gosec // Редирект остаётся внутри сервиса и строится из ID маршрута.
-}
-
 func (h *Handler) avatarImage(w http.ResponseWriter, r *http.Request) {
 	file := r.PathValue("file")
 	if !strings.HasSuffix(file, ".jpg") {

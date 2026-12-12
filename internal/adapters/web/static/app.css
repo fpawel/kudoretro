@@ -179,6 +179,115 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 
 .roster-table {
   min-width: 42rem;
+  width: 100%;
+  table-layout: fixed;
+}
+
+.roster-table th,
+.roster-table td {
+  vertical-align: middle;
+}
+
+.roster-table tbody tr {
+  height: 60px;
+}
+
+.roster-table th:first-child {
+  width: 30%;
+}
+
+.roster-table td.roster-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-table .roster-actions-cell {
+  width: 126px;
+}
+
+.roster-member-name,
+.roster-member-label {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.roster-member-name {
+  display: flex;
+  min-height: 28px;
+}
+
+.roster-member-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-admin-badge {
+  flex: 0 0 auto;
+  padding: 0.08rem 0.32rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: 999px;
+  color: var(--pico-muted-color);
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.roster-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 28px);
+  justify-content: end;
+  gap: 6px;
+}
+
+.roster-actions > form {
+  display: contents;
+  margin: 0;
+}
+
+.roster-icon-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 5px;
+}
+
+.roster-icon-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.roster-icon-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.member-edit-page {
+  width: min(100%, 26.25rem);
+}
+
+.member-edit-page .page-heading {
+  justify-content: flex-start;
+}
+
+.member-edit-card {
+  width: 100%;
+  margin-inline: 0;
+}
+
+.member-avatar-display {
+  display: flex;
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+
+.member-email-value {
+  margin-block: 0 0.5rem;
+  overflow-wrap: anywhere;
 }
 
 .board-actions form {
@@ -623,8 +732,7 @@ img.member-avatar {
   gap: 0.4rem;
 }
 
-.profile-avatar,
-.member-avatar-admin {
+.profile-avatar {
   display: flex;
   align-items: center;
   gap: 1rem;
@@ -635,8 +743,7 @@ img.member-avatar {
   display: block;
 }
 
-.profile-avatar form,
-.member-avatar-admin form {
+.profile-avatar form {
   margin: 0;
 }
 
@@ -781,7 +888,7 @@ img.member-avatar {
 }
 
 .roster-member-name {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 0.6rem;
 }
@@ -1877,8 +1984,9 @@ button.nav-logout-link:hover {
 .archive-facilitated-retros {
   margin: 0 0 1rem;
   padding: 0.75rem;
-  border-inline-start: 3px solid var(--retro-accent);
-  background: color-mix(in srgb, var(--retro-accent) 8%, var(--pico-card-background-color));
+  border: 1px solid var(--pico-muted-border-color);
+  border-inline-start-width: 3px;
+  background: color-mix(in srgb, var(--pico-muted-border-color) 12%, var(--pico-card-background-color));
 }
 
 .archive-facilitated-retros p {
@@ -1887,7 +1995,7 @@ button.nav-logout-link:hover {
 
 .archive-facilitated-retros ul {
   display: grid;
-  gap: 0.45rem;
+  gap: 7px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1898,6 +2006,8 @@ button.nav-logout-link:hover {
   min-width: 0;
   align-items: center;
   gap: 0.5rem;
+  padding: 0;
+  margin: 0;
 }
 
 .archive-facilitated-retros li > a {

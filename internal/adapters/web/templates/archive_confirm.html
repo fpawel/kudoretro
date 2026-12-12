@@ -1,12 +1,13 @@
 {{define "archive_confirm.html"}}
   {{template "layout-start" .}}
+  <section class="member-edit-page archive-confirm-page">
   <header class="page-heading">
     <h1>Архивировать участника?</h1>
   </header>
-  <article class="form-card">
+  <article class="form-card member-edit-card">
     <p>
       {{.Data.Member.DisplayName}} потеряет доступ к KudoRetro.
-      Его email будет удалён из ростера.
+      Email участника будет удалён из ростера.
     </p>
     {{if .Data.FacilitatedRetros}}
       <aside class="archive-facilitated-retros" role="note">
@@ -25,12 +26,13 @@
     <div class="form-actions">
       <form method="post" action="/admin/members/{{.Data.Member.ID}}/archive">
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-        <button class="secondary outline" type="submit">
+        <button class="primary" type="submit">
           Подтвердить архивирование
         </button>
       </form>
       <a class="secondary outline" role="button" href="/admin/members">Отмена</a>
     </div>
   </article>
+  </section>
   {{template "layout-end" .}}
 {{end}}

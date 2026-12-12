@@ -2352,15 +2352,24 @@ const facilitatorReassignmentScenario = async memberLogins => {
   await archiveAdmin.goto(`${baseURL}/admin/members/${facilitatorMemberID}/archive/confirm`);
   await expect(archiveAdmin.getByText("E2E Facilitator Transfer", { exact: true })).toBeVisible();
   await expect(archiveAdmin.getByText("Ведёт ретро, которые ещё не завершены. После архивации смените ведущего на доске каждого из них, это может сделать админ.", { exact: true })).toBeVisible();
+  await expect(archiveAdmin.locator(".form-card")).toContainText("Email участника будет удалён из ростера.");
   await expect(archiveAdmin.locator(".archive-facilitated-retros li").filter({ hasText: "E2E Facilitator Transfer" }).locator(".phase-badge")).toHaveText("Группировка");
   const archiveListStyle = await archiveAdmin.locator(".archive-facilitated-retros ul").evaluate(element => ({
     paddingLeft: getComputedStyle(element).paddingLeft,
     listStyle: getComputedStyle(element).listStyleType,
     itemDisplay: getComputedStyle(element.querySelector("li")).display,
+    itemPadding: getComputedStyle(element.querySelector("li")).padding,
+    itemGaps: [...element.querySelectorAll("li")].slice(0, -1).map((item, index) => {
+      const current = item.getBoundingClientRect();
+      const next = element.querySelectorAll("li")[index + 1].getBoundingClientRect();
+      return next.top - current.bottom;
+    }),
   }));
   assert.equal(archiveListStyle.paddingLeft, "0px");
   assert.equal(archiveListStyle.listStyle, "none");
   assert.equal(archiveListStyle.itemDisplay, "flex");
+  assert.equal(archiveListStyle.itemPadding, "0px");
+  assert.ok(archiveListStyle.itemGaps.every(gap => gap >= 6 && gap <= 8), `archive retrospective list should have 6-8px between rows: ${JSON.stringify(archiveListStyle)}`);
   await mkdir(artifacts, { recursive: true });
   for (const theme of ["light", "dark"]) {
     await leader.emulateMedia({ colorScheme: theme });
@@ -2453,6 +2462,82 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await assertHeaderStableAcrossWidthsAndThemes(admin, "administrator roster");
   const recipientName = [...memberLogins.keys()].find(name => name !== adminName);
   assert.ok(recipientName, "the fixture needs a kudos recipient other than the administrator");
+  const recipientRow = admin.locator(".roster-table tbody tr").filter({ hasText: recipientName });
+  const recipientID = new URL(await recipientRow.locator('a[aria-label^="Изменить "]').getAttribute("href"), baseURL).pathname.split("/")[3];
+  for (const theme of ["light", "dark"]) {
+    await admin.emulateMedia({ colorScheme: theme });
+    await admin.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await admin.setViewportSize({ width, height: 900 });
+      await assertIconButtonGeometry(admin, `roster ${width}px ${theme}`);
+      const rosterLayout = await admin.evaluate(() => {
+        const table = document.querySelector(".roster-table");
+        const rows = [...table.querySelectorAll("tbody tr")];
+        const rowHeights = rows.map(row => row.getBoundingClientRect().height);
+        const actionWidths = rows.map(row => row.querySelector(".roster-actions-cell").getBoundingClientRect().width);
+        const rowCenters = rows.map(row => {
+          const nameBounds = row.querySelector(".roster-member-label").getBoundingClientRect();
+          const emailCell = row.querySelector(".roster-email");
+          const emailRange = document.createRange();
+          emailRange.selectNodeContents(emailCell);
+          const emailBounds = emailRange.getBoundingClientRect();
+          const iconCenters = [...row.querySelectorAll(".roster-icon-button")].map(button => {
+            const bounds = button.getBoundingClientRect();
+            return bounds.top + bounds.height / 2;
+          });
+          return {
+            name: nameBounds.top + nameBounds.height / 2,
+            email: emailBounds.top + emailBounds.height / 2,
+            icons: iconCenters,
+          };
+        });
+        return {
+          documentWidth: document.documentElement.scrollWidth,
+          viewportWidth: innerWidth,
+          tableWidth: table.scrollWidth,
+          tableClientWidth: table.clientWidth,
+          rowHeights,
+          actionWidths,
+          rowCenters,
+          iconButtons: [...document.querySelectorAll(".roster-icon-button")].map(button => ({
+            width: button.getBoundingClientRect().width,
+            height: button.getBoundingClientRect().height,
+            disabled: button.disabled,
+            title: button.title,
+          })),
+        };
+      });
+      assert.ok(rosterLayout.documentWidth <= rosterLayout.viewportWidth, `roster overflows at ${width}px ${theme}: ${JSON.stringify(rosterLayout)}`);
+      assert.ok(rosterLayout.tableWidth <= rosterLayout.tableClientWidth, `roster table overflows at ${width}px ${theme}: ${JSON.stringify(rosterLayout)}`);
+      assert.ok(rosterLayout.rowHeights.every(height => height === rosterLayout.rowHeights[0]), `roster rows have different heights: ${JSON.stringify(rosterLayout.rowHeights)}`);
+      assert.ok(rosterLayout.actionWidths.every(widthValue => widthValue === rosterLayout.actionWidths[0]), `roster action columns have different widths: ${JSON.stringify(rosterLayout.actionWidths)}`);
+      assert.ok(rosterLayout.rowCenters.every(row => [row.name, ...row.icons].every(center => Math.abs(center - row.email) <= 2)), `roster row content is not vertically aligned: ${JSON.stringify(rosterLayout.rowCenters)}`);
+      assert.ok(rosterLayout.iconButtons.every(button => button.width === 28 && button.height === 28), `roster icon buttons must be 28px: ${JSON.stringify(rosterLayout.iconButtons)}`);
+      if (width === 1024) await admin.locator(".roster-table-wrap").screenshot({ path: path.join(artifacts, `roster-members-1024-${theme}.png`) });
+    }
+  }
+  const ownRow = admin.locator(".roster-table tbody tr").filter({ hasText: adminName });
+  await expect(ownRow.locator('button[aria-label^="Снять права администратора"]')).toBeDisabled();
+  await expect(ownRow.locator('button[aria-label^="Снять права администратора"]')).toHaveAttribute("title", "Нельзя снять права последнего администратора");
+  await expect(ownRow.locator('button[aria-label^="Архивировать"]')).toBeDisabled();
+  await expect(ownRow.locator('button[aria-label^="Архивировать"]')).toHaveAttribute("title", "Нельзя архивировать свою учётную запись");
+  await recipientRow.locator('a[aria-label^="Изменить "]').click();
+  await expect(admin.locator("#member-email")).toHaveText(memberLogins.get(recipientName).email);
+  await expect(admin.getByText("Удалить фото", { exact: true })).toHaveCount(0);
+  for (const theme of ["light", "dark"]) {
+    await admin.emulateMedia({ colorScheme: theme });
+    await admin.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await admin.setViewportSize({ width: 1024, height: 900 });
+    await assertIconButtonGeometry(admin, `member edit ${theme}`);
+    await admin.screenshot({ path: path.join(artifacts, `roster-member-edit-1024-${theme}.png`), fullPage: true });
+  }
+  await admin.goto(`${baseURL}/admin/members`);
   await admin.goto(`${baseURL}/retrospectives/new`);
   const facilitatorRetroTitle = `Facilitator collect ${Date.now()}`;
   await admin.locator("#title").fill(facilitatorRetroTitle);
@@ -2460,6 +2545,41 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.getByRole("button", { name: "Создать" }).click();
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   const facilitatorPage = await login(memberLogins.get(recipientName), facilitatorRetroTitle, "collect", "facilitator");
+  await admin.goto(`${baseURL}/admin/members/${recipientID}/archive/confirm`);
+  await expect(admin.locator(".archive-facilitated-retros li").filter({ hasText: facilitatorRetroTitle })).toBeVisible();
+  await expect(admin.locator(".form-card")).toContainText("Email участника будет удалён из ростера.");
+  const archivePageLayout = await admin.evaluate(() => {
+    const heading = document.querySelector(".page-heading").getBoundingClientRect();
+    const card = document.querySelector(".archive-confirm-page .form-card").getBoundingClientRect();
+    const warning = document.querySelector(".archive-facilitated-retros");
+    const colorProbe = document.createElement("span");
+    colorProbe.style.color = "var(--pico-muted-border-color)";
+    document.body.append(colorProbe);
+    const mutedBorder = getComputedStyle(colorProbe).color;
+    colorProbe.remove();
+    return {
+      headingLeft: heading.left,
+      cardLeft: card.left,
+      warningBorder: getComputedStyle(warning).borderInlineStartColor,
+      mutedBorder,
+      primaryCount: [...document.querySelectorAll(".archive-confirm-page .primary")].filter(button => button.getClientRects().length > 0).length,
+      cancelClass: document.querySelector('.archive-confirm-page a[href="/admin/members"]').className,
+    };
+  });
+  assert.ok(Math.abs(archivePageLayout.headingLeft - archivePageLayout.cardLeft) <= 1, `archive heading and card should align: ${JSON.stringify(archivePageLayout)}`);
+  assert.equal(archivePageLayout.warningBorder, archivePageLayout.mutedBorder, `archive warning should use neutral theme border: ${JSON.stringify(archivePageLayout)}`);
+  assert.equal(archivePageLayout.primaryCount, 1, "archive confirmation should be the only primary action");
+  assert.match(archivePageLayout.cancelClass, /secondary.*outline/);
+  for (const theme of ["light", "dark"]) {
+    await admin.emulateMedia({ colorScheme: theme });
+    await admin.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await admin.setViewportSize({ width: 1024, height: 900 });
+    await admin.screenshot({ path: path.join(artifacts, `roster-member-archive-1024-${theme}.png`), fullPage: true });
+  }
+  await admin.goto(`${baseURL}/retrospectives/${new URL(facilitatorPage.url()).pathname.split("/").at(-1)}`);
   await capturePhasePanel(facilitatorPage, "facilitator", "collect");
   collectReferenceURL = facilitatorPage.url();
   await expect(facilitatorPage.locator("#retro-board-action .phase-panel-collect")).toBeVisible();
@@ -2578,11 +2698,17 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await assertPhasePanelAcrossThemes(admin, "admin", "results");
   await admin.goto(`${baseURL}/admin/members`);
   const adminRow = admin.locator(".roster-table tbody tr").filter({ hasText: adminName });
-  await adminRow.getByRole("button", { name: "Снять права администратора" }).click();
-  await expect(admin.getByText("В команде должен остаться хотя бы один администратор")).toBeVisible();
-  await expect(adminRow.getByRole("button", { name: "Снять права администратора" })).toBeVisible();
+  await expect(adminRow.getByRole("button", { name: "Снять права администратора" })).toBeDisabled();
+  const lastAdminCSRF = await adminRow.locator('input[name="csrf"]').first().inputValue();
+  const lastAdminStatus = await admin.evaluate(async ({ adminName, csrf }) => {
+    const row = [...document.querySelectorAll(".roster-table tbody tr")].find(item => item.textContent.includes(adminName));
+    const path = row.querySelector('form[action$="/admin"]')?.getAttribute("action");
+    return (await fetch(path, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf, is_admin: "false" }) })).status;
+  }, { adminName, csrf: lastAdminCSRF });
+  assert.equal(lastAdminStatus, 409, "server must reject demoting the last active administrator");
 
   const participantRow = admin.locator(".roster-table tbody tr").filter({ hasText: recipientName });
+  admin.once("dialog", dialog => dialog.accept());
   await participantRow.getByRole("button", { name: "Сделать администратором" }).click();
   await expect(participantRow.getByRole("button", { name: "Снять права администратора" })).toBeVisible();
 
@@ -2595,6 +2721,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const delegatedRetroID = new URL(admin.url()).pathname.split("/").at(-1);
 
   await admin.goto(`${baseURL}/admin/members`);
+  admin.once("dialog", dialog => dialog.accept());
   await admin.locator(".roster-table tbody tr").filter({ hasText: adminName })
     .getByRole("button", { name: "Снять права администратора" }).click();
   await expect(admin.getByText("Права администратора сняты")).toBeVisible();
