@@ -99,6 +99,15 @@ func (*textTestRepository) UpdateActionItem(context.Context, domain.ID, domain.I
 func (*textTestRepository) DeleteActionItem(context.Context, domain.ID, domain.ID, domain.ID) error {
 	return nil
 }
+func (*textTestRepository) ListTeamActionItems(context.Context, domain.ID, string, domain.ID) ([]domain.ActionItem, error) {
+	return nil, nil
+}
+func (*textTestRepository) GetTeamActionItem(context.Context, domain.ID, domain.ID) (domain.ActionItem, error) {
+	return domain.ActionItem{}, nil
+}
+func (*textTestRepository) SetActionItemCompleted(context.Context, domain.ID, domain.ID, bool) error {
+	return nil
+}
 func (*textTestRepository) FinishDiscussion(context.Context, domain.ID, domain.ID) error { return nil }
 func (*textTestRepository) EnsureVotingMemberKey(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error) {
 	return false, nil
@@ -210,6 +219,52 @@ func TestPersonalKeyCheckUsesSeparateHMACDomain(t *testing.T) {
 	assert.NotEqual(t, personalKeyCheck(PersonalKey{5, 4, 3, 2, 1}, "retro", "member"), check)
 	assert.NotEqual(t, personalKeyCheck(key, "other-retro", "member"), check)
 	assert.NotEqual(t, personalKeyCheck(key, "retro", "other-member"), check)
+}
+
+type actionItemCompletionRepository struct {
+	RetroRepository
+	retros   []RetrospectiveListItem
+	itemID   domain.ID
+	teamID   domain.ID
+	done     bool
+	setCalls int
+}
+
+func (r *actionItemCompletionRepository) ListRetrospectives(context.Context, domain.ID) ([]RetrospectiveListItem, error) {
+	return r.retros, nil
+}
+
+func (*actionItemCompletionRepository) GetTeamActionItem(context.Context, domain.ID, domain.ID) (domain.ActionItem, error) {
+	return domain.ActionItem{RetroID: "source-results"}, nil
+}
+
+func (r *actionItemCompletionRepository) SetActionItemCompleted(_ context.Context, teamID, itemID domain.ID, done bool) error {
+	r.teamID, r.itemID, r.done = teamID, itemID, done
+	r.setCalls++
+	return nil
+}
+
+type actionItemCompletionEvents struct{ retroIDs []domain.ID }
+
+func (e *actionItemCompletionEvents) PublishBoardChanged(_ context.Context, retroID domain.ID) {
+	e.retroIDs = append(e.retroIDs, retroID)
+}
+
+func TestSetActionItemCompletedRefreshesSourceAndUnfinishedTeamRetros(t *testing.T) {
+	t.Parallel()
+	repository := &actionItemCompletionRepository{retros: []RetrospectiveListItem{
+		{Retro: domain.Retrospective{ID: "source-results", Phase: domain.PhaseResults}},
+		{Retro: domain.Retrospective{ID: "discussion", Phase: domain.PhaseDiscussion}},
+		{Retro: domain.Retrospective{ID: "other-results", Phase: domain.PhaseResults}},
+	}}
+	events := &actionItemCompletionEvents{}
+	service := NewRetroService(repository, TeamService{}, events, NewCreationRateLimiter(time.Now))
+	require.NoError(t, service.SetActionItemCompleted(context.Background(), "team", "item", true))
+	assert.Equal(t, 1, repository.setCalls)
+	assert.Equal(t, domain.ID("team"), repository.teamID)
+	assert.Equal(t, domain.ID("item"), repository.itemID)
+	assert.True(t, repository.done)
+	assert.Equal(t, []domain.ID{"source-results", "discussion"}, events.retroIDs)
 }
 
 type reactionTestEvents struct{ published int }

@@ -399,6 +399,76 @@ func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, emptyFinish.Code, "discussion can finish without any action items")
 }
 
+func TestActionItemCompletionPermissionsAndTeamPage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	owner, err := h.teams.AddMember(context.Background(), h.team.ID, "Action Owner", "action-owner@example.test")
+	require.NoError(t, err)
+	sourceFacilitator, err := h.teams.AddMember(context.Background(), h.team.ID, "Source Facilitator", "source-facilitator@example.test")
+	require.NoError(t, err)
+	currentFacilitator, err := h.teams.AddMember(context.Background(), h.team.ID, "Current Facilitator", "current-facilitator@example.test")
+	require.NoError(t, err)
+	plain, err := h.teams.AddMember(context.Background(), h.team.ID, "Plain Member", "plain-member@example.test")
+	require.NoError(t, err)
+
+	sourceRetro, err := h.retros.Create(context.Background(), h.team.ID, "Previous retro", sourceFacilitator.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='discussion', created_at='2025-01-01T00:00:00Z' WHERE id=?`, sourceRetro.ID)
+	require.NoError(t, err)
+	item, err := h.retros.AddActionItem(context.Background(), h.team.ID, sourceRetro.ID, "Keep the release checklist", owner.ID)
+	require.NoError(t, err)
+	require.NoError(t, h.retros.FinishDiscussion(context.Background(), h.team.ID, sourceRetro.ID))
+
+	currentRetro, err := h.retros.Create(context.Background(), h.team.ID, "Current retro", currentFacilitator.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='grouping' WHERE id=?`, currentRetro.ID)
+	require.NoError(t, err)
+
+	adminCookie, adminCSRF := participantSession(t, &h, h.team.ID, h.admin.ID)
+	ownerCookie, ownerCSRF := participantSession(t, &h, h.team.ID, owner.ID)
+	sourceCookie, sourceCSRF := participantSession(t, &h, h.team.ID, sourceFacilitator.ID)
+	currentCookie, currentCSRF := participantSession(t, &h, h.team.ID, currentFacilitator.ID)
+	plainCookie, plainCSRF := participantSession(t, &h, h.team.ID, plain.ID)
+	post := func(cookie *http.Cookie, csrf string, completed bool, status int) {
+		t.Helper()
+		form := url.Values{"csrf": {csrf}, "action_item_id": {string(item.ID)}, "completed": {fmt.Sprint(completed)}, "source": {"team"}, "status": {"all"}}
+		response := serve(t, h.handler, http.MethodPost, "/action-items/toggle", form.Encode(), []*http.Cookie{cookie})
+		assert.Equal(t, status, response.Code)
+	}
+
+	page := serve(t, h.handler, http.MethodGet, "/action-items?status=open", "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), "Keep the release checklist")
+	assert.Contains(t, page.Body.String(), `href="/action-items" aria-current="page"`)
+	assert.Contains(t, page.Body.String(), `id="team-action-items-list"`)
+
+	post(plainCookie, plainCSRF, true, http.StatusForbidden)
+	post(adminCookie, adminCSRF, true, http.StatusOK)
+	post(ownerCookie, ownerCSRF, false, http.StatusOK)
+	post(sourceCookie, sourceCSRF, true, http.StatusOK)
+	post(currentCookie, currentCSRF, false, http.StatusOK)
+
+	boardPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(currentRetro.ID), "", []*http.Cookie{plainCookie})
+	require.Equal(t, http.StatusOK, boardPage.Code)
+	assert.Contains(t, boardPage.Body.String(), "Открытых договорённостей: 1")
+	assert.Contains(t, boardPage.Body.String(), `disabled title="Менять статус может администратор, ответственный или ведущий ретро"`, "ordinary participants see a read-only checkbox")
+
+	otherTeam, err := h.teams.CreateTeam(context.Background(), "Other team")
+	require.NoError(t, err)
+	foreignAdminMembership, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Foreign Member", "foreign-member@example.test")
+	require.NoError(t, err)
+	foreignCookie, foreignCSRF := participantSession(t, &h, otherTeam.ID, foreignAdminMembership.ID)
+	foreignForm := url.Values{"csrf": {foreignCSRF}, "action_item_id": {string(item.ID)}, "completed": {"true"}, "source": {"team"}, "status": {"all"}}
+	foreignResponse := serve(t, h.handler, http.MethodPost, "/action-items/toggle", foreignForm.Encode(), []*http.Cookie{foreignCookie})
+	assert.Equal(t, http.StatusNotFound, foreignResponse.Code, "an item from another team is not addressable")
+
+	stored, err := h.retros.TeamActionItem(context.Background(), h.team.ID, item.ID)
+	require.NoError(t, err)
+	assert.False(t, stored.Completed)
+	assert.Equal(t, "Keep the release checklist", stored.Body, "completion only changes the status")
+	assert.Equal(t, owner.ID, stored.ResponsibleMemberID, "completion preserves the responsible member")
+}
+
 func TestResultsTabAndMarkdownExportAreAvailableOnlyAfterDiscussion(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)

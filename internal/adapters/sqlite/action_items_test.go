@@ -100,3 +100,59 @@ func TestActionItemMutationErrors(t *testing.T) {
 	require.ErrorIs(t, repository.CreateActionItem(ctx, &tooMany), app.ErrActionItemDiscussionUnavailable)
 	require.ErrorIs(t, repository.DeleteActionItem(ctx, "team", "retro", "action-01"), app.ErrActionItemDiscussionUnavailable)
 }
+
+func TestTeamActionItemsOrderFilterAndCompletion(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "team-action-items.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, Migrate(ctx, db))
+	insertVotingFixture(t, db, "discussion")
+	_, err = db.ExecContext(ctx, `UPDATE retrospectives SET created_at='2025-01-01T00:00:00Z' WHERE id='retro';
+		INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+		VALUES ('retro-new', 'team', 'New retro', 'results', 'member', '2030-01-01T00:00:00Z'),
+		       ('retro-old', 'team', 'Old retro', 'results', 'member', '2020-01-01T00:00:00Z');`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at) VALUES
+		('new-second', 'team', 'retro-new', 'New second', NULL, 0, '2030-01-02T00:00:00Z'),
+		('new-first', 'team', 'retro-new', 'New first', 'member', 1, '2030-01-03T00:00:00Z'),
+		('old-first', 'team', 'retro-old', 'Old first', NULL, 0, '2020-01-01T00:00:00Z');`)
+	require.NoError(t, err)
+	baseItem := domain.ActionItem{ID: "base-first", TeamID: "team", RetroID: "retro", Body: "Base first", CreatedAt: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}
+	require.NoError(t, NewRetroRepository(db).CreateActionItem(ctx, &baseItem))
+
+	repository := NewRetroRepository(db)
+	open, err := repository.ListTeamActionItems(ctx, "team", "open", "")
+	require.NoError(t, err)
+	assert.Equal(t, []domain.ID{"new-second", "base-first", "old-first"}, teamActionItemIDs(open), "open items sort by newer retro then their number")
+	done, err := repository.ListTeamActionItems(ctx, "team", "done", "")
+	require.NoError(t, err)
+	require.Len(t, done, 1)
+	assert.Equal(t, domain.ID("new-first"), done[0].ID)
+	assert.True(t, done[0].Completed)
+	assert.Equal(t, 2, done[0].Number, "filtering must not renumber items inside a retrospective")
+	assert.Equal(t, domain.PhaseResults, done[0].RetroPhase)
+	allGroups, err := repository.ListTeamActionItems(ctx, "team", "all", "")
+	require.NoError(t, err)
+	assert.Equal(t, []domain.ID{"new-second", "new-first", "base-first", "old-first"}, teamActionItemIDs(allGroups), "all status groups by retro and keeps open items before completed items within each retro")
+	all, err := repository.ListTeamActionItems(ctx, "team", "all", "retro-new")
+	require.NoError(t, err)
+	assert.Equal(t, []domain.ID{"base-first", "old-first"}, teamActionItemIDs(all))
+
+	require.NoError(t, repository.SetActionItemCompleted(ctx, "team", "new-second", true))
+	updated, err := repository.GetTeamActionItem(ctx, "team", "new-second")
+	require.NoError(t, err)
+	assert.True(t, updated.Completed)
+	require.ErrorIs(t, repository.SetActionItemCompleted(ctx, "other-team", "new-second", true), app.ErrActionItemNotFound, "the update is scoped to the team")
+	_, err = repository.GetTeamActionItem(ctx, "other-team", "new-second")
+	assert.ErrorIs(t, err, app.ErrActionItemNotFound)
+}
+
+func teamActionItemIDs(items []domain.ActionItem) []domain.ID {
+	ids := make([]domain.ID, len(items))
+	for index := range items {
+		ids[index] = items[index].ID
+	}
+	return ids
+}

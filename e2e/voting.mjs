@@ -16,6 +16,12 @@ const startedAt = performance.now();
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "kudoretro-voting-e2e-"));
 const databasePath = path.join(temporaryDirectory, "kudoretro.db");
 const emptyDiscussionID = randomUUID();
+const teamActionItemsFixture = {
+  previousRetroID: randomUUID(),
+  currentRetroID: randomUUID(),
+  columnIDs: [randomUUID(), randomUUID(), randomUUID()],
+  itemIDs: [randomUUID(), randomUUID(), randomUUID(), randomUUID()],
+};
 const facilitatorTransferRetroID = randomUUID();
 const facilitatorTransferColumnIDs = [randomUUID(), randomUUID(), randomUUID()];
 const facilitatorTransferCardIDs = [randomUUID(), randomUUID()];
@@ -705,11 +711,13 @@ const assertRetroHeaderLayout = async page => {
           brandBottom: brand.bottom,
           teamToSeparator: separator.left - team.right,
           separatorToRetro: retroTitle.left - separator.right,
+          retroTitleWidth: retroTitle.width,
         };
       });
       headerHeights.push(state.height);
       assert.equal(state.flexWrap, "nowrap", `board header must not wrap at ${width}px`);
       assert.ok(Math.abs(state.teamToSeparator - state.separatorToRetro) <= 2, `breadcrumb gaps should match at ${width}px in ${theme} theme: ${state.teamToSeparator}px vs ${state.separatorToRetro}px`);
+      if (width === 1024) assert.ok(state.retroTitleWidth >= 240, `retro title should have at least 240px at 1024px in ${theme} theme: ${state.retroTitleWidth}px`);
       assert.ok(Math.abs((state.brandTop + state.brandBottom) / 2 - (state.userTop + state.userBottom) / 2) <= 1, `board header groups should remain vertically aligned at ${width}px`);
       if (width === 1024) await page.locator(".site-header").screenshot({ path: path.join(artifacts, `header-board-1024-${theme}.png`) });
     }
@@ -800,6 +808,267 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   await assertNoHorizontalOverflow(page, `board in ${expectedPhase}`);
   await page.setViewportSize({ width: 1440, height: 1100 });
   return page;
+};
+
+const loginDirect = async account => {
+  const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
+  context.setDefaultTimeout(10000);
+  context.setDefaultNavigationTimeout(15000);
+  await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+  const page = await context.newPage();
+  sessions.push({ context, page });
+  await page.goto(`${baseURL}/login`);
+  await page.locator("#email").fill(account.email);
+  await page.locator("#password").fill(account.password);
+  await page.getByRole("button", { name: "Войти" }).click();
+  await page.waitForURL(/\/team(?:\?|$)/);
+  return page;
+};
+
+const assertActionItemsHeaderDoesNotOverlap = async (page, label) => {
+  const overlap = await page.evaluate(() => {
+    const link = document.querySelector(".site-action-items-link");
+    const target = link?.parentElement;
+    if (!link || !target) return ["missing action items link"];
+    const rect = target.getBoundingClientRect();
+    return [...document.querySelectorAll(".site-user-nav > li")]
+      .filter(item => item !== target && item.getClientRects().length > 0)
+      .filter(item => {
+        const other = item.getBoundingClientRect();
+        return rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top;
+      })
+      .map(item => item.textContent.trim());
+  });
+  assert.deepEqual(overlap, [], `${label}: action items link does not overlap another header item`);
+  const icon = await page.locator(".site-action-items-link").evaluate(link => ({
+    label: link.getAttribute("aria-label"),
+    title: link.title,
+    svgWidth: link.querySelector("svg")?.getBoundingClientRect().width,
+    svgHeight: link.querySelector("svg")?.getBoundingClientRect().height,
+  }));
+  assert.equal(icon.label, "Договорённости", `${label}: action items link has an accessible name`);
+  assert.equal(icon.title, "Договорённости", `${label}: action items link has a tooltip`);
+  assert.equal(icon.svgWidth, 20, `${label}: action items icon is 20px wide`);
+  assert.equal(icon.svgHeight, 20, `${label}: action items icon is 20px high`);
+  if (await page.locator('.site-action-items-link[aria-current="page"]').count()) {
+    const activeColor = await page.locator(".site-action-items-link").evaluate(link => getComputedStyle(link).color);
+    const mutedColor = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--pico-muted-color)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    assert.notEqual(activeColor, mutedColor, `${label}: current action items link uses an accent color`);
+  }
+  const memberLink = page.locator('.site-user-nav a[href="/admin/members"]');
+  if (await memberLink.count()) {
+    await expect(memberLink).toHaveAttribute("aria-label", "Участники");
+    await expect(memberLink).toHaveAttribute("title", "Участники");
+    assert.equal(await memberLink.locator("svg").evaluate(svg => svg.getBoundingClientRect().width), 20, `${label}: members icon is 20px wide`);
+    if (await memberLink.getAttribute("aria-current") === "page") {
+      const activeColor = await memberLink.evaluate(link => getComputedStyle(link).color);
+      const mutedColor = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--pico-muted-color)";
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      assert.notEqual(activeColor, mutedColor, `${label}: current members link uses an accent color`);
+    }
+  }
+};
+
+const assertLightFormControlBackgrounds = async (page, label) => {
+  const darkControls = await page.evaluate(() => {
+    const controls = [...document.querySelectorAll('select, textarea, input:not([type="hidden"],[type="range"],[type="file"],[type="submit"],[type="button"],[type="reset"])')]
+      .filter(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden")
+      .filter(element => !["checkbox", "radio"].includes(element.type) || !element.checked);
+    const compositeBackground = element => {
+      const ancestors = [];
+      for (let node = element; node; node = node.parentElement) ancestors.push(node);
+      let color = [255, 255, 255];
+      for (const node of ancestors.reverse()) {
+        const channels = getComputedStyle(node).backgroundColor.match(/[\d.]+/g)?.map(Number);
+        if (!channels || channels.length < 3) continue;
+        const alpha = channels.length > 3 ? channels[3] : 1;
+        color = channels.slice(0, 3).map((channel, index) => channel * alpha + color[index] * (1 - alpha));
+      }
+      const linear = color.map(channel => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return { rgb: color.map(Math.round), luminance: linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722 };
+    };
+    return controls.flatMap(element => {
+      const background = compositeBackground(element);
+      if (background.luminance >= 0.75) return [];
+      return [{
+        control: element.id || element.name || element.getAttribute("aria-label") || element.tagName.toLowerCase(),
+        background: getComputedStyle(element).backgroundColor,
+        effectiveBackground: background,
+        transition: getComputedStyle(element).transition,
+      }];
+    });
+  });
+  assert.deepEqual(darkControls, [], `${label}: visible fields should retain a light effective background`);
+};
+
+const colorsMatchWithinRounding = (actual, expected) => {
+  const actualChannels = actual.match(/[\d.]+/g)?.map(Number);
+  const expectedChannels = expected.match(/[\d.]+/g)?.map(Number);
+  return Boolean(actualChannels && expectedChannels && actualChannels.length === expectedChannels.length && actualChannels.every((channel, index) => Math.abs(channel - expectedChannels[index]) <= 1));
+};
+
+const waitForActionItemCheckboxTheme = async (page, theme, label) => {
+  await expect.poll(async () => page.locator('.action-item-completion-form input[type="checkbox"]').first().evaluate(element => {
+    const root = getComputedStyle(document.documentElement);
+    const actual = getComputedStyle(element).backgroundColor.match(/[\d.]+/g)?.map(Number);
+    const expected = root.getPropertyValue("--pico-form-element-background-color").match(/[\d.]+/g)?.map(Number);
+    return Boolean(actual && expected && actual.length === expected.length && actual.every((channel, index) => Math.abs(channel - expected[index]) <= 1));
+  }), { message: `${label}: action item checkbox should use the settled ${theme} Pico colors` }).toBe(true);
+};
+
+const teamActionItemsScenario = async (memberLogins, adminBoard) => {
+  const participantEmail = execFileSync("sqlite3", [databasePath, `SELECT a.email
+    FROM team_members m JOIN accounts a ON a.id=m.account_id
+    WHERE m.archived_at IS NULL AND m.is_admin=0
+      AND NOT EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id=m.team_id AND r.facilitator_member_id=m.id AND r.phase <> 'results')
+      AND NOT EXISTS (SELECT 1 FROM action_items ai WHERE ai.team_id=m.team_id AND ai.responsible_member_id=m.id AND ai.completed=0)
+    ORDER BY m.position, m.id LIMIT 1;`], { encoding: "utf8" }).trim();
+  const participantAccount = [...memberLogins.values()].find(account => account.email === participantEmail);
+  assert.ok(adminBoard && participantAccount, "the fixture needs an admin session and a regular participant");
+  const currentRetroURL = `${baseURL}/retrospectives/${teamActionItemsFixture.currentRetroID}`;
+  const participantBoard = await loginDirect(participantAccount);
+  const teamPage = await adminBoard.context().newPage();
+  await adminBoard.goto(currentRetroURL);
+  await participantBoard.goto(currentRetroURL);
+  await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  await expect(participantBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  const initialOpenCount = Number((await adminBoard.locator(".phase-open-action-items-toggle").getAttribute("title")).match(/\d+$/)?.[0]);
+  assert.ok(initialOpenCount >= 3, "the next retro popover should include open action items from previous retros");
+
+  await adminBoard.locator("[data-open-action-items-toggle]").click();
+  await expect(adminBoard.locator("#phase-open-action-items-popup")).toBeVisible();
+  await participantBoard.locator("[data-open-action-items-toggle]").click();
+  await expect(participantBoard.locator("#phase-open-action-items-popup")).toBeVisible();
+  assert.ok(await participantBoard.locator("#phase-open-action-items-popup input[type=checkbox]").evaluateAll(inputs => inputs.length > 0 && inputs.every(input => input.disabled)), "participants cannot change previous action item status from the phase popover");
+
+  await teamPage.goto(`${baseURL}/action-items`);
+  await expect(teamPage.locator('.site-action-items-link[aria-current="page"]')).toBeVisible();
+  await expect(teamPage.locator(".team-action-item-retro-group").filter({ hasText: "Review deployment checklist" }).first()).toBeVisible();
+  assert.ok(await teamPage.locator(".team-action-item-retro-group").count() > 1, "team action items are grouped by retrospective");
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await teamPage.emulateMedia({ colorScheme: theme });
+    await teamPage.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await adminBoard.emulateMedia({ colorScheme: theme });
+    await adminBoard.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await teamPage.setViewportSize({ width, height: 900 });
+      await expect.poll(() => teamPage.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
+      if (theme === "light") await assertLightFormControlBackgrounds(teamPage, `team action items ${width}px`);
+      await waitForActionItemCheckboxTheme(teamPage, theme, `team list ${width}px`);
+      const checkboxStyle = await teamPage.locator('.team-action-item-list input[type="checkbox"]').first().evaluate(element => ({
+        background: getComputedStyle(element).backgroundColor,
+        colorScheme: getComputedStyle(element).colorScheme,
+        formBackground: getComputedStyle(document.documentElement).getPropertyValue("--pico-form-element-background-color").trim(),
+        disabled: element.disabled,
+      }));
+      assert.equal(checkboxStyle.colorScheme, theme, `team action item checkbox uses the ${theme} color scheme`);
+      assert.equal(checkboxStyle.disabled, false, `admin can toggle team action item status: ${JSON.stringify(checkboxStyle)}`);
+      assert.ok(colorsMatchWithinRounding(checkboxStyle.background, checkboxStyle.formBackground), `team action item checkbox uses Pico form background: ${JSON.stringify(checkboxStyle)}`);
+      await assertActionItemsHeaderDoesNotOverlap(teamPage, `team action items ${width}px ${theme}`);
+      await adminBoard.setViewportSize({ width, height: 900 });
+      await assertActionItemsHeaderDoesNotOverlap(adminBoard, `board ${width}px ${theme}`);
+      if (theme === "light") await assertLightFormControlBackgrounds(adminBoard, `action items board ${width}px`);
+      await assertCompactBoardButtons(adminBoard, `action items phase header ${theme} ${width}px`);
+      await teamPage.screenshot({ path: path.join(artifacts, `team-action-items-${width}-${theme}.png`), fullPage: true });
+      for (const route of ["/retrospectives", "/profile", "/admin/members", "/retrospectives/new"]) {
+        await teamPage.goto(`${baseURL}${route}`);
+        await assertActionItemsHeaderDoesNotOverlap(teamPage, `${route} ${width}px ${theme}`);
+        if (theme === "light") await assertLightFormControlBackgrounds(teamPage, `${route} ${width}px`);
+      }
+      await teamPage.goto(`${baseURL}/action-items`);
+    }
+  }
+  const firstItem = teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`);
+  await firstItem.locator("xpath=..//input[@type='checkbox']").check();
+  await expect(teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`)).toHaveCount(0);
+  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
+  await expect(adminBoard.locator("#phase-open-action-items-popup")).toBeVisible();
+  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
+  await expect(participantBoard.locator("#phase-open-action-items-popup")).toBeVisible();
+
+  const secondPreviousItem = adminBoard.locator(`#phase-open-action-items-popup input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[1]}"]`);
+  await secondPreviousItem.locator("xpath=..//input[@type='checkbox']").check();
+  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 2), { timeout: 20000 });
+  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 2), { timeout: 20000 });
+  await expect(participantBoard.locator(`#phase-open-action-items-popup input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[1]}"]`)).toHaveCount(0);
+
+  for (const theme of ["light", "dark"]) {
+    await adminBoard.emulateMedia({ colorScheme: theme });
+    await adminBoard.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await adminBoard.setViewportSize({ width, height: 900 });
+      await waitForActionItemCheckboxTheme(adminBoard, theme, `phase popover ${width}px`);
+      await adminBoard.screenshot({ path: path.join(artifacts, `team-action-items-popover-${width}-${theme}.png`), fullPage: true });
+    }
+  }
+  await adminBoard.keyboard.press("Escape");
+  await participantBoard.keyboard.press("Escape");
+
+  await adminBoard.locator("#voting-budget").selectOption("1");
+  adminBoard.once("dialog", dialog => dialog.accept());
+  await adminBoard.getByRole("button", { name: "Начать голосование" }).click();
+  await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  await expect(participantBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  adminBoard.once("dialog", dialog => dialog.accept());
+  await adminBoard.getByRole("button", { name: "Завершить голосование" }).click();
+  await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await expect(participantBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await adminBoard.locator("#tab-action-items").click();
+  await participantBoard.locator("#tab-action-items").click();
+  await expect(adminBoard.locator(".retro-previous-action-items li").filter({ hasText: "Review alert thresholds" })).toBeVisible();
+  await expect(participantBoard.locator(".retro-previous-action-items li").filter({ hasText: "Review alert thresholds" }).locator("input[type=checkbox]")).toBeDisabled();
+  for (const theme of ["light", "dark"]) {
+    await adminBoard.emulateMedia({ colorScheme: theme });
+    await adminBoard.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await adminBoard.setViewportSize({ width, height: 900 });
+      await waitForActionItemCheckboxTheme(adminBoard, theme, `previous retros ${width}px`);
+      await adminBoard.screenshot({ path: path.join(artifacts, `team-action-items-previous-retros-${width}-${theme}.png`), fullPage: true });
+    }
+  }
+
+  const newActionText = `Track action item export ${Date.now()}`;
+  await adminBoard.locator(".action-item-create-form textarea").fill(newActionText);
+  await adminBoard.locator(".action-item-create-form textarea").press("Control+Enter");
+  const currentItem = adminBoard.locator(".retro-action-item-list > li").filter({ hasText: newActionText });
+  await expect(currentItem).toBeVisible({ timeout: 20000 });
+  await currentItem.locator('.action-item-completion-form input[type="checkbox"]').check();
+  await expect(currentItem.locator('.action-item-completion-form input[type="checkbox"]')).toBeChecked();
+  adminBoard.once("dialog", dialog => dialog.accept());
+  await adminBoard.getByRole("button", { name: "Завершить обсуждение" }).click();
+  await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  const exported = await adminBoard.request.get(`${currentRetroURL}/export.md`);
+  assert.equal(exported.status(), 200);
+  assert.ok((await exported.text()).includes(`[x] ${newActionText}`), "completed action items are exported as a Markdown task list");
 };
 
 const seededRoleForRetro = (account, retroTitle) => {
@@ -907,7 +1176,7 @@ const assertCompactBoardButtons = async (page, label) => {
 };
 
 const assertIconButtonGeometry = async (page, label) => {
-  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .group-card-actions button")]
+  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .group-card-actions button, .phase-open-action-items-toggle")]
     .filter(button => button.getClientRects().length > 0 && button.querySelector(":scope > svg"))
     .flatMap(button => {
       const svg = button.querySelector(":scope > svg");
@@ -945,6 +1214,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
     }, theme);
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 900 });
+      if (theme === "light") await assertLightFormControlBackgrounds(page, `${role} ${phase} board ${width}px`);
       await assertIconButtonGeometry(page, `${role} ${phase} ${width}px ${theme}`);
       const panel = page.locator("#retro-board-action");
       if (phase === "results") {
@@ -1820,6 +2090,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const actionItemRowAfterFixtures = leader.locator(".retro-action-item-list li").filter({ hasText: discussionActionText });
   const actionItemIDAfterFixtures = await actionItemRowAfterFixtures.locator('input[name="action_item_id"]').first().inputValue();
   await actionItemRowAfterFixtures.locator('form[action*="/action-items/edit"] button').click();
+  await expect(actionItemRowAfterFixtures.locator('.action-item-completion-form input[type="checkbox"]')).toBeVisible();
   await assertActionItemControlsCompact(leader.locator(".action-item-edit-form"), "action-item edit");
   const editActionBody = leader.locator(`#action-item-body-${actionItemIDAfterFixtures}`);
   await expect(editActionBody).toBeVisible();
@@ -2341,8 +2612,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const demotedProfile = await staleAdminSession.goto(`${baseURL}/profile`);
   assert.equal(demotedProfile.status(), 200, "a demoted administrator remains a regular team participant");
   await staleAdminSession.close();
-  await participant.close();
-  return adminName;
+  return { adminName, promotedAdminPage: participant };
 };
 
 const verifyRetroList = async page => {
@@ -2599,6 +2869,28 @@ try {
     SELECT '${emptyDiscussionID}', team_id, 'E2E Empty Discussion', 'discussion', id, '2026-01-01T00:00:00Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
     INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    SELECT '${teamActionItemsFixture.previousRetroID}', team_id, 'E2E Previous Actions', 'results', id, '2026-02-01T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member03@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    SELECT '${teamActionItemsFixture.currentRetroID}', team_id, 'E2E Next Actions', 'grouping', id, '2026-03-01T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member04@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES
+      ('${teamActionItemsFixture.columnIDs[0]}', '${teamActionItemsFixture.currentRetroID}', 'What went well?', 'regular', 0),
+      ('${teamActionItemsFixture.columnIDs[1]}', '${teamActionItemsFixture.currentRetroID}', 'What could improve?', 'regular', 1),
+      ('${teamActionItemsFixture.columnIDs[2]}', '${teamActionItemsFixture.currentRetroID}', 'Kudos', 'kudos', 2);
+    INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at)
+    SELECT '${teamActionItemsFixture.itemIDs[0]}', team_id, '${teamActionItemsFixture.previousRetroID}', 'Review deployment checklist', id, 0, '2026-02-02T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member05@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at)
+    SELECT '${teamActionItemsFixture.itemIDs[1]}', team_id, '${teamActionItemsFixture.previousRetroID}', 'Document rollback steps', NULL, 0, '2026-02-03T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at)
+    SELECT '${teamActionItemsFixture.itemIDs[2]}', team_id, '${teamActionItemsFixture.previousRetroID}', 'Review alert thresholds', NULL, 0, '2026-02-04T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at)
+    SELECT '${teamActionItemsFixture.itemIDs[3]}', team_id, '${teamActionItemsFixture.previousRetroID}', 'Keep an incident log', NULL, 1, '2026-02-05T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
     SELECT '${retroListFixtures.collect}', team_id, 'E2E list collect', 'collect', id, '2030-01-01T10:00:00.000000000Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
     INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
@@ -2621,10 +2913,12 @@ try {
   }
 
   browser = await chromium.launch({ headless: true });
-  await adminParticipantScenario(memberLogins, facilitatorName);
+  const adminSessions = await adminParticipantScenario(memberLogins, facilitatorName);
+  await teamActionItemsScenario(memberLogins, adminSessions.promotedAdminPage);
   const usedNames = await groupingScenario(memberLogins, facilitatorName);
   await facilitatorReassignmentScenario(memberLogins);
-  const screenshotUser = [...memberLogins.keys()].find(name => !usedNames.includes(name));
+  const screenshotUser = [...memberLogins.entries()].find(([name, account]) => !usedNames.includes(name) &&
+    execFileSync("sqlite3", [databasePath, `SELECT count(*) FROM team_members WHERE account_id=(SELECT id FROM accounts WHERE email='${account.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim() === "1")?.[0];
   assert.ok(screenshotUser, "the fixture needs a free account for the screenshot scenario");
   await screenshotScenario(memberLogins.get(screenshotUser));
   await emptyDiscussionScenario(memberLogins.get(facilitatorName));

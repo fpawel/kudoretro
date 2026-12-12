@@ -75,13 +75,20 @@ type Kudos struct {
 }
 
 type ActionItem struct {
-	ID                  ID
-	TeamID              ID
-	RetroID             ID
-	Body                string
-	ResponsibleMemberID ID
-	ResponsibleName     string
-	CreatedAt           time.Time
+	ID                       ID
+	TeamID                   ID
+	RetroID                  ID
+	Body                     string
+	ResponsibleMemberID      ID
+	ResponsibleName          string
+	ResponsibleArchived      bool
+	Completed                bool
+	CreatedAt                time.Time
+	RetroTitle               string
+	RetroCreatedAt           time.Time
+	RetroPhase               RetroPhase
+	RetroFacilitatorMemberID ID
+	Number                   int
 }
 
 type RetroBoard struct {

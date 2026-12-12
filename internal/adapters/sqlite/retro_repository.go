@@ -160,14 +160,15 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 		if listErr != nil {
 			return domain.RetroBoard{}, fmt.Errorf("query retrospective action items: %w", listErr)
 		}
-		for _, row := range actionItems {
+		for i := range actionItems {
+			row := &actionItems[i]
 			createdAt, parseErr := parseTime(row.CreatedAt)
 			if parseErr != nil {
 				return domain.RetroBoard{}, parseErr
 			}
 			item := domain.ActionItem{
 				ID: domain.ID(row.ID), TeamID: domain.ID(row.TeamID), RetroID: domain.ID(row.RetroID),
-				Body: row.Body, ResponsibleName: row.ResponsibleName, CreatedAt: createdAt,
+				Body: row.Body, ResponsibleName: row.ResponsibleName, Completed: row.Completed != 0, CreatedAt: createdAt,
 			}
 			if row.ResponsibleMemberID.Valid {
 				item.ResponsibleMemberID = domain.ID(row.ResponsibleMemberID.String)
@@ -338,6 +339,77 @@ func (r RetroRepository) DeleteActionItem(ctx context.Context, teamID, retroID, 
 		return fmt.Errorf("commit retrospective action item deletion: %w", err)
 	}
 	return nil
+}
+
+func (r RetroRepository) ListTeamActionItems(ctx context.Context, teamID domain.ID, status string, excludeRetroID domain.ID) ([]domain.ActionItem, error) {
+	rows, err := sqlcgen.New(r.db).ListTeamActionItems(ctx, sqlcgen.ListTeamActionItemsParams{
+		TeamID: string(teamID), Status: status, ExcludeRetroID: nullableIDTextParam(excludeRetroID),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list team action items: %w", err)
+	}
+	items := make([]domain.ActionItem, 0, len(rows))
+	for i := range rows {
+		row := &rows[i]
+		item, mapErr := mapTeamActionItemFields(row.ID, row.TeamID, row.RetroID, row.Body, row.ResponsibleMemberID.String,
+			row.Completed, row.ResponsibleName, row.ResponsibleArchived, row.CreatedAt, row.RetroTitle,
+			row.RetroCreatedAt, row.RetroPhase, row.RetroFacilitatorMemberID, row.ItemNumber)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
+func (r RetroRepository) GetTeamActionItem(ctx context.Context, teamID, itemID domain.ID) (domain.ActionItem, error) {
+	row, err := sqlcgen.New(r.db).GetTeamActionItem(ctx, sqlcgen.GetTeamActionItemParams{TeamID: string(teamID), ID: string(itemID)})
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ActionItem{}, app.ErrActionItemNotFound
+	}
+	if err != nil {
+		return domain.ActionItem{}, fmt.Errorf("get team action item: %w", err)
+	}
+	return mapTeamActionItemFields(row.ID, row.TeamID, row.RetroID, row.Body, row.ResponsibleMemberID.String,
+		row.Completed, row.ResponsibleName, row.ResponsibleArchived, row.CreatedAt, row.RetroTitle,
+		row.RetroCreatedAt, row.RetroPhase, row.RetroFacilitatorMemberID, row.ItemNumber)
+}
+
+func (r RetroRepository) SetActionItemCompleted(ctx context.Context, teamID, itemID domain.ID, completed bool) error {
+	value := int64(0)
+	if completed {
+		value = 1
+	}
+	rows, err := sqlcgen.New(r.db).SetActionItemCompleted(ctx, sqlcgen.SetActionItemCompletedParams{
+		Completed: value, TeamID: string(teamID), ID: string(itemID),
+	})
+	if err != nil {
+		return fmt.Errorf("set team action item completion: %w", err)
+	}
+	if rows == 0 {
+		return app.ErrActionItemNotFound
+	}
+	return nil
+}
+
+func mapTeamActionItemFields(id, teamID, retroID, body, responsibleMemberID string, completed int64, responsibleName string,
+	responsibleArchived int64, createdAtValue, retroTitle, retroCreatedAtValue, retroPhase, retroFacilitatorMemberID string, number int64) (domain.ActionItem, error) {
+	createdAt, err := parseTime(createdAtValue)
+	if err != nil {
+		return domain.ActionItem{}, fmt.Errorf("parse action item creation time: %w", err)
+	}
+	retroCreatedAt, err := parseTime(retroCreatedAtValue)
+	if err != nil {
+		return domain.ActionItem{}, fmt.Errorf("parse action item retrospective time: %w", err)
+	}
+	return domain.ActionItem{
+		ID: domain.ID(id), TeamID: domain.ID(teamID), RetroID: domain.ID(retroID),
+		Body: body, ResponsibleMemberID: domain.ID(responsibleMemberID),
+		ResponsibleName: responsibleName, ResponsibleArchived: responsibleArchived != 0,
+		Completed: completed != 0, CreatedAt: createdAt, RetroTitle: retroTitle,
+		RetroCreatedAt: retroCreatedAt, RetroPhase: domain.RetroPhase(retroPhase),
+		RetroFacilitatorMemberID: domain.ID(retroFacilitatorMemberID), Number: int(number),
+	}, nil
 }
 
 func getActionItemMutationState(ctx context.Context, q *sqlcgen.Queries, teamID, retroID, itemID, responsibleMemberID domain.ID) (sqlcgen.GetActionItemMutationStateRow, error) {

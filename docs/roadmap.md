@@ -18,7 +18,7 @@ Stage 5, Voting: participants get a separate vote budget for each regular column
 
 Stage 5, Kudos reactions: participants can react to individual kudos messages during Voting and Discussion. Discussion shows reaction totals; the private reaction rows are aggregated and deleted when the discussion ends.
 
-Stage 6, Discussion and results: facilitators can create, edit, and delete up to 30 action items during Discussion, with an optional active team member responsible. Finishing the discussion moves the board to a read-only Results phase and retains vote and kudos reaction totals. Results include a ranked summary of voted cards and themes, kudos recipients, action items, and a Markdown export.
+Stage 6, Discussion and results: facilitators can create, edit, and delete up to 30 action items during Discussion, with an optional active team member responsible. The team action-items page tracks open and completed items across retrospectives, and eligible team members can update completion from the list or an unfinished board. Finishing the discussion moves the board to a read-only Results phase and retains vote and kudos reaction totals. Results include a ranked summary of voted cards and themes, kudos recipients, action items with completion state, and a Markdown export.
 
 ## Stage: Authentication and privacy
 
