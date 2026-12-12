@@ -426,12 +426,14 @@ func TestResultsTabAndMarkdownExportAreAvailableOnlyAfterDiscussion(t *testing.T
 	assert.Contains(t, facilitatorBoard.Body.String(), "Kudos спринта")
 	assert.Contains(t, facilitatorBoard.Body.String(), "Договорённости")
 	assert.Contains(t, facilitatorBoard.Body.String(), "next-retro-action")
-	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Скачать итоги в Markdown"`)
+	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Скопировать итоги"`)
+	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Скачать .md"`)
 
 	participantBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{participantCookie})
 	require.Equal(t, http.StatusOK, participantBoard.Code)
 	assert.NotContains(t, participantBoard.Body.String(), "next-retro-action")
-	assert.Contains(t, participantBoard.Body.String(), `aria-label="Скачать итоги в Markdown"`)
+	assert.Contains(t, participantBoard.Body.String(), `aria-label="Скопировать итоги"`)
+	assert.Contains(t, participantBoard.Body.String(), `aria-label="Скачать .md"`)
 
 	export := serve(t, h.handler, http.MethodGet, path+"/export.md", "", []*http.Cookie{participantCookie})
 	require.Equal(t, http.StatusOK, export.Code)

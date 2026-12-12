@@ -773,6 +773,7 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   const email = typeof account === "string" ? account : account.email;
   const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
   const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
   context.setDefaultTimeout(10000);
   context.setDefaultNavigationTimeout(15000);
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
@@ -1889,9 +1890,15 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   }
   const resultTitle = (await second.locator(".site-retro-title").textContent())?.trim();
   assert.ok(resultTitle, "results board should show its title in navigation");
+  const copyResults = second.locator("[data-results-copy]");
+  await expect(copyResults).toHaveAttribute("aria-label", "Скопировать итоги");
+  await copyResults.click();
+  await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
+  const copiedResults = await second.evaluate(() => navigator.clipboard.readText());
+  assert.ok(copiedResults.includes(`# ${resultTitle}`), "clipboard should contain the Markdown results title");
   const [resultsDownload] = await Promise.all([
     second.waitForEvent("download"),
-    second.locator(".results-export-action").click(),
+    second.locator(".results-download-action").click(),
   ]);
   assert.equal(resultsDownload.suggestedFilename(), `${resultTitle}.md`);
   const markdownResults = await readFile(await resultsDownload.path(), "utf8");

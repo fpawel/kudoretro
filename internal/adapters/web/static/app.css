@@ -2331,9 +2331,22 @@ button.nav-logout-link:hover {
   stroke-width: 2;
 }
 
-.results-export-action svg {
+.results-copy-action svg,
+.results-download-action svg {
   width: 1.15rem;
   height: 1.15rem;
+}
+
+.results-copy-feedback {
+  margin: 0 0.1rem;
+  color: var(--pico-muted-color);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.results-copy-fallback {
+  font-size: 0.8rem;
+  white-space: nowrap;
 }
 
 .next-retro-action {
