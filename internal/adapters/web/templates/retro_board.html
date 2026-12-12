@@ -22,8 +22,9 @@
       {{template "retro-board-action" .Data}}
     </header>
     {{template "collection-summary" .Data}}
+    {{template "board-columns" .Data}}
     <div class="retro-board-layout">
-      {{template "board-columns" .Data}}
+      {{template "board-column-panels" .Data}}
       {{template "action-items" .Data}}
     </div>
     {{template "grouping-submit" .Data}}

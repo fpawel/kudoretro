@@ -276,11 +276,18 @@ input[readonly] {
   gap: 1rem;
 }
 
-.retro-board-layout:has(> #retro-action-items:not([hidden])) > .board-tabs {
-  grid-column: 1;
-  grid-row: 1;
+.board-tabs {
   width: 100%;
   min-width: 0;
+}
+
+.board-tab-panels {
+  min-width: 0;
+}
+
+.retro-board-layout:has(> #retro-action-items:not([hidden])) > .board-tab-panels {
+  grid-column: 1;
+  grid-row: 1;
 }
 
 .retro-board-layout:has(> #retro-action-items:not([hidden])) .board-column-live[data-column-kind="regular"]:not([data-phase="collect"]) {

@@ -866,6 +866,23 @@ const assertActionItemsSidebar = async (page, width, phase, label) => {
   await page.setViewportSize({ width, height: 900 });
   const sidebar = page.locator("#retro-action-items");
   await expect(sidebar).toBeVisible();
+  const tabLayout = await page.locator("#board-tab-list").evaluate(list => {
+    list.scrollLeft = 0;
+    const listRect = list.getBoundingClientRect();
+    const tabs = [...list.querySelectorAll(":scope > [role='tab']")].map(tab => {
+      const rect = tab.getBoundingClientRect();
+      return { left: rect.left, right: rect.right };
+    });
+    return {
+      left: listRect.left,
+      right: listRect.right,
+      clientWidth: list.clientWidth,
+      scrollWidth: list.scrollWidth,
+      tabs,
+    };
+  });
+  assert.ok(tabLayout.scrollWidth <= tabLayout.clientWidth, `${label} ${phase} ${width}px: board tabs require horizontal scrolling: ${JSON.stringify(tabLayout)}`);
+  assert.ok(tabLayout.tabs.every(tab => tab.left >= tabLayout.left - 1 && tab.right <= tabLayout.right + 1), `${label} ${phase} ${width}px: one or more board tabs are clipped: ${JSON.stringify(tabLayout)}`);
   const tabs = page.locator('#board-tab-list [role="tab"]');
   for (let index = 0; index < await tabs.count(); index++) {
     await tabs.nth(index).click();
@@ -1301,11 +1318,43 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const selectedTabBeforeAction = await leader.locator('#board-tab-list [role="tab"][aria-selected="true"]').getAttribute("id");
   await leader.evaluate(() => window.scrollTo(0, Math.min(220, document.documentElement.scrollHeight - window.innerHeight)));
   const pageScrollBeforeAction = await leader.evaluate(() => window.scrollY);
+  await second.setViewportSize({ width: 1024, height: 600 });
+  const secondRetroPath = new URL(second.url()).pathname;
+  const fragmentURL = `${baseURL}${secondRetroPath}/fragment`;
+  const cdp = await second.context().newCDPSession(second);
+  await cdp.send("Network.enable");
+  const emulateNetwork = latency => cdp.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency,
+    downloadThroughput: -1,
+    uploadThroughput: -1,
+    connectionType: "wifi",
+  });
+  await emulateNetwork(500);
+  let participantFragmentResponseReceived = false;
+  const onParticipantFragmentResponse = response => {
+    if (response.url().startsWith(fragmentURL)) participantFragmentResponseReceived = true;
+  };
+  second.on("response", onParticipantFragmentResponse);
+  const participantFragmentRequest = second.waitForRequest(request => request.url().startsWith(fragmentURL), { timeout: 20000 });
   await actionCreateForm.locator('textarea[name="body"]').fill(discussionActionText);
   await actionCreateForm.locator('select[name="responsible_member_id"]').selectOption({ label: secondName });
   await actionCreateForm.getByRole("button", { name: "Добавить договорённость" }).click();
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
-  await expect(second.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
+  try {
+    await participantFragmentRequest;
+    await second.evaluate(() => window.scrollTo(0, Math.min(220, document.documentElement.scrollHeight - window.innerHeight)));
+    const participantScrollDuringFragment = await second.evaluate(() => window.scrollY);
+    assert.ok(participantScrollDuringFragment > 0, "participant should scroll while the board fragment is in flight");
+    assert.equal(participantFragmentResponseReceived, false, "fragment response should still be in flight when the participant scrolls");
+    await emulateNetwork(0);
+    await expect(second.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
+    await expect.poll(() => second.evaluate(() => window.scrollY)).toBe(participantScrollDuringFragment);
+  } finally {
+    second.off("response", onParticipantFragmentResponse);
+    await emulateNetwork(0);
+    await cdp.detach();
+  }
   await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", selectedTabBeforeAction);
   await expect.poll(() => leader.evaluate(() => window.scrollY)).toBe(pageScrollBeforeAction);
   const actionItemRow = leader.locator(".retro-action-item-list li").filter({ hasText: discussionActionText });

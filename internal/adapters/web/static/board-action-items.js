@@ -3,27 +3,24 @@
   let scrollBeforeUpdate = null;
   let scrollToNewest = false;
 
-  const captureScroll = () => ({
-    pageY: window.scrollY,
-    listTop: document.querySelector("#retro-action-items .retro-action-item-list")?.scrollTop ?? 0,
-  });
+  const captureListScroll = () => document.querySelector("#retro-action-items .retro-action-item-list")?.scrollTop ?? 0;
 
   document.body.addEventListener("htmx:beforeRequest", event => {
     const { elt, pathInfo } = event.detail;
     if (elt?.matches(".action-item-create-form")) {
       pendingCreate = new Set([...document.querySelectorAll('#retro-action-items input[name="action_item_id"]')].map(input => input.value));
-      scrollBeforeUpdate = captureScroll();
+      scrollBeforeUpdate = captureListScroll();
       return;
     }
 
     if (pathInfo?.requestPath?.endsWith("/fragment")) {
-      scrollBeforeUpdate = captureScroll();
+      scrollBeforeUpdate = captureListScroll();
     }
   });
 
   document.body.addEventListener("htmx:oobBeforeSwap", event => {
     if (event.detail.target?.id === "retro-action-items") {
-      scrollBeforeUpdate = captureScroll();
+      scrollBeforeUpdate = captureListScroll();
     }
   });
 
@@ -38,12 +35,11 @@
       }
     }
 
-    if (event.detail.pathInfo?.requestPath?.endsWith("/fragment") && scrollBeforeUpdate) {
+    if (event.detail.pathInfo?.requestPath?.endsWith("/fragment") && scrollBeforeUpdate !== null) {
       const list = document.querySelector("#retro-action-items .retro-action-item-list");
       if (list) {
-        list.scrollTop = scrollToNewest ? list.scrollHeight : scrollBeforeUpdate.listTop;
+        list.scrollTop = scrollToNewest ? list.scrollHeight : scrollBeforeUpdate;
       }
-      window.scrollTo({ top: scrollBeforeUpdate.pageY, behavior: "instant" });
       scrollBeforeUpdate = null;
       scrollToNewest = false;
     }
@@ -61,11 +57,9 @@
         list.scrollTop = list.scrollHeight;
         pendingCreate = null;
         scrollToNewest = true;
-      } else if (scrollBeforeUpdate) {
-        list.scrollTop = scrollBeforeUpdate.listTop;
+      } else if (scrollBeforeUpdate !== null) {
+        list.scrollTop = scrollBeforeUpdate;
       }
     }
-
-    if (scrollBeforeUpdate) window.scrollTo({ top: scrollBeforeUpdate.pageY, behavior: "instant" });
   });
 })();
