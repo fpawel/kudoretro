@@ -125,6 +125,56 @@ func TestVotingMutationDistinguishesPermissionAndBoardErrors(t *testing.T) {
 	}
 }
 
+func TestModeratedEntryDeletionRequiresFacilitatorAndReveal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Participant", "bob-moderation@example.test")
+	require.NoError(t, err)
+	retro, err := h.retros.Create(context.Background(), h.team.ID, "Moderation", h.member.ID)
+	require.NoError(t, err)
+	board, err := h.retros.Board(context.Background(), h.team.ID, retro.ID)
+	require.NoError(t, err)
+	var columnID domain.ID
+	for _, column := range board.Columns {
+		if column.Kind == domain.ColumnRegular {
+			columnID = column.ID
+			break
+		}
+	}
+	require.NotEmpty(t, columnID)
+	card, err := h.retros.AddCard(context.Background(), personalKeyForTest(t, &h, h.member.ID), h.member.ID, retro.ID, columnID, "Inappropriate card text")
+	require.NoError(t, err)
+	managerCookie, managerCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	bobCookie, bobCSRF := participantSession(t, &h, h.team.ID, bob.ID)
+	boardPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{managerCookie})
+	require.Equal(t, http.StatusOK, boardPage.Code)
+	assert.NotContains(t, boardPage.Body.String(), `class="moderated-entry-delete`)
+
+	collectDelete := url.Values{"csrf": {managerCSRF}, "entry_type": {"card"}, "entry_id": {string(card.ID)}}
+	collectResponse := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/entries/delete", collectDelete.Encode(), []*http.Cookie{managerCookie}, http.Header{"HX-Request": {"true"}})
+	require.Equal(t, http.StatusOK, collectResponse.Code)
+	assert.Contains(t, collectResponse.Body.String(), "Удаление записей доступно после раскрытия карточек.")
+	var cardCount int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM cards WHERE id = ?", card.ID).Scan(&cardCount))
+	assert.Equal(t, 1, cardCount)
+
+	require.NoError(t, h.retros.Reveal(context.Background(), h.team.ID, retro.ID))
+	boardPage = serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{managerCookie})
+	require.Equal(t, http.StatusOK, boardPage.Code)
+	assert.Contains(t, boardPage.Body.String(), `aria-label="Удалить запись"`)
+
+	participantDelete := url.Values{"csrf": {bobCSRF}, "entry_type": {"card"}, "entry_id": {string(card.ID)}}
+	forbidden := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/entries/delete", participantDelete.Encode(), []*http.Cookie{bobCookie}, http.Header{"HX-Request": {"true"}})
+	assert.Equal(t, http.StatusForbidden, forbidden.Code)
+
+	managerDelete := url.Values{"csrf": {managerCSRF}, "entry_type": {"card"}, "entry_id": {string(card.ID)}}
+	deleted := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/entries/delete", managerDelete.Encode(), []*http.Cookie{managerCookie}, http.Header{"HX-Request": {"true"}})
+	assert.Equal(t, http.StatusNoContent, deleted.Code)
+	board, err = h.retros.Board(context.Background(), h.team.ID, retro.ID)
+	require.NoError(t, err)
+	assert.NotContains(t, board.Cards, card)
+}
+
 func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -967,7 +1017,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	for _, target := range []string{`id="board-column-live-`, `id="retro-phase-live"`, `id="retro-board-action"`} {
 		assert.Contains(t, fragment.Body.String(), target, "board update fragment")
 	}
-	assert.Equal(t, 11, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
+	assert.Equal(t, 12, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
 	body := "Скрытый текст обратной связи"
 	cardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {body}}
 	added := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), []*http.Cookie{participantCookie})
@@ -1078,7 +1128,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	revealedFragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
 	require.NotContains(t, revealedFragment.Body.String(), "<textarea", "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
 	require.NotContains(t, revealedFragment.Body.String(), `class="column-owned"`, "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
-	assert.Equal(t, 14, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
+	assert.Equal(t, 15, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
 	assert.Contains(t, revealedFragment.Body.String(), "grouping-submit-form")
 	response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), ownCookies)
 	assert.Equal(t, http.StatusNotFound, response.Code, "card submission after reveal")

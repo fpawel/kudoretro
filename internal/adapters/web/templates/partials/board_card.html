@@ -3,7 +3,7 @@
 {{$card := .Card}}
 {{$voteCount := voteCount $card.VoteCount}}
 <div
-  class="board-card{{if $data.CanGroup}} board-card--draggable{{end}}{{if .ThemeID}} board-card--grouped{{end}}{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting") (not .ThemeID)}} board-card--voting{{end}}{{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) $card.VoteCount}} board-card--scored{{end}}"
+  class="board-card{{if $data.CanGroup}} board-card--draggable{{end}}{{if .ThemeID}} board-card--grouped{{end}}{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting") (not .ThemeID)}} board-card--voting{{end}}{{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) $card.VoteCount}} board-card--scored{{end}}{{if $data.CanModerateEntries}} board-card--moderated{{end}}"
   {{if $data.CanGroup}}
     data-group-drop="card"
     data-group-id="{{$card.ID}}"
@@ -24,6 +24,25 @@
     </span>
   {{end}}
   <p>{{$card.Body}}</p>
+  {{if $data.CanModerateEntries}}
+    <form
+      class="moderated-entry-delete moderated-card-delete"
+      method="post"
+      action="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
+      hx-post="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
+      hx-swap="none"
+      hx-confirm="{{entryDeleteConfirmation $card.Body}}"
+    >
+      <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+      <input type="hidden" name="entry_type" value="card">
+      <input type="hidden" name="entry_id" value="{{$card.ID}}">
+      <button class="owned-icon-button owned-delete" type="submit" aria-label="Удалить запись" title="Удалить запись">
+        <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6" />
+        </svg>
+      </button>
+    </form>
+  {{end}}
   {{if and $data.CanGroup .ThemeID}}
     <form
       class="compact-actions group-card-actions"

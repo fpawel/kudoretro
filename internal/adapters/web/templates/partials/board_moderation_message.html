@@ -1,0 +1,9 @@
+{{define "board-moderation-message"}}
+  <p
+    class="board-moderation-message"
+    id="board-moderation-message"
+    role="status"
+    {{if not .ModerationMessage}}hidden{{end}}
+    {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
+  >{{.ModerationMessage}}</p>
+{{end}}

@@ -108,6 +108,27 @@ func (q *Queries) DeleteKudosReactionsForResults(ctx context.Context, retroID st
 	return err
 }
 
+const deleteModeratedKudos = `-- name: DeleteModeratedKudos :execrows
+DELETE FROM kudos
+WHERE kudos.team_id = ?1 AND kudos.retro_id = ?2 AND kudos.id = ?3
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = kudos.team_id
+    AND r.id = kudos.retro_id AND r.phase IN ('grouping', 'voting', 'discussion', 'results'))
+`
+
+type DeleteModeratedKudosParams struct {
+	TeamID  string
+	RetroID string
+	KudosID string
+}
+
+func (q *Queries) DeleteModeratedKudos(ctx context.Context, arg DeleteModeratedKudosParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteModeratedKudos, arg.TeamID, arg.RetroID, arg.KudosID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteOwnedKudos = `-- name: DeleteOwnedKudos :one
 DELETE FROM kudos
 WHERE kudos.retro_id = ?1 AND kudos.id = ?2 AND kudos.owner_tag = ?3
@@ -143,6 +164,46 @@ func (q *Queries) DeleteOwnedKudos(ctx context.Context, arg DeleteOwnedKudosPara
 	return i, err
 }
 
+const deleteVoteTotalsForRemovedKudosRecipient = `-- name: DeleteVoteTotalsForRemovedKudosRecipient :exec
+DELETE FROM kudos_vote_totals
+WHERE kudos_vote_totals.retro_id = ?1 AND kudos_vote_totals.recipient_member_id = ?2
+  AND NOT EXISTS (SELECT 1 FROM kudos k WHERE k.retro_id = ?1
+    AND k.recipient_member_id = ?2)
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = ?3
+    AND r.id = ?1 AND r.phase IN ('grouping', 'voting', 'discussion', 'results'))
+`
+
+type DeleteVoteTotalsForRemovedKudosRecipientParams struct {
+	RetroID     string
+	RecipientID string
+	TeamID      string
+}
+
+func (q *Queries) DeleteVoteTotalsForRemovedKudosRecipient(ctx context.Context, arg DeleteVoteTotalsForRemovedKudosRecipientParams) error {
+	_, err := q.db.ExecContext(ctx, deleteVoteTotalsForRemovedKudosRecipient, arg.RetroID, arg.RecipientID, arg.TeamID)
+	return err
+}
+
+const deleteVotesForRemovedKudosRecipient = `-- name: DeleteVotesForRemovedKudosRecipient :exec
+DELETE FROM kudos_votes
+WHERE kudos_votes.retro_id = ?1 AND kudos_votes.recipient_member_id = ?2
+  AND NOT EXISTS (SELECT 1 FROM kudos k WHERE k.retro_id = ?1
+    AND k.recipient_member_id = ?2)
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = ?3
+    AND r.id = ?1 AND r.phase IN ('grouping', 'voting', 'discussion', 'results'))
+`
+
+type DeleteVotesForRemovedKudosRecipientParams struct {
+	RetroID     string
+	RecipientID string
+	TeamID      string
+}
+
+func (q *Queries) DeleteVotesForRemovedKudosRecipient(ctx context.Context, arg DeleteVotesForRemovedKudosRecipientParams) error {
+	_, err := q.db.ExecContext(ctx, deleteVotesForRemovedKudosRecipient, arg.RetroID, arg.RecipientID, arg.TeamID)
+	return err
+}
+
 const findOwnedKudosForUpdate = `-- name: FindOwnedKudosForUpdate :one
 SELECT k.recipient_member_id FROM kudos k JOIN retrospectives r ON r.id = k.retro_id
 JOIN retro_columns c ON c.retro_id = r.id AND c.id = k.column_id AND c.kind = 'kudos'
@@ -168,6 +229,30 @@ func (q *Queries) FindOwnedKudosForUpdate(ctx context.Context, arg FindOwnedKudo
 	var recipient_member_id string
 	err := row.Scan(&recipient_member_id)
 	return recipient_member_id, err
+}
+
+const getModeratedKudos = `-- name: GetModeratedKudos :one
+SELECT CAST(r.phase AS TEXT) AS phase, k.recipient_member_id
+FROM kudos k JOIN retrospectives r ON r.id = k.retro_id
+WHERE r.team_id = ?1 AND r.id = ?2 AND k.id = ?3
+`
+
+type GetModeratedKudosParams struct {
+	TeamID  string
+	RetroID string
+	KudosID string
+}
+
+type GetModeratedKudosRow struct {
+	Phase             string
+	RecipientMemberID string
+}
+
+func (q *Queries) GetModeratedKudos(ctx context.Context, arg GetModeratedKudosParams) (GetModeratedKudosRow, error) {
+	row := q.db.QueryRowContext(ctx, getModeratedKudos, arg.TeamID, arg.RetroID, arg.KudosID)
+	var i GetModeratedKudosRow
+	err := row.Scan(&i.Phase, &i.RecipientMemberID)
+	return i, err
 }
 
 const insertKudos = `-- name: InsertKudos :exec

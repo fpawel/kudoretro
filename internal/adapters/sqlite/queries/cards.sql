@@ -53,6 +53,47 @@ WHERE cards.retro_id = sqlc.arg(retro_id) AND cards.id = sqlc.arg(card_id) AND c
   )
 RETURNING column_id;
 
+-- name: GetModeratedCardPhase :one
+SELECT CAST(r.phase AS TEXT)
+FROM cards c JOIN retrospectives r ON r.id = c.retro_id
+WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id) AND c.id = sqlc.arg(card_id);
+
+-- name: DeleteModeratedCardThemeAssociation :exec
+DELETE FROM theme_cards
+WHERE theme_cards.retro_id = sqlc.arg(retro_id) AND theme_cards.card_id = sqlc.arg(card_id)
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = sqlc.arg(team_id)
+    AND r.id = sqlc.arg(retro_id) AND r.phase IN ('grouping', 'voting', 'discussion', 'results'));
+
+-- name: DeleteModeratedCardVotes :exec
+DELETE FROM votes
+WHERE votes.retro_id = sqlc.arg(retro_id) AND votes.card_id = sqlc.arg(card_id)
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = sqlc.arg(team_id)
+    AND r.id = sqlc.arg(retro_id) AND r.phase IN ('grouping', 'voting', 'discussion', 'results'));
+
+-- name: DeleteVotesForEmptyModeratedThemes :exec
+DELETE FROM votes
+WHERE votes.retro_id = sqlc.arg(retro_id)
+  AND votes.theme_id IN (
+    SELECT t.id FROM themes t
+    WHERE t.retro_id = sqlc.arg(retro_id)
+      AND NOT EXISTS (SELECT 1 FROM theme_cards tc WHERE tc.retro_id = t.retro_id AND tc.theme_id = t.id)
+  )
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = sqlc.arg(team_id)
+    AND r.id = sqlc.arg(retro_id) AND r.phase IN ('grouping', 'voting', 'discussion', 'results'));
+
+-- name: DeleteEmptyModeratedThemes :exec
+DELETE FROM themes
+WHERE themes.retro_id = sqlc.arg(retro_id)
+  AND NOT EXISTS (SELECT 1 FROM theme_cards tc WHERE tc.retro_id = themes.retro_id AND tc.theme_id = themes.id)
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = sqlc.arg(team_id)
+    AND r.id = sqlc.arg(retro_id) AND r.phase IN ('grouping', 'voting', 'discussion', 'results'));
+
+-- name: DeleteModeratedCard :execrows
+DELETE FROM cards
+WHERE cards.retro_id = sqlc.arg(retro_id) AND cards.id = sqlc.arg(card_id)
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = sqlc.arg(team_id)
+    AND r.id = sqlc.arg(retro_id) AND r.phase IN ('grouping', 'voting', 'discussion', 'results'));
+
 -- name: ListCardIDsForReveal :many
 SELECT id FROM cards WHERE retro_id = sqlc.arg(retro_id) ORDER BY id;
 

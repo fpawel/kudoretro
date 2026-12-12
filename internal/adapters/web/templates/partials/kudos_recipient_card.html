@@ -33,7 +33,7 @@
           />
         </svg>
         {{$reactionMessage := index $data.KudosReactions $kudos.ID}}
-        <div class="kudos-message-content{{if and $reactionMessage.Picker (not $reactionMessage.Pills)}} kudos-message-content--picker-only{{end}}">
+        <div class="kudos-message-content{{if and $reactionMessage.Picker (not $reactionMessage.Pills)}} kudos-message-content--picker-only{{end}}{{if $data.CanModerateEntries}} kudos-message-content--moderatable{{end}}">
           <span class="kudos-message-text">{{$kudos.Message}}</span>
           {{- if $reactionMessage.Pills -}}
             <div class="kudos-reactions" aria-label="Реакции">
@@ -100,6 +100,25 @@
             </span></span>
           {{end}}
         </div>
+        {{if $data.CanModerateEntries}}
+          <form
+            class="moderated-entry-delete kudos-message-delete"
+            method="post"
+            action="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
+            hx-post="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
+            hx-swap="none"
+            hx-confirm="{{entryDeleteConfirmation $kudos.Message}}"
+          >
+            <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+            <input type="hidden" name="entry_type" value="kudos">
+            <input type="hidden" name="entry_id" value="{{$kudos.ID}}">
+            <button class="owned-icon-button owned-delete" type="submit" aria-label="Удалить запись" title="Удалить запись">
+              <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6" />
+              </svg>
+            </button>
+          </form>
+        {{end}}
       </li>
     {{end}}
   </ul>

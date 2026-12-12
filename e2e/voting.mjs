@@ -1291,6 +1291,25 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const groupID = await newTheme.getAttribute("data-group-id");
   assert.ok(groupID, "new group should have an ID");
   await captureKudosBoardScreenshots(leader, "grouping", leader.locator(`#tab-${columnID}`));
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await leader.setViewportSize({ width: 1024, height: 900 });
+    await leader.locator(`#tab-${columnID}`).click();
+    const standaloneModerationCard = leader.locator(`#board-column-live-${columnID} > .board-card`).first();
+    await standaloneModerationCard.hover();
+    await standaloneModerationCard.screenshot({ path: path.join(artifacts, `moderation-card-delete-facilitator-1024-${theme}.png`) });
+    await leader.locator("#tab-kudos").click();
+    const moderationKudosMessage = leader.locator("#panel-kudos .kudos-messages li").first();
+    await moderationKudosMessage.hover();
+    await moderationKudosMessage.screenshot({ path: path.join(artifacts, `moderation-kudos-delete-facilitator-1024-${theme}.png`) });
+  }
+  await leader.setViewportSize({ width: 1440, height: 1100 });
+  await leader.locator(`#tab-${columnID}`).click();
 
   leader.once("dialog", dialog => dialog.accept());
   await leader.getByRole("button", { name: "Начать голосование" }).click();
@@ -1352,12 +1371,63 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(second.locator(`#${panelID} .board-theme form[data-entry-kind="theme"][data-entry-id="${groupID}"] button`)).toHaveAttribute("aria-label", "Нравится");
 
   await groupLike.click();
-  const cardText = separateCardText;
-  const card = firstPanel.locator(".board-column-live > .board-card").filter({ hasText: cardText }).first();
-  const cardLike = card.locator(".board-vote-controls button");
-  const cardID = await card.locator('.board-vote-controls input[name="entry_id"]').inputValue();
-  assert.ok(cardID, "the voted card should have an ID for the post-reset refusal check");
-  await expect(card).toBeVisible();
+  const deletedCardText = separateCardText;
+  const cardToDelete = firstPanel.locator(".board-column-live > .board-card").filter({ hasText: deletedCardText }).first();
+  const cardToDeleteLike = cardToDelete.locator(".board-vote-controls button");
+  const deletedCardID = await cardToDelete.locator('.board-vote-controls input[name="entry_id"]').inputValue();
+  assert.ok(deletedCardID, "the card to delete should have an ID");
+  await expect(cardToDelete).toBeVisible();
+  await cardToDeleteLike.click();
+  await expect(cardToDeleteLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
+  const secondCardToDelete = second.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText }).first();
+  const secondCardToDeleteLike = secondCardToDelete.locator(".board-vote-controls button");
+  await secondCardToDeleteLike.click();
+  await expect(secondCardToDeleteLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
+  await expect(first.locator(".moderated-entry-delete")).toHaveCount(0);
+  await expect(second.locator(".moderated-entry-delete")).toHaveCount(0);
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await leader.setViewportSize({ width: 1024, height: 900 });
+    await leader.mouse.move(5, 5);
+    const moderationIconStyles = await Promise.all([
+      leader.locator(`#${panelID} .board-column-live > .board-card .moderated-card-delete svg`).first(),
+      leader.locator(`#${panelID} .board-theme .moderated-card-delete svg`).first(),
+      leader.locator("#panel-kudos .kudos-message-delete svg").first(),
+    ].map(icon => icon.evaluate(element => {
+      const style = getComputedStyle(element);
+      return {
+        fill: style.fill,
+        stroke: element.getAttribute("stroke"),
+        strokeWidth: style.strokeWidth,
+        path: element.querySelector("path").getAttribute("d"),
+      };
+    })));
+    assert.ok(moderationIconStyles.every(style => style.fill === "none" && style.stroke === "currentColor"), `${theme}: moderation trash icons should be outline SVGs`);
+    assert.deepEqual(moderationIconStyles[1], moderationIconStyles[0], `${theme}: grouped card trash icon should match standalone card`);
+    assert.deepEqual(moderationIconStyles[2], moderationIconStyles[0], `${theme}: kudos trash icon should match card`);
+  }
+  await leader.setViewportSize({ width: 1440, height: 1100 });
+  const moderatedCard = leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText }).first();
+  leader.once("dialog", dialog => {
+    assert.match(dialog.message(), /восстановить нельзя/i);
+    assert.ok(dialog.message().includes(deletedCardText.slice(0, 60)), "confirmation should include the beginning of the card text");
+    dialog.accept();
+  });
+  await moderatedCard.locator('.moderated-card-delete button[aria-label="Удалить запись"]').click();
+  await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText })).toHaveCount(0, { timeout: 20000 });
+  await expect(second.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText })).toHaveCount(0, { timeout: 20000 });
+  await expect(first.locator(`#tab-${columnID} .board-tab-vote-remaining`)).toHaveText("осталось 1", { timeout: 20000 });
+  await expect(second.locator(`#tab-${columnID} .board-tab-vote-remaining`)).toHaveText("осталось 1", { timeout: 20000 });
+
+  const replacementCard = leader.locator(`#${panelID} .board-column-live > .board-card`).nth(3);
+  const cardText = (await replacementCard.locator("p").textContent())?.trim();
+  assert.ok(cardText, "replacement card should have text");
+  const cardLike = replacementCard.locator(".board-vote-controls button");
+  const cardID = await replacementCard.locator('.board-vote-controls input[name="entry_id"]').inputValue();
   await cardLike.click();
   await expect(cardLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
   const otherCard = second.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).first();
@@ -1796,6 +1866,35 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const resultKudosMessage = second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".kudos-messages li").first();
   await expect(resultKudosMessage.locator('.kudos-reaction-pill[aria-label^="👏"]')).toContainText("1");
   await expect(resultKudosMessage.locator('.kudos-reaction-pill[aria-label^="❤️"]')).toContainText("1");
+  const kudosMessageID = await resultKudosMessage.getAttribute("data-kudos-id");
+  assert.ok(kudosMessageID, "results kudos message should expose its ID for the moderator form");
+  const moderatorKudosMessage = leader.locator(`.kudos-messages li[data-kudos-id="${kudosMessageID}"]`);
+  const moderatorKudosText = (await moderatorKudosMessage.locator(".kudos-message-text").textContent())?.trim();
+  assert.ok(moderatorKudosText, "moderated kudos message should have text");
+  await expect(second.locator(".moderated-entry-delete")).toHaveCount(0);
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await leader.setViewportSize({ width: 1024, height: 900 });
+    await leader.locator("#tab-kudos").click();
+    await moderatorKudosMessage.hover();
+    await moderatorKudosMessage.screenshot({ path: path.join(artifacts, `moderation-kudos-delete-facilitator-1024-${theme}.png`) });
+  }
+  await leader.setViewportSize({ width: 1440, height: 1100 });
+  await leader.locator("#tab-kudos").click();
+  leader.once("dialog", dialog => {
+    assert.ok(dialog.message().includes(moderatorKudosText.slice(0, 60)), "confirmation should include the beginning of the kudos text");
+    assert.match(dialog.message(), /восстановить нельзя/i);
+    dialog.accept();
+  });
+  await moderatorKudosMessage.locator('.kudos-message-delete button[aria-label="Удалить запись"]').click();
+  await expect(leader.locator(`.kudos-messages li[data-kudos-id="${kudosMessageID}"]`)).toHaveCount(0, { timeout: 20000 });
+  await expect(second.locator(`.kudos-messages li[data-kudos-id="${kudosMessageID}"]`)).toHaveCount(0, { timeout: 20000 });
+  const deletedKudosTotals = execFileSync("sqlite3", [databasePath, `SELECT count(*) FROM kudos_reaction_totals WHERE kudos_id = '${kudosMessageID}'`], { encoding: "utf8" }).trim();
+  assert.equal(deletedKudosTotals, "0", "removing a kudos message should remove its reaction totals");
   for (const theme of ["light", "dark"]) {
     for (const page of [leader, second]) {
       await page.emulateMedia({ colorScheme: theme });

@@ -86,6 +86,81 @@ func (q *Queries) CountCardsByRetro(ctx context.Context, retroID string) (int64,
 	return count, err
 }
 
+const deleteEmptyModeratedThemes = `-- name: DeleteEmptyModeratedThemes :exec
+DELETE FROM themes
+WHERE themes.retro_id = ?1
+  AND NOT EXISTS (SELECT 1 FROM theme_cards tc WHERE tc.retro_id = themes.retro_id AND tc.theme_id = themes.id)
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = ?2
+    AND r.id = ?1 AND r.phase IN ('grouping', 'voting', 'discussion', 'results'))
+`
+
+type DeleteEmptyModeratedThemesParams struct {
+	RetroID string
+	TeamID  string
+}
+
+func (q *Queries) DeleteEmptyModeratedThemes(ctx context.Context, arg DeleteEmptyModeratedThemesParams) error {
+	_, err := q.db.ExecContext(ctx, deleteEmptyModeratedThemes, arg.RetroID, arg.TeamID)
+	return err
+}
+
+const deleteModeratedCard = `-- name: DeleteModeratedCard :execrows
+DELETE FROM cards
+WHERE cards.retro_id = ?1 AND cards.id = ?2
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = ?3
+    AND r.id = ?1 AND r.phase IN ('grouping', 'voting', 'discussion', 'results'))
+`
+
+type DeleteModeratedCardParams struct {
+	RetroID string
+	CardID  string
+	TeamID  string
+}
+
+func (q *Queries) DeleteModeratedCard(ctx context.Context, arg DeleteModeratedCardParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteModeratedCard, arg.RetroID, arg.CardID, arg.TeamID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteModeratedCardThemeAssociation = `-- name: DeleteModeratedCardThemeAssociation :exec
+DELETE FROM theme_cards
+WHERE theme_cards.retro_id = ?1 AND theme_cards.card_id = ?2
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = ?3
+    AND r.id = ?1 AND r.phase IN ('grouping', 'voting', 'discussion', 'results'))
+`
+
+type DeleteModeratedCardThemeAssociationParams struct {
+	RetroID string
+	CardID  string
+	TeamID  string
+}
+
+func (q *Queries) DeleteModeratedCardThemeAssociation(ctx context.Context, arg DeleteModeratedCardThemeAssociationParams) error {
+	_, err := q.db.ExecContext(ctx, deleteModeratedCardThemeAssociation, arg.RetroID, arg.CardID, arg.TeamID)
+	return err
+}
+
+const deleteModeratedCardVotes = `-- name: DeleteModeratedCardVotes :exec
+DELETE FROM votes
+WHERE votes.retro_id = ?1 AND votes.card_id = ?2
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = ?3
+    AND r.id = ?1 AND r.phase IN ('grouping', 'voting', 'discussion', 'results'))
+`
+
+type DeleteModeratedCardVotesParams struct {
+	RetroID string
+	CardID  sql.NullString
+	TeamID  string
+}
+
+func (q *Queries) DeleteModeratedCardVotes(ctx context.Context, arg DeleteModeratedCardVotesParams) error {
+	_, err := q.db.ExecContext(ctx, deleteModeratedCardVotes, arg.RetroID, arg.CardID, arg.TeamID)
+	return err
+}
+
 const deleteOwnedCard = `-- name: DeleteOwnedCard :one
 DELETE FROM cards
 WHERE cards.retro_id = ?1 AND cards.id = ?2 AND cards.owner_tag = ?3
@@ -114,6 +189,47 @@ func (q *Queries) DeleteOwnedCard(ctx context.Context, arg DeleteOwnedCardParams
 	var column_id string
 	err := row.Scan(&column_id)
 	return column_id, err
+}
+
+const deleteVotesForEmptyModeratedThemes = `-- name: DeleteVotesForEmptyModeratedThemes :exec
+DELETE FROM votes
+WHERE votes.retro_id = ?1
+  AND votes.theme_id IN (
+    SELECT t.id FROM themes t
+    WHERE t.retro_id = ?1
+      AND NOT EXISTS (SELECT 1 FROM theme_cards tc WHERE tc.retro_id = t.retro_id AND tc.theme_id = t.id)
+  )
+  AND EXISTS (SELECT 1 FROM retrospectives r WHERE r.team_id = ?2
+    AND r.id = ?1 AND r.phase IN ('grouping', 'voting', 'discussion', 'results'))
+`
+
+type DeleteVotesForEmptyModeratedThemesParams struct {
+	RetroID string
+	TeamID  string
+}
+
+func (q *Queries) DeleteVotesForEmptyModeratedThemes(ctx context.Context, arg DeleteVotesForEmptyModeratedThemesParams) error {
+	_, err := q.db.ExecContext(ctx, deleteVotesForEmptyModeratedThemes, arg.RetroID, arg.TeamID)
+	return err
+}
+
+const getModeratedCardPhase = `-- name: GetModeratedCardPhase :one
+SELECT CAST(r.phase AS TEXT)
+FROM cards c JOIN retrospectives r ON r.id = c.retro_id
+WHERE r.team_id = ?1 AND r.id = ?2 AND c.id = ?3
+`
+
+type GetModeratedCardPhaseParams struct {
+	TeamID  string
+	RetroID string
+	CardID  string
+}
+
+func (q *Queries) GetModeratedCardPhase(ctx context.Context, arg GetModeratedCardPhaseParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getModeratedCardPhase, arg.TeamID, arg.RetroID, arg.CardID)
+	var r_phase string
+	err := row.Scan(&r_phase)
+	return r_phase, err
 }
 
 const insertCard = `-- name: InsertCard :exec

@@ -473,6 +473,105 @@ func (r RetroRepository) DeleteOwnedCard(ctx context.Context, memberID, retroID,
 	return nil
 }
 
+func (r RetroRepository) DeleteModeratedEntry(ctx context.Context, teamID, retroID, entryID domain.ID, kind app.ModeratedEntryKind) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin moderated entry deletion: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+
+	var phase string
+	var recipientID domain.ID
+	switch kind {
+	case app.ModeratedCard:
+		phase, err = q.GetModeratedCardPhase(ctx, sqlcgen.GetModeratedCardPhaseParams{
+			TeamID: string(teamID), RetroID: string(retroID), CardID: string(entryID),
+		})
+	case app.ModeratedKudos:
+		var row sqlcgen.GetModeratedKudosRow
+		row, err = q.GetModeratedKudos(ctx, sqlcgen.GetModeratedKudosParams{
+			TeamID: string(teamID), RetroID: string(retroID), KudosID: string(entryID),
+		})
+		phase = row.Phase
+		recipientID = domain.ID(row.RecipientMemberID)
+	default:
+		return app.ErrInvalidModeratedEntry
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.ErrModeratedEntryNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("find moderated retrospective entry: %w", err)
+	}
+	if !moderationPhaseAllowsDelete(domain.RetroPhase(phase)) {
+		return app.ErrModeratedEntryUnavailable
+	}
+
+	params := sqlcgen.DeleteModeratedCardParams{RetroID: string(retroID), TeamID: string(teamID), CardID: string(entryID)}
+	switch kind {
+	case app.ModeratedCard:
+		if err := q.DeleteModeratedCardThemeAssociation(ctx, sqlcgen.DeleteModeratedCardThemeAssociationParams{
+			RetroID: string(retroID), TeamID: string(teamID), CardID: string(entryID),
+		}); err != nil {
+			return fmt.Errorf("remove moderated card from its theme: %w", err)
+		}
+		if err := q.DeleteModeratedCardVotes(ctx, sqlcgen.DeleteModeratedCardVotesParams{
+			RetroID: string(retroID), TeamID: string(teamID), CardID: textParam(string(entryID)),
+		}); err != nil {
+			return fmt.Errorf("delete moderated card votes: %w", err)
+		}
+		if err := q.DeleteVotesForEmptyModeratedThemes(ctx, sqlcgen.DeleteVotesForEmptyModeratedThemesParams{
+			RetroID: string(retroID), TeamID: string(teamID),
+		}); err != nil {
+			return fmt.Errorf("delete votes for empty moderated themes: %w", err)
+		}
+		if err := q.DeleteEmptyModeratedThemes(ctx, sqlcgen.DeleteEmptyModeratedThemesParams{
+			RetroID: string(retroID), TeamID: string(teamID),
+		}); err != nil {
+			return fmt.Errorf("delete empty moderated themes: %w", err)
+		}
+		rows, err := q.DeleteModeratedCard(ctx, params)
+		if operationErr := requireAffectedRow(rows, err); errors.Is(operationErr, app.ErrNotFound) {
+			return app.ErrModeratedEntryNotFound
+		} else if operationErr != nil {
+			return fmt.Errorf("delete moderated card: %w", operationErr)
+		}
+	case app.ModeratedKudos:
+		rows, err := q.DeleteModeratedKudos(ctx, sqlcgen.DeleteModeratedKudosParams{
+			TeamID: string(teamID), RetroID: string(retroID), KudosID: string(entryID),
+		})
+		if operationErr := requireAffectedRow(rows, err); errors.Is(operationErr, app.ErrNotFound) {
+			return app.ErrModeratedEntryNotFound
+		} else if operationErr != nil {
+			return fmt.Errorf("delete moderated kudos message: %w", operationErr)
+		}
+		if err := q.DeleteVotesForRemovedKudosRecipient(ctx, sqlcgen.DeleteVotesForRemovedKudosRecipientParams{
+			RetroID: string(retroID), RecipientID: string(recipientID), TeamID: string(teamID),
+		}); err != nil {
+			return fmt.Errorf("delete votes for empty kudos recipient: %w", err)
+		}
+		if err := q.DeleteVoteTotalsForRemovedKudosRecipient(ctx, sqlcgen.DeleteVoteTotalsForRemovedKudosRecipientParams{
+			RetroID: string(retroID), RecipientID: string(recipientID), TeamID: string(teamID),
+		}); err != nil {
+			return fmt.Errorf("delete vote totals for empty kudos recipient: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit moderated entry deletion: %w", err)
+	}
+	return nil
+}
+
+func moderationPhaseAllowsDelete(phase domain.RetroPhase) bool {
+	switch phase {
+	case domain.PhaseGrouping, domain.PhaseVoting, domain.RetroPhase("discussion"), domain.RetroPhase("results"):
+		return true
+	default:
+		return false
+	}
+}
+
 func (r RetroRepository) CreateKudos(ctx context.Context, senderID domain.ID, ownerKey, pairKey string, item *domain.Kudos) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

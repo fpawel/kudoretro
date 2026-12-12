@@ -48,6 +48,13 @@ type VoteEntry struct {
 	ID   domain.ID
 }
 
+type ModeratedEntryKind string
+
+const (
+	ModeratedCard  ModeratedEntryKind = "card"
+	ModeratedKudos ModeratedEntryKind = "kudos"
+)
+
 type KudosReactionKind string
 
 const (
@@ -107,6 +114,7 @@ type RetroRepository interface {
 	ListOwnedCards(context.Context, domain.ID, domain.ID, []domain.ID) ([]domain.Card, error)
 	UpdateOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error
 	DeleteOwnedCard(context.Context, domain.ID, domain.ID, domain.ID, string, string) error
+	DeleteModeratedEntry(context.Context, domain.ID, domain.ID, domain.ID, ModeratedEntryKind) error
 	RevealCards(context.Context, domain.ID, domain.ID, func([]domain.ID) error) error
 	CreateKudos(context.Context, domain.ID, string, string, *domain.Kudos) error
 	ListKudosOwnerTags(context.Context, domain.ID, domain.ID) ([]domain.EntryOwnerTag, error)
@@ -288,6 +296,17 @@ func (s RetroService) UpdateOwnedCard(ctx context.Context, key PersonalKey, memb
 
 func (s RetroService) DeleteOwnedCard(ctx context.Context, key PersonalKey, memberID, retroID, cardID domain.ID) error {
 	if err := s.repository.DeleteOwnedCard(ctx, memberID, retroID, cardID, quotaOwnerKey(key, retroID, memberID), entryOwnerTag(key, retroID, memberID, cardID)); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) DeleteModeratedEntry(ctx context.Context, teamID, retroID, entryID domain.ID, kind ModeratedEntryKind) error {
+	if kind != ModeratedCard && kind != ModeratedKudos {
+		return ErrInvalidModeratedEntry
+	}
+	if err := s.repository.DeleteModeratedEntry(ctx, teamID, retroID, entryID, kind); err != nil {
 		return err
 	}
 	s.publish(ctx, retroID)
