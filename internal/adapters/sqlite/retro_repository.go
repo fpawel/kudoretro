@@ -178,6 +178,64 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 	return board, nil
 }
 
+func (r RetroRepository) ReassignFacilitator(ctx context.Context, teamID, retroID, newFacilitatorID domain.ID) (domain.ID, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("begin facilitator reassignment: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	previousFacilitatorID, err := q.GetRetrospectiveFacilitator(ctx, sqlcgen.GetRetrospectiveFacilitatorParams{
+		TeamID: string(teamID), RetroID: string(retroID),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", app.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("load current retrospective facilitator: %w", err)
+	}
+	if previousFacilitatorID == string(newFacilitatorID) {
+		if commitErr := tx.Commit(); commitErr != nil {
+			return "", fmt.Errorf("commit unchanged retrospective facilitator: %w", commitErr)
+		}
+		return domain.ID(previousFacilitatorID), nil
+	}
+	rowsAffected, err := q.ReassignRetrospectiveFacilitator(ctx, sqlcgen.ReassignRetrospectiveFacilitatorParams{
+		MemberID: string(newFacilitatorID), TeamID: string(teamID), RetroID: string(retroID),
+	})
+	if err != nil {
+		return "", fmt.Errorf("update retrospective facilitator: %w", err)
+	}
+	if rowsAffected == 0 {
+		phase, phaseErr := q.GetRetrospectivePhase(ctx, sqlcgen.GetRetrospectivePhaseParams{
+			TeamID: string(teamID), RetroID: string(retroID),
+		})
+		if errors.Is(phaseErr, sql.ErrNoRows) {
+			return "", app.ErrNotFound
+		}
+		if phaseErr != nil {
+			return "", fmt.Errorf("load retrospective phase after facilitator update failed: %w", phaseErr)
+		}
+		if domain.RetroPhase(phase) == domain.PhaseResults {
+			return "", app.ErrRetroResults
+		}
+		active, activeErr := q.IsActiveTeamMember(ctx, sqlcgen.IsActiveTeamMemberParams{
+			TeamID: string(teamID), MemberID: string(newFacilitatorID),
+		})
+		if activeErr != nil {
+			return "", fmt.Errorf("check new facilitator team membership: %w", activeErr)
+		}
+		if !active {
+			return "", app.ErrFacilitatorUnavailable
+		}
+		return "", app.ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit facilitator reassignment: %w", err)
+	}
+	return domain.ID(previousFacilitatorID), nil
+}
+
 func (r RetroRepository) CreateActionItem(ctx context.Context, item *domain.ActionItem) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

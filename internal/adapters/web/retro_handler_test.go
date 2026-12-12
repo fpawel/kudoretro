@@ -125,6 +125,75 @@ func TestVotingMutationDistinguishesPermissionAndBoardErrors(t *testing.T) {
 	}
 }
 
+func TestFacilitatorReassignmentRefreshesPermissionsAndRejectsParticipants(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Facilitator", "bob-facilitator@example.test")
+	require.NoError(t, err)
+	carol, err := h.teams.AddMember(context.Background(), h.team.ID, "Carol Participant", "carol-facilitator@example.test")
+	require.NoError(t, err)
+	retro, err := h.retros.Create(context.Background(), h.team.ID, "Facilitator transfer", h.member.ID)
+	require.NoError(t, err)
+	oldCookie, oldCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	bobCookie, bobCSRF := participantSession(t, &h, h.team.ID, bob.ID)
+	carolCookie, carolCSRF := participantSession(t, &h, h.team.ID, carol.ID)
+	path := "/retrospectives/" + string(retro.ID)
+
+	transfer := url.Values{"csrf": {oldCSRF}, "facilitator_member_id": {string(bob.ID)}}
+	response := serveWithHeaders(t, h.handler, http.MethodPost, path+"/facilitator", transfer.Encode(), []*http.Cookie{oldCookie}, http.Header{"HX-Request": {"true"}})
+	require.Equal(t, http.StatusNoContent, response.Code)
+
+	oldBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{oldCookie})
+	require.Equal(t, http.StatusOK, oldBoard.Code)
+	assert.NotContains(t, oldBoard.Body.String(), `data-facilitator-reassignment-toggle`, "former facilitator should lose facilitator controls on the next request")
+	assert.NotContains(t, oldBoard.Body.String(), "Раскрыть карточки")
+	newBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
+	require.Equal(t, http.StatusOK, newBoard.Code)
+	assert.Contains(t, newBoard.Body.String(), `data-facilitator-reassignment-toggle`, "new facilitator should immediately receive facilitator controls")
+	assert.Contains(t, newBoard.Body.String(), "Раскрыть карточки")
+	sameFacilitator := url.Values{"csrf": {bobCSRF}, "facilitator_member_id": {string(bob.ID)}}
+	sameResponse := serveWithHeaders(t, h.handler, http.MethodPost, path+"/facilitator", sameFacilitator.Encode(), []*http.Cookie{bobCookie}, http.Header{"HX-Request": {"true"}})
+	assert.Equal(t, http.StatusNoContent, sameResponse.Code, "keeping the current facilitator should be a successful no-op")
+
+	unauthorized := url.Values{"csrf": {carolCSRF}, "facilitator_member_id": {string(carol.ID)}}
+	forbidden := serve(t, h.handler, http.MethodPost, path+"/facilitator", unauthorized.Encode(), []*http.Cookie{carolCookie})
+	assert.Equal(t, http.StatusForbidden, forbidden.Code)
+	oldPhaseAction := serve(t, h.handler, http.MethodPost, path+"/reveal", url.Values{"csrf": {oldCSRF}}.Encode(), []*http.Cookie{oldCookie})
+	assert.Equal(t, http.StatusForbidden, oldPhaseAction.Code, "former facilitator must lose phase permissions immediately")
+
+	adminCookie, _ := participantSession(t, &h, h.team.ID, h.admin.ID)
+	adminTransfer := url.Values{"csrf": {csrfFrom(t, h.handler, adminCookie)}, "facilitator_member_id": {string(carol.ID)}}
+	adminResponse := serveWithHeaders(t, h.handler, http.MethodPost, path+"/facilitator", adminTransfer.Encode(), []*http.Cookie{adminCookie}, http.Header{"HX-Request": {"true"}})
+	assert.Equal(t, http.StatusNoContent, adminResponse.Code, "an administrator who is not the facilitator can reassign the role")
+	archiveWarning := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(carol.ID)+"/archive/confirm", "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, archiveWarning.Code)
+	assert.Contains(t, archiveWarning.Body.String(), "Facilitator transfer")
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results' WHERE id = ?`, retro.ID)
+	require.NoError(t, err)
+	resultsTransfer := url.Values{"csrf": {carolCSRF}, "facilitator_member_id": {string(bob.ID)}}
+	resultsResponse := serveWithHeaders(t, h.handler, http.MethodPost, path+"/facilitator", resultsTransfer.Encode(), []*http.Cookie{carolCookie}, http.Header{"HX-Request": {"true"}})
+	require.Equal(t, http.StatusOK, resultsResponse.Code)
+	assert.Contains(t, resultsResponse.Body.String(), "В итогах нельзя сменить ведущего.")
+}
+
+func TestArchiveConfirmationListsOnlyNonResultsRetrosLedByMember(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	groupingRetro, err := h.retros.Create(context.Background(), h.team.ID, "Still active retro", h.member.ID)
+	require.NoError(t, err)
+	resultsRetro, err := h.retros.Create(context.Background(), h.team.ID, "Finished retro", h.member.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'grouping' WHERE id = ?`, groupingRetro.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results' WHERE id = ?`, resultsRetro.ID)
+	require.NoError(t, err)
+	adminCookie, _ := participantSession(t, &h, h.team.ID, h.admin.ID)
+	response := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/archive/confirm", "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Contains(t, response.Body.String(), "Still active retro")
+	assert.NotContains(t, response.Body.String(), "Finished retro")
+}
+
 func TestModeratedEntryDeletionRequiresFacilitatorAndReveal(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -1017,7 +1086,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	for _, target := range []string{`id="board-column-live-`, `id="retro-phase-live"`, `id="retro-board-action"`} {
 		assert.Contains(t, fragment.Body.String(), target, "board update fragment")
 	}
-	assert.Equal(t, 12, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
+	assert.Equal(t, 13, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
 	body := "Скрытый текст обратной связи"
 	cardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {body}}
 	added := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), []*http.Cookie{participantCookie})
@@ -1035,9 +1104,9 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	assertNoEditTokenCookie(t, kudosAdded)
 	ownerBoard := serve(t, h.handler, http.MethodGet, boardPath, "", ownCookies)
 	assert.Contains(t, ownerBoard.Body.String(), body)
-	assert.Equal(t, 2, strings.Count(ownerBoard.Body.String(), "/avatars/"), "only the participant avatar in the header and facilitator avatar in the heading may appear during collection")
+	assert.NotRegexp(t, `(?s)<div class="board-card[^>]*>.*?/avatars/`, ownerBoard.Body.String(), "anonymous cards must not include an author avatar")
 	ownerFragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", ownCookies)
-	assert.NotContains(t, ownerFragment.Body.String(), "/avatars/", "collection fragment must not associate avatars with anonymous entries")
+	assert.NotRegexp(t, `(?s)<div class="board-card[^>]*>.*?/avatars/`, ownerFragment.Body.String(), "collection updates must not associate avatars with anonymous entries")
 	assert.NotContains(t, strings.ToLower(ownerBoard.Body.String()), "сохраните его")
 	for _, expected := range []string{`class="column-owned"`, "Видно только вам", `aria-label="Изменить карточку"`, `aria-label="Удалить карточку"`, `hx-confirm="Удалить карточку?"`} {
 		assert.Contains(t, ownerBoard.Body.String(), expected, "owned cards markup")
@@ -1128,7 +1197,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	revealedFragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
 	require.NotContains(t, revealedFragment.Body.String(), "<textarea", "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
 	require.NotContains(t, revealedFragment.Body.String(), `class="column-owned"`, "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
-	assert.Equal(t, 15, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
+	assert.Equal(t, 16, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
 	assert.Contains(t, revealedFragment.Body.String(), "grouping-submit-form")
 	response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), ownCookies)
 	assert.Equal(t, http.StatusNotFound, response.Code, "card submission after reveal")
@@ -1561,10 +1630,14 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	emptyBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{aliceCookie})
 	recipientOptions := regexp.MustCompile(`<option\s+value="([^"]+)"`).FindAllStringSubmatch(emptyBoard.Body.String(), -1)
 	require.Len(t, recipientOptions, 4, "one option for each active member except the sender")
-	assert.NotContains(t, emptyBoard.Body.String(), `value="`+string(h.member.ID)+`"`)
-	assert.Contains(t, emptyBoard.Body.String(), `value="`+string(bob.ID)+`"`)
-	assert.Contains(t, emptyBoard.Body.String(), `value="`+string(carol.ID)+`"`)
-	assert.Contains(t, emptyBoard.Body.String(), `value="`+string(dave.ID)+`"`)
+	optionValues := make(map[string]bool, len(recipientOptions))
+	for _, option := range recipientOptions {
+		optionValues[option[1]] = true
+	}
+	assert.False(t, optionValues[string(h.member.ID)], "the sender must not be a kudos recipient option")
+	assert.True(t, optionValues[string(bob.ID)])
+	assert.True(t, optionValues[string(carol.ID)])
+	assert.True(t, optionValues[string(dave.ID)])
 	for _, expected := range []string{
 		`id="kudos-entry" class="recipient-select-control"`,
 		`<label for="kudos-entry-select">Кому</label>`,
@@ -1807,12 +1880,12 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 	}
 	assert.Contains(t, visible.Body.String(), `class="privacy-nav-link"`)
 	assert.NotContains(t, visible.Body.String(), `<footer`)
-	require.NotContains(t, visible.Body.String(), "Dave Example", "revealed board should have one grouped card per recipient with kudos: %s", visible.Body.String())
 	wantCounts := map[string]string{"Alice": "1 kudos", "Bob Example": "2 kudos", "Carol Example": "1 kudos"}
 	gotNames := make([]string, 0, len(groupMatches))
 	groupMessages := make(map[string]string, len(groupMatches))
 	for _, group := range groupMatches {
 		name, count, messages := group[1], group[2], group[3]
+		assert.NotEqual(t, "Dave Example", name, "members without kudos should not have recipient cards")
 		gotNames = append(gotNames, name)
 		groupMessages[name] = messages
 		assert.Equal(t, count, wantCounts[name], "recipient %q count label = %q, want %q", name, count, wantCounts[name])

@@ -31,6 +31,9 @@ func (*textTestRepository) ListRetrospectives(context.Context, domain.ID) ([]Ret
 func (*textTestRepository) GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error) {
 	return domain.RetroBoard{}, nil
 }
+func (*textTestRepository) ReassignFacilitator(context.Context, domain.ID, domain.ID, domain.ID) (domain.ID, error) {
+	return "", nil
+}
 func (*textTestRepository) EnsureTeamRetrospective(context.Context, domain.ID, domain.ID) error {
 	return nil
 }

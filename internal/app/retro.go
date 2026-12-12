@@ -108,6 +108,7 @@ type RetroRepository interface {
 	CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error
 	ListRetrospectives(context.Context, domain.ID) ([]RetrospectiveListItem, error)
 	GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
+	ReassignFacilitator(context.Context, domain.ID, domain.ID, domain.ID) (domain.ID, error)
 	EnsureTeamRetrospective(context.Context, domain.ID, domain.ID) error
 	CreateCard(context.Context, domain.ID, string, *domain.Card) error
 	ListCardOwnerTags(context.Context, domain.ID, domain.ID) ([]domain.EntryOwnerTag, error)
@@ -190,6 +191,18 @@ func (s RetroService) List(ctx context.Context, teamID domain.ID) ([]Retrospecti
 
 func (s RetroService) Board(ctx context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
 	return s.repository.GetRetroBoard(ctx, teamID, retroID)
+}
+
+func (s RetroService) ReassignFacilitator(ctx context.Context, teamID, retroID, newFacilitatorID domain.ID) (domain.ID, bool, error) {
+	previousFacilitatorID, err := s.repository.ReassignFacilitator(ctx, teamID, retroID, newFacilitatorID)
+	if err != nil {
+		return "", false, err
+	}
+	changed := previousFacilitatorID != newFacilitatorID
+	if changed {
+		s.publish(ctx, retroID)
+	}
+	return previousFacilitatorID, changed, nil
 }
 
 func (s RetroService) AddActionItem(ctx context.Context, teamID, retroID domain.ID, body string, responsibleMemberID domain.ID) (domain.ActionItem, error) {
