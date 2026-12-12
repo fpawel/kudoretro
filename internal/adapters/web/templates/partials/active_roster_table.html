@@ -39,11 +39,11 @@
               </a>
               {{if eq .ID $.CurrentMemberID}}
                 <button class="owned-icon-button roster-icon-button" type="button" disabled aria-label="Архивировать {{.DisplayName}}" title="Нельзя архивировать свою учётную запись">
-                  <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg>
+                  <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M12 11v5m-2-2 2 2 2-2"/></svg>
                 </button>
               {{else}}
                 <a class="owned-icon-button roster-icon-button owned-delete" role="button" href="/admin/members/{{.ID}}/archive/confirm" aria-label="Архивировать {{.DisplayName}}" title="Архивировать участника">
-                  <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg>
+                  <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M12 11v5m-2-2 2 2 2-2"/></svg>
                 </a>
               {{end}}
             </div>

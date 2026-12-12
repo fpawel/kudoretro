@@ -2478,6 +2478,22 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
         const rows = [...table.querySelectorAll("tbody tr")];
         const rowHeights = rows.map(row => row.getBoundingClientRect().height);
         const actionWidths = rows.map(row => row.querySelector(".roster-actions-cell").getBoundingClientRect().width);
+        const rowCenters = rows.map(row => {
+          const nameBounds = row.querySelector(".roster-member-label").getBoundingClientRect();
+          const emailCell = row.querySelector(".roster-email");
+          const emailRange = document.createRange();
+          emailRange.selectNodeContents(emailCell);
+          const emailBounds = emailRange.getBoundingClientRect();
+          const iconCenters = [...row.querySelectorAll(".roster-icon-button")].map(button => {
+            const bounds = button.getBoundingClientRect();
+            return bounds.top + bounds.height / 2;
+          });
+          return {
+            name: nameBounds.top + nameBounds.height / 2,
+            email: emailBounds.top + emailBounds.height / 2,
+            icons: iconCenters,
+          };
+        });
         return {
           documentWidth: document.documentElement.scrollWidth,
           viewportWidth: innerWidth,
@@ -2485,6 +2501,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
           tableClientWidth: table.clientWidth,
           rowHeights,
           actionWidths,
+          rowCenters,
           iconButtons: [...document.querySelectorAll(".roster-icon-button")].map(button => ({
             width: button.getBoundingClientRect().width,
             height: button.getBoundingClientRect().height,
@@ -2497,6 +2514,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
       assert.ok(rosterLayout.tableWidth <= rosterLayout.tableClientWidth, `roster table overflows at ${width}px ${theme}: ${JSON.stringify(rosterLayout)}`);
       assert.ok(rosterLayout.rowHeights.every(height => height === rosterLayout.rowHeights[0]), `roster rows have different heights: ${JSON.stringify(rosterLayout.rowHeights)}`);
       assert.ok(rosterLayout.actionWidths.every(widthValue => widthValue === rosterLayout.actionWidths[0]), `roster action columns have different widths: ${JSON.stringify(rosterLayout.actionWidths)}`);
+      assert.ok(rosterLayout.rowCenters.every(row => [row.name, ...row.icons].every(center => Math.abs(center - row.email) <= 2)), `roster row content is not vertically aligned: ${JSON.stringify(rosterLayout.rowCenters)}`);
       assert.ok(rosterLayout.iconButtons.every(button => button.width === 28 && button.height === 28), `roster icon buttons must be 28px: ${JSON.stringify(rosterLayout.iconButtons)}`);
       if (width === 1024) await admin.locator(".roster-table-wrap").screenshot({ path: path.join(artifacts, `roster-members-1024-${theme}.png`) });
     }
@@ -2530,6 +2548,28 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.goto(`${baseURL}/admin/members/${recipientID}/archive/confirm`);
   await expect(admin.locator(".archive-facilitated-retros li").filter({ hasText: facilitatorRetroTitle })).toBeVisible();
   await expect(admin.locator(".form-card")).toContainText("Email участника будет удалён из ростера.");
+  const archivePageLayout = await admin.evaluate(() => {
+    const heading = document.querySelector(".page-heading").getBoundingClientRect();
+    const card = document.querySelector(".archive-confirm-page .form-card").getBoundingClientRect();
+    const warning = document.querySelector(".archive-facilitated-retros");
+    const colorProbe = document.createElement("span");
+    colorProbe.style.color = "var(--pico-muted-border-color)";
+    document.body.append(colorProbe);
+    const mutedBorder = getComputedStyle(colorProbe).color;
+    colorProbe.remove();
+    return {
+      headingLeft: heading.left,
+      cardLeft: card.left,
+      warningBorder: getComputedStyle(warning).borderInlineStartColor,
+      mutedBorder,
+      primaryCount: [...document.querySelectorAll(".archive-confirm-page .primary")].filter(button => button.getClientRects().length > 0).length,
+      cancelClass: document.querySelector('.archive-confirm-page a[href="/admin/members"]').className,
+    };
+  });
+  assert.ok(Math.abs(archivePageLayout.headingLeft - archivePageLayout.cardLeft) <= 1, `archive heading and card should align: ${JSON.stringify(archivePageLayout)}`);
+  assert.equal(archivePageLayout.warningBorder, archivePageLayout.mutedBorder, `archive warning should use neutral theme border: ${JSON.stringify(archivePageLayout)}`);
+  assert.equal(archivePageLayout.primaryCount, 1, "archive confirmation should be the only primary action");
+  assert.match(archivePageLayout.cancelClass, /secondary.*outline/);
   for (const theme of ["light", "dark"]) {
     await admin.emulateMedia({ colorScheme: theme });
     await admin.evaluate(selectedTheme => {

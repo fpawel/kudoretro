@@ -214,6 +214,11 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   gap: 0.45rem;
 }
 
+.roster-member-name {
+  display: flex;
+  min-height: 28px;
+}
+
 .roster-member-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -883,7 +888,7 @@ img.member-avatar {
 }
 
 .roster-member-name {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 0.6rem;
 }
@@ -1979,8 +1984,9 @@ button.nav-logout-link:hover {
 .archive-facilitated-retros {
   margin: 0 0 1rem;
   padding: 0.75rem;
-  border-inline-start: 3px solid var(--retro-accent);
-  background: color-mix(in srgb, var(--retro-accent) 8%, var(--pico-card-background-color));
+  border: 1px solid var(--pico-muted-border-color);
+  border-inline-start-width: 3px;
+  background: color-mix(in srgb, var(--pico-muted-border-color) 12%, var(--pico-card-background-color));
 }
 
 .archive-facilitated-retros p {
