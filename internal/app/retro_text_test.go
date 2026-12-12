@@ -234,6 +234,10 @@ func (r *actionItemCompletionRepository) ListRetrospectives(context.Context, dom
 	return r.retros, nil
 }
 
+func (*actionItemCompletionRepository) GetTeamActionItem(context.Context, domain.ID, domain.ID) (domain.ActionItem, error) {
+	return domain.ActionItem{RetroID: "source-results"}, nil
+}
+
 func (r *actionItemCompletionRepository) SetActionItemCompleted(_ context.Context, teamID, itemID domain.ID, done bool) error {
 	r.teamID, r.itemID, r.done = teamID, itemID, done
 	r.setCalls++
@@ -246,11 +250,12 @@ func (e *actionItemCompletionEvents) PublishBoardChanged(_ context.Context, retr
 	e.retroIDs = append(e.retroIDs, retroID)
 }
 
-func TestSetActionItemCompletedRefreshesEveryTeamRetro(t *testing.T) {
+func TestSetActionItemCompletedRefreshesSourceAndUnfinishedTeamRetros(t *testing.T) {
 	t.Parallel()
 	repository := &actionItemCompletionRepository{retros: []RetrospectiveListItem{
-		{Retro: domain.Retrospective{ID: "discussion"}},
-		{Retro: domain.Retrospective{ID: "results"}},
+		{Retro: domain.Retrospective{ID: "source-results", Phase: domain.PhaseResults}},
+		{Retro: domain.Retrospective{ID: "discussion", Phase: domain.PhaseDiscussion}},
+		{Retro: domain.Retrospective{ID: "other-results", Phase: domain.PhaseResults}},
 	}}
 	events := &actionItemCompletionEvents{}
 	service := NewRetroService(repository, TeamService{}, events, NewCreationRateLimiter(time.Now))
@@ -259,7 +264,7 @@ func TestSetActionItemCompletedRefreshesEveryTeamRetro(t *testing.T) {
 	assert.Equal(t, domain.ID("team"), repository.teamID)
 	assert.Equal(t, domain.ID("item"), repository.itemID)
 	assert.True(t, repository.done)
-	assert.Equal(t, []domain.ID{"discussion", "results"}, events.retroIDs)
+	assert.Equal(t, []domain.ID{"source-results", "discussion"}, events.retroIDs)
 }
 
 type reactionTestEvents struct{ published int }

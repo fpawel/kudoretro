@@ -255,7 +255,7 @@ JOIN retrospectives r ON r.team_id = ai.team_id AND r.id = ai.retro_id
 LEFT JOIN team_members m ON m.team_id = ai.team_id AND m.id = ai.responsible_member_id
 WHERE (CAST(?1 AS TEXT) = 'all' OR (CAST(?1 AS TEXT) = 'open' AND ai.completed = 0) OR (CAST(?1 AS TEXT) = 'done' AND ai.completed = 1))
   AND (CAST(?2 AS TEXT) IS NULL OR ai.retro_id <> CAST(?2 AS TEXT))
-ORDER BY ai.completed, r.created_at DESC, r.id, ai.item_number
+ORDER BY r.created_at DESC, r.id, ai.completed, ai.item_number
 `
 
 type ListTeamActionItemsParams struct {

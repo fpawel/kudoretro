@@ -823,6 +823,38 @@ const loginDirect = async account => {
   return page;
 };
 
+const assertActionItemsHeaderDoesNotOverlap = async (page, label) => {
+  const overlap = await page.evaluate(() => {
+    const link = document.querySelector(".site-action-items-link");
+    const target = link?.parentElement;
+    if (!link || !target) return ["missing action items link"];
+    const rect = target.getBoundingClientRect();
+    return [...document.querySelectorAll(".site-user-nav > li")]
+      .filter(item => item !== target && item.getClientRects().length > 0)
+      .filter(item => {
+        const other = item.getBoundingClientRect();
+        return rect.left < other.right && rect.right > other.left && rect.top < other.bottom && rect.bottom > other.top;
+      })
+      .map(item => item.textContent.trim());
+  });
+  assert.deepEqual(overlap, [], `${label}: action items link does not overlap another header item`);
+};
+
+const colorsMatchWithinRounding = (actual, expected) => {
+  const actualChannels = actual.match(/[\d.]+/g)?.map(Number);
+  const expectedChannels = expected.match(/[\d.]+/g)?.map(Number);
+  return Boolean(actualChannels && expectedChannels && actualChannels.length === expectedChannels.length && actualChannels.every((channel, index) => Math.abs(channel - expectedChannels[index]) <= 1));
+};
+
+const waitForActionItemCheckboxTheme = async (page, theme, label) => {
+  await expect.poll(async () => page.locator('.action-item-completion-form input[type="checkbox"]').first().evaluate(element => {
+    const root = getComputedStyle(document.documentElement);
+    const actual = getComputedStyle(element).backgroundColor.match(/[\d.]+/g)?.map(Number);
+    const expected = root.getPropertyValue("--pico-form-element-background-color").match(/[\d.]+/g)?.map(Number);
+    return Boolean(actual && expected && actual.length === expected.length && actual.every((channel, index) => Math.abs(channel - expected[index]) <= 1));
+  }), { message: `${label}: action item checkbox should use the settled ${theme} Pico colors` }).toBe(true);
+};
+
 const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   const participantEmail = execFileSync("sqlite3", [databasePath, `SELECT a.email
     FROM team_members m JOIN accounts a ON a.id=m.account_id
@@ -850,7 +882,8 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
 
   await teamPage.goto(`${baseURL}/action-items`);
   await expect(teamPage.locator('.site-action-items-link[aria-current="page"]')).toBeVisible();
-  await expect(teamPage.locator(".team-action-item-list > li").filter({ hasText: "Review deployment checklist" })).toBeVisible();
+  await expect(teamPage.locator(".team-action-item-retro-group").filter({ hasText: "Review deployment checklist" }).first()).toBeVisible();
+  assert.ok(await teamPage.locator(".team-action-item-retro-group").count() > 1, "team action items are grouped by retrospective");
   await mkdir(artifacts, { recursive: true });
   for (const theme of ["light", "dark"]) {
     await teamPage.emulateMedia({ colorScheme: theme });
@@ -858,8 +891,35 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await teamPage.setViewportSize({ width: 1024, height: 900 });
-    await teamPage.screenshot({ path: path.join(artifacts, `team-action-items-1024-${theme}.png`), fullPage: true });
+    await adminBoard.emulateMedia({ colorScheme: theme });
+    await adminBoard.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await teamPage.setViewportSize({ width, height: 900 });
+      await expect.poll(() => teamPage.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
+      await waitForActionItemCheckboxTheme(teamPage, theme, `team list ${width}px`);
+      const checkboxStyle = await teamPage.locator('.team-action-item-list input[type="checkbox"]').first().evaluate(element => ({
+        background: getComputedStyle(element).backgroundColor,
+        colorScheme: getComputedStyle(element).colorScheme,
+        formBackground: getComputedStyle(document.documentElement).getPropertyValue("--pico-form-element-background-color").trim(),
+        disabled: element.disabled,
+      }));
+      assert.equal(checkboxStyle.colorScheme, theme, `team action item checkbox uses the ${theme} color scheme`);
+      assert.equal(checkboxStyle.disabled, false, `admin can toggle team action item status: ${JSON.stringify(checkboxStyle)}`);
+      assert.ok(colorsMatchWithinRounding(checkboxStyle.background, checkboxStyle.formBackground), `team action item checkbox uses Pico form background: ${JSON.stringify(checkboxStyle)}`);
+      await assertActionItemsHeaderDoesNotOverlap(teamPage, `team action items ${width}px ${theme}`);
+      await adminBoard.setViewportSize({ width, height: 900 });
+      await assertActionItemsHeaderDoesNotOverlap(adminBoard, `board ${width}px ${theme}`);
+      await assertCompactBoardButtons(adminBoard, `action items phase header ${theme} ${width}px`);
+      await teamPage.screenshot({ path: path.join(artifacts, `team-action-items-${width}-${theme}.png`), fullPage: true });
+      for (const route of ["/retrospectives", "/profile", "/admin/members"]) {
+        await teamPage.goto(`${baseURL}${route}`);
+        await assertActionItemsHeaderDoesNotOverlap(teamPage, `${route} ${width}px ${theme}`);
+      }
+      await teamPage.goto(`${baseURL}/action-items`);
+    }
   }
   const firstItem = teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`);
   await firstItem.locator("xpath=..//input[@type='checkbox']").check();
@@ -881,8 +941,11 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await adminBoard.setViewportSize({ width: 1024, height: 900 });
-    await adminBoard.screenshot({ path: path.join(artifacts, `team-action-items-popover-1024-${theme}.png`), fullPage: true });
+    for (const width of [1024, 1400]) {
+      await adminBoard.setViewportSize({ width, height: 900 });
+      await waitForActionItemCheckboxTheme(adminBoard, theme, `phase popover ${width}px`);
+      await adminBoard.screenshot({ path: path.join(artifacts, `team-action-items-popover-${width}-${theme}.png`), fullPage: true });
+    }
   }
   await adminBoard.keyboard.press("Escape");
   await participantBoard.keyboard.press("Escape");
@@ -906,8 +969,11 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await adminBoard.setViewportSize({ width: 1024, height: 900 });
-    await adminBoard.screenshot({ path: path.join(artifacts, `team-action-items-previous-retros-1024-${theme}.png`), fullPage: true });
+    for (const width of [1024, 1400]) {
+      await adminBoard.setViewportSize({ width, height: 900 });
+      await waitForActionItemCheckboxTheme(adminBoard, theme, `previous retros ${width}px`);
+      await adminBoard.screenshot({ path: path.join(artifacts, `team-action-items-previous-retros-${width}-${theme}.png`), fullPage: true });
+    }
   }
 
   const newActionText = `Track action item export ${Date.now()}`;

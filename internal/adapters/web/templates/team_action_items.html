@@ -12,28 +12,33 @@
 
 {{define "team-action-items-list"}}
   <section class="team-action-item-list-section" id="team-action-items-list">
-    {{if .Items}}
-      <ol class="team-action-item-list">
-        {{range .Items}}
-          <li class="team-action-item{{if .Completed}} team-action-item--completed{{end}}">
-            <span class="team-action-item-number">{{.Number}}.</span>
-            <p class="team-action-item-body">{{.Body}}</p>
-            {{template "action-item-completion-control" (actionItemToggle . (index $.ActionItemToggleAllowed .ID) $.CSRF "team" .RetroID $.Status)}}
-            <div class="team-action-item-meta">
-              {{if .ResponsibleName}}
-                <span class="team-action-item-responsible{{if .ResponsibleArchived}} team-action-item-responsible--archived{{end}}">
-                  Ответственный:
-                  {{if .ResponsibleMemberID}}{{template "member-avatar" (avatar (index $.Members .ResponsibleMemberID) "sm" "")}}{{end}}
-                  <span>{{.ResponsibleName}}</span>
-                </span>
-              {{end}}
-              <a class="team-action-item-retro" href="/retrospectives/{{.RetroID}}#tab-action-items">
-                {{.RetroTitle}} · {{dateOnly .RetroCreatedAt $.Language}}
-              </a>
-            </div>
-          </li>
-        {{end}}
-      </ol>
+    {{if .Groups}}
+      {{range .Groups}}
+        <section class="team-action-item-retro-group">
+          <h2 class="team-action-item-retro-heading">
+            <a href="/retrospectives/{{.RetroID}}#tab-action-items">{{.RetroTitle}}</a>
+            <time>{{dateOnly .RetroCreatedAt $.Language}}</time>
+          </h2>
+          <ol class="team-action-item-list">
+            {{range .Items}}
+              <li class="team-action-item{{if .Completed}} team-action-item--completed{{end}}">
+                <span class="team-action-item-number">{{.Number}}.</span>
+                <p class="team-action-item-body">{{.Body}}</p>
+                {{template "action-item-completion-control" (actionItemToggle . (index $.ActionItemToggleAllowed .ID) $.CSRF "team" .RetroID $.Status)}}
+                <div class="team-action-item-meta">
+                  {{if .ResponsibleName}}
+                    <span class="team-action-item-responsible{{if .ResponsibleArchived}} team-action-item-responsible--archived{{end}}">
+                      Ответственный:
+                      {{if .ResponsibleMemberID}}{{template "member-avatar" (avatar (index $.Members .ResponsibleMemberID) "sm" "")}}{{end}}
+                      <span>{{.ResponsibleName}}</span>
+                    </span>
+                  {{end}}
+                </div>
+              </li>
+            {{end}}
+          </ol>
+        </section>
+      {{end}}
     {{else}}
       <p class="team-action-items-empty">{{if eq .Status "open"}}Нет открытых договорённостей.{{else if eq .Status "done"}}Выполненных договорённостей пока нет.{{else}}У команды пока нет договорённостей.{{end}}</p>
     {{end}}

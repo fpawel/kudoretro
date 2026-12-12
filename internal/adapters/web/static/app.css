@@ -3610,22 +3610,60 @@ button.nav-logout-link:hover {
 
 .team-action-item-filters {
   display: flex;
-  gap: 1.1rem;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: 100%;
+  justify-content: flex-start;
+  gap: 0.4rem;
   margin: 0 0 1rem;
-  border-bottom: 1px solid var(--pico-muted-border-color);
 }
 
 .team-action-item-filters a {
-  display: inline-block;
-  padding: 0.4rem 0.1rem;
+  display: inline-flex;
+  width: auto;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
   color: var(--pico-muted-color);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .team-action-item-filters a[aria-current="page"] {
-  border-bottom: 2px solid var(--pico-primary);
-  color: var(--pico-color);
+  border-color: var(--pico-primary);
+  background: var(--pico-primary-background);
+  color: var(--pico-primary-inverse);
   font-weight: 600;
+}
+
+.team-action-item-retro-group + .team-action-item-retro-group {
+  margin-block-start: 1.1rem;
+}
+
+.team-action-item-retro-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0 0 0.45rem;
+  font-size: 1rem;
+}
+
+.team-action-item-retro-heading a {
+  overflow-wrap: anywhere;
+}
+
+.team-action-item-retro-heading time {
+  color: var(--pico-muted-color);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.team-action-item-retro-group > .team-action-item-list {
+  margin: 0;
 }
 
 .team-action-item-list,
@@ -3707,9 +3745,10 @@ button.nav-logout-link:hover {
 }
 
 .team-action-item-list .action-item-completion-form input[type="checkbox"] {
-  width: 1.1rem;
-  height: 1.1rem;
+  width: 1.2rem;
+  height: 1.2rem;
   margin: 0;
+  accent-color: var(--pico-primary);
 }
 
 .team-action-items-empty {
@@ -3722,7 +3761,7 @@ button.nav-logout-link:hover {
   padding: 0.85rem;
   border: 1px solid var(--pico-muted-border-color);
   border-radius: var(--pico-border-radius);
-  background: color-mix(in srgb, var(--retro-accent) 5%, var(--pico-card-background-color));
+  background: var(--retro-entry-surface);
 }
 
 .retro-previous-action-items h2 {
@@ -3736,20 +3775,27 @@ button.nav-logout-link:hover {
 
 .retro-previous-action-item-list > li {
   padding: 0.5rem 0.6rem;
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .retro-previous-action-item-list .retro-action-item-body {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 1;
+}
+
+.retro-previous-action-item-list .retro-action-item-number {
+  display: none;
 }
 
 .retro-previous-action-item-list .action-item-completion-form {
-  grid-column: 3;
+  grid-column: 2;
   grid-row: 1;
+  align-self: center;
 }
 
 .retro-previous-action-item-retro {
-  grid-column: 2 / -1;
+  grid-column: 1;
+  grid-row: 2;
   color: var(--pico-muted-color);
   font-size: 0.85rem;
 }
@@ -3775,8 +3821,8 @@ button.nav-logout-link:hover {
 
 .retro-action-item-actions .action-item-completion-form input[type="checkbox"],
 .action-item-control-row .action-item-completion-form input[type="checkbox"] {
-  width: 1.1rem;
-  height: 1.1rem;
+  width: 1.2rem;
+  height: 1.2rem;
   margin: 0;
 }
 
@@ -3817,7 +3863,10 @@ button.nav-logout-link:hover {
   z-index: 20;
   top: calc(100% + 0.35rem);
   right: 0;
-  width: min(28rem, 42vw);
+  box-sizing: border-box;
+  width: min(420px, 42vw);
+  min-width: min(360px, calc(100vw - 3rem));
+  padding: 0.75rem;
   max-height: min(60vh, 30rem);
   overflow: auto;
 }
@@ -3837,32 +3886,62 @@ button.nav-logout-link:hover {
 .phase-open-action-items-list > li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   gap: 0.2rem 0.5rem;
   min-width: 0;
 }
 
-.phase-open-action-items-list > li > span {
+.phase-open-action-item-body {
+  grid-column: 1;
+  grid-row: 1;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
 .phase-open-action-items-list > li > a {
   grid-column: 1;
+  grid-row: 2;
   color: var(--pico-muted-color);
   font-size: 0.8rem;
 }
 
 .phase-open-action-items-list .action-item-completion-form {
   grid-column: 2;
-  grid-row: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
   padding: 0.15rem;
 }
 
 .phase-open-action-items-list .action-item-completion-form input[type="checkbox"] {
-  width: 1.1rem;
-  height: 1.1rem;
+  width: 1.2rem;
+  height: 1.2rem;
   margin: 0;
+}
+
+.phase-open-action-items-list .action-item-completion-form {
+  margin: 0;
+}
+
+.phase-open-action-items-list .action-item-completion-form input[type="checkbox"] {
+  accent-color: var(--pico-primary);
+}
+
+.retro-previous-action-item-list .action-item-completion-form input[type="checkbox"] {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--pico-primary);
+}
+
+.action-item-completion-form input[type="checkbox"]:not(:checked) {
+  background-color: var(--pico-form-element-background-color);
+  transition: none;
+}
+
+.retro-action-items .action-item-compact-form :is(textarea, select) {
+  background-color: var(--pico-card-background-color);
+  color: var(--pico-form-element-color);
+  transition: none;
 }
 
 /* Общий размер иконок-кнопок доски и навигационных действий. */

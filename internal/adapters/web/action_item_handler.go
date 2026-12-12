@@ -102,6 +102,19 @@ func (h *Handler) teamActionItemsData(r *http.Request, sess *session, status str
 		Items: items, Members: make(map[domain.ID]app.Member, len(members)),
 		ActionItemToggleAllowed: make(map[domain.ID]bool, len(items)),
 	}
+	groupIndexes := make(map[domain.ID]int)
+	for i := range items {
+		item := &items[i]
+		groupIndex, ok := groupIndexes[item.RetroID]
+		if !ok {
+			groupIndex = len(data.Groups)
+			groupIndexes[item.RetroID] = groupIndex
+			data.Groups = append(data.Groups, teamActionItemGroup{
+				RetroID: item.RetroID, RetroTitle: item.RetroTitle, RetroCreatedAt: item.RetroCreatedAt,
+			})
+		}
+		data.Groups[groupIndex].Items = append(data.Groups[groupIndex].Items, *item)
+	}
 	for i := range members {
 		data.Members[members[i].ID] = members[i]
 	}

@@ -268,6 +268,10 @@ func (s RetroService) TeamActionItem(ctx context.Context, teamID, itemID domain.
 }
 
 func (s RetroService) SetActionItemCompleted(ctx context.Context, teamID, itemID domain.ID, completed bool) error {
+	item, err := s.repository.GetTeamActionItem(ctx, teamID, itemID)
+	if err != nil {
+		return err
+	}
 	retros, err := s.repository.ListRetrospectives(ctx, teamID)
 	if err != nil {
 		return fmt.Errorf("list team retrospectives before action item completion change: %w", err)
@@ -275,8 +279,12 @@ func (s RetroService) SetActionItemCompleted(ctx context.Context, teamID, itemID
 	if err := s.repository.SetActionItemCompleted(ctx, teamID, itemID, completed); err != nil {
 		return err
 	}
+	s.publish(ctx, item.RetroID)
 	for i := range retros {
-		s.publish(ctx, retros[i].Retro.ID)
+		retro := &retros[i].Retro
+		if retro.ID != item.RetroID && retro.Phase != domain.PhaseResults {
+			s.publish(ctx, retro.ID)
+		}
 	}
 	return nil
 }

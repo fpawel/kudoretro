@@ -121,8 +121,16 @@ type teamActionItemsPageData struct {
 	CSRF                    string
 	Status                  string
 	Items                   []domain.ActionItem
+	Groups                  []teamActionItemGroup
 	Members                 map[domain.ID]app.Member
 	ActionItemToggleAllowed map[domain.ID]bool
+}
+
+type teamActionItemGroup struct {
+	RetroID        domain.ID
+	RetroTitle     string
+	RetroCreatedAt time.Time
+	Items          []domain.ActionItem
 }
 
 type actionItemDraft struct {

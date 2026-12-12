@@ -35,7 +35,6 @@
             <ol class="retro-previous-action-item-list">
               {{range $item := .PreviousActionItems}}
                 <li>
-                  <span class="retro-action-item-number">{{$item.Number}}.</span>
                   <p class="retro-action-item-body">{{$item.Body}}</p>
                   {{template "action-item-completion-control" (actionItemToggle $item (index $.ActionItemToggleAllowed $item.ID) $.CSRF "board" $.Board.Retro.ID "")}}
                   <a class="retro-previous-action-item-retro" href="/retrospectives/{{$item.RetroID}}#tab-action-items">{{$item.RetroTitle}} · {{dateOnly $item.RetroCreatedAt $.Language}}</a>

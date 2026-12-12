@@ -62,7 +62,7 @@
   <div class="phase-panel-actions">
     {{if and (ne .Board.Retro.Phase "results") .PreviousActionItems}}
       <div class="phase-open-action-items">
-        <button class="phase-open-action-items-toggle" type="button" data-open-action-items-toggle aria-expanded="false" aria-controls="phase-open-action-items-popup" aria-label="Открытых договорённостей: {{len .PreviousActionItems}}" title="Открытых договорённостей: {{len .PreviousActionItems}}">
+        <button class="phase-open-action-items-toggle secondary outline" type="button" data-open-action-items-toggle aria-expanded="false" aria-controls="phase-open-action-items-popup" aria-label="Открытых договорённостей: {{len .PreviousActionItems}}" title="Открытых договорённостей: {{len .PreviousActionItems}}">
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h12M8 12h12M8 19h12M3 5h.01M3 12h.01M3 19h.01" /></svg>
           <span>{{len .PreviousActionItems}}</span>
         </button>
@@ -70,7 +70,7 @@
           <ol class="phase-open-action-items-list">
             {{range $item := .PreviousActionItems}}
               <li>
-                <span>{{$item.Body}}</span>
+                <span class="phase-open-action-item-body">{{$item.Body}}</span>
                 <a href="/retrospectives/{{$item.RetroID}}#tab-action-items">{{$item.RetroTitle}}</a>
                 {{template "action-item-completion-control" (actionItemToggle $item (index $.ActionItemToggleAllowed $item.ID) $.CSRF "board" $.Board.Retro.ID "")}}
               </li>
