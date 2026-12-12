@@ -13,7 +13,7 @@
         {{template "retro-phase-steps" .Data}}
         {{template "retro-facilitator" .Data}}
       </div>
-      {{template "retro-board-action" .Data}}
+      {{if ne .Data.Board.Retro.Phase "results"}}{{template "retro-board-action" .Data}}{{end}}
     </header>
     {{template "board-moderation-message" .Data}}
     {{template "board-columns" .Data}}
@@ -27,5 +27,6 @@
   <script src="/static/board-action-item-quick-add.js" defer></script>
   <script src="/static/board-facilitator.js" defer></script>
   <script src="/static/board-phase-panel.js" defer></script>
+  <script src="/static/results-copy.js" defer></script>
   {{template "layout-end" .}}
 {{end}}

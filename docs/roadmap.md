@@ -18,17 +18,12 @@ Stage 5, Voting: participants get a separate vote budget for each regular column
 
 Stage 5, Kudos reactions: participants can react to individual kudos messages during Voting and Discussion. Discussion shows reaction totals; the private reaction rows are aggregated and deleted when the discussion ends.
 
-Stage 6, Discussion and results: facilitators can create, edit, and delete up to 30 action items during Discussion, with an optional active team member responsible. Finishing the discussion moves the board to a read-only Results phase and retains vote and kudos reaction totals.
+Stage 6, Discussion and results: facilitators can create, edit, and delete up to 30 action items during Discussion, with an optional active team member responsible. Finishing the discussion moves the board to a read-only Results phase and retains vote and kudos reaction totals. Results include a ranked summary of voted cards and themes, kudos recipients, action items, and a Markdown export.
 
 ## Stage: Authentication and privacy
 
 - [ADR 0001](https://github.com/fpawel/kudoretro/blob/main/docs/adr/0001-password-authentication.md) is implemented: one password sign-in form, account activation and recovery codes, immutable email addresses, and administrator accounts with normal voting rights.
 - Apply [ADR 0002](https://github.com/fpawel/kudoretro/blob/main/docs/adr/0002-anonymity-threat-model.md): [#39](https://github.com/fpawel/kudoretro/issues/39) moves anonymity keys to participant-specific secrets and encrypted sessions.
-
-## Next: Stage 6, Full results and export
-
-- Show results, including a “Sprint kudos” section ordered by votes and then by kudos count.
-- Export results as Markdown.
 
 ## Stage 7: Kudos history
 

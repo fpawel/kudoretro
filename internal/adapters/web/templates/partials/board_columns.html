@@ -6,16 +6,20 @@
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   {{if or .Board.Columns .ShowActionItemsTab}}
-    <div
-      class="board-tab-list"
-      id="board-tab-list"
-      role="tablist"
-      aria-label="Колонки ретроспективы"
-    >
-      {{range $index, $column := .Board.Columns}}
-        {{template "board-tab" (boardColumn $ $column)}}
-      {{end}}
-      {{template "action-items-tab" .}}
+    <div class="board-tab-row" id="board-tab-row">
+      <div
+        class="board-tab-list"
+        id="board-tab-list"
+        role="tablist"
+        aria-label="Колонки ретроспективы"
+      >
+        {{template "results-tab" .}}
+        {{range $index, $column := .Board.Columns}}
+          {{template "board-tab" (boardColumn $ $column)}}
+        {{end}}
+        {{template "action-items-tab" .}}
+      </div>
+      {{template "results-tab-actions" .}}
     </div>
   {{end}}
 </section>
@@ -23,6 +27,7 @@
 
 {{define "board-column-panels"}}
 <div class="board-tab-panels">
+  {{template "results-panel" .}}
   {{range $index, $column := .Board.Columns}}
     {{template "board-tab-panel" (boardColumn $ $column)}}
   {{end}}

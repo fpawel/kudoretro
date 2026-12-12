@@ -330,6 +330,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 			return current
 		},
 		"count":      cardCountLabel,
+		"voteLabel":  voteCountLabel,
 		"date":       formatDate,
 		"dateOnly":   formatDateOnly,
 		"kudosCount": kudosCountLabel,
@@ -425,6 +426,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /retrospectives", handler.retrospectivesPage)
 	mux.HandleFunc("GET /retrospectives/{id}", handler.retroBoard)
 	mux.HandleFunc("GET /retrospectives/{id}/fragment", handler.boardFragment)
+	mux.HandleFunc("GET /retrospectives/{id}/export.md", handler.exportRetroResults)
 	mux.HandleFunc("POST /retrospectives/{id}/cards", handler.addRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/edit", handler.openRetroCardEdit)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/update", handler.editRetroCard)
@@ -1422,6 +1424,19 @@ func cardCountLabel(count int, language string) string {
 			word = "карточка"
 		case last >= 2 && last <= 4:
 			word = "карточки"
+		}
+	}
+	return strconv.Itoa(count) + " " + word
+}
+
+func voteCountLabel(count int) string {
+	lastTwo, last := count%100, count%10
+	word := "голосов"
+	if lastTwo < 11 || lastTwo > 14 {
+		if last == 1 {
+			word = "голос"
+		} else if last >= 2 && last <= 4 {
+			word = "голоса"
 		}
 	}
 	return strconv.Itoa(count) + " " + word

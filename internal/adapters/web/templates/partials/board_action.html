@@ -1,4 +1,7 @@
 {{define "retro-board-action"}}
+{{if eq .Board.Retro.Phase "results"}}
+<div id="retro-board-action" hx-swap-oob="delete"></div>
+{{else}}
 <section
   class="phase-panel"
   id="retro-board-action"
@@ -54,8 +57,6 @@
       </div>
     {{else if eq .Board.Retro.Phase "discussion"}}
       <span class="phase-panel-status">Договорённостей {{len .Board.ActionItems}}</span>
-    {{else}}
-      <span class="phase-panel-status">Ретро завершено</span>
     {{end}}
   </div>
   <div class="phase-panel-actions">
@@ -168,4 +169,5 @@
     {{end}}
   </div>
 </section>
+{{end}}
 {{end}}

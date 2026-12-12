@@ -12,6 +12,16 @@
       value="{{.TitleDraft}}"
       {{if .TitleError}}aria-invalid="true" aria-describedby="retro-title-error"{{end}}
     >
+    {{if .AfterColumns}}
+      <fieldset class="retro-copy-columns">
+        <legend>Колонки из прошлого ретро</legend>
+        <ol>
+          {{range .AfterColumns}}
+            <li>{{.Title}}</li>
+          {{end}}
+        </ol>
+      </fieldset>
+    {{end}}
     {{if .TitleError}}
       <small id="retro-title-error" class="field-error">{{.TitleError}}</small>
     {{end}}

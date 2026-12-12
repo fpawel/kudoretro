@@ -34,6 +34,7 @@ type retrospectivesPageData struct {
 	TitleDraft       string
 	FacilitatorID    domain.ID
 	AfterID          domain.ID
+	AfterColumns     []domain.RetroColumn
 	FacilitatorName  string
 	TitleError       string
 	FacilitatorError string
@@ -56,6 +57,8 @@ type boardPageData struct {
 	ActionItemMemberAvatars map[domain.ID]app.Member
 	ActionItemDraftQuick    bool
 	ShowActionItemsTab      bool
+	ResultsHighlights       []resultsHighlight
+	ResultsKudos            []kudosRecipientGroup
 	CardGroups              map[domain.ID][]domain.Card
 	ColumnItems             map[domain.ID][]boardColumnItem
 	ColumnTitles            map[domain.ID]string
@@ -279,6 +282,7 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data.FacilitatorID = board.Retro.FacilitatorMemberID
+		data.AfterColumns = board.Columns
 		data.UserName, data.FacilitatorName = sess.Member.DisplayName, sess.Member.DisplayName
 	} else {
 		data.UserName = sess.Member.DisplayName
@@ -298,13 +302,16 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 	}
 	if afterID != "" && canManageTeam(&sess.Member) {
 		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, afterID)
-		if boardErr == nil {
-			data.FacilitatorID, data.FacilitatorName = board.Retro.FacilitatorMemberID, ""
-			for i := range data.Members {
-				member := &data.Members[i]
-				if member.ID == data.FacilitatorID {
-					data.FacilitatorName = member.DisplayName
-				}
+		if boardErr != nil {
+			http.NotFound(w, r)
+			return
+		}
+		data.AfterColumns = board.Columns
+		data.FacilitatorID, data.FacilitatorName = board.Retro.FacilitatorMemberID, ""
+		for i := range data.Members {
+			member := &data.Members[i]
+			if member.ID == data.FacilitatorID {
+				data.FacilitatorName = member.DisplayName
 			}
 		}
 	}
@@ -317,18 +324,36 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var facilitatorID, afterID domain.ID
-	if canManageTeam(&sess.Member) {
-		facilitatorID = domain.ID(r.FormValue("facilitator_member_id"))
-	} else {
-		afterID = domain.ID(r.FormValue("after"))
+	var sourceColumns []domain.RetroColumn
+	if rawAfterID := r.FormValue("after"); rawAfterID != "" {
+		afterID = domain.ID(rawAfterID)
 		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, afterID)
-		if boardErr != nil || board.Retro.Phase == domain.PhaseCollect || board.Retro.FacilitatorMemberID != sess.MemberID {
+		if boardErr != nil {
 			http.NotFound(w, r)
 			return
 		}
-		facilitatorID = board.Retro.FacilitatorMemberID
+		sourceColumns = board.Columns
+		if !canManageTeam(&sess.Member) {
+			if board.Retro.Phase == domain.PhaseCollect || board.Retro.FacilitatorMemberID != sess.MemberID {
+				http.NotFound(w, r)
+				return
+			}
+			facilitatorID = board.Retro.FacilitatorMemberID
+		}
 	}
-	retro, err := h.retros.Create(r.Context(), sess.TeamID, r.FormValue("title"), facilitatorID)
+	if canManageTeam(&sess.Member) {
+		facilitatorID = domain.ID(r.FormValue("facilitator_member_id"))
+	} else if afterID == "" {
+		http.NotFound(w, r)
+		return
+	}
+	var retro domain.Retrospective
+	var err error
+	if len(sourceColumns) == 0 {
+		retro, err = h.retros.Create(r.Context(), sess.TeamID, r.FormValue("title"), facilitatorID)
+	} else {
+		retro, err = h.retros.CreateWithColumns(r.Context(), sess.TeamID, r.FormValue("title"), facilitatorID, sourceColumns)
+	}
 	if err != nil {
 		titleError, facilitatorError := "", ""
 		switch {
@@ -354,7 +379,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		data := retrospectivesPageData{
 			TeamName: sess.TeamName, CanManageTeam: canManageTeam(&sess.Member), Language: pageLanguage(r), UserName: sess.Member.DisplayName,
 			New: true, TitleDraft: r.FormValue("title"), FacilitatorID: facilitatorID, AfterID: afterID,
-			FacilitatorName: sess.Member.DisplayName, Members: active, CSRF: sess.CSRF,
+			FacilitatorName: sess.Member.DisplayName, Members: active, AfterColumns: sourceColumns, CSRF: sess.CSRF,
 			TitleError: titleError, FacilitatorError: facilitatorError,
 		}
 		h.renderStatusWithSession(r.Context(), w, "retrospectives.html", data, http.StatusBadRequest, &sess)
@@ -1495,11 +1520,47 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 	h.render(r.Context(), w, "retro_board_fragment.html", data)
 }
 
+func (h *Handler) exportRetroResults(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoard(w, r)
+	if !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if errors.Is(err, app.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w, r, "Failed to load retrospective for results export", err)
+		return
+	}
+	if board.Retro.Phase != domain.PhaseResults {
+		http.NotFound(w, r)
+		return
+	}
+	data, err := h.boardData(r, &sess, &board, nil)
+	if err != nil {
+		internalError(w, r, "Failed to prepare retrospective export", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", resultsExportContentDisposition(board.Retro.Title))
+	if _, err := w.Write([]byte(renderResultsMarkdown(&data))); err != nil {
+		slog.ErrorContext(r.Context(), "Failed to write retrospective results export", "reason", err)
+	}
+}
+
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
 	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanReassignFacilitator: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase != domain.PhaseResults, CanModerateEntries: canModerateEntries(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, ShowActionItemsTab: board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft), ActionItemMemberAvatars: make(map[domain.ID]app.Member)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
+	}
+	if board.Retro.Phase == domain.PhaseResults {
+		data.SelectedTab = "results"
+		data.ResultsHighlights = buildResultsHighlights(board)
 	}
 	if hasMember {
 		member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
@@ -1691,17 +1752,17 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 			}
 		}
 		if board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults {
-			sort.Slice(groups, func(left, right int) bool {
-				if groups[left].VoteCount != groups[right].VoteCount {
-					return groups[left].VoteCount > groups[right].VoteCount
-				}
-				if groups[left].Count != groups[right].Count {
-					return groups[left].Count > groups[right].Count
-				}
-				return groups[left].Name < groups[right].Name
-			})
+			sortResultsKudos(groups)
 		}
 		data.KudosGroups[columnID] = groups
+		if board.Retro.Phase == domain.PhaseResults {
+			for _, column := range board.Columns {
+				if column.ID == columnID && column.Kind == domain.ColumnKudos {
+					data.ResultsKudos = groups
+					break
+				}
+			}
+		}
 	}
 	if board.Retro.Phase == domain.PhaseCollect && sess.MemberID != "" {
 		usage, err := h.retros.QuotaUsage(r.Context(), *sess.PersonalKey, board.Retro.ID, sess.MemberID)
