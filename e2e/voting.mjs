@@ -1755,8 +1755,26 @@ const verifyRetroList = async page => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await page.setViewportSize({ width: 1024, height: 1000 });
-    await page.screenshot({ path: path.join(artifacts, `retro-list-1024-${theme}.png`), fullPage: true });
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 1000 });
+      const alignment = await page.locator(".retro-table tbody tr").evaluateAll(rows => rows.map(row => {
+        const name = row.querySelector(".retro-list-facilitator-name");
+        const link = row.querySelector('th[scope="row"] a');
+        const nameBounds = name.getBoundingClientRect();
+        const linkBounds = link.getBoundingClientRect();
+        return Math.abs((nameBounds.top + nameBounds.bottom) / 2 - (linkBounds.top + linkBounds.bottom) / 2);
+      }));
+      assert.ok(alignment.every(delta => delta <= 2), `facilitator name and retro title centers should align within 2px at ${width}px: ${alignment}`);
+      const phaseColors = await page.evaluate(() => {
+        const results = document.querySelector(".phase-badge--results");
+        const discussion = document.querySelector(".phase-badge--discussion");
+        return [getComputedStyle(results).backgroundColor, getComputedStyle(discussion).backgroundColor];
+      });
+      assert.notEqual(phaseColors[0], phaseColors[1], `results and discussion badges should differ in ${theme} theme`);
+      if (width === 1024) {
+        await page.screenshot({ path: path.join(artifacts, `retro-list-1024-${theme}.png`), fullPage: true });
+      }
+    }
   }
   await page.setViewportSize({ width: 1440, height: 1100 });
 };

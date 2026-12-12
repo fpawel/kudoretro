@@ -1348,7 +1348,7 @@ func presentPhase(phase domain.RetroPhase, language string) phasePresentation {
 		case domain.PhaseDiscussion:
 			return phasePresentation{Label: "Discussion", Class: "phase-badge--discussion"}
 		case domain.PhaseResults:
-			return phasePresentation{Label: "Results", Class: "phase-badge--discussion"}
+			return phasePresentation{Label: "Results", Class: "phase-badge--results"}
 		default:
 			return phasePresentation{Label: "Unknown phase", Class: "phase-badge--unknown"}
 		}
@@ -1363,7 +1363,7 @@ func presentPhase(phase domain.RetroPhase, language string) phasePresentation {
 	case domain.PhaseDiscussion:
 		return phasePresentation{Label: "Обсуждение", Class: "phase-badge--discussion"}
 	case domain.PhaseResults:
-		return phasePresentation{Label: "Итоги", Class: "phase-badge--discussion"}
+		return phasePresentation{Label: "Итоги", Class: "phase-badge--results"}
 	default:
 		return phasePresentation{Label: "Неизвестный этап", Class: "phase-badge--unknown"}
 	}
