@@ -174,12 +174,24 @@ func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 	update := url.Values{"csrf": {facilitatorCSRF}, "action_item_id": {string(itemID)}, "body": {"Keep the release checklist current"}, "responsible_member_id": {string(bob.ID)}}
 	updated := serveWithHeaders(t, h.handler, http.MethodPost, base+"/action-items/update", update.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
 	require.Equal(t, http.StatusNoContent, updated.Code)
+	archived, err := h.teams.AddMember(context.Background(), h.team.ID, "Archived Action Owner", "archived-action-owner@example.test")
+	require.NoError(t, err)
+	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, archived.ID))
+	invalidAssignee := url.Values{"csrf": {facilitatorCSRF}, "action_item_id": {string(itemID)}, "body": {"Draft survives assignee error"}, "responsible_member_id": {string(archived.ID)}}
+	assigneeError := serveWithHeaders(t, h.handler, http.MethodPost, base+"/action-items/update", invalidAssignee.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
+	require.Equal(t, http.StatusOK, assigneeError.Code)
+	assert.Contains(t, assigneeError.Body.String(), "Этого участника нет в команде, выберите другого")
+	assert.Contains(t, assigneeError.Body.String(), "Draft survives assignee error")
+	assert.Contains(t, assigneeError.Body.String(), "Участник не в активном составе")
 
 	participantBoard := serve(t, h.handler, http.MethodGet, base, "", []*http.Cookie{bobCookie})
 	require.Equal(t, http.StatusOK, participantBoard.Code)
 	assert.Contains(t, participantBoard.Body.String(), "Keep the release checklist current", "action items should remain after a full page reload")
 	assert.NotContains(t, participantBoard.Body.String(), "finish-discussion-form")
 	assert.NotContains(t, participantBoard.Body.String(), "action-item-create-form")
+	facilitatorBoard := serve(t, h.handler, http.MethodGet, base, "", []*http.Cookie{facilitatorCookie})
+	require.Equal(t, http.StatusOK, facilitatorBoard.Code)
+	assert.Contains(t, facilitatorBoard.Body.String(), "finish-discussion-form", "facilitator finishes discussion from the board action area")
 
 	deleteForm := url.Values{"csrf": {facilitatorCSRF}, "action_item_id": {string(itemID)}}
 	deleted := serveWithHeaders(t, h.handler, http.MethodPost, base+"/action-items/delete", deleteForm.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
@@ -201,6 +213,10 @@ func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 		assert.NotContains(t, result.Body.String(), "action-item-create-form")
 		assert.NotContains(t, result.Body.String(), "finish-discussion-form")
 	}
+	closedDiscussion := url.Values{"csrf": {facilitatorCSRF}, "body": {"Late action"}}
+	phaseError := serveWithHeaders(t, h.handler, http.MethodPost, base+"/action-items", closedDiscussion.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
+	require.Equal(t, http.StatusOK, phaseError.Code)
+	assert.Contains(t, phaseError.Body.String(), "Обсуждение уже завершено. Доска доступна только для чтения.")
 	err = h.retros.FinishDiscussion(context.Background(), h.team.ID, retro.ID)
 	require.ErrorIs(t, err, app.ErrDiscussionUnavailable, "a repeated phase transition must be rejected")
 

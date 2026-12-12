@@ -15,19 +15,23 @@
         {{$item := .}}
         <li>
           {{if and $data.CanManageActionItems (eq $data.EditActionItemID .ID)}}
-            <form class="action-item-edit-form" method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/action-items/update" hx-post="/retrospectives/{{$data.Board.Retro.ID}}/action-items/update" hx-swap="none">
+            <form class="action-item-edit-form column-entry" method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/action-items/update" hx-post="/retrospectives/{{$data.Board.Retro.ID}}/action-items/update" hx-swap="none">
               <input type="hidden" name="csrf" value="{{$data.CSRF}}">
               <input type="hidden" name="action_item_id" value="{{$item.ID}}">
               <label for="action-item-body-{{$item.ID}}">Текст договорённости</label>
               <textarea id="action-item-body-{{$item.ID}}" name="body" rows="3" maxlength="500" required hx-preserve="true">{{if $data.ActionItemDraft.Present}}{{$data.ActionItemDraft.Body}}{{else}}{{$item.Body}}{{end}}</textarea>
               {{if $data.ActionItemDraft.BodyError}}<small role="alert">{{$data.ActionItemDraft.BodyError}}</small>{{end}}
               <label for="action-item-responsible-{{$item.ID}}">Ответственный</label>
+              {{if $data.ActionItemDraft.ResponsibleError}}<small role="alert">{{$data.ActionItemDraft.ResponsibleError}}</small>{{end}}
               <select id="action-item-responsible-{{$item.ID}}" name="responsible_member_id" hx-preserve="true">
                 <option value="">Не назначен</option>
                 {{if and $item.ResponsibleMemberID $item.ResponsibleName}}
                   {{if not (memberIsActive $data.ActionItemMembers $item.ResponsibleMemberID)}}
                     <option value="{{$item.ResponsibleMemberID}}" selected>{{$item.ResponsibleName}} (в архиве)</option>
                   {{end}}
+                {{end}}
+                {{if and $data.ActionItemDraft.Present $data.ActionItemDraft.ResponsibleID (ne $data.ActionItemDraft.ResponsibleID $item.ResponsibleMemberID) (not (memberIsActive $data.ActionItemMembers $data.ActionItemDraft.ResponsibleID))}}
+                  <option value="{{$data.ActionItemDraft.ResponsibleID}}" selected>Участник не в активном составе</option>
                 {{end}}
                 {{range $data.ActionItemMembers}}
                   <option value="{{.ID}}" {{if eq .ID $data.ActionItemDraft.ResponsibleID}}{{if $data.ActionItemDraft.Present}}selected{{end}}{{else if and (not $data.ActionItemDraft.Present) (eq .ID $item.ResponsibleMemberID)}}selected{{end}}>{{.DisplayName}}</option>
@@ -46,12 +50,12 @@
                 <form method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/action-items/edit">
                   <input type="hidden" name="csrf" value="{{$data.CSRF}}">
                   <input type="hidden" name="action_item_id" value="{{$item.ID}}">
-                  <button class="secondary outline" type="submit">Изменить</button>
+                  <button class="owned-icon-button" type="submit" aria-label="Изменить договорённость" title="Изменить договорённость"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z"/><path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z"/></svg></button>
                 </form>
                 <form method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/action-items/delete" hx-post="/retrospectives/{{$data.Board.Retro.ID}}/action-items/delete" hx-swap="none" hx-confirm="Удалить договорённость?">
                   <input type="hidden" name="csrf" value="{{$data.CSRF}}">
                   <input type="hidden" name="action_item_id" value="{{$item.ID}}">
-                  <button class="secondary outline" type="submit">Удалить</button>
+                  <button class="owned-icon-button owned-delete" type="submit" aria-label="Удалить договорённость" title="Удалить договорённость"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v8h2v-8H9Zm4 0v8h2v-8h-2Z"/></svg></button>
                 </form>
               </div>
             {{end}}
@@ -62,26 +66,24 @@
   {{else}}
     <p class="retro-action-items-empty">Пока нет договорённостей</p>
   {{end}}
-  {{if and .CanManageActionItems (lt (len .Board.ActionItems) 30)}}
-    <form class="action-item-create-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-post="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-swap="none">
+  {{if .CanManageActionItems}}
+    <form class="action-item-create-form column-entry" method="post" action="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-post="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-swap="none">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <label for="action-item-new-body">Новая договорённость</label>
       <textarea id="action-item-new-body" name="body" rows="3" maxlength="500" required hx-preserve="true">{{if and .ActionItemDraft.Present (not .EditActionItemID)}}{{.ActionItemDraft.Body}}{{end}}</textarea>
       {{if and .ActionItemDraft.Present (not .EditActionItemID) .ActionItemDraft.BodyError}}<small role="alert">{{.ActionItemDraft.BodyError}}</small>{{end}}
       <label for="action-item-new-responsible">Ответственный</label>
+      {{if and .ActionItemDraft.Present (not .EditActionItemID) .ActionItemDraft.ResponsibleError}}<small role="alert">{{.ActionItemDraft.ResponsibleError}}</small>{{end}}
       <select id="action-item-new-responsible" name="responsible_member_id" hx-preserve="true">
         <option value="">Не назначен</option>
+        {{if and .ActionItemDraft.Present (not .EditActionItemID) .ActionItemDraft.ResponsibleID (not (memberIsActive .ActionItemMembers .ActionItemDraft.ResponsibleID))}}
+          <option value="{{.ActionItemDraft.ResponsibleID}}" selected>Участник не в активном составе</option>
+        {{end}}
         {{range .ActionItemMembers}}
           <option value="{{.ID}}" {{if and (not $.EditActionItemID) (eq .ID $.ActionItemDraft.ResponsibleID) $.ActionItemDraft.Present}}selected{{end}}>{{.DisplayName}}</option>
         {{end}}
       </select>
       <button class="primary" type="submit">Добавить договорённость</button>
-    </form>
-  {{end}}
-  {{if and .CanManage (eq .Board.Retro.Phase "discussion")}}
-    <form class="finish-discussion-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/discussion/finish" hx-post="/retrospectives/{{.Board.Retro.ID}}/discussion/finish" hx-swap="none" hx-confirm="Завершить обсуждение и перейти к итогам?">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button class="primary" type="submit">Завершить обсуждение</button>
     </form>
   {{end}}
 </section>

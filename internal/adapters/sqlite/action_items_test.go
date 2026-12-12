@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -37,7 +38,7 @@ func TestActionItemsAndDiscussionCompletion(t *testing.T) {
 	require.NoError(t, repository.CreateActionItem(ctx, &second))
 	_, err = db.ExecContext(ctx, `UPDATE team_members SET archived_at = '2026-01-02T00:00:00Z' WHERE id = 'archived-owner'`)
 	require.NoError(t, err)
-	require.ErrorIs(t, repository.CreateActionItem(ctx, &domain.ActionItem{ID: "action-inactive", TeamID: "team", RetroID: "retro", Body: "Inactive", ResponsibleMemberID: "archived-owner", CreatedAt: time.Now().UTC()}), app.ErrActionItemUnavailable)
+	require.ErrorIs(t, repository.CreateActionItem(ctx, &domain.ActionItem{ID: "action-inactive", TeamID: "team", RetroID: "retro", Body: "Inactive", ResponsibleMemberID: "archived-owner", CreatedAt: time.Now().UTC()}), app.ErrActionItemResponsibleUnavailable)
 
 	items, err := sqlcgen.New(db).ListActionItems(ctx, sqlcgen.ListActionItemsParams{TeamID: "team", RetroID: "retro"})
 	require.NoError(t, err)
@@ -47,8 +48,8 @@ func TestActionItemsAndDiscussionCompletion(t *testing.T) {
 	assert.Equal(t, "Archived Owner", items[1].ResponsibleName, "archiving the responsible member keeps the displayed name")
 
 	require.NoError(t, repository.UpdateActionItem(ctx, "team", "retro", "action-b", "Updated body", "archived-owner"), "an unchanged archived assignee can remain on an edited item")
-	require.ErrorIs(t, repository.UpdateActionItem(ctx, "team", "retro", "action-a", "Updated body", "archived-owner"), app.ErrActionItemUnavailable, "a new archived assignee cannot be selected")
-	require.ErrorIs(t, repository.DeleteActionItem(ctx, "team", "retro", "missing"), app.ErrActionItemUnavailable)
+	require.ErrorIs(t, repository.UpdateActionItem(ctx, "team", "retro", "action-a", "Updated body", "archived-owner"), app.ErrActionItemResponsibleUnavailable, "a new archived assignee cannot be selected")
+	require.ErrorIs(t, repository.DeleteActionItem(ctx, "team", "retro", "missing"), app.ErrActionItemNotFound)
 
 	require.NoError(t, repository.FinishDiscussion(ctx, "team", "retro"))
 	var phase string
@@ -74,4 +75,28 @@ func TestActionItemsAndDiscussionCompletion(t *testing.T) {
 		VALUES ('retro-empty', 'team', 'Empty', 'discussion', 'member', '2026-01-01T00:00:00Z')`)
 	require.NoError(t, err)
 	require.NoError(t, repository.FinishDiscussion(ctx, "team", "retro-empty"), "a discussion with no action items can finish")
+}
+
+func TestActionItemMutationErrors(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "action-item-errors.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	require.NoError(t, Migrate(ctx, db))
+	insertVotingFixture(t, db, "discussion")
+	insertMemberFixture(ctx, t, db, "owner", "team", "Action Owner", "owner@example.test", 1, nil)
+	repository := NewRetroRepository(db)
+	for index := 0; index < 30; index++ {
+		item := domain.ActionItem{ID: domain.ID(fmt.Sprintf("action-%02d", index)), TeamID: "team", RetroID: "retro", Body: "Agreement", CreatedAt: time.Now().UTC()}
+		require.NoError(t, repository.CreateActionItem(ctx, &item))
+	}
+	tooMany := domain.ActionItem{ID: "action-31", TeamID: "team", RetroID: "retro", Body: "Agreement", CreatedAt: time.Now().UTC()}
+	require.ErrorIs(t, repository.CreateActionItem(ctx, &tooMany), app.ErrActionItemLimitReached)
+	require.ErrorIs(t, repository.UpdateActionItem(ctx, "team", "retro", "missing", "Updated", ""), app.ErrActionItemNotFound)
+	require.NoError(t, repository.DeleteActionItem(ctx, "team", "retro", "action-00"))
+	_, err = db.ExecContext(ctx, `UPDATE retrospectives SET phase = 'results' WHERE id = 'retro'`)
+	require.NoError(t, err)
+	require.ErrorIs(t, repository.CreateActionItem(ctx, &tooMany), app.ErrActionItemDiscussionUnavailable)
+	require.ErrorIs(t, repository.DeleteActionItem(ctx, "team", "retro", "action-01"), app.ErrActionItemDiscussionUnavailable)
 }

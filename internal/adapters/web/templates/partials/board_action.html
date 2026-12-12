@@ -2,6 +2,7 @@
 <div
   class="board-heading-action{{if or
     (and .CanManage (or (eq .Board.Retro.Phase "collect") (eq .Board.Retro.Phase "grouping") (eq .Board.Retro.Phase "voting")))
+    (and .CanManage (eq .Board.Retro.Phase "discussion"))
     (and .CanVote (eq .Board.Retro.Phase "voting"))
   }} board-heading-action--active{{end}}"
   id="retro-board-action"
@@ -41,6 +42,14 @@
       hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/finish" hx-confirm="Завершить голосование?">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button class="primary" type="submit">Завершить голосование</button>
+    </form>
+  {{end}}
+  {{if and .CanManage (eq .Board.Retro.Phase "discussion")}}
+    <form class="finish-discussion-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/discussion/finish"
+      hx-post="/retrospectives/{{.Board.Retro.ID}}/discussion/finish"
+      hx-confirm="Обсуждение завершится, договорённости и доска станут доступны только для чтения.">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="primary" type="submit">Завершить обсуждение</button>
     </form>
   {{end}}
   {{if eq .Board.Retro.Phase "voting"}}

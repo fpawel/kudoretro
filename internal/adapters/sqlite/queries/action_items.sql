@@ -6,6 +6,24 @@ LEFT JOIN team_members m ON m.team_id = ai.team_id AND m.id = ai.responsible_mem
 WHERE ai.team_id = sqlc.arg(team_id) AND ai.retro_id = sqlc.arg(retro_id)
 ORDER BY ai.created_at, ai.id;
 
+-- name: GetActionItemMutationState :one
+SELECT r.phase,
+       CAST((SELECT count(*) FROM action_items ai WHERE ai.team_id = r.team_id AND ai.retro_id = r.id) AS INTEGER) AS action_item_count,
+       CAST(CAST(sqlc.narg(action_item_id) AS TEXT) IS NULL OR EXISTS (
+           SELECT 1 FROM action_items ai
+           WHERE ai.team_id = r.team_id AND ai.retro_id = r.id AND ai.id = CAST(sqlc.narg(action_item_id) AS TEXT)
+       ) AS INTEGER) AS action_item_exists,
+       CAST(CAST(sqlc.narg(responsible_member_id) AS TEXT) IS NULL OR EXISTS (
+           SELECT 1 FROM team_members m
+           WHERE m.team_id = r.team_id AND m.id = CAST(sqlc.narg(responsible_member_id) AS TEXT) AND m.archived_at IS NULL
+       ) OR EXISTS (
+           SELECT 1 FROM action_items ai
+           WHERE ai.team_id = r.team_id AND ai.retro_id = r.id AND ai.id = CAST(sqlc.narg(action_item_id) AS TEXT)
+             AND ai.responsible_member_id = CAST(sqlc.narg(responsible_member_id) AS TEXT)
+       ) AS INTEGER) AS responsible_available
+FROM retrospectives r
+WHERE r.team_id = sqlc.arg(team_id) AND r.id = sqlc.arg(retro_id);
+
 -- name: InsertActionItem :execrows
 INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, created_at)
 SELECT sqlc.arg(id), sqlc.arg(team_id), sqlc.arg(retro_id), sqlc.arg(body),

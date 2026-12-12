@@ -99,10 +99,11 @@ type boardPageData struct {
 }
 
 type actionItemDraft struct {
-	Present       bool
-	Body          string
-	ResponsibleID domain.ID
-	BodyError     string
+	Present          bool
+	Body             string
+	ResponsibleID    domain.ID
+	BodyError        string
+	ResponsibleError string
 }
 
 type boardColumnItem struct {
@@ -432,7 +433,7 @@ func (h *Handler) finishVoting(w http.ResponseWriter, r *http.Request) {
 	respondToGroupingMutation(w, r, retroID)
 }
 
-func (h *Handler) loadActionItemBoard(w http.ResponseWriter, r *http.Request, sess *session, requireDiscussion bool) (domain.RetroBoard, bool) {
+func (h *Handler) loadActionItemBoard(w http.ResponseWriter, r *http.Request, sess *session) (domain.RetroBoard, bool) {
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
@@ -447,11 +448,22 @@ func (h *Handler) loadActionItemBoard(w http.ResponseWriter, r *http.Request, se
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return domain.RetroBoard{}, false
 	}
-	if requireDiscussion && board.Retro.Phase != domain.PhaseDiscussion {
-		http.Error(w, "Discussion is not available", http.StatusConflict)
-		return domain.RetroBoard{}, false
-	}
 	return board, true
+}
+
+func (h *Handler) renderActionItemError(w http.ResponseWriter, r *http.Request, sess *session, board *domain.RetroBoard, message string) {
+	data, err := h.boardData(r, sess, board, nil)
+	if err != nil {
+		internalError(w, r, "Failed to render board after action item error", err)
+		return
+	}
+	data.ActionItemError = message
+	if r.Header.Get("HX-Request") == "true" {
+		data.OOB = true
+		h.render(r.Context(), w, "retro_board_fragment.html", data)
+		return
+	}
+	h.renderWithSession(r.Context(), w, "retro_board.html", data, sess)
 }
 
 func (h *Handler) addActionItem(w http.ResponseWriter, r *http.Request) {
@@ -459,13 +471,13 @@ func (h *Handler) addActionItem(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := h.loadActionItemBoard(w, r, &sess, true); !ok {
+	if _, ok := h.loadActionItemBoard(w, r, &sess); !ok {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
 	_, err := h.retros.AddActionItem(r.Context(), sess.TeamID, retroID, r.FormValue("body"), domain.ID(r.FormValue("responsible_member_id")))
 	if err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, r.FormValue("body"), domain.ID(r.FormValue("responsible_member_id")), err)
+		h.actionItemMutationError(w, r, &sess, retroID, "", r.FormValue("body"), domain.ID(r.FormValue("responsible_member_id")), err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
@@ -476,7 +488,7 @@ func (h *Handler) openActionItemEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	board, ok := h.loadActionItemBoard(w, r, &sess, true)
+	board, ok := h.loadActionItemBoard(w, r, &sess)
 	if !ok {
 		return
 	}
@@ -489,7 +501,11 @@ func (h *Handler) openActionItemEdit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if selected == nil {
-		http.NotFound(w, r)
+		h.renderActionItemError(w, r, &sess, &board, "Договорённость больше недоступна.")
+		return
+	}
+	if board.Retro.Phase != domain.PhaseDiscussion {
+		h.renderActionItemError(w, r, &sess, &board, "Обсуждение уже завершено. Доска доступна только для чтения.")
 		return
 	}
 	data, err := h.boardData(r, &sess, &board, nil)
@@ -507,7 +523,7 @@ func (h *Handler) updateActionItem(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := h.loadActionItemBoard(w, r, &sess, true); !ok {
+	if _, ok := h.loadActionItemBoard(w, r, &sess); !ok {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
@@ -515,7 +531,7 @@ func (h *Handler) updateActionItem(w http.ResponseWriter, r *http.Request) {
 	body := r.FormValue("body")
 	responsibleID := domain.ID(r.FormValue("responsible_member_id"))
 	if err := h.retros.UpdateActionItem(r.Context(), sess.TeamID, retroID, itemID, body, responsibleID); err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, body, responsibleID, err)
+		h.actionItemMutationError(w, r, &sess, retroID, itemID, body, responsibleID, err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
@@ -526,23 +542,27 @@ func (h *Handler) deleteActionItem(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := h.loadActionItemBoard(w, r, &sess, true); !ok {
+	if _, ok := h.loadActionItemBoard(w, r, &sess); !ok {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
 	if err := h.retros.DeleteActionItem(r.Context(), sess.TeamID, retroID, domain.ID(r.FormValue("action_item_id"))); err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, "", "", err)
+		h.actionItemMutationError(w, r, &sess, retroID, domain.ID(r.FormValue("action_item_id")), "", "", err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
 }
 
-func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request, sess *session, retroID domain.ID, body string, responsibleID domain.ID, cause error) {
-	if errors.Is(cause, app.ErrActionItemUnavailable) {
-		http.Error(w, "Action item is unavailable or the limit has been reached", http.StatusConflict)
+func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request, sess *session, retroID, itemID domain.ID, body string, responsibleID domain.ID, cause error) {
+	if errors.Is(cause, app.ErrNotFound) {
+		http.NotFound(w, r)
 		return
 	}
-	if !errors.Is(cause, app.ErrInvalidActionItem) {
+	if !errors.Is(cause, app.ErrInvalidActionItem) &&
+		!errors.Is(cause, app.ErrActionItemLimitReached) &&
+		!errors.Is(cause, app.ErrActionItemResponsibleUnavailable) &&
+		!errors.Is(cause, app.ErrActionItemNotFound) &&
+		!errors.Is(cause, app.ErrActionItemDiscussionUnavailable) {
 		internalError(w, r, "Failed to change retrospective action item", cause)
 		return
 	}
@@ -556,8 +576,26 @@ func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request
 		internalError(w, r, "Failed to render board after invalid action item", err)
 		return
 	}
-	data.ActionItemDraft = actionItemDraft{Present: true, Body: body, ResponsibleID: responsibleID, BodyError: "Введите текст длиной не больше 500 символов."}
-	h.renderStatusWithSession(r.Context(), w, "retro_board.html", data, http.StatusBadRequest, sess)
+	data.EditActionItemID = itemID
+	data.ActionItemDraft = actionItemDraft{Present: true, Body: body, ResponsibleID: responsibleID}
+	switch {
+	case errors.Is(cause, app.ErrInvalidActionItem):
+		data.ActionItemDraft.BodyError = "Введите текст длиной не больше 500 символов."
+	case errors.Is(cause, app.ErrActionItemLimitReached):
+		data.ActionItemDraft.BodyError = "Можно записать не больше 30 договорённостей"
+	case errors.Is(cause, app.ErrActionItemResponsibleUnavailable):
+		data.ActionItemDraft.ResponsibleError = "Этого участника нет в команде, выберите другого"
+	case errors.Is(cause, app.ErrActionItemNotFound):
+		data.ActionItemError = "Договорённость больше недоступна. Доска обновлена."
+	case errors.Is(cause, app.ErrActionItemDiscussionUnavailable):
+		data.ActionItemError = "Обсуждение уже завершено. Доска доступна только для чтения."
+	}
+	if r.Header.Get("HX-Request") == "true" {
+		data.OOB = true
+		h.render(r.Context(), w, "retro_board_fragment.html", data)
+		return
+	}
+	h.renderWithSession(r.Context(), w, "retro_board.html", data, sess)
 }
 
 func (h *Handler) finishDiscussion(w http.ResponseWriter, r *http.Request) {
@@ -565,7 +603,7 @@ func (h *Handler) finishDiscussion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, ok := h.loadActionItemBoard(w, r, &sess, false); !ok {
+	if _, ok := h.loadActionItemBoard(w, r, &sess); !ok {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))

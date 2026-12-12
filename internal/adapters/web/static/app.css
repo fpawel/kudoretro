@@ -2393,34 +2393,6 @@ button.nav-logout-link:hover {
   max-width: 52rem;
 }
 
-.action-item-edit-form textarea,
-.action-item-create-form textarea {
-  min-height: 4.5rem;
-  margin-block-end: 0.6rem;
-  background-color: var(--pico-card-background-color);
-  color: var(--pico-color);
-}
-
-:root[data-theme="light"] :is(.action-item-edit-form, .action-item-create-form) :is(textarea, select) {
-  color-scheme: light;
-}
-
-:root[data-theme="dark"] :is(.action-item-edit-form, .action-item-create-form) :is(textarea, select) {
-  color-scheme: dark;
-}
-
-.action-item-edit-form label,
-.action-item-create-form label {
-  margin-block-end: 0.25rem;
-}
-
-.action-item-edit-form select,
-.action-item-create-form select {
-  max-width: 28rem;
-  background-color: var(--pico-card-background-color);
-  color: var(--pico-color);
-}
-
 .action-item-edit-form .compact-actions {
   margin-block-start: 0.5rem;
 }
@@ -2486,6 +2458,10 @@ button.nav-logout-link:hover {
   margin: 0;
   padding-top: 0.75rem;
   border-top: 1px solid var(--pico-muted-border-color);
+}
+
+.column-entry :is(textarea, select) {
+	background-color: var(--pico-card-background-color);
 }
 
 .column-entry textarea {
@@ -2702,7 +2678,7 @@ button.nav-logout-link:hover {
 	margin: 0;
 }
 
-.compact-actions :is(button, a[role="button"]),
+.compact-actions :is(button, a[role="button"]):not(.owned-icon-button),
 .compact-action {
 	box-sizing: border-box;
 	display: inline-flex;

@@ -33,6 +33,56 @@ func (q *Queries) DeleteActionItem(ctx context.Context, arg DeleteActionItemPara
 	return result.RowsAffected()
 }
 
+const getActionItemMutationState = `-- name: GetActionItemMutationState :one
+SELECT r.phase,
+       CAST((SELECT count(*) FROM action_items ai WHERE ai.team_id = r.team_id AND ai.retro_id = r.id) AS INTEGER) AS action_item_count,
+       CAST(CAST(?1 AS TEXT) IS NULL OR EXISTS (
+           SELECT 1 FROM action_items ai
+           WHERE ai.team_id = r.team_id AND ai.retro_id = r.id AND ai.id = CAST(?1 AS TEXT)
+       ) AS INTEGER) AS action_item_exists,
+       CAST(CAST(?2 AS TEXT) IS NULL OR EXISTS (
+           SELECT 1 FROM team_members m
+           WHERE m.team_id = r.team_id AND m.id = CAST(?2 AS TEXT) AND m.archived_at IS NULL
+       ) OR EXISTS (
+           SELECT 1 FROM action_items ai
+           WHERE ai.team_id = r.team_id AND ai.retro_id = r.id AND ai.id = CAST(?1 AS TEXT)
+             AND ai.responsible_member_id = CAST(?2 AS TEXT)
+       ) AS INTEGER) AS responsible_available
+FROM retrospectives r
+WHERE r.team_id = ?3 AND r.id = ?4
+`
+
+type GetActionItemMutationStateParams struct {
+	ActionItemID        sql.NullString
+	ResponsibleMemberID sql.NullString
+	TeamID              string
+	RetroID             string
+}
+
+type GetActionItemMutationStateRow struct {
+	Phase                string
+	ActionItemCount      int64
+	ActionItemExists     int64
+	ResponsibleAvailable int64
+}
+
+func (q *Queries) GetActionItemMutationState(ctx context.Context, arg GetActionItemMutationStateParams) (GetActionItemMutationStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getActionItemMutationState,
+		arg.ActionItemID,
+		arg.ResponsibleMemberID,
+		arg.TeamID,
+		arg.RetroID,
+	)
+	var i GetActionItemMutationStateRow
+	err := row.Scan(
+		&i.Phase,
+		&i.ActionItemCount,
+		&i.ActionItemExists,
+		&i.ResponsibleAvailable,
+	)
+	return i, err
+}
+
 const insertActionItem = `-- name: InsertActionItem :execrows
 INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, created_at)
 SELECT ?1, ?2, ?3, ?4,
