@@ -39,7 +39,7 @@
               </span>
               <span class="visually-hidden">Кто ещё не закончил ({{len .VotingNotDone}})</span>
             </button>
-            <div class="voting-not-done-popup" id="voting-not-done-popup" hidden>
+            <div class="retro-popover-surface voting-not-done-popup" id="voting-not-done-popup" hidden>
               <ul class="voting-not-done-list" {{if gt (len .VotingNotDone) 8}}data-scroll="true"{{end}}>
                 {{range $member := .VotingNotDone}}
                   <li>
@@ -134,7 +134,7 @@
           >
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
           </button>
-          <div class="action-item-quick-popover" id="action-item-quick-popover" data-action-item-quick-popover hidden>
+          <div class="retro-popover-surface action-item-quick-popover" id="action-item-quick-popover" data-action-item-quick-popover hidden>
             <form class="action-item-quick-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-post="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-swap="none">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <input type="hidden" name="source" value="quick">

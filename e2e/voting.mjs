@@ -1947,7 +1947,16 @@ const facilitatorReassignmentScenario = async memberLogins => {
   await archiveAdmin.setViewportSize({ width: 1024, height: 900 });
   await archiveAdmin.goto(`${baseURL}/admin/members/${facilitatorMemberID}/archive/confirm`);
   await expect(archiveAdmin.getByText("E2E Facilitator Transfer", { exact: true })).toBeVisible();
+  await expect(archiveAdmin.getByText("Ведёт ретро, которые ещё не завершены. После архивации смените ведущего на доске каждого из них, это может сделать админ.", { exact: true })).toBeVisible();
   await expect(archiveAdmin.locator(".archive-facilitated-retros li").filter({ hasText: "E2E Facilitator Transfer" }).locator(".phase-badge")).toHaveText("Группировка");
+  const archiveListStyle = await archiveAdmin.locator(".archive-facilitated-retros ul").evaluate(element => ({
+    paddingLeft: getComputedStyle(element).paddingLeft,
+    listStyle: getComputedStyle(element).listStyleType,
+    itemDisplay: getComputedStyle(element.querySelector("li")).display,
+  }));
+  assert.equal(archiveListStyle.paddingLeft, "0px");
+  assert.equal(archiveListStyle.listStyle, "none");
+  assert.equal(archiveListStyle.itemDisplay, "flex");
   await mkdir(artifacts, { recursive: true });
   for (const theme of ["light", "dark"]) {
     await leader.emulateMedia({ colorScheme: theme });
@@ -1967,13 +1976,23 @@ const facilitatorReassignmentScenario = async memberLogins => {
     }));
     assert.equal(chooserColors.panel, chooserColors.page, `${theme}: facilitator chooser should use the current theme text color`);
     assert.equal(chooserColors.item, chooserColors.page, `${theme}: facilitator options should use the current theme text color`);
-    await chooser.screenshot({ path: path.join(artifacts, `facilitator-reassignment-popover-1024-${theme}.png`) });
+    const facilitatorBlock = leader.locator(".retro-facilitator");
+    const screenshotClip = await facilitatorBlock.evaluate(element => {
+      const bounds = [element, element.querySelector("[data-facilitator-reassignment-popover]")]
+        .map(item => item.getBoundingClientRect());
+      const left = Math.min(...bounds.map(rect => rect.left));
+      const top = Math.min(...bounds.map(rect => rect.top));
+      const right = Math.max(...bounds.map(rect => rect.right));
+      const bottom = Math.max(...bounds.map(rect => rect.bottom));
+      return { x: left, y: top, width: right - left, height: bottom - top };
+    });
+    await leader.screenshot({ path: path.join(artifacts, `facilitator-reassignment-popover-1024-${theme}.png`), clip: screenshotClip });
     await archiveAdmin.emulateMedia({ colorScheme: theme });
     await archiveAdmin.evaluate(selectedTheme => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await archiveAdmin.screenshot({ path: path.join(artifacts, `facilitator-archive-warning-1024-${theme}.png`), fullPage: true });
+    await archiveAdmin.locator(".archive-facilitated-retros").screenshot({ path: path.join(artifacts, `facilitator-archive-warning-1024-${theme}.png`) });
   }
 
   await target.locator(`#tab-${facilitatorTransferColumnIDs[0]}`).click();

@@ -10,12 +10,12 @@
     </p>
     {{if .Data.FacilitatedRetros}}
       <aside class="archive-facilitated-retros" role="note">
-        <p>Этот участник ведёт ретро, которые останутся без изменений после архивации:</p>
+        <p>Ведёт ретро, которые ещё не завершены. После архивации смените ведущего на доске каждого из них, это может сделать админ.</p>
         <ul>
           {{range .Data.FacilitatedRetros}}
             {{$phase := phase .Retro.Phase $.Language}}
             <li>
-              <a href="/retrospectives/{{.Retro.ID}}">{{.Retro.Title}}</a>
+              <a href="/retrospectives/{{.Retro.ID}}" title="{{.Retro.Title}}">{{.Retro.Title}}</a>
               <span class="phase-badge {{$phase.Class}}">{{$phase.Label}}</span>
             </li>
           {{end}}
