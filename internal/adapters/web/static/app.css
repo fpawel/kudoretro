@@ -24,10 +24,6 @@
   --phase-results-background: #e5e7eb;
 }
 
-html {
-  color-scheme: light dark;
-}
-
 :root[data-theme="dark"] {
   --retro-accent: #d0a6ff;
   --retro-primary-contrast: #13161e;
@@ -164,6 +160,12 @@ label {
 textarea,
 input[readonly] {
   width: 100%;
+}
+
+select,
+textarea,
+input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
+  transition: none;
 }
 
 .login-card {
@@ -1621,9 +1623,9 @@ img.member-avatar {
   color: var(--pico-muted-color);
 }
 
-.site-retro-title-item {
+.site-brand > .site-retro-title-item {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: 240px;
 }
 
 .site-retro-title {
@@ -1651,7 +1653,7 @@ img.member-avatar {
 }
 
 .site-nav-bar > ul.site-user-nav {
-  gap: 0.9rem;
+  gap: 0.4rem;
 }
 
 .site-user-nav {
@@ -1979,20 +1981,40 @@ button.nav-logout-link:hover {
   white-space: nowrap;
 }
 
+.site-header-icon-link {
+  display: grid;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  color: var(--pico-muted-color);
+  text-decoration: none;
+}
+
 .site-user-nav > li > a.privacy-nav-link {
+  padding: 0;
+}
+
+.site-user-nav > li > a.site-header-icon-link {
   padding: 0;
 }
 
 .privacy-nav-link:hover,
 .privacy-nav-link:focus-visible,
-.privacy-nav-link[aria-current="page"] {
+.privacy-nav-link[aria-current="page"],
+.site-header-icon-link:hover,
+.site-header-icon-link:focus-visible,
+.site-header-icon-link[aria-current="page"] {
   color: var(--pico-primary);
   text-decoration: none;
 }
 
-.privacy-nav-link svg {
-  width: 1.25rem;
-  height: 1.25rem;
+.privacy-nav-link svg,
+.site-header-icon-link svg {
+  width: 20px;
+  height: 20px;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -2006,8 +2028,8 @@ button.nav-logout-link:hover {
 }
 
 .theme-icon {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 20px;
+  height: 20px;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -3595,17 +3617,6 @@ button.nav-logout-link:hover {
   fill: currentColor;
   stroke: currentColor;
   stroke-width: 1.8;
-}
-
-.site-action-items-link {
-  white-space: nowrap;
-}
-
-.site-action-items-link[aria-current="page"] {
-  color: var(--pico-primary);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 0.2rem;
 }
 
 .team-action-item-filters {

@@ -711,11 +711,13 @@ const assertRetroHeaderLayout = async page => {
           brandBottom: brand.bottom,
           teamToSeparator: separator.left - team.right,
           separatorToRetro: retroTitle.left - separator.right,
+          retroTitleWidth: retroTitle.width,
         };
       });
       headerHeights.push(state.height);
       assert.equal(state.flexWrap, "nowrap", `board header must not wrap at ${width}px`);
       assert.ok(Math.abs(state.teamToSeparator - state.separatorToRetro) <= 2, `breadcrumb gaps should match at ${width}px in ${theme} theme: ${state.teamToSeparator}px vs ${state.separatorToRetro}px`);
+      if (width === 1024) assert.ok(state.retroTitleWidth >= 240, `retro title should have at least 240px at 1024px in ${theme} theme: ${state.retroTitleWidth}px`);
       assert.ok(Math.abs((state.brandTop + state.brandBottom) / 2 - (state.userTop + state.userBottom) / 2) <= 1, `board header groups should remain vertically aligned at ${width}px`);
       if (width === 1024) await page.locator(".site-header").screenshot({ path: path.join(artifacts, `header-board-1024-${theme}.png`) });
     }
@@ -838,6 +840,81 @@ const assertActionItemsHeaderDoesNotOverlap = async (page, label) => {
       .map(item => item.textContent.trim());
   });
   assert.deepEqual(overlap, [], `${label}: action items link does not overlap another header item`);
+  const icon = await page.locator(".site-action-items-link").evaluate(link => ({
+    label: link.getAttribute("aria-label"),
+    title: link.title,
+    svgWidth: link.querySelector("svg")?.getBoundingClientRect().width,
+    svgHeight: link.querySelector("svg")?.getBoundingClientRect().height,
+  }));
+  assert.equal(icon.label, "Договорённости", `${label}: action items link has an accessible name`);
+  assert.equal(icon.title, "Договорённости", `${label}: action items link has a tooltip`);
+  assert.equal(icon.svgWidth, 20, `${label}: action items icon is 20px wide`);
+  assert.equal(icon.svgHeight, 20, `${label}: action items icon is 20px high`);
+  if (await page.locator('.site-action-items-link[aria-current="page"]').count()) {
+    const activeColor = await page.locator(".site-action-items-link").evaluate(link => getComputedStyle(link).color);
+    const mutedColor = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--pico-muted-color)";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    });
+    assert.notEqual(activeColor, mutedColor, `${label}: current action items link uses an accent color`);
+  }
+  const memberLink = page.locator('.site-user-nav a[href="/admin/members"]');
+  if (await memberLink.count()) {
+    await expect(memberLink).toHaveAttribute("aria-label", "Участники");
+    await expect(memberLink).toHaveAttribute("title", "Участники");
+    assert.equal(await memberLink.locator("svg").evaluate(svg => svg.getBoundingClientRect().width), 20, `${label}: members icon is 20px wide`);
+    if (await memberLink.getAttribute("aria-current") === "page") {
+      const activeColor = await memberLink.evaluate(link => getComputedStyle(link).color);
+      const mutedColor = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--pico-muted-color)";
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      });
+      assert.notEqual(activeColor, mutedColor, `${label}: current members link uses an accent color`);
+    }
+  }
+};
+
+const assertLightFormControlBackgrounds = async (page, label) => {
+  const darkControls = await page.evaluate(() => {
+    const controls = [...document.querySelectorAll('select, textarea, input:not([type="hidden"],[type="range"],[type="file"],[type="submit"],[type="button"],[type="reset"])')]
+      .filter(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== "hidden")
+      .filter(element => !["checkbox", "radio"].includes(element.type) || !element.checked);
+    const compositeBackground = element => {
+      const ancestors = [];
+      for (let node = element; node; node = node.parentElement) ancestors.push(node);
+      let color = [255, 255, 255];
+      for (const node of ancestors.reverse()) {
+        const channels = getComputedStyle(node).backgroundColor.match(/[\d.]+/g)?.map(Number);
+        if (!channels || channels.length < 3) continue;
+        const alpha = channels.length > 3 ? channels[3] : 1;
+        color = channels.slice(0, 3).map((channel, index) => channel * alpha + color[index] * (1 - alpha));
+      }
+      const linear = color.map(channel => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return { rgb: color.map(Math.round), luminance: linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722 };
+    };
+    return controls.flatMap(element => {
+      const background = compositeBackground(element);
+      if (background.luminance >= 0.75) return [];
+      return [{
+        control: element.id || element.name || element.getAttribute("aria-label") || element.tagName.toLowerCase(),
+        background: getComputedStyle(element).backgroundColor,
+        effectiveBackground: background,
+        transition: getComputedStyle(element).transition,
+      }];
+    });
+  });
+  assert.deepEqual(darkControls, [], `${label}: visible fields should retain a light effective background`);
 };
 
 const colorsMatchWithinRounding = (actual, expected) => {
@@ -899,6 +976,7 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
     for (const width of [1024, 1400]) {
       await teamPage.setViewportSize({ width, height: 900 });
       await expect.poll(() => teamPage.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
+      if (theme === "light") await assertLightFormControlBackgrounds(teamPage, `team action items ${width}px`);
       await waitForActionItemCheckboxTheme(teamPage, theme, `team list ${width}px`);
       const checkboxStyle = await teamPage.locator('.team-action-item-list input[type="checkbox"]').first().evaluate(element => ({
         background: getComputedStyle(element).backgroundColor,
@@ -912,11 +990,13 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
       await assertActionItemsHeaderDoesNotOverlap(teamPage, `team action items ${width}px ${theme}`);
       await adminBoard.setViewportSize({ width, height: 900 });
       await assertActionItemsHeaderDoesNotOverlap(adminBoard, `board ${width}px ${theme}`);
+      if (theme === "light") await assertLightFormControlBackgrounds(adminBoard, `action items board ${width}px`);
       await assertCompactBoardButtons(adminBoard, `action items phase header ${theme} ${width}px`);
       await teamPage.screenshot({ path: path.join(artifacts, `team-action-items-${width}-${theme}.png`), fullPage: true });
-      for (const route of ["/retrospectives", "/profile", "/admin/members"]) {
+      for (const route of ["/retrospectives", "/profile", "/admin/members", "/retrospectives/new"]) {
         await teamPage.goto(`${baseURL}${route}`);
         await assertActionItemsHeaderDoesNotOverlap(teamPage, `${route} ${width}px ${theme}`);
+        if (theme === "light") await assertLightFormControlBackgrounds(teamPage, `${route} ${width}px`);
       }
       await teamPage.goto(`${baseURL}/action-items`);
     }
@@ -1134,6 +1214,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
     }, theme);
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 900 });
+      if (theme === "light") await assertLightFormControlBackgrounds(page, `${role} ${phase} board ${width}px`);
       await assertIconButtonGeometry(page, `${role} ${phase} ${width}px ${theme}`);
       const panel = page.locator("#retro-board-action");
       if (phase === "results") {

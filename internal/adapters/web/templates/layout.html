@@ -70,14 +70,28 @@
           {{if .CanManageTeam}}
             <li>
               <a
+                class="site-header-icon-link"
                 href="/admin/members"
                 {{if eq .ActiveNav "members"}}aria-current="page"{{end}}
-              >Участники</a>
+                aria-label="Участники"
+                title="Участники"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              </a>
             </li>
           {{end}}
           {{if .HasSession}}
             <li>
-              <a class="site-action-items-link" href="/action-items" {{if eq .ActiveNav "action-items"}}aria-current="page"{{end}}>Договорённости</a>
+              <a class="site-header-icon-link site-action-items-link" href="/action-items" {{if eq .ActiveNav "action-items"}}aria-current="page"{{end}} aria-label="Договорённости" title="Договорённости">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M9 6h12M9 12h12M9 18h12" />
+                  <path d="m3 6 1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2" />
+                </svg>
+              </a>
             </li>
           {{end}}
           <li>
