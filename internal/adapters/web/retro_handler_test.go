@@ -1517,7 +1517,7 @@ func TestAnonymousKudosCollectionEditingRevealAndSummary(t *testing.T) {
 		`<label for="kudos-message">За что</label>`,
 		`rows="3"`,
 		`type="submit"`,
-		`>Отправить kudos</button>`,
+		`aria-label="Отправить kudos"`,
 		`<small class="service-note">Можно ещё 3</small>`,
 	} {
 		assert.Contains(t, emptyBoard.Body.String(), expected, "empty kudos form is missing %q", expected)

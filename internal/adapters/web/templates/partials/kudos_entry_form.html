@@ -23,9 +23,14 @@
       {{if not $data.KudosAvailable}}disabled{{end}}
     >{{$data.KudosDraft}}</textarea>
     <button
+      class="owned-icon-button"
       type="submit"
+      aria-label="Отправить kudos"
+      title="Отправить kudos"
       {{if not $data.KudosAvailable}}disabled{{end}}
-    >Отправить kudos</button>
+    >
+      <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+    </button>
     <small class="service-note">Можно ещё {{$data.KudosRemaining}}</small>
   </form>
 {{else}}

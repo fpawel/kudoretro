@@ -788,6 +788,7 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   await assertRetroPhaseBadges(page);
   await retroLink.click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", expectedPhase);
+  await assertCompactBoardButtons(page, `board ${expectedPhase}`);
   await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, `board in ${expectedPhase}`);
   await page.setViewportSize({ width: 1440, height: 1100 });
@@ -864,10 +865,44 @@ const assertSelectedBoardTabMatchesPanel = async page => {
   assert.ok(state.tabs.every(tab => tab.selected === "true" || tab.borderBottomColor !== selectedColor), `unselected tab shares the selected underline: ${JSON.stringify(state)}`);
 };
 
+const assertCompactBoardButtons = async (page, label) => {
+  const wideButtons = await page.locator("#retro-live button:visible").evaluateAll(buttons => buttons.flatMap(button => {
+    if (button.matches(".recipient-combobox-trigger") || button.closest(".board-heading-action > form")) return [];
+    const container = button.closest(".board-column-live, .board-theme, .board-card, .kudos-recipient, .retro-action-items, .board-tab-list, .board-heading-action")
+      ?? button.closest("[role='group']")
+      ?? button.parentElement;
+    if (!container) return [];
+    const buttonBounds = button.getBoundingClientRect();
+    const containerBounds = container.getBoundingClientRect();
+    if (!containerBounds.width || buttonBounds.width <= containerBounds.width * 0.6) return [];
+    return [{
+      label: button.getAttribute("aria-label") || button.textContent.trim(),
+      className: button.className,
+      buttonWidth: Math.round(buttonBounds.width),
+      containerWidth: Math.round(containerBounds.width),
+    }];
+  }));
+  assert.deepEqual(wideButtons, [], `${label}: action buttons should not fill their containers; exceptions are phase transition buttons and recipient selectors`);
+};
+
 const assertActionItemsSidebar = async (page, width, phase, label) => {
   await page.setViewportSize({ width, height: 900 });
+  await assertCompactBoardButtons(page, `${label} ${phase} ${width}px`);
   const sidebar = page.locator("#retro-action-items");
   await expect(sidebar).toBeVisible();
+  const createForm = page.locator(".action-item-create-form");
+  if (await createForm.count()) {
+    const formHeight = await createForm.evaluate(element => element.getBoundingClientRect().height);
+    assert.ok(formHeight <= 140, `${label} ${phase} ${width}px: action-item form is ${formHeight}px tall`);
+    const addButton = createForm.getByRole("button", { name: "Добавить договорённость" });
+    await expect(addButton).toHaveAttribute("aria-label", "Добавить договорённость");
+    await expect(addButton).toHaveAttribute("title", "Добавить договорённость");
+    const addButtonWidth = await addButton.evaluate(element => element.getBoundingClientRect().width);
+    assert.ok(addButtonWidth <= 40, `${label} ${phase} ${width}px: add icon is ${addButtonWidth}px wide`);
+    await expect(createForm.locator("#action-item-new-body")).toHaveAttribute("placeholder", "Новая договорённость");
+    await expect(createForm.locator("#action-item-new-responsible")).toHaveAttribute("aria-label", "Ответственный");
+    await expect(createForm.locator("#action-item-new-responsible option").first()).toHaveText("Без ответственного");
+  }
   const tabLayout = await page.locator("#board-tab-list").evaluate(list => {
     list.scrollLeft = 0;
     const listRect = list.getBoundingClientRect();
@@ -1030,7 +1065,7 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
   const cardForm = page.locator(`#board-column-inputs-${columnID} form.column-entry`);
   await cardForm.locator('textarea[name="body"]').fill(cardText);
   const cardSubmissionStartedAt = Date.now();
-  await cardForm.getByRole("button", { name: "Добавить" }).click();
+  await cardForm.getByRole("button", { name: "Добавить карточку" }).click();
   const ownCard = page.locator(".owned-item").filter({ hasText: cardText });
   await expect(ownCard).toBeVisible();
   await ownCard.getByRole("button", { name: "Изменить карточку" }).click();
@@ -1075,7 +1110,7 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
   const updateForm = updatePage.locator(`#board-column-inputs-${liveColumnID} form.column-entry`);
   const liveCard = `E2E bfcache update ${Date.now()}`;
   await updateForm.locator('textarea[name="body"]').fill(liveCard);
-  await updateForm.getByRole("button", { name: "Добавить" }).click();
+  await updateForm.getByRole("button", { name: "Добавить карточку" }).click();
   await expect(updatePage.locator(".owned-item").filter({ hasText: liveCard })).toBeVisible({ timeout: 20000 });
   await expect.poll(() => fragmentRequests, { timeout: 20000 }).toBeGreaterThan(requestsBeforeUpdate);
   assert.deepEqual(consoleErrors, [], "back-forward cache restore and live update should not log console errors");
@@ -1138,6 +1173,9 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  for (const [page, label] of [[leader, "voting leader"], [first, "voting participant"], [second, "voting second participant"]]) {
+    await assertCompactBoardButtons(page, label);
+  }
   for (const [page, label] of [[leader, "grouping to voting leader"], [first, "voting participant"], [second, "voting second participant"]]) {
     await page.setViewportSize({ width: 1024, height: 900 });
     await assertNoHorizontalOverflow(page, label);
@@ -1245,6 +1283,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   for (const [page, label] of [[leader, "discussion leader"], [first, "discussion participant"], [second, "discussion second participant"]]) {
+    await assertCompactBoardButtons(page, label);
     await page.setViewportSize({ width: 1024, height: 900 });
     await assertNoHorizontalOverflow(page, label);
     for (const tab of await page.locator('#board-tab-list [role="tab"]').all()) {
@@ -1341,7 +1380,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const participantFragmentRequest = second.waitForRequest(request => request.url().startsWith(fragmentURL), { timeout: 20000 });
   await actionCreateForm.locator('textarea[name="body"]').fill(discussionActionText);
   await actionCreateForm.locator('select[name="responsible_member_id"]').selectOption({ label: secondName });
-  await actionCreateForm.getByRole("button", { name: "Добавить договорённость" }).click();
+  await actionCreateForm.locator("textarea[name='body']").press("Control+Enter");
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
   try {
     await participantFragmentRequest;
@@ -1501,6 +1540,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await leader.getByRole("button", { name: "Завершить обсуждение" }).click();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  await assertCompactBoardButtons(leader, "results leader");
+  await assertCompactBoardButtons(second, "results participant");
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
   await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
   await expect(leader.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
@@ -1548,6 +1589,7 @@ const emptyDiscussionScenario = async account => {
   page.once("dialog", dialog => dialog.accept());
   await page.getByRole("button", { name: "Завершить обсуждение" }).click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  await assertCompactBoardButtons(page, "board results");
   await expect(page.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей");
   await expect(page.locator(".finish-discussion-form, .action-item-create-form, .action-item-edit-form")).toHaveCount(0);
 };
@@ -1595,7 +1637,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const cardBody = `Admin authored card ${Date.now()}`;
   const cardForm = admin.locator(`#board-column-inputs-${columnID} form.column-entry`);
   await cardForm.locator('textarea[name="body"]').fill(cardBody);
-  await cardForm.getByRole("button", { name: "Добавить" }).click();
+  await cardForm.getByRole("button", { name: "Добавить карточку" }).click();
   await expect(admin.locator(".owned-item").filter({ hasText: cardBody })).toBeVisible();
 
   const kudosBody = `Admin authored kudos ${Date.now()}`;
@@ -1629,10 +1671,12 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.once("dialog", dialog => dialog.accept());
   await admin.getByRole("button", { name: "Раскрыть карточки" }).click();
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  await assertCompactBoardButtons(admin, "board grouping");
   await admin.locator("#voting-budget").selectOption("1");
   await admin.once("dialog", dialog => dialog.accept());
   await admin.getByRole("button", { name: "Начать голосование" }).click();
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");
+  await assertCompactBoardButtons(admin, "board voting");
 
   const participant = await login(memberLogins.get(recipientName), retroTitle, "voting");
   await expect(participant.locator('.site-header .site-user-nav a[href="/admin/members"]')).toHaveCount(0);
