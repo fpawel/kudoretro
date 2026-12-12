@@ -741,6 +741,7 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
     const heights = [];
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 1100 });
+      await assertIconButtonGeometry(page, `${label} ${width}px ${theme}`);
       const state = await page.locator(".site-header").evaluate(header => {
         const nav = header.querySelector(".site-nav-bar");
         const brand = header.querySelector(".site-brand").getBoundingClientRect();
@@ -885,6 +886,7 @@ const assertSelectedBoardTabMatchesPanel = async page => {
 };
 
 const assertCompactBoardButtons = async (page, label) => {
+  await assertIconButtonGeometry(page, label);
   const wideButtons = await page.locator("#retro-live button:visible").evaluateAll(buttons => buttons.flatMap(button => {
     if (button.matches(".recipient-combobox-trigger") || button.closest(".phase-transition-form")) return [];
     const container = button.closest(".board-column-live, .board-theme, .board-card, .kudos-recipient, .retro-action-items, .board-tab-list, .phase-panel, .retro-facilitator")
@@ -904,6 +906,36 @@ const assertCompactBoardButtons = async (page, label) => {
   assert.deepEqual(wideButtons, [], `${label}: action buttons should not fill their containers; exceptions are phase transition buttons and recipient selectors`);
 };
 
+const assertIconButtonGeometry = async (page, label) => {
+  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .group-card-actions button")]
+    .filter(button => button.getClientRects().length > 0 && button.querySelector(":scope > svg"))
+    .flatMap(button => {
+      const svg = button.querySelector(":scope > svg");
+      const buttonBounds = button.getBoundingClientRect();
+      const iconBounds = svg.getBoundingClientRect();
+      const style = getComputedStyle(button);
+      const gaps = {
+        left: iconBounds.left - buttonBounds.left - parseFloat(style.borderLeftWidth),
+        right: buttonBounds.right - iconBounds.right - parseFloat(style.borderRightWidth),
+        top: iconBounds.top - buttonBounds.top - parseFloat(style.borderTopWidth),
+        bottom: buttonBounds.bottom - iconBounds.bottom - parseFloat(style.borderBottomWidth),
+      };
+      const width = iconBounds.width;
+      const height = iconBounds.height;
+      if (width <= 18 && height <= 18 && Object.values(gaps).every(gap => gap >= 5)) return [];
+      return [{
+        label: button.getAttribute("aria-label") || button.title || button.textContent.trim(),
+        buttonSize: [Math.round(buttonBounds.width * 10) / 10, Math.round(buttonBounds.height * 10) / 10],
+        width: Math.round(width * 10) / 10,
+        height: Math.round(height * 10) / 10,
+        padding: style.padding,
+        display: style.display,
+        gaps: Object.fromEntries(Object.entries(gaps).map(([side, gap]) => [side, Math.round(gap * 10) / 10])),
+      }];
+    }));
+  assert.deepEqual(violations, [], `${label}: icon buttons need SVGs <=18px with >=5px clearance from each border`);
+};
+
 const assertPhasePanelAcrossThemes = async (page, role, phase) => {
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
@@ -913,6 +945,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
     }, theme);
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 900 });
+      await assertIconButtonGeometry(page, `${role} ${phase} ${width}px ${theme}`);
       const panel = page.locator("#retro-board-action");
       if (phase === "results") {
         await expect(panel).toHaveCount(0);
@@ -1149,7 +1182,7 @@ const assertOwnedEditActionsAligned = async (page, label) => {
     });
     assert.ok(Math.abs(metrics.save.top - metrics.cancel.top) <= 1, `${label} action top differs at ${width}px: ${JSON.stringify(metrics)}`);
     assert.ok(Math.abs(metrics.save.height - metrics.cancel.height) <= 1, `${label} action height differs at ${width}px: ${JSON.stringify(metrics)}`);
-    assert.ok(Math.abs(metrics.save.height - 2 * metrics.rootFontSize) <= 1, `${label} actions should be 2rem square at ${width}px: ${JSON.stringify(metrics)}`);
+    assert.ok(Math.abs(metrics.save.height - 28) <= 1, `${label} action icons should be 28px square at ${width}px: ${JSON.stringify(metrics)}`);
     for (const property of ["margin", "padding", "lineHeight", "verticalAlign", "computedHeight"]) {
       assert.equal(metrics.save[property], metrics.cancel[property], `${label} ${property} differs at ${width}px: ${JSON.stringify(metrics)}`);
     }
