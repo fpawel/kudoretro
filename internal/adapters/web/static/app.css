@@ -2547,7 +2547,7 @@ button.nav-logout-link:hover {
   max-width: 17.5rem;
   margin: 0;
   padding-block: 0.25rem;
-  padding-inline: 0.55rem 1.75rem;
+  padding-inline: 0.55rem 2.15rem;
   font-size: 0.9rem;
 }
 
@@ -2580,14 +2580,15 @@ button.nav-logout-link:hover {
 
 .retro-action-item-list {
   display: grid;
+  list-style: none;
   gap: 0.65rem;
   margin: 0;
-  padding-inline-start: 1.5rem;
+  padding: 0;
 }
 
 .retro-action-item-list > li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: 0.65rem;
   row-gap: 0.35rem;
   min-width: 0;
@@ -2597,12 +2598,19 @@ button.nav-logout-link:hover {
   background: var(--retro-entry-surface);
 }
 
+.retro-action-item-number {
+  grid-column: 1;
+  grid-row: 1;
+  color: var(--pico-muted-color);
+}
+
 .retro-action-item-list > li > .action-item-edit-form {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
+  grid-row: 1 / span 2;
 }
 
 .retro-action-item-body {
-  grid-column: 1;
+  grid-column: 2;
   grid-row: 1;
   margin: 0;
   white-space: pre-wrap;
@@ -2610,7 +2618,7 @@ button.nav-logout-link:hover {
 }
 
 .retro-action-item-responsible {
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
   grid-row: 2;
   display: inline-flex;
   align-items: center;
@@ -2620,7 +2628,7 @@ button.nav-logout-link:hover {
 }
 
 .retro-action-item-actions {
-  grid-column: 2;
+  grid-column: 3;
   grid-row: 1;
   margin: 0;
   align-self: start;
@@ -2722,9 +2730,10 @@ button.nav-logout-link:hover {
   min-width: 0;
   min-height: 2rem;
   height: 2rem;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  max-width: 17.5rem;
   margin: 0;
-  padding: 0.25rem 1.75rem 0.25rem 0.55rem;
+  padding: 0.25rem 2.15rem 0.25rem 0.55rem;
   font-size: 0.9rem;
 }
 

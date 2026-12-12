@@ -31,9 +31,9 @@
         {{if .ActionItemError}}<p class="action-item-error" role="alert">{{.ActionItemError}}</p>{{end}}
         {{if .Board.ActionItems}}
           <ol class="retro-action-item-list">
-            {{range .Board.ActionItems}}
-              {{$item := .}}
+            {{range $index, $item := .Board.ActionItems}}
               <li>
+                <span class="retro-action-item-number" aria-hidden="true">{{add1 $index}}.</span>
                 {{if and $data.CanManageActionItems (eq $data.EditActionItemID .ID)}}
                   <form class="action-item-edit-form action-item-compact-form" method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/action-items/update" hx-post="/retrospectives/{{$data.Board.Retro.ID}}/action-items/update" hx-swap="none">
                     <input type="hidden" name="csrf" value="{{$data.CSRF}}">

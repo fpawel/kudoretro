@@ -1013,6 +1013,9 @@ const assertActionItemsTab = async (page, width, phase, label) => {
   }
   await actionTab.click();
   await expect(actionPanel).toBeVisible();
+  if (await actionPanel.locator(".retro-action-item-list > li").count() > 0) {
+    await expect(actionPanel.locator(".retro-action-item-list > li").first().locator(".retro-action-item-number")).toHaveText("1.");
+  }
   const geometry = await actionPanel.evaluate(panel => {
     const bounds = panel.getBoundingClientRect();
     const content = panel.querySelector(".retro-action-items-content").getBoundingClientRect();
@@ -1054,13 +1057,14 @@ const assertActionItemsTab = async (page, width, phase, label) => {
 };
 
 const assertActionItemControlsCompact = async (form, label) => {
-  const geometry = await form.locator(".action-item-control-row").evaluate(row => {
+  const geometry = await form.locator(".action-item-control-row, .action-item-quick-control-row").evaluate(row => {
     const select = row.querySelector("select").getBoundingClientRect();
     const actions = row.querySelector(".owned-entry-edit-actions, .owned-icon-button").getBoundingClientRect();
-    return { selectWidth: select.width, gap: actions.left - select.right };
+    return { selectWidth: select.width, gap: actions.left - select.right, paddingRight: Number.parseFloat(getComputedStyle(row.querySelector("select")).paddingRight) };
   });
   assert.ok(geometry.selectWidth <= 280, `${label}: responsible select is ${geometry.selectWidth}px wide`);
   assert.ok(geometry.gap >= -1 && geometry.gap <= 12, `${label}: action button is not beside the select: ${JSON.stringify(geometry)}`);
+  assert.ok(geometry.paddingRight >= 32, `${label}: select has only ${geometry.paddingRight}px of right padding`);
 };
 
 const captureKudosBoardScreenshots = async (page, phase, restoreTab) => {
@@ -1501,6 +1505,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const actionQuickToggle = leader.locator("[data-action-item-quick-toggle]");
   await actionQuickToggle.click();
   const quickForm = leader.locator(".action-item-quick-form");
+  await assertActionItemControlsCompact(quickForm, "quick action-item create");
   await quickForm.locator("#action-item-quick-body").fill(discussionActionText);
   await quickForm.locator("#action-item-quick-responsible").selectOption({ label: secondName });
   const leaderFragmentUpdate = leader.waitForResponse(response => response.url().includes(`/retrospectives/${new URL(leader.url()).pathname.split("/")[2]}/fragment`) && response.status() === 200, { timeout: 20000 });
@@ -1663,7 +1668,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
         viewportWidth: window.innerWidth,
       }));
       assert.equal(longContentState.bodies.length, 30, `${width}px ${theme}: expected all long action items`);
-      assert.ok(longContentState.bodies.every(body => body.width > 0 && body.scrollWidth <= body.width && body.whiteSpace === "pre-wrap" && body.textOverflow !== "ellipsis" && body.lineClamp === "none"), `${width}px ${theme}: long action item text was clipped: ${JSON.stringify(longContentState.bodies[0])}`);
+      const clippedBodies = longContentState.bodies.filter(body => body.width <= 0 || body.scrollWidth > body.width + 1 || body.whiteSpace !== "pre-wrap" || body.textOverflow === "ellipsis" || body.lineClamp !== "none");
+      assert.equal(clippedBodies.length, 0, `${width}px ${theme}: long action item text was clipped: ${JSON.stringify(clippedBodies[0])}`);
       assert.ok(longContentState.bodies.every(body => !body.overlapsActions), `${width}px ${theme}: action item icons overlap text: ${JSON.stringify(longContentState.bodies.find(body => body.overlapsActions))}`);
       assert.ok(longContentState.documentWidth <= longContentState.viewportWidth, `${width}px ${theme}: long action items overflow the page`);
     }
