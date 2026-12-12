@@ -21,8 +21,8 @@
       {{if eq $remaining 0}}disabled{{end}}
     >{{$data.CardDraft}}</textarea>
     <small class="service-note">Можно ещё {{$remaining}}</small>
-    <button class="secondary outline" type="submit" {{if eq $remaining 0}}disabled{{end}}>
-      Добавить
+    <button class="owned-icon-button" type="submit" aria-label="Добавить карточку" title="Добавить карточку" {{if eq $remaining 0}}disabled{{end}}>
+      <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
     </button>
   </form>
 {{else}}

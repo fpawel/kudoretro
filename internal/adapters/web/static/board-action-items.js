@@ -5,6 +5,13 @@
 
   const captureListScroll = () => document.querySelector("#retro-action-items .retro-action-item-list")?.scrollTop ?? 0;
 
+  document.body.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || (!event.ctrlKey && !event.metaKey)) return;
+    if (!event.target.matches(".action-item-create-form textarea, .action-item-edit-form textarea")) return;
+    event.preventDefault();
+    event.target.form.requestSubmit();
+  });
+
   document.body.addEventListener("htmx:beforeRequest", event => {
     const { elt, pathInfo } = event.detail;
     if (elt?.matches(".action-item-create-form")) {
