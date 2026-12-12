@@ -20,17 +20,14 @@
       {{template "retro-board-action" .Data}}
     </header>
     {{template "board-columns" .Data}}
-    <div class="retro-board-layout">
-      {{template "board-column-panels" .Data}}
-      {{template "action-items" .Data}}
-    </div>
+    {{template "board-column-panels" .Data}}
     {{template "grouping-submit" .Data}}
   </div>
   <script src="/static/board-tabs.js" defer></script>
   <script src="/static/board-grouping.js" defer></script>
   <script src="/static/kudos-recipient.js" defer></script>
   <script src="/static/kudos-reaction-picker.js" defer></script>
-  <script src="/static/board-action-items.js" defer></script>
+  <script src="/static/board-action-item-quick-add.js" defer></script>
   <script src="/static/board-phase-panel.js" defer></script>
   {{template "layout-end" .}}
 {{end}}

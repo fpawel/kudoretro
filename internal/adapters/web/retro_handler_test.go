@@ -197,6 +197,9 @@ func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 	require.Equal(t, http.StatusOK, fragment.Code)
 	assert.Contains(t, fragment.Body.String(), "Write a release checklist", "the other participant should receive a new action item through the fragment")
 	assert.Contains(t, fragment.Body.String(), "Bob Action")
+	assert.Contains(t, fragment.Body.String(), `id="tab-action-items"`)
+	assert.Contains(t, fragment.Body.String(), `id="panel-action-items"`)
+	assert.NotContains(t, fragment.Body.String(), `data-action-item-quick-toggle`)
 	assert.NotContains(t, fragment.Body.String(), "action-item-create-form")
 	assert.NotContains(t, fragment.Body.String(), "action-item-edit-form")
 
@@ -233,10 +236,13 @@ func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 	participantBoard := serve(t, h.handler, http.MethodGet, base, "", []*http.Cookie{bobCookie})
 	require.Equal(t, http.StatusOK, participantBoard.Code)
 	assert.Contains(t, participantBoard.Body.String(), "Keep the release checklist current", "action items should remain after a full page reload")
+	assert.Contains(t, participantBoard.Body.String(), `id="tab-action-items"`)
+	assert.NotContains(t, participantBoard.Body.String(), `data-action-item-quick-toggle`)
 	assert.NotContains(t, participantBoard.Body.String(), "finish-discussion-form")
 	assert.NotContains(t, participantBoard.Body.String(), "action-item-create-form")
 	facilitatorBoard := serve(t, h.handler, http.MethodGet, base, "", []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusOK, facilitatorBoard.Code)
+	assert.Contains(t, facilitatorBoard.Body.String(), `data-action-item-quick-toggle`)
 	assert.Contains(t, facilitatorBoard.Body.String(), "finish-discussion-form", "facilitator finishes discussion from the board action area")
 
 	deleteForm := url.Values{"csrf": {facilitatorCSRF}, "action_item_id": {string(itemID)}}
@@ -961,7 +967,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	for _, target := range []string{`id="board-column-live-`, `id="retro-phase-live"`, `id="retro-board-action"`} {
 		assert.Contains(t, fragment.Body.String(), target, "board update fragment")
 	}
-	assert.Equal(t, 10, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
+	assert.Equal(t, 11, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
 	body := "Скрытый текст обратной связи"
 	cardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {body}}
 	added := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), []*http.Cookie{participantCookie})
@@ -1072,7 +1078,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	revealedFragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
 	require.NotContains(t, revealedFragment.Body.String(), "<textarea", "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
 	require.NotContains(t, revealedFragment.Body.String(), `class="column-owned"`, "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
-	assert.Equal(t, 13, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
+	assert.Equal(t, 14, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
 	assert.Contains(t, revealedFragment.Body.String(), "grouping-submit-form")
 	response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), ownCookies)
 	assert.Equal(t, http.StatusNotFound, response.Code, "card submission after reveal")
