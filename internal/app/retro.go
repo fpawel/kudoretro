@@ -165,6 +165,14 @@ func NewRetroService(repository RetroRepository, teams memberSessionValidator, e
 }
 
 func (s RetroService) Create(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID) (domain.Retrospective, error) {
+	return s.create(ctx, teamID, title, facilitatorID, nil)
+}
+
+func (s RetroService) CreateWithColumns(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID, sourceColumns []domain.RetroColumn) (domain.Retrospective, error) {
+	return s.create(ctx, teamID, title, facilitatorID, sourceColumns)
+}
+
+func (s RetroService) create(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID, sourceColumns []domain.RetroColumn) (domain.Retrospective, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || utf8.RuneCountInString(title) > 160 {
 		return domain.Retrospective{}, fmt.Errorf("%w: title must contain between 1 and 160 characters", ErrInvalidRetro)
@@ -174,10 +182,17 @@ func (s RetroService) Create(ctx context.Context, teamID domain.ID, title string
 	}
 	now := time.Now().UTC()
 	retro := domain.Retrospective{ID: domain.NewID(), TeamID: teamID, Title: title, Phase: domain.PhaseCollect, FacilitatorMemberID: facilitatorID, CreatedAt: now}
-	columns := []domain.RetroColumn{
-		{ID: domain.NewID(), RetroID: retro.ID, Title: "Что прошло хорошо?", Kind: domain.ColumnRegular, Position: 0},
-		{ID: domain.NewID(), RetroID: retro.ID, Title: "Что можно улучшить?", Kind: domain.ColumnRegular, Position: 1},
-		{ID: domain.NewID(), RetroID: retro.ID, Title: "Kudos", Kind: domain.ColumnKudos, Position: 2},
+	columns := sourceColumns
+	if len(columns) == 0 {
+		columns = []domain.RetroColumn{
+			{Title: "Что прошло хорошо?", Kind: domain.ColumnRegular, Position: 0},
+			{Title: "Что можно улучшить?", Kind: domain.ColumnRegular, Position: 1},
+			{Title: "Kudos", Kind: domain.ColumnKudos, Position: 2},
+		}
+	}
+	for index := range columns {
+		columns[index].ID = domain.NewID()
+		columns[index].RetroID = retro.ID
 	}
 	if err := s.repository.CreateRetrospective(ctx, &retro, columns); err != nil {
 		return domain.Retrospective{}, fmt.Errorf("create retrospective: %w", err)

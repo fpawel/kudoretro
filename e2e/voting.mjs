@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -1851,8 +1851,62 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await assertPhasePanelAcrossThemes(first, "participant", "results");
   await assertPhasePanelAcrossThemes(second, "participant", "results");
   await capturePhasePanel(leader, "facilitator", "results");
-  await expect(leader.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
-  await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
+  const resultsRetroPath = new URL(leader.url()).pathname;
+  for (const [page, role] of [[leader, "facilitator"], [second, "participant"]]) {
+    await page.goto(`${baseURL}${resultsRetroPath}?e2e-results-default=1`);
+    await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+    for (const theme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+      for (const width of [1024, 1400]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.locator('#tab-results[aria-selected="true"]')).toBeVisible();
+        await expect(page.locator("#panel-results")).toBeVisible();
+        await assertNoHorizontalOverflow(page, `results tab for ${role} at ${width}px in ${theme} theme`);
+        const sortedKudos = await page.locator("#panel-results .retro-results-kudos > li").evaluateAll(items => items.map(item => ({
+          name: item.querySelector(".retro-results-recipient > span:nth-child(2)")?.textContent?.trim() ?? "",
+          votes: Number.parseInt(item.querySelector(".retro-results-recipient-votes")?.textContent ?? "0", 10),
+          messages: Number.parseInt(item.querySelector(".retro-results-recipient > small")?.textContent ?? "0", 10),
+        })));
+        assert.ok(sortedKudos.length >= 2, "results fixture should include multiple kudos recipients");
+        assert.ok(sortedKudos.some((item, index) => index > 0 && item.votes === sortedKudos[index - 1].votes), "results fixture should include tied kudos vote totals");
+        for (let index = 1; index < sortedKudos.length; index++) {
+          const previous = sortedKudos[index - 1];
+          const current = sortedKudos[index];
+          assert.ok(previous.votes > current.votes || previous.votes === current.votes && (previous.messages > current.messages || previous.messages === current.messages && previous.name <= current.name), `kudos recipients should have deterministic vote/message/name order: ${JSON.stringify(sortedKudos)}`);
+        }
+        if (role === "participant" && width === 1024) {
+          await page.screenshot({ path: path.join(artifacts, `results-summary-participant-1024-${theme}.png`), fullPage: true });
+        }
+        if (role === "facilitator" && width === 1024) {
+          await page.locator("#retro-board-action").screenshot({ path: path.join(artifacts, `results-phase-panel-facilitator-1024-${theme}.png`) });
+        }
+      }
+    }
+  }
+  const resultTitle = (await second.locator(".site-retro-title").textContent())?.trim();
+  assert.ok(resultTitle, "results board should show its title in navigation");
+  const [resultsDownload] = await Promise.all([
+    second.waitForEvent("download"),
+    second.locator(".results-export-action").click(),
+  ]);
+  assert.equal(resultsDownload.suggestedFilename(), `${resultTitle}.md`);
+  const markdownResults = await readFile(await resultsDownload.path(), "utf8");
+  assert.ok(markdownResults.includes("## Kudos спринта"));
+  assert.doesNotMatch(markdownResults, /отправитель|автор:/i, "export must not include kudos senders");
+  const recipientNames = new Set(await second.locator("#panel-results .retro-results-recipient > span:nth-child(2)").allTextContents().then(names => names.map(name => name.trim())));
+  const actionItemResponsibleNames = new Set(await second.locator("#panel-results .retro-action-item-responsible span").allTextContents().then(names => names.map(name => name.trim())));
+  const hiddenSenderName = [firstName, secondName, ...memberLogins.keys()].find(name => name !== retroFacilitatorName && !recipientNames.has(name) && !actionItemResponsibleNames.has(name));
+  assert.ok(hiddenSenderName, "results fixture should include a team member who is not a kudos recipient");
+  assert.equal(markdownResults.includes(hiddenSenderName), false, "export must not disclose a team member as a kudos sender");
+  for (const account of memberLogins.values()) assert.equal(markdownResults.includes(account.email), false, "export must not include participant emails");
+  assert.equal(await leader.locator(".next-retro-action").count(), 1, "facilitator should be offered a next retrospective");
+  assert.equal(await second.locator(".next-retro-action").count(), 0, "participants should not be offered a next retrospective");
+  await expect(leader.locator("#panel-results .retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
+  await expect(second.locator("#panel-results .retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
   await expect(leader.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
   await expect(second.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
   await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");

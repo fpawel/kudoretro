@@ -1,0 +1,111 @@
+{{define "results-tab"}}
+  <button
+    class="board-tab board-tab--results"
+    id="tab-results"
+    type="button"
+    role="{{if eq .Board.Retro.Phase "results"}}tab{{else}}presentation{{end}}"
+    aria-controls="panel-results"
+    aria-selected="{{eq .SelectedTab "results"}}"
+    tabindex="{{if eq .SelectedTab "results"}}0{{else}}-1{{end}}"
+    data-tab-hash="tab-results"
+    {{if ne .Board.Retro.Phase "results"}}hidden{{end}}
+    {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
+  >
+    <span>Итоги</span>
+  </button>
+{{end}}
+
+{{define "results-panel"}}
+  {{$data := .}}
+  <section
+    class="board-tab-panel retro-results"
+    id="panel-results"
+    role="{{if eq .Board.Retro.Phase "results"}}tabpanel{{else}}presentation{{end}}"
+    aria-labelledby="tab-results"
+    {{if ne .SelectedTab "results"}}hidden{{end}}
+    {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
+  >
+    {{if eq .Board.Retro.Phase "results"}}
+      <section class="retro-results-section">
+        <h2>Главные темы</h2>
+        {{if .ResultsHighlights}}
+          <ol class="retro-results-highlights">
+            {{range .ResultsHighlights}}
+              <li>
+                <span class="retro-results-column-badge">{{.Column}}</span>
+                <span class="retro-results-votes" aria-label="Голосов: {{.Votes}}">{{.Votes}}</span>
+                {{if .IsTheme}}
+                  <span class="retro-results-item-title">{{.Title}}</span>
+                  <small>{{.CardCount}} {{count .CardCount $.Language}}</small>
+                {{else}}
+                  <p class="retro-results-card-body">{{.CardBody}}</p>
+                {{end}}
+              </li>
+            {{end}}
+          </ol>
+        {{else}}
+          <p class="retro-results-empty">Нет карточек и тем с голосами.</p>
+        {{end}}
+      </section>
+
+      <section class="retro-results-section">
+        <h2>Kudos спринта</h2>
+        {{if .ResultsKudos}}
+          <ol class="retro-results-kudos">
+            {{range $group := .ResultsKudos}}
+              <li>
+                <div class="retro-results-recipient">
+                  {{template "member-avatar" (avatar $group.Avatar "sm" "")}}
+                  <span>{{$group.Name}}</span>
+                  <span class="retro-results-recipient-votes {{if eq $group.VoteCount 0}}is-zero{{end}}">{{voteLabel $group.VoteCount}}</span>
+                  <small>{{kudosCount $group.Count $.Language}}</small>
+                </div>
+                <ul class="retro-results-kudos-messages">
+                  {{range $item := $group.Items}}
+                    <li>
+                      <span class="kudos-message-text">{{$item.Message}}</span>
+                      {{with index $.KudosReactions $item.ID}}
+                        {{if .Pills}}
+                          <span class="retro-results-reactions" aria-label="Реакции">
+                            {{range .Pills}}<span>{{.Emoji}} {{.Count}}</span>{{end}}
+                          </span>
+                        {{end}}
+                      {{end}}
+                    </li>
+                  {{end}}
+                </ul>
+              </li>
+            {{end}}
+          </ol>
+        {{else}}
+          <p class="retro-results-empty">Пока нет kudos.</p>
+        {{end}}
+      </section>
+
+      <section class="retro-results-section">
+        <h2>Договорённости</h2>
+        {{if .Board.ActionItems}}
+          <ol class="retro-action-item-list">
+            {{range $index, $item := .Board.ActionItems}}
+              <li>
+                <span class="retro-action-item-number" aria-hidden="true">{{add1 $index}}.</span>
+                <p class="retro-action-item-body">{{$item.Body}}</p>
+                {{if $item.ResponsibleName}}
+                  <small class="retro-action-item-responsible">
+                    Ответственный:
+                    {{if $item.ResponsibleMemberID}}
+                      {{template "member-avatar" (avatar (index $data.ActionItemMemberAvatars $item.ResponsibleMemberID) "sm" "")}}
+                    {{end}}
+                    <span>{{$item.ResponsibleName}}</span>
+                  </small>
+                {{end}}
+              </li>
+            {{end}}
+          </ol>
+        {{else}}
+          <p class="retro-results-empty">Пока нет договорённостей.</p>
+        {{end}}
+      </section>
+    {{end}}
+  </section>
+{{end}}

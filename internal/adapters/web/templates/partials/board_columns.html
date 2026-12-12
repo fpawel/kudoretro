@@ -12,6 +12,7 @@
       role="tablist"
       aria-label="Колонки ретроспективы"
     >
+      {{template "results-tab" .}}
       {{range $index, $column := .Board.Columns}}
         {{template "board-tab" (boardColumn $ $column)}}
       {{end}}
@@ -23,6 +24,7 @@
 
 {{define "board-column-panels"}}
 <div class="board-tab-panels">
+  {{template "results-panel" .}}
   {{range $index, $column := .Board.Columns}}
     {{template "board-tab-panel" (boardColumn $ $column)}}
   {{end}}

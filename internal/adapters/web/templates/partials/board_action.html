@@ -54,7 +54,7 @@
       </div>
     {{else if eq .Board.Retro.Phase "discussion"}}
       <span class="phase-panel-status">Договорённостей {{len .Board.ActionItems}}</span>
-    {{else}}
+    {{else if eq .Board.Retro.Phase "results"}}
       <span class="phase-panel-status">Ретро завершено</span>
     {{end}}
   </div>
@@ -165,6 +165,13 @@
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button class="primary" type="submit">Завершить обсуждение</button>
       </form>
+    {{else if eq .Board.Retro.Phase "results"}}
+      {{if .CanManage}}
+        <a class="secondary outline next-retro-action" role="button" href="/retrospectives/new?after={{.Board.Retro.ID}}">Новое ретро</a>
+      {{end}}
+      <a class="phase-icon-button secondary outline results-export-action" href="/retrospectives/{{.Board.Retro.ID}}/export.md" aria-label="Скачать итоги в Markdown" title="Скачать итоги в Markdown" download>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M5 18v3h14v-3" /></svg>
+      </a>
     {{end}}
   </div>
 </section>

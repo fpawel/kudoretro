@@ -1,5 +1,7 @@
 {{define "retro_board_fragment.html"}}
   {{$data := .}}
+  {{template "results-tab" .}}
+  {{template "results-panel" .}}
   {{if .Board.Columns}}
     {{range .Board.Columns}}
       {{$column := boardColumn $data .}}
