@@ -10,23 +10,20 @@ import (
 )
 
 type resultsHighlight struct {
-	ID        domain.ID
-	ColumnID  domain.ID
-	Column    string
-	Position  int
-	Votes     int
-	IsTheme   bool
-	Title     string
-	CardCount int
-	CardBody  string
+	ID              domain.ID
+	ColumnID        domain.ID
+	Column          string
+	Position        int
+	Votes           int
+	IsTheme         bool
+	Title           string
+	CardCount       int
+	CardBody        string
+	ThemeCardBodies []string
 }
 
 func buildResultsHighlights(board *domain.RetroBoard) []resultsHighlight {
 	return buildResultsHighlightsLimit(board, 10)
-}
-
-func buildAllResultsHighlights(board *domain.RetroBoard) []resultsHighlight {
-	return buildResultsHighlightsLimit(board, 0)
 }
 
 func buildResultsHighlightsLimit(board *domain.RetroBoard, limit int) []resultsHighlight {
@@ -48,10 +45,30 @@ func buildResultsHighlightsLimit(board *domain.RetroBoard, limit int) []resultsH
 		if votes == 0 {
 			continue
 		}
+		cards := append([]domain.Card(nil), theme.Cards...)
+		sort.Slice(cards, func(left, right int) bool {
+			if cardPosition(&cards[left]) != cardPosition(&cards[right]) {
+				return cardPosition(&cards[left]) < cardPosition(&cards[right])
+			}
+			return cards[left].ID < cards[right].ID
+		})
+		displayTitle := theme.Title
+		firstAdditionalCard := 0
+		if displayTitle == "" {
+			displayTitle = "Тема"
+			if len(cards) > 0 {
+				displayTitle = cards[0].Body
+				firstAdditionalCard = 1
+			}
+		}
+		cardBodies := make([]string, 0, len(cards)-firstAdditionalCard)
+		for _, card := range cards[firstAdditionalCard:] {
+			cardBodies = append(cardBodies, card.Body)
+		}
 		highlights = append(highlights, resultsHighlight{
 			ID: theme.ID, ColumnID: theme.ColumnID, Column: columnTitles[theme.ColumnID],
-			Position: theme.Position, Votes: votes, IsTheme: true, Title: theme.Title,
-			CardCount: len(theme.Cards),
+			Position: theme.Position, Votes: votes, IsTheme: true, Title: displayTitle,
+			CardCount: len(theme.Cards), ThemeCardBodies: cardBodies,
 		})
 	}
 	for _, card := range board.Cards {
@@ -125,21 +142,55 @@ func renderResultsMarkdown(data *boardPageData) string {
 	fmt.Fprintf(&output, "Дата: %s\n\n", data.Board.Retro.CreatedAt.In(displayLocation()).Format("02.01.2006"))
 	fmt.Fprintf(&output, "Ведущий: %s\n\n", markdownText(data.FacilitatorName, " "))
 
-	itemsByColumn := make(map[domain.ID][]resultsHighlight)
-	for _, item := range data.ResultsHighlights {
-		itemsByColumn[item.ColumnID] = append(itemsByColumn[item.ColumnID], item)
+	grouped := make(map[domain.ID]bool)
+	for _, theme := range data.Board.Themes {
+		for _, card := range theme.Cards {
+			grouped[card.ID] = true
+		}
 	}
 	for _, column := range data.Board.Columns {
-		if column.Kind != domain.ColumnRegular || len(itemsByColumn[column.ID]) == 0 {
+		if column.Kind != domain.ColumnRegular {
 			continue
 		}
 		fmt.Fprintf(&output, "## %s\n\n", markdownText(column.Title, " "))
-		for _, item := range itemsByColumn[column.ID] {
-			if item.IsTheme {
-				fmt.Fprintf(&output, "- **%s, группа:** %s (%s)\n", voteCountLabel(item.Votes), markdownText(item.Title, "\\\n  "), cardCountLabel(item.CardCount, data.Language))
-				continue
+		themes := make([]domain.Theme, 0)
+		for _, theme := range data.Board.Themes {
+			if theme.ColumnID == column.ID {
+				themes = append(themes, theme)
 			}
-			fmt.Fprintf(&output, "- **%s:** %s\n", voteCountLabel(item.Votes), markdownText(item.CardBody, "\\\n  "))
+		}
+		sort.Slice(themes, func(left, right int) bool {
+			return resultEntryLess(resultVoteCount(themes[left].VoteCount), themes[left].Position, themes[left].ID, resultVoteCount(themes[right].VoteCount), themes[right].Position, themes[right].ID)
+		})
+		for _, theme := range themes {
+			themeTitle := theme.Title
+			if themeTitle == "" {
+				themeTitle = "Тема"
+			}
+			if votes := resultVoteCount(theme.VoteCount); votes > 0 {
+				fmt.Fprintf(&output, "- **%s, группа:** %s (%s)\n", voteCountLabel(votes), markdownText(themeTitle, "\\\n  "), cardCountLabel(len(theme.Cards), data.Language))
+			} else {
+				fmt.Fprintf(&output, "- **Группа:** %s (%s)\n", markdownText(themeTitle, "\\\n  "), cardCountLabel(len(theme.Cards), data.Language))
+			}
+			cards := append([]domain.Card(nil), theme.Cards...)
+			sort.Slice(cards, func(left, right int) bool {
+				return resultEntryLess(resultVoteCount(cards[left].VoteCount), cardPosition(&cards[left]), cards[left].ID, resultVoteCount(cards[right].VoteCount), cardPosition(&cards[right]), cards[right].ID)
+			})
+			for index := range cards {
+				writeMarkdownCard(&output, &cards[index], "  ")
+			}
+		}
+		cards := make([]domain.Card, 0)
+		for _, card := range data.Board.Cards {
+			if card.ColumnID == column.ID && !grouped[card.ID] {
+				cards = append(cards, card)
+			}
+		}
+		sort.Slice(cards, func(left, right int) bool {
+			return resultEntryLess(resultVoteCount(cards[left].VoteCount), cardPosition(&cards[left]), cards[left].ID, resultVoteCount(cards[right].VoteCount), cardPosition(&cards[right]), cards[right].ID)
+		})
+		for index := range cards {
+			writeMarkdownCard(&output, &cards[index], "")
 		}
 		output.WriteByte('\n')
 	}
@@ -184,17 +235,69 @@ func renderResultsMarkdown(data *boardPageData) string {
 
 func markdownText(value, newlineReplacement string) string {
 	var escaped strings.Builder
-	for _, char := range value {
-		if char == '\n' || char == '\r' {
+	lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n"), "\n")
+	for lineIndex, line := range lines {
+		if lineIndex > 0 {
 			escaped.WriteString(newlineReplacement)
-			continue
 		}
-		if strings.ContainsRune("\\`*_{}[]<>()#+-.!|~", char) {
-			escaped.WriteByte('\\')
+		listMarker := markdownListMarkerIndex(line)
+		for index, char := range line {
+			if strings.ContainsRune("\\`*_[]<|", char) || index == listMarker && strings.ContainsRune("#-+>", char) || (index == listMarker && (char == '.' || char == ')')) {
+				escaped.WriteByte('\\')
+			}
+			escaped.WriteRune(char)
 		}
-		escaped.WriteRune(char)
 	}
 	return escaped.String()
+}
+
+func markdownListMarkerIndex(line string) int {
+	index := 0
+	for index < len(line) && index < 3 && line[index] == ' ' {
+		index++
+	}
+	if index >= len(line) {
+		return -1
+	}
+	if strings.ContainsRune("#-+>", rune(line[index])) && (index+1 == len(line) || line[index+1] == ' ' || line[index+1] == '\t') {
+		return index
+	}
+	end := index
+	for end < len(line) && line[end] >= '0' && line[end] <= '9' {
+		end++
+	}
+	if end == index || end >= len(line) || line[end] != '.' && line[end] != ')' {
+		return -1
+	}
+	if end+1 == len(line) || line[end+1] == ' ' || line[end+1] == '\t' {
+		return end
+	}
+	return -1
+}
+
+func cardPosition(card *domain.Card) int {
+	if card.Position == nil {
+		return 0
+	}
+	return *card.Position
+}
+
+func resultEntryLess(leftVotes, leftPosition int, leftID domain.ID, rightVotes, rightPosition int, rightID domain.ID) bool {
+	if leftVotes != rightVotes {
+		return leftVotes > rightVotes
+	}
+	if leftPosition != rightPosition {
+		return leftPosition < rightPosition
+	}
+	return leftID < rightID
+}
+
+func writeMarkdownCard(output *strings.Builder, card *domain.Card, indent string) {
+	if votes := resultVoteCount(card.VoteCount); votes > 0 {
+		fmt.Fprintf(output, "%s- **%s:** %s\n", indent, voteCountLabel(votes), markdownText(card.Body, "\\\n"+indent+"  "))
+		return
+	}
+	fmt.Fprintf(output, "%s- %s\n", indent, markdownText(card.Body, "\\\n"+indent+"  "))
 }
 
 func resultsExportContentDisposition(title string) string {

@@ -1130,7 +1130,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	for _, target := range []string{`id="board-column-live-`, `id="retro-phase-live"`, `id="retro-board-action"`} {
 		assert.Contains(t, fragment.Body.String(), target, "board update fragment")
 	}
-	assert.Equal(t, 15, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
+	assert.Equal(t, 16, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
 	body := "Скрытый текст обратной связи"
 	cardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {body}}
 	added := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), []*http.Cookie{participantCookie})
@@ -1241,7 +1241,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	revealedFragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
 	require.NotContains(t, revealedFragment.Body.String(), "<textarea", "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
 	require.NotContains(t, revealedFragment.Body.String(), `class="column-owned"`, "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
-	assert.Equal(t, 18, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
+	assert.Equal(t, 19, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
 	assert.Contains(t, revealedFragment.Body.String(), "grouping-submit-form")
 	response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), ownCookies)
 	assert.Equal(t, http.StatusNotFound, response.Code, "card submission after reveal")

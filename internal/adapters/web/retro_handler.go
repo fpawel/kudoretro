@@ -1544,7 +1544,6 @@ func (h *Handler) exportRetroResults(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, "Failed to prepare retrospective export", err)
 		return
 	}
-	data.ResultsHighlights = buildAllResultsHighlights(&board)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("Content-Disposition", resultsExportContentDisposition(board.Retro.Title))

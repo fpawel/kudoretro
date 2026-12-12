@@ -1,4 +1,7 @@
 {{define "retro-board-action"}}
+{{if eq .Board.Retro.Phase "results"}}
+<div id="retro-board-action" hx-swap-oob="delete"></div>
+{{else}}
 <section
   class="phase-panel"
   id="retro-board-action"
@@ -54,8 +57,6 @@
       </div>
     {{else if eq .Board.Retro.Phase "discussion"}}
       <span class="phase-panel-status">Договорённостей {{len .Board.ActionItems}}</span>
-    {{else if eq .Board.Retro.Phase "results"}}
-      <span class="phase-panel-status">Ретро завершено</span>
     {{end}}
   </div>
   <div class="phase-panel-actions">
@@ -165,21 +166,8 @@
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button class="primary" type="submit">Завершить обсуждение</button>
       </form>
-    {{else if eq .Board.Retro.Phase "results"}}
-      {{if .CanManage}}
-        <a class="secondary outline next-retro-action" role="button" href="/retrospectives/new?after={{.Board.Retro.ID}}">Новое ретро</a>
-      {{end}}
-      <button class="phase-icon-button secondary outline results-copy-action" type="button" data-results-copy data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.md" aria-label="Скопировать итоги" title="Скопировать итоги" aria-describedby="results-copy-feedback">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" /></svg>
-      </button>
-      <small class="results-copy-feedback" id="results-copy-feedback" role="status" hidden></small>
-      <a class="phase-icon-button secondary outline results-download-action" href="/retrospectives/{{.Board.Retro.ID}}/export.md" aria-label="Скачать .md" title="Скачать .md" download>
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M5 18v3h14v-3" /></svg>
-      </a>
-      <a class="results-copy-fallback" href="/retrospectives/{{.Board.Retro.ID}}/export.md" download data-results-copy-fallback hidden>
-        Скачать .md
-      </a>
     {{end}}
   </div>
 </section>
+{{end}}
 {{end}}

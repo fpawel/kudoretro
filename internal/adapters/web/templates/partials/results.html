@@ -15,6 +15,26 @@
   </button>
 {{end}}
 
+{{define "results-tab-actions"}}
+<div class="results-tab-actions" id="results-tab-actions" {{if ne .Board.Retro.Phase "results"}}hidden{{end}} {{if .OOB}}hx-swap-oob="outerHTML"{{end}}>
+  {{if eq .Board.Retro.Phase "results"}}
+    {{if .CanManage}}
+      <a class="phase-icon-button secondary outline next-retro-action" role="button" href="/retrospectives/new?after={{.Board.Retro.ID}}" aria-label="Новое ретро" title="Новое ретро">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+      </a>
+    {{end}}
+    <button class="phase-icon-button secondary outline results-copy-action" type="button" data-results-copy data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.md" aria-label="Скопировать итоги" title="Скопировать итоги" aria-describedby="results-copy-feedback">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" /></svg>
+    </button>
+    <small class="results-copy-feedback" id="results-copy-feedback" role="status" hidden></small>
+    <a class="phase-icon-button secondary outline results-download-action" href="/retrospectives/{{.Board.Retro.ID}}/export.md" aria-label="Скачать .md" title="Скачать .md" download>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M5 18v3h14v-3" /></svg>
+    </a>
+    <a class="results-copy-fallback" href="/retrospectives/{{.Board.Retro.ID}}/export.md" download data-results-copy-fallback hidden>Скачать .md</a>
+  {{end}}
+</div>
+{{end}}
+
 {{define "results-panel"}}
   {{$data := .}}
   <section
@@ -33,10 +53,17 @@
             {{range .ResultsHighlights}}
               <li>
                 <span class="retro-results-column-badge">{{.Column}}</span>
-                <span class="retro-results-votes" aria-label="Голосов: {{.Votes}}">{{.Votes}}</span>
+                {{if gt .Votes 0}}<span class="retro-results-votes" aria-label="Голосов: {{.Votes}}">{{.Votes}}</span>{{end}}
                 {{if .IsTheme}}
-                  <span class="retro-results-item-title">{{.Title}}</span>
-                  <small>{{.CardCount}} {{count .CardCount $.Language}}</small>
+                  <div class="retro-results-theme-content">
+                    <span class="retro-results-item-title">{{.Title}}</span>
+                    {{if .ThemeCardBodies}}
+                      <ul class="retro-results-theme-cards">
+                        {{range .ThemeCardBodies}}<li>{{.}}</li>{{end}}
+                      </ul>
+                    {{end}}
+                  </div>
+                  <small>{{count .CardCount $.Language}}</small>
                 {{else}}
                   <p class="retro-results-card-body">{{.CardBody}}</p>
                 {{end}}
@@ -57,23 +84,21 @@
                 <div class="retro-results-recipient">
                   {{template "member-avatar" (avatar $group.Avatar "sm" "")}}
                   <span>{{$group.Name}}</span>
-                  <span class="retro-results-recipient-votes {{if eq $group.VoteCount 0}}is-zero{{end}}">{{voteLabel $group.VoteCount}}</span>
-                  <small>{{kudosCount $group.Count $.Language}}</small>
+                  <span class="retro-results-recipient-stats">
+                    {{if gt $group.VoteCount 0}}
+                      <span class="retro-results-recipient-stat" data-result-votes title="Голоса в голосовании" aria-label="Голоса в голосовании: {{$group.VoteCount}}">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" /></svg>
+                        {{$group.VoteCount}}
+                      </span>
+                    {{end}}
+                    {{if gt $group.Count 0}}
+                      <span class="retro-results-recipient-stat" data-result-kudos-count title="Сообщений kudos" aria-label="Сообщений kudos: {{$group.Count}}">
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z" /></svg>
+                        {{$group.Count}}
+                      </span>
+                    {{end}}
+                  </span>
                 </div>
-                <ul class="retro-results-kudos-messages">
-                  {{range $item := $group.Items}}
-                    <li>
-                      <span class="kudos-message-text">{{$item.Message}}</span>
-                      {{with index $.KudosReactions $item.ID}}
-                        {{if .Pills}}
-                          <span class="retro-results-reactions" aria-label="Реакции">
-                            {{range .Pills}}<span>{{.Emoji}} {{.Count}}</span>{{end}}
-                          </span>
-                        {{end}}
-                      {{end}}
-                    </li>
-                  {{end}}
-                </ul>
               </li>
             {{end}}
           </ol>
