@@ -3,25 +3,30 @@
   <article class="current-retro">
     <div>
       <small>Текущее ретро</small>
-      <h2>{{.CurrentRetro.Title}}</h2>
+      <h2>{{.CurrentRetro.Retro.Title}}</h2>
       <p class="current-retro-status">
-        {{with phase .CurrentRetro.Phase $.Language}}
+        {{with phase .CurrentRetro.Retro.Phase $.Language}}
           <span class="phase-badge {{.Class}}">{{.Label}}</span>
         {{end}}
         <span>Собрано {{count .CurrentCardCount $.Language}}</span>
+        <span class="current-retro-facilitator">
+          <span>Ведёт</span>
+          {{template "member-avatar" (avatar .CurrentRetro.Facilitator "sm" "")}}
+          <span title="{{.CurrentRetro.Facilitator.DisplayName}}">{{.CurrentRetro.Facilitator.DisplayName}}</span>
+        </span>
       </p>
     </div>
     <div class="current-retro-actions">
       <a
         class="primary"
         role="button"
-        href="/retrospectives/{{.CurrentRetro.ID}}"
+        href="/retrospectives/{{.CurrentRetro.Retro.ID}}"
       >Открыть доску</a>
-      {{if .UserName}}
+      {{if and .UserName (eq .CurrentRetro.Retro.Phase "collect")}}
         <a
           class="secondary outline"
           role="button"
-          href="/retrospectives/{{.CurrentRetro.ID}}?focus=kudos#tab-kudos"
+          href="/retrospectives/{{.CurrentRetro.Retro.ID}}?focus=kudos#tab-kudos"
         >Отправить kudos</a>
       {{end}}
     </div>

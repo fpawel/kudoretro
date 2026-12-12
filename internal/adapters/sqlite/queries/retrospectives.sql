@@ -11,8 +11,14 @@ INSERT INTO retro_columns (id, retro_id, title, kind, position)
 VALUES (sqlc.arg(id), sqlc.arg(retro_id), sqlc.arg(title), sqlc.arg(kind), sqlc.arg(position));
 
 -- name: ListRetrospectives :many
-SELECT id, team_id, title, phase, facilitator_member_id, created_at
-FROM retrospectives WHERE team_id = sqlc.arg(team_id) ORDER BY created_at DESC, id;
+SELECT r.id, r.team_id, r.title, r.phase, r.facilitator_member_id, r.created_at,
+       m.id AS member_id, m.team_id AS member_team_id, m.account_id, m.display_name,
+       CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at, m.is_admin,
+       CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at
+FROM retrospectives r
+JOIN team_members m ON m.team_id = r.team_id AND m.id = r.facilitator_member_id
+LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
+WHERE r.team_id = sqlc.arg(team_id) ORDER BY r.created_at DESC, r.id;
 
 -- name: GetRetrospective :one
 SELECT id, team_id, title, phase, facilitator_member_id, created_at

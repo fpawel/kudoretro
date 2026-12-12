@@ -28,6 +28,7 @@
         <thead>
           <tr>
             <th scope="col">Название</th>
+            <th scope="col">Ведёт</th>
             <th scope="col">Создано</th>
             <th scope="col">Фаза</th>
           </tr>
@@ -36,11 +37,17 @@
           {{range .Retros}}
             <tr>
               <th scope="row">
-                <a href="/retrospectives/{{.ID}}">{{.Title}}</a>
+                <a href="/retrospectives/{{.Retro.ID}}">{{.Retro.Title}}</a>
               </th>
-              <td>{{date .CreatedAt $.Language}}</td>
               <td>
-                {{with phase .Phase $.Language}}
+                <span class="retro-list-facilitator{{if .Facilitator.ArchivedAt}} retro-list-facilitator--archived{{end}}">
+                  {{template "member-avatar" (avatar .Facilitator "sm" "")}}
+                  <span class="retro-list-facilitator-name" title="{{.Facilitator.DisplayName}}">{{.Facilitator.DisplayName}}</span>
+                </span>
+              </td>
+              <td>{{dateOnly .Retro.CreatedAt $.Language}}</td>
+              <td>
+                {{with phase .Retro.Phase $.Language}}
                   <span class="phase-badge {{.Class}}">{{.Label}}</span>
                 {{end}}
               </td>

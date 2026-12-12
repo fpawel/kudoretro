@@ -125,6 +125,52 @@ func TestVotingMutationDistinguishesPermissionAndBoardErrors(t *testing.T) {
 	}
 }
 
+func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	archivedFacilitator, err := h.teams.AddMember(context.Background(), h.team.ID, "Archived Facilitator", "archived-facilitator@example.test")
+	require.NoError(t, err)
+	older, err := h.retros.Create(context.Background(), h.team.ID, "Older voting", archivedFacilitator.ID)
+	require.NoError(t, err)
+	newest, err := h.retros.Create(context.Background(), h.team.ID, "Newest results", h.admin.ID)
+	require.NoError(t, err)
+	collect, err := h.retros.Create(context.Background(), h.team.ID, "Collect retro", h.admin.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'voting', created_at = ? WHERE id = ?`, "2025-01-01T10:00:00.000000000Z", older.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', created_at = ? WHERE id = ?`, "2025-01-02T10:00:00.000000000Z", newest.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET created_at = ? WHERE id = ?`, "2025-01-03T10:00:00.000000000Z", collect.ID)
+	require.NoError(t, err)
+	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, archivedFacilitator.ID))
+
+	cookie, _ := participantSession(t, &h, h.team.ID, h.admin.ID)
+	page := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{cookie})
+	require.Equal(t, http.StatusOK, page.Code)
+	body := page.Body.String()
+	assert.Contains(t, body, "retro-list-facilitator--archived")
+	assert.Contains(t, body, "Archived Facilitator")
+	assert.Contains(t, body, `class="member-avatar member-avatar--sm"`)
+	assert.Contains(t, body, "03.01.2025")
+	assert.NotContains(t, body, "10:00")
+	assert.Contains(t, body, `class="current-retro"`)
+	assert.Contains(t, body, "Collect retro")
+	assert.Contains(t, body, `href="/retrospectives/`+string(collect.ID)+`?focus=kudos#tab-kudos"`)
+
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results' WHERE id = ?`, collect.ID)
+	require.NoError(t, err)
+	page = serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{cookie})
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), "Older voting", "the newest retro outside results is current")
+	assert.NotContains(t, page.Body.String(), "Отправить kudos", "kudos action only appears while collecting")
+
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results' WHERE id = ?`, older.ID)
+	require.NoError(t, err)
+	page = serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{cookie})
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.NotContains(t, page.Body.String(), `class="current-retro"`)
+}
+
 func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
@@ -1777,7 +1823,16 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 	if _, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET created_at='2026-02-01T00:00:00Z' WHERE id=?`, newer); err != nil {
 		require.NoError(t, err)
 	}
+	if _, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='voting' WHERE id=?`, newer); err != nil {
+		require.NoError(t, err)
+	}
 	page := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
+	require.Contains(t, page.Body.String(), "href=\"/retrospectives/"+newer+"\"", "latest non-results retro should be current even while voting")
+	require.NotContains(t, page.Body.String(), "Отправить kudos", "kudos action is only shown during collection")
+	if _, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='results' WHERE id=?`, newer); err != nil {
+		require.NoError(t, err)
+	}
+	page = serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
 	require.Contains(t, page.Body.String(), "href=\"/retrospectives/"+older+"?focus=kudos#tab-kudos\"", "current retro card did not link to the earliest collecting retro's kudos form: %s", page.Body.String())
 	require.Contains(t, page.Body.String(), `class="current-retro-actions"`, "current retro card should contain the kudos action and the header should not")
 	require.NotContains(t, page.Body.String(), `class="kudos-nav-action`, "current retro card should contain the kudos action and the header should not")

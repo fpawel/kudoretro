@@ -16,6 +16,7 @@ const startedAt = performance.now();
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "kudoretro-voting-e2e-"));
 const databasePath = path.join(temporaryDirectory, "kudoretro.db");
 const emptyDiscussionID = randomUUID();
+const retroListFixtures = { collect: randomUUID(), voting: randomUUID(), results: randomUUID() };
 let application;
 let browser;
 let mailpitID = "";
@@ -25,6 +26,7 @@ let applicationOutput = "";
 let baseURL;
 const sessions = [];
 let collectReferenceURL;
+let retroListOriginalPhases = [];
 
 const availablePort = () => new Promise((resolve, reject) => {
   const server = net.createServer();
@@ -1559,6 +1561,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await expect(admin.locator('.site-header .site-brand a[href="/retrospectives"]')).toHaveAttribute("aria-current", "page");
   await expect(admin.locator(".site-nav")).toHaveCount(0);
   await assertHeaderStableAcrossWidthsAndThemes(admin, "retrospectives list", "header-list");
+  await verifyRetroList(admin);
   const rosterResponse = await admin.goto(`${baseURL}/admin/members`);
   assert.equal(rosterResponse.status(), 200, "the first demo member should have team management rights");
   await expect(admin.locator('.site-header .site-user-nav a[href="/admin/members"]')).toHaveAttribute("aria-current", "page");
@@ -1711,6 +1714,69 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await staleAdminSession.close();
   await participant.close();
   return adminName;
+};
+
+const verifyRetroList = async page => {
+  const rows = page.locator(".retro-table tbody tr");
+  const facilitatorRows = await rows.locator(".retro-list-facilitator").evaluateAll(elements => elements.map(element => ({
+    whiteSpace: getComputedStyle(element).whiteSpace,
+    avatar: Boolean(element.querySelector(".member-avatar")),
+    name: element.querySelector(".retro-list-facilitator-name")?.textContent?.trim() ?? "",
+    title: element.querySelector(".retro-list-facilitator-name")?.getAttribute("title") ?? "",
+  })));
+  assert.equal(facilitatorRows.length, await rows.count(), "each retro row should show a facilitator");
+  for (const [index, facilitator] of facilitatorRows.entries()) {
+    assert.equal(facilitator.whiteSpace, "nowrap", `facilitator row ${index + 1} should not wrap`);
+    assert.ok(facilitator.avatar, `facilitator row ${index + 1} should show an avatar`);
+    assert.ok(facilitator.name, `facilitator row ${index + 1} should show a name`);
+    assert.equal(facilitator.title, facilitator.name, `facilitator row ${index + 1} should expose the full name`);
+  }
+  await expect(page.locator(".retro-table thead")).toContainText("Ведёт");
+  const createdValues = await page.locator(".retro-table tbody td:nth-child(3)").allTextContents();
+  assert.ok(createdValues.every(value => !/\d{1,2}:\d{2}/.test(value)), "created column should contain dates without time");
+  await expect(page.locator(".current-retro h2")).toHaveText("E2E list voting");
+  await expect(page.locator(".current-retro")).not.toContainText("Отправить kudos");
+
+  await execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase = 'collect' WHERE id = '${retroListFixtures.voting}';`]);
+  await page.reload();
+  await expect(page.locator(".current-retro h2")).toHaveText("E2E list voting");
+  await expect(page.locator(".current-retro")).toContainText("Отправить kudos");
+
+  await execFileSync("sqlite3", [databasePath, "UPDATE retrospectives SET phase = 'results';"]);
+  await page.reload();
+  await expect(page.locator(".current-retro")).toHaveCount(0);
+  const restore = retroListOriginalPhases.map(([id, phase]) => `UPDATE retrospectives SET phase = '${phase}' WHERE id = '${id}';`).join("\n");
+  await execFileSync("sqlite3", [databasePath, restore]);
+  await page.reload();
+  await expect(page.locator(".current-retro h2")).toHaveText("E2E list voting");
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 1000 });
+      const alignment = await page.locator(".retro-table tbody tr").evaluateAll(rows => rows.map(row => {
+        const name = row.querySelector(".retro-list-facilitator-name");
+        const link = row.querySelector('th[scope="row"] a');
+        const nameBounds = name.getBoundingClientRect();
+        const linkBounds = link.getBoundingClientRect();
+        return Math.abs((nameBounds.top + nameBounds.bottom) / 2 - (linkBounds.top + linkBounds.bottom) / 2);
+      }));
+      assert.ok(alignment.every(delta => delta <= 2), `facilitator name and retro title centers should align within 2px at ${width}px: ${alignment}`);
+      const phaseColors = await page.evaluate(() => {
+        const results = document.querySelector(".phase-badge--results");
+        const discussion = document.querySelector(".phase-badge--discussion");
+        return [getComputedStyle(results).backgroundColor, getComputedStyle(discussion).backgroundColor];
+      });
+      assert.notEqual(phaseColors[0], phaseColors[1], `results and discussion badges should differ in ${theme} theme`);
+      if (width === 1024) {
+        await page.screenshot({ path: path.join(artifacts, `retro-list-1024-${theme}.png`), fullPage: true });
+      }
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
 const screenshotScenario = async account => {
@@ -1902,7 +1968,17 @@ try {
   assert.equal(memberLogins.size, 10, "seed-demo should create ten password accounts");
   execFileSync("sqlite3", [databasePath, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
     SELECT '${emptyDiscussionID}', team_id, 'E2E Empty Discussion', 'discussion', id, '2026-01-01T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    SELECT '${retroListFixtures.collect}', team_id, 'E2E list collect', 'collect', id, '2030-01-01T10:00:00.000000000Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    SELECT '${retroListFixtures.voting}', team_id, 'E2E list voting', 'voting', id, '2030-01-01T11:00:00.000000000Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    SELECT '${retroListFixtures.results}', team_id, 'E2E list results', 'results', id, '2030-01-01T12:00:00.000000000Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;`]);
+  retroListOriginalPhases = execFileSync("sqlite3", [databasePath, "SELECT id || '|' || phase FROM retrospectives;"], { encoding: "utf8" }).trim().split("\n").map(line => line.split("|"));
 
   application = spawn(binaryPath, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
   application.stdout.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });

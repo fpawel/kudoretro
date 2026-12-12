@@ -92,9 +92,14 @@ type VotingStatus struct {
 	IsDone         bool
 }
 
+type RetrospectiveListItem struct {
+	Retro       domain.Retrospective
+	Facilitator Member
+}
+
 type RetroRepository interface {
 	CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error
-	ListRetrospectives(context.Context, domain.ID) ([]domain.Retrospective, error)
+	ListRetrospectives(context.Context, domain.ID) ([]RetrospectiveListItem, error)
 	GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
 	EnsureTeamRetrospective(context.Context, domain.ID, domain.ID) error
 	CreateCard(context.Context, domain.ID, string, *domain.Card) error
@@ -171,7 +176,7 @@ func (s RetroService) Create(ctx context.Context, teamID domain.ID, title string
 	return retro, nil
 }
 
-func (s RetroService) List(ctx context.Context, teamID domain.ID) ([]domain.Retrospective, error) {
+func (s RetroService) List(ctx context.Context, teamID domain.ID) ([]RetrospectiveListItem, error) {
 	return s.repository.ListRetrospectives(ctx, teamID)
 }
 
