@@ -2338,6 +2338,87 @@ button.nav-logout-link:hover {
   display: none;
 }
 
+.retro-action-items {
+  margin-block-start: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+}
+
+.retro-action-items h2 {
+  margin-block-end: 0.75rem;
+  font-size: 1.15rem;
+}
+
+.retro-action-item-list {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0 0 1rem;
+  padding-inline-start: 1.5rem;
+}
+
+.retro-action-item-list > li {
+  min-width: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--retro-entry-surface);
+}
+
+.retro-action-item-body {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.retro-action-item-responsible {
+  display: block;
+  margin-block-start: 0.35rem;
+  color: var(--pico-muted-color);
+}
+
+.retro-action-item-actions {
+  margin-block-start: 0.5rem;
+}
+
+.retro-action-item-actions form,
+.action-item-edit-form,
+.action-item-create-form {
+  margin: 0;
+}
+
+.action-item-edit-form,
+.action-item-create-form {
+  max-width: 52rem;
+}
+
+.action-item-edit-form .compact-actions {
+  margin-block-start: 0.5rem;
+}
+
+.action-item-create-form > button,
+.finish-discussion-form > button {
+  width: auto;
+}
+
+.action-item-create-form > button {
+  margin-block-start: 0.25rem;
+}
+
+.finish-discussion-form {
+  margin: 1rem 0 0;
+}
+
+.retro-action-items-empty {
+  margin: 0 0 1rem;
+  color: var(--pico-muted-color);
+}
+
+.action-item-error {
+  color: var(--pico-del-color);
+}
+
 .board-column-inputs {
   display: flex;
   flex-direction: column;
@@ -2377,6 +2458,10 @@ button.nav-logout-link:hover {
   margin: 0;
   padding-top: 0.75rem;
   border-top: 1px solid var(--pico-muted-border-color);
+}
+
+.column-entry :is(textarea, select) {
+	background-color: var(--pico-card-background-color);
 }
 
 .column-entry textarea {
@@ -2593,7 +2678,7 @@ button.nav-logout-link:hover {
 	margin: 0;
 }
 
-.compact-actions :is(button, a[role="button"]),
+.compact-actions :is(button, a[role="button"]):not(.owned-icon-button),
 .compact-action {
 	box-sizing: border-box;
 	display: inline-flex;

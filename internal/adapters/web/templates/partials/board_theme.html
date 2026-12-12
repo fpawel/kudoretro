@@ -3,7 +3,7 @@
 {{$theme := .Theme}}
 {{$voteCount := voteCount $theme.VoteCount}}
 <article
-  class="board-theme{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}} board-theme--voting{{end}}{{if and (eq $data.Board.Retro.Phase "discussion") $theme.VoteCount}} board-theme--scored{{end}}"
+  class="board-theme{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}} board-theme--voting{{end}}{{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) $theme.VoteCount}} board-theme--scored{{end}}"
   {{if $data.CanGroup}}
     data-group-drop="theme"
     data-group-id="{{$theme.ID}}"
@@ -12,7 +12,7 @@
 >
   {{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}}
     {{template "vote-controls" (voteControls $data "theme" $theme.ID .OwnVoteCount .Remaining)}}
-  {{else if and (eq $data.Board.Retro.Phase "discussion") $theme.VoteCount}}
+  {{else if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) $theme.VoteCount}}
     <span class="board-vote-total{{if eq $voteCount 0}} board-vote-total--empty{{end}}" aria-label="Голоса">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />

@@ -111,6 +111,10 @@ type RetroRepository interface {
 	ChangeKudosReaction(context.Context, domain.ID, domain.ID, domain.ID, domain.ID, KudosReactionKind, string, bool) (bool, domain.RetroPhase, error)
 	ListOwnKudosReactions(context.Context, domain.ID, domain.ID, []KudosReactionLookup) ([]KudosReactionRow, error)
 	ListKudosReactionTotals(context.Context, domain.ID, domain.ID, []domain.ID) ([]KudosReactionTotal, error)
+	CreateActionItem(context.Context, *domain.ActionItem) error
+	UpdateActionItem(context.Context, domain.ID, domain.ID, domain.ID, string, domain.ID) error
+	DeleteActionItem(context.Context, domain.ID, domain.ID, domain.ID) error
+	FinishDiscussion(context.Context, domain.ID, domain.ID) error
 	EnsureVotingMemberKey(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error)
 	VotingMemberKeyChanged(context.Context, domain.ID, domain.ID, domain.ID, string) (bool, error)
 	QuotaUsage(context.Context, domain.ID, string) (map[domain.ID]int, error)
@@ -173,6 +177,50 @@ func (s RetroService) List(ctx context.Context, teamID domain.ID) ([]domain.Retr
 
 func (s RetroService) Board(ctx context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
 	return s.repository.GetRetroBoard(ctx, teamID, retroID)
+}
+
+func (s RetroService) AddActionItem(ctx context.Context, teamID, retroID domain.ID, body string, responsibleMemberID domain.ID) (domain.ActionItem, error) {
+	body = normalizeEntryText(body)
+	if body == "" || utf8.RuneCountInString(body) > 500 {
+		return domain.ActionItem{}, ErrInvalidActionItem
+	}
+	item := domain.ActionItem{
+		ID: domain.NewID(), TeamID: teamID, RetroID: retroID, Body: body,
+		ResponsibleMemberID: responsibleMemberID, CreatedAt: time.Now().UTC(),
+	}
+	if err := s.repository.CreateActionItem(ctx, &item); err != nil {
+		return domain.ActionItem{}, err
+	}
+	s.publish(ctx, retroID)
+	return item, nil
+}
+
+func (s RetroService) UpdateActionItem(ctx context.Context, teamID, retroID, itemID domain.ID, body string, responsibleMemberID domain.ID) error {
+	body = normalizeEntryText(body)
+	if body == "" || utf8.RuneCountInString(body) > 500 {
+		return ErrInvalidActionItem
+	}
+	if err := s.repository.UpdateActionItem(ctx, teamID, retroID, itemID, body, responsibleMemberID); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) DeleteActionItem(ctx context.Context, teamID, retroID, itemID domain.ID) error {
+	if err := s.repository.DeleteActionItem(ctx, teamID, retroID, itemID); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) FinishDiscussion(ctx context.Context, teamID, retroID domain.ID) error {
+	if err := s.repository.FinishDiscussion(ctx, teamID, retroID); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
 }
 
 func (s RetroService) AuthorizeTeam(ctx context.Context, teamID, retroID domain.ID) error {

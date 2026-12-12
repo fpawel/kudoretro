@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import net from "node:net";
@@ -13,6 +14,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const artifacts = path.join(root, "e2e", "artifacts");
 const startedAt = performance.now();
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "kudoretro-voting-e2e-"));
+const databasePath = path.join(temporaryDirectory, "kudoretro.db");
+const emptyDiscussionID = randomUUID();
 let application;
 let browser;
 let mailpitID = "";
@@ -21,6 +24,7 @@ let mailpitSMTPPort = 0;
 let applicationOutput = "";
 let baseURL;
 const sessions = [];
+let collectReferenceURL;
 
 const availablePort = () => new Promise((resolve, reject) => {
   const server = net.createServer();
@@ -1013,6 +1017,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const facilitatorAccount = memberLogins.get(facilitatorName);
   assert.ok(facilitatorAccount, `missing facilitator account for ${facilitatorName}`);
   const leader = await login(facilitatorAccount);
+  const collectStylePage = await leader.context().newPage();
+  await collectStylePage.goto(collectReferenceURL);
 
   const kudosNames = await leader.locator(".kudos-recipient h3").allTextContents();
   const longLineRecipient = (await leader.locator(".kudos-recipient").filter({ hasText: "Спасибо за быстрый ответ" }).locator("h3").textContent())?.trim();
@@ -1224,10 +1230,178 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(secondDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию ❤️" })).toContainText("1");
   await expect(second.locator(".board-vote-controls, .kudos-vote-control")).toHaveCount(0);
 
+  const unsavedActionDraft = `Unsaved action draft ${Date.now()}`;
+  await leader.locator("#action-item-new-body").fill(unsavedActionDraft);
+  await leader.locator("#action-item-new-responsible").selectOption({ label: secondName });
+  const secondReactionMessage = second.locator(".kudos-messages li").filter({ has: second.locator(".kudos-reaction-picker") }).first();
+  const secondReactionKudosID = await secondReactionMessage.locator('input[name="kudos_id"]').first().inputValue();
+  const leaderReactionMessage = leader.locator(`.kudos-messages li[data-kudos-id="${secondReactionKudosID}"]`);
+  const leaderFragmentUpdate = leader.waitForResponse(response => response.url().includes(`/retrospectives/${new URL(leader.url()).pathname.split("/")[2]}/fragment`) && response.status() === 200, { timeout: 20000 });
+  await chooseKudosReaction(secondReactionMessage, "😂");
+  await leaderFragmentUpdate;
+  await expect(leader.locator("#action-item-new-body")).toHaveValue(unsavedActionDraft);
+  await expect(leader.locator("#action-item-new-responsible")).toHaveValue(await leader.locator(`#action-item-new-responsible option`).filter({ hasText: secondName }).getAttribute("value"));
+  await expect(leaderReactionMessage.locator('.kudos-reaction-pill[aria-label^="Поставить реакцию 😂"]')).toContainText("2");
+
+  const discussionActionText = `Align the next release checklist ${Date.now()}`;
+  const actionCreateForm = leader.locator(".action-item-create-form");
+  await actionCreateForm.locator('textarea[name="body"]').fill(discussionActionText);
+  await actionCreateForm.locator('select[name="responsible_member_id"]').selectOption({ label: secondName });
+  await actionCreateForm.getByRole("button", { name: "Добавить договорённость" }).click();
+  await expect(leader.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
+  await expect(second.locator(".retro-action-item-body").filter({ hasText: discussionActionText })).toBeVisible({ timeout: 20000 });
+  const actionItemRow = leader.locator(".retro-action-item-list li").filter({ hasText: discussionActionText });
+  const actionItemID = await actionItemRow.locator('input[name="action_item_id"]').first().inputValue();
+  const secondCSRF = await second.locator('meta[name="csrf-token"]').getAttribute("content");
+  const retroPath = new URL(leader.url()).pathname;
+  for (const [suffix, form] of [
+    ["action-items", { csrf: secondCSRF, body: "Unauthorized" }],
+    ["action-items/edit", { csrf: secondCSRF, action_item_id: actionItemID }],
+    ["action-items/update", { csrf: secondCSRF, action_item_id: actionItemID, body: "Unauthorized" }],
+    ["action-items/delete", { csrf: secondCSRF, action_item_id: actionItemID }],
+    ["discussion/finish", { csrf: secondCSRF }],
+  ]) {
+    const response = await second.request.post(`${baseURL}${retroPath}/${suffix}`, { form, maxRedirects: 0 });
+    assert.equal(response.status(), 403, `participant POST ${suffix} should be forbidden`);
+  }
+  await expect(second.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
+
+  await actionItemRow.locator('form[action$="/action-items/edit"] button').click();
+  const editActionBody = leader.locator(`#action-item-body-${actionItemID}`);
+  await expect(editActionBody).toBeVisible();
+  const updatedActionText = `Keep the checklist current ${Date.now()}`;
+  await editActionBody.fill(updatedActionText);
+  await leader.locator(".action-item-edit-form").getByRole("button", { name: "Сохранить" }).click();
+  await expect(leader.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible({ timeout: 20000 });
+  await expect(second.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible({ timeout: 20000 });
+  await leader.goto(`${baseURL}${retroPath}`);
+  await expect(leader.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible();
+  await leader.reload();
+  await expect(leader.locator(".retro-action-item-body").filter({ hasText: updatedActionText })).toBeVisible();
+
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    for (const page of [leader, second]) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+      if (page === leader) {
+        for (const width of [1024, 1400]) {
+          await leader.setViewportSize({ width, height: 900 });
+          await collectStylePage.emulateMedia({ colorScheme: theme });
+          await collectStylePage.evaluate(selectedTheme => {
+            localStorage.setItem("kudoretro-theme", selectedTheme);
+            document.documentElement.dataset.theme = selectedTheme;
+          }, theme);
+          await collectStylePage.setViewportSize({ width, height: 900 });
+          await collectStylePage.locator(".column-entry textarea").first().fill("Field background comparison");
+          await leader.locator(".action-item-create-form textarea").fill("Field background comparison");
+          await collectStylePage.locator(".column-entry textarea").first().evaluate(element => element.blur());
+          await leader.locator(".action-item-create-form textarea").evaluate(element => element.blur());
+          for (const selector of [".action-item-create-form textarea", ".action-item-create-form select"]) {
+            await expect.poll(async () => {
+              const expected = await collectStylePage.locator(".column-entry textarea").first().evaluate(element => getComputedStyle(element).backgroundColor);
+              const actual = await leader.locator(selector).evaluate(element => getComputedStyle(element).backgroundColor);
+              return actual === expected;
+            }, { message: `${selector} background should match the collect card field at ${width}px in ${theme} theme` }).toBe(true);
+          }
+        }
+      }
+      await page.setViewportSize({ width: 1024, height: 900 });
+      if (page === leader) {
+        await leader.locator(".action-item-create-form textarea").fill("");
+        await leader.locator(".action-item-create-form textarea").evaluate(element => element.blur());
+      }
+      const role = page === leader ? "facilitator" : "participant";
+      await page.screenshot({ path: path.join(artifacts, `discussion-action-items-${role}-1024-${theme}.png`), fullPage: true });
+    }
+    await leader.setViewportSize({ width: 1400, height: 900 });
+    await second.setViewportSize({ width: 1400, height: 900 });
+    await assertNoHorizontalOverflow(leader, `discussion action items at 1400px in ${theme} theme`);
+    await assertNoHorizontalOverflow(second, `participant action items at 1400px in ${theme} theme`);
+  }
+  await leader.setViewportSize({ width: 1440, height: 1100 });
+  await second.setViewportSize({ width: 1440, height: 1100 });
+
+  const updatedActionRow = leader.locator(".retro-action-item-list li").filter({ hasText: updatedActionText });
+  leader.once("dialog", dialog => dialog.accept());
+  await updatedActionRow.locator('form[action$="/action-items/delete"] button').click();
+  await expect(leader.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей", { timeout: 20000 });
+  await expect(second.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей", { timeout: 20000 });
+  const retroIDForLimit = new URL(leader.url()).pathname.split("/")[2];
+  const limitIDs = Array.from({ length: 30 }, () => `e2e-limit-${randomUUID()}`);
+  const limitRows = limitIDs.map((id, index) =>
+    `INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, created_at) SELECT '${id}', team_id, id, 'Existing limit item ${index}', NULL, '2026-01-01T00:00:00.000000000Z' FROM retrospectives WHERE id = '${retroIDForLimit}';`,
+  ).join("\n");
+  execFileSync("sqlite3", [databasePath, limitRows], { encoding: "utf8" });
+  const limitDraft = `Attempt 31st agreement ${Date.now()}`;
+  await leader.locator("#action-item-new-body").fill(limitDraft);
+  await leader.locator(".action-item-create-form").getByRole("button", { name: "Добавить договорённость" }).click();
+  await expect(leader.locator(".action-item-create-form")).toContainText("Можно записать не больше 30 договорённостей");
+  await expect(leader.locator("#action-item-new-body")).toHaveValue(limitDraft);
+  execFileSync("sqlite3", [databasePath, `DELETE FROM action_items WHERE id = '${limitIDs[0]}'`], { encoding: "utf8" });
+  const finalActionText = `Send release notes ${Date.now()}`;
+  await leader.locator(".action-item-create-form textarea").fill(finalActionText);
+  await leader.locator(".action-item-create-form").getByRole("button", { name: "Добавить договорённость" }).click();
+  await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible({ timeout: 20000 });
+
   await leader.reload();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
   await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
+
+  leader.once("dialog", dialog => dialog.dismiss());
+  await leader.getByRole("button", { name: "Завершить обсуждение" }).click();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  await expect(leader.getByRole("button", { name: "Завершить обсуждение" })).toBeVisible();
+  leader.once("dialog", dialog => dialog.accept());
+  await leader.getByRole("button", { name: "Завершить обсуждение" }).click();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  await expect(leader.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
+  await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
+  await expect(leader.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
+  await expect(second.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
+  await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
+  await expect(leader.locator(`#${panelID} .board-theme`).filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("0");
+  await expect(leader.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
+  await expect(second.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
+  await expect(second.locator(`#${panelID} .board-theme`).filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("0");
+  await expect(second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
+  const retroID = new URL(leader.url()).pathname.split("/")[2];
+  const remainingReactionRows = execFileSync("sqlite3", [databasePath, `SELECT count(*) FROM kudos_reactions WHERE retro_id = '${retroID}'`], { encoding: "utf8" }).trim();
+  assert.equal(remainingReactionRows, "0", "results should retain only reaction totals, not private reaction keys");
+  await leader.locator("#tab-kudos").click();
+  await second.locator("#tab-kudos").click();
+  const resultKudosMessage = second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".kudos-messages li").first();
+  await expect(resultKudosMessage.locator('.kudos-reaction-pill[aria-label^="👏"]')).toContainText("1");
+  await expect(resultKudosMessage.locator('.kudos-reaction-pill[aria-label^="❤️"]')).toContainText("1");
+  for (const theme of ["light", "dark"]) {
+    for (const page of [leader, second]) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+      await page.setViewportSize({ width: 1024, height: 900 });
+      const role = page === leader ? "facilitator" : "participant";
+      await page.screenshot({ path: path.join(artifacts, `results-action-items-${role}-1024-${theme}.png`), fullPage: true });
+    }
+  }
   return usedNames;
+};
+
+const emptyDiscussionScenario = async account => {
+  assert.ok(account, "missing account for empty discussion fixture");
+  const page = await login(account, "E2E Empty Discussion", "discussion");
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  await expect(page.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей");
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Завершить обсуждение" }).click();
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  await expect(page.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей");
+  await expect(page.locator(".finish-discussion-form, .action-item-create-form, .action-item-edit-form")).toHaveCount(0);
 };
 
 const adminParticipantScenario = async (memberLogins, adminName) => {
@@ -1252,6 +1426,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.getByRole("button", { name: "Создать" }).click();
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   const facilitatorPage = await login(memberLogins.get(recipientName), facilitatorRetroTitle, "collect");
+  collectReferenceURL = facilitatorPage.url();
   await expect(facilitatorPage.locator("#collection-summary .collection-summary-metrics")).toBeVisible();
   await expect(facilitatorPage.locator("#collection-summary")).toContainText("Написали участников:");
   await expect(facilitatorPage.locator(".collection-summary-table")).toHaveCount(0);
@@ -1565,7 +1740,7 @@ try {
     BASE_URL: baseURL,
     BACKUP_DIR: path.join(temporaryDirectory, "backups"),
     COOKIE_SECRET: "voting-e2e-secret-with-at-least-32-bytes",
-    DATABASE_PATH: path.join(temporaryDirectory, "kudoretro.db"),
+    DATABASE_PATH: databasePath,
     HTTP_ADDR: `127.0.0.1:${port}`,
     SMTP_HOST: "127.0.0.1",
     SMTP_PORT: String(mailpitSMTPPort),
@@ -1579,6 +1754,9 @@ try {
   const facilitatorName = "Анна Смирнова";
   const memberLogins = new Map([...seedOutput.matchAll(/^(.+)\t(member\d+@kudoretro\.test)\t(.+)$/gm)].map(([, name, email, password]) => [name.trim(), { email: email.trim(), password: password.trim() }]));
   assert.equal(memberLogins.size, 10, "seed-demo should create ten password accounts");
+  execFileSync("sqlite3", [databasePath, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    SELECT '${emptyDiscussionID}', team_id, 'E2E Empty Discussion', 'discussion', id, '2026-01-01T00:00:00Z'
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;`]);
 
   application = spawn(binaryPath, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
   application.stdout.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });
@@ -1597,6 +1775,7 @@ try {
   const screenshotUser = [...memberLogins.keys()].find(name => !usedNames.includes(name));
   assert.ok(screenshotUser, "the fixture needs a free account for the screenshot scenario");
   await screenshotScenario(memberLogins.get(screenshotUser));
+  await emptyDiscussionScenario(memberLogins.get(facilitatorName));
   for (const session of sessions) await session.context.tracing.stop();
   console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
   console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);

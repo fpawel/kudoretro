@@ -98,6 +98,16 @@ func (q *Queries) DeleteKudosReaction(ctx context.Context, arg DeleteKudosReacti
 	return result.RowsAffected()
 }
 
+const deleteKudosReactionsForResults = `-- name: DeleteKudosReactionsForResults :exec
+DELETE FROM kudos_reactions
+WHERE retro_id = ?1
+`
+
+func (q *Queries) DeleteKudosReactionsForResults(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteKudosReactionsForResults, retroID)
+	return err
+}
+
 const deleteOwnedKudos = `-- name: DeleteOwnedKudos :one
 DELETE FROM kudos
 WHERE kudos.retro_id = ?1 AND kudos.id = ?2 AND kudos.owner_tag = ?3
@@ -342,13 +352,21 @@ func (q *Queries) ListKudosOwnerTags(ctx context.Context, arg ListKudosOwnerTags
 }
 
 const listKudosReactionTotals = `-- name: ListKudosReactionTotals :many
-SELECT kr.kudos_id, CAST(kr.kind AS TEXT) AS kind, CAST(count(*) AS INTEGER) AS reaction_count
-FROM kudos_reactions kr
-JOIN retrospectives r ON r.id = kr.retro_id AND r.phase = 'discussion'
-WHERE r.team_id = ?1 AND kr.retro_id = ?2
-  AND kr.kudos_id IN (/*SLICE:kudos_ids*/?)
-GROUP BY kr.kudos_id, kr.kind
-ORDER BY kr.kudos_id, kr.kind
+SELECT totals.kudos_id, totals.kind, totals.reaction_count
+FROM (
+    SELECT kr.kudos_id, CAST(kr.kind AS TEXT) AS kind, CAST(count(*) AS INTEGER) AS reaction_count
+    FROM kudos_reactions kr
+    JOIN retrospectives r ON r.id = kr.retro_id AND r.phase = 'discussion'
+    WHERE r.team_id = ?1 AND kr.retro_id = ?2
+    GROUP BY kr.kudos_id, kr.kind
+    UNION ALL
+    SELECT totals.kudos_id, CAST(totals.kind AS TEXT) AS kind, totals.reaction_count
+    FROM kudos_reaction_totals totals
+    JOIN retrospectives r ON r.id = totals.retro_id AND r.phase = 'results'
+    WHERE r.team_id = ?1 AND totals.retro_id = ?2
+) totals
+WHERE totals.kudos_id IN (/*SLICE:kudos_ids*/?)
+ORDER BY totals.kudos_id, totals.kind
 `
 
 type ListKudosReactionTotalsParams struct {
@@ -595,6 +613,25 @@ func (q *Queries) ListRevealedKudos(ctx context.Context, arg ListRevealedKudosPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const saveKudosReactionTotals = `-- name: SaveKudosReactionTotals :exec
+INSERT INTO kudos_reaction_totals (retro_id, kudos_id, kind, reaction_count)
+SELECT reactions.retro_id, reactions.kudos_id, CAST(reactions.kind AS TEXT), CAST(count(*) AS INTEGER)
+FROM kudos_reactions reactions
+JOIN retrospectives r ON r.id = reactions.retro_id AND r.team_id = ?1 AND r.phase = 'results'
+WHERE reactions.retro_id = ?2
+GROUP BY reactions.retro_id, reactions.kudos_id, reactions.kind
+`
+
+type SaveKudosReactionTotalsParams struct {
+	TeamID  string
+	RetroID string
+}
+
+func (q *Queries) SaveKudosReactionTotals(ctx context.Context, arg SaveKudosReactionTotalsParams) error {
+	_, err := q.db.ExecContext(ctx, saveKudosReactionTotals, arg.TeamID, arg.RetroID)
+	return err
 }
 
 const setRevealedKudosPosition = `-- name: SetRevealedKudosPosition :exec

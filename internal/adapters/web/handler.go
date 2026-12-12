@@ -327,9 +327,18 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 			}
 			return current
 		},
-		"count":       cardCountLabel,
-		"date":        formatDate,
-		"kudosCount":  kudosCountLabel,
+		"count":      cardCountLabel,
+		"date":       formatDate,
+		"kudosCount": kudosCountLabel,
+		"memberIsActive": func(members []app.Member, memberID domain.ID) bool {
+			for index := range members {
+				member := &members[index]
+				if member.ID == memberID && member.ArchivedAt == nil {
+					return true
+				}
+			}
+			return false
+		},
 		"initials":    memberInitials,
 		"avatarColor": avatarColor,
 		"avatar": func(member app.Member, size, alt string) avatarView {
@@ -394,6 +403,11 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/reactions/remove", handler.changeKudosReaction)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/done", handler.setVotingDone)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/continue", handler.setVotingDone)
+	mux.HandleFunc("POST /retrospectives/{id}/action-items", handler.addActionItem)
+	mux.HandleFunc("POST /retrospectives/{id}/action-items/edit", handler.openActionItemEdit)
+	mux.HandleFunc("POST /retrospectives/{id}/action-items/update", handler.updateActionItem)
+	mux.HandleFunc("POST /retrospectives/{id}/action-items/delete", handler.deleteActionItem)
+	mux.HandleFunc("POST /retrospectives/{id}/discussion/finish", handler.finishDiscussion)
 	mux.HandleFunc("GET /login", handler.participantLoginPage)
 	mux.HandleFunc("GET /privacy", handler.privacyPage)
 	mux.HandleFunc("POST /login", handler.requestEmailLogin)

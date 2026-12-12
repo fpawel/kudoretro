@@ -149,7 +149,196 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 			board.Themes[index].Cards = append(board.Themes[index].Cards, mapped)
 		}
 	}
+	if retro.Phase == domain.PhaseDiscussion || retro.Phase == domain.PhaseResults {
+		actionItems, listErr := q.ListActionItems(ctx, sqlcgen.ListActionItemsParams{TeamID: string(teamID), RetroID: string(retroID)})
+		if listErr != nil {
+			return domain.RetroBoard{}, fmt.Errorf("query retrospective action items: %w", listErr)
+		}
+		for _, row := range actionItems {
+			createdAt, parseErr := parseTime(row.CreatedAt)
+			if parseErr != nil {
+				return domain.RetroBoard{}, parseErr
+			}
+			item := domain.ActionItem{
+				ID: domain.ID(row.ID), TeamID: domain.ID(row.TeamID), RetroID: domain.ID(row.RetroID),
+				Body: row.Body, ResponsibleName: row.ResponsibleName, CreatedAt: createdAt,
+			}
+			if row.ResponsibleMemberID.Valid {
+				item.ResponsibleMemberID = domain.ID(row.ResponsibleMemberID.String)
+			}
+			board.ActionItems = append(board.ActionItems, item)
+		}
+	}
 	return board, nil
+}
+
+func (r RetroRepository) CreateActionItem(ctx context.Context, item *domain.ActionItem) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin action item creation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	state, err := getActionItemMutationState(ctx, q, item.TeamID, item.RetroID, "", item.ResponsibleMemberID)
+	if err != nil {
+		return err
+	}
+	if mutationErr := validateActionItemMutationState(state, false, true); mutationErr != nil {
+		return mutationErr
+	}
+	rows, err := q.InsertActionItem(ctx, sqlcgen.InsertActionItemParams{
+		ID: string(item.ID), TeamID: string(item.TeamID), RetroID: string(item.RetroID), Body: item.Body,
+		ResponsibleMemberID: nullableIDTextParam(item.ResponsibleMemberID), CreatedAt: formatTime(item.CreatedAt),
+	})
+	if err != nil {
+		return fmt.Errorf("insert retrospective action item: %w", err)
+	}
+	if rows == 0 {
+		state, err = getActionItemMutationState(ctx, q, item.TeamID, item.RetroID, "", item.ResponsibleMemberID)
+		if err != nil {
+			return err
+		}
+		if err := validateActionItemMutationState(state, false, true); err != nil {
+			return err
+		}
+		return app.ErrActionItemDiscussionUnavailable
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit retrospective action item creation: %w", err)
+	}
+	return nil
+}
+
+func (r RetroRepository) UpdateActionItem(ctx context.Context, teamID, retroID, itemID domain.ID, body string, responsibleMemberID domain.ID) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin action item update: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	state, err := getActionItemMutationState(ctx, q, teamID, retroID, itemID, responsibleMemberID)
+	if err != nil {
+		return err
+	}
+	if mutationErr := validateActionItemMutationState(state, true, false); mutationErr != nil {
+		return mutationErr
+	}
+	rows, err := q.UpdateActionItem(ctx, sqlcgen.UpdateActionItemParams{
+		TeamID: string(teamID), RetroID: string(retroID), ID: string(itemID), Body: body,
+		ResponsibleMemberID: nullableIDTextParam(responsibleMemberID),
+	})
+	if err != nil {
+		return fmt.Errorf("update retrospective action item: %w", err)
+	}
+	if rows == 0 {
+		state, err = getActionItemMutationState(ctx, q, teamID, retroID, itemID, responsibleMemberID)
+		if err != nil {
+			return err
+		}
+		return validateActionItemMutationState(state, true, false)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit retrospective action item update: %w", err)
+	}
+	return nil
+}
+
+func (r RetroRepository) DeleteActionItem(ctx context.Context, teamID, retroID, itemID domain.ID) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin action item deletion: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	state, err := getActionItemMutationState(ctx, q, teamID, retroID, itemID, "")
+	if err != nil {
+		return err
+	}
+	if mutationErr := validateActionItemMutationState(state, true, false); mutationErr != nil {
+		return mutationErr
+	}
+	rows, err := q.DeleteActionItem(ctx, sqlcgen.DeleteActionItemParams{
+		TeamID: string(teamID), RetroID: string(retroID), ID: string(itemID),
+	})
+	if err != nil {
+		return fmt.Errorf("delete retrospective action item: %w", err)
+	}
+	if rows == 0 {
+		state, err = getActionItemMutationState(ctx, q, teamID, retroID, itemID, "")
+		if err != nil {
+			return err
+		}
+		return validateActionItemMutationState(state, true, false)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit retrospective action item deletion: %w", err)
+	}
+	return nil
+}
+
+func getActionItemMutationState(ctx context.Context, q *sqlcgen.Queries, teamID, retroID, itemID, responsibleMemberID domain.ID) (sqlcgen.GetActionItemMutationStateRow, error) {
+	state, err := q.GetActionItemMutationState(ctx, sqlcgen.GetActionItemMutationStateParams{
+		TeamID: string(teamID), RetroID: string(retroID),
+		ActionItemID: nullableIDTextParam(itemID), ResponsibleMemberID: nullableIDTextParam(responsibleMemberID),
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return sqlcgen.GetActionItemMutationStateRow{}, app.ErrNotFound
+	}
+	if err != nil {
+		return sqlcgen.GetActionItemMutationStateRow{}, fmt.Errorf("load action item mutation state: %w", err)
+	}
+	return state, nil
+}
+
+func validateActionItemMutationState(state sqlcgen.GetActionItemMutationStateRow, requireExisting, creating bool) error {
+	if state.Phase != string(domain.PhaseDiscussion) {
+		return app.ErrActionItemDiscussionUnavailable
+	}
+	if requireExisting && state.ActionItemExists == 0 {
+		return app.ErrActionItemNotFound
+	}
+	if state.ResponsibleAvailable == 0 {
+		return app.ErrActionItemResponsibleUnavailable
+	}
+	if creating && state.ActionItemCount >= 30 {
+		return app.ErrActionItemLimitReached
+	}
+	return nil
+}
+
+func (r RetroRepository) FinishDiscussion(ctx context.Context, teamID, retroID domain.ID) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin discussion completion: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	rows, err := q.TransitionDiscussionToResults(ctx, sqlcgen.TransitionDiscussionToResultsParams{
+		TeamID: string(teamID), RetroID: string(retroID),
+	})
+	if err != nil {
+		return fmt.Errorf("finish retrospective discussion: %w", err)
+	}
+	if rows == 0 {
+		owned, ownErr := q.TeamOwnsRetrospective(ctx, sqlcgen.TeamOwnsRetrospectiveParams{TeamID: string(teamID), RetroID: string(retroID)})
+		if ownErr != nil {
+			return fmt.Errorf("check retrospective before discussion completion: %w", ownErr)
+		}
+		if !owned {
+			return app.ErrNotFound
+		}
+		return app.ErrDiscussionUnavailable
+	}
+	if err := q.SaveKudosReactionTotals(ctx, sqlcgen.SaveKudosReactionTotalsParams{TeamID: string(teamID), RetroID: string(retroID)}); err != nil {
+		return fmt.Errorf("save kudos reaction totals: %w", err)
+	}
+	if err := q.DeleteKudosReactionsForResults(ctx, string(retroID)); err != nil {
+		return fmt.Errorf("delete kudos reactions after discussion: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit retrospective discussion completion: %w", err)
+	}
+	return nil
 }
 
 func (r RetroRepository) EnsureTeamRetrospective(ctx context.Context, teamID, retroID domain.ID) error {
@@ -1315,4 +1504,11 @@ func mapKudos(id, retroID, columnID, recipientID, recipientName, recipientColor,
 
 func textParam(value string) sql.NullString {
 	return sql.NullString{String: value, Valid: true}
+}
+
+func nullableIDTextParam(value domain.ID) sql.NullString {
+	if value == "" {
+		return sql.NullString{}
+	}
+	return textParam(string(value))
 }

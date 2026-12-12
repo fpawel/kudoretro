@@ -3,7 +3,7 @@
 {{$card := .Card}}
 {{$voteCount := voteCount $card.VoteCount}}
 <div
-  class="board-card{{if $data.CanGroup}} board-card--draggable{{end}}{{if .ThemeID}} board-card--grouped{{end}}{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting") (not .ThemeID)}} board-card--voting{{end}}{{if and (eq $data.Board.Retro.Phase "discussion") $card.VoteCount}} board-card--scored{{end}}"
+  class="board-card{{if $data.CanGroup}} board-card--draggable{{end}}{{if .ThemeID}} board-card--grouped{{end}}{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting") (not .ThemeID)}} board-card--voting{{end}}{{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) $card.VoteCount}} board-card--scored{{end}}"
   {{if $data.CanGroup}}
     data-group-drop="card"
     data-group-id="{{$card.ID}}"
@@ -15,7 +15,7 @@
 >
   {{if and $data.CanVote (eq $data.Board.Retro.Phase "voting") (not .ThemeID)}}
     {{template "vote-controls" (voteControls $data "card" $card.ID .OwnVoteCount .Remaining)}}
-  {{else if and (eq $data.Board.Retro.Phase "discussion") $card.VoteCount}}
+  {{else if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) $card.VoteCount}}
     <span class="board-vote-total{{if eq $voteCount 0}} board-vote-total--empty{{end}}" aria-label="Голоса">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />

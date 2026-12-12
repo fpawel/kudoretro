@@ -74,12 +74,23 @@ type Kudos struct {
 	Position          int
 }
 
+type ActionItem struct {
+	ID                  ID
+	TeamID              ID
+	RetroID             ID
+	Body                string
+	ResponsibleMemberID ID
+	ResponsibleName     string
+	CreatedAt           time.Time
+}
+
 type RetroBoard struct {
-	Retro      Retrospective
-	Columns    []RetroColumn
-	Cards      []Card
-	Themes     []Theme
-	CardCounts map[ID]int
-	Kudos      []Kudos
-	KudosCount int
+	Retro       Retrospective
+	Columns     []RetroColumn
+	Cards       []Card
+	Themes      []Theme
+	CardCounts  map[ID]int
+	Kudos       []Kudos
+	KudosCount  int
+	ActionItems []ActionItem
 }
