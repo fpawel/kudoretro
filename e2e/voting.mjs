@@ -27,6 +27,7 @@ let baseURL;
 const sessions = [];
 let collectReferenceURL;
 let retroListOriginalPhases = [];
+const phasePanelHeights = new Map();
 
 const availablePort = () => new Promise((resolve, reject) => {
   const server = net.createServer();
@@ -86,8 +87,8 @@ const resetParticipantPassword = async (page, account, retroURL, cardID) => {
   await page.goto(retroURL);
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");
   await expect(page.locator(".board-vote-controls, .kudos-vote-control")).toHaveCount(0);
-  await expect(page.locator("#voting-progress")).toContainText("Я закончил");
-  const csrf = await page.locator('#voting-progress input[name="csrf"]').inputValue();
+  await expect(page.locator("#retro-board-action")).toContainText("Закончили 0 из 10");
+  const csrf = await page.locator('#retro-board-action input[name="csrf"]').first().inputValue();
   const refusal = await page.request.post(`${baseURL}${new URL(retroURL).pathname}/votes/add`, {
     form: { csrf, kind: "card", entry_id: cardID },
     maxRedirects: 0,
@@ -765,7 +766,7 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
-const login = async (account, retroTitle = "Спринт 1", expectedPhase = "grouping") => {
+const login = async (account, retroTitle = "Спринт 1", expectedPhase = "grouping", role = "participant") => {
   const email = typeof account === "string" ? account : account.email;
   const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
   const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
@@ -789,10 +790,24 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   await retroLink.click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", expectedPhase);
   await assertCompactBoardButtons(page, `board ${expectedPhase}`);
+  await assertPhasePanelAcrossThemes(page, role, expectedPhase);
   await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, `board in ${expectedPhase}`);
   await page.setViewportSize({ width: 1440, height: 1100 });
   return page;
+};
+
+const seededRoleForRetro = (account, retroTitle) => {
+  const email = account.email.replaceAll("'", "''");
+  const title = retroTitle.replaceAll("'", "''");
+  const role = execFileSync("sqlite3", [databasePath, `SELECT CASE WHEN member.is_admin = 1 THEN 'admin' WHEN member.id = retro.facilitator_member_id THEN 'facilitator' ELSE 'participant' END
+    FROM accounts
+    JOIN team_members AS member ON member.account_id = accounts.id
+    JOIN retrospectives AS retro ON retro.title = '${title}'
+    WHERE accounts.email = '${email}' AND member.archived_at IS NULL
+    LIMIT 1;`], { encoding: "utf8" }).trim();
+  assert.ok(["admin", "facilitator", "participant"].includes(role), `could not determine seeded role for ${email}`);
+  return role;
 };
 
 const assertNoHorizontalOverflow = async (page, label) => {
@@ -867,8 +882,8 @@ const assertSelectedBoardTabMatchesPanel = async page => {
 
 const assertCompactBoardButtons = async (page, label) => {
   const wideButtons = await page.locator("#retro-live button:visible").evaluateAll(buttons => buttons.flatMap(button => {
-    if (button.matches(".recipient-combobox-trigger") || button.closest(".board-heading-action > form")) return [];
-    const container = button.closest(".board-column-live, .board-theme, .board-card, .kudos-recipient, .retro-action-items, .board-tab-list, .board-heading-action")
+    if (button.matches(".recipient-combobox-trigger") || button.closest(".phase-transition-form")) return [];
+    const container = button.closest(".board-column-live, .board-theme, .board-card, .kudos-recipient, .retro-action-items, .board-tab-list, .phase-panel")
       ?? button.closest("[role='group']")
       ?? button.parentElement;
     if (!container) return [];
@@ -883,6 +898,88 @@ const assertCompactBoardButtons = async (page, label) => {
     }];
   }));
   assert.deepEqual(wideButtons, [], `${label}: action buttons should not fill their containers; exceptions are phase transition buttons and recipient selectors`);
+};
+
+const assertPhasePanelAcrossThemes = async (page, role, phase) => {
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 900 });
+      const panel = page.locator("#retro-board-action");
+      await expect(panel).toBeVisible();
+      const state = await page.evaluate(() => {
+        const panel = document.querySelector("#retro-board-action");
+        const state = panel.querySelector(".phase-panel-state");
+        const actions = panel.querySelector(".phase-panel-actions");
+        const panelBounds = panel.getBoundingClientRect();
+        const stateBounds = state.getBoundingClientRect();
+        const actionsBounds = actions.getBoundingClientRect();
+        return {
+          height: panelBounds.height,
+          width: panelBounds.width,
+          scrollWidth: panel.scrollWidth,
+          clientWidth: panel.clientWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+          stateTop: stateBounds.top,
+          stateHeight: stateBounds.height,
+          actionsTop: actionsBounds.top,
+          actionsHeight: actionsBounds.height,
+          nowrap: [...panel.querySelectorAll(".phase-panel-status, .phase-panel-counts, .voting-budget-label, .voting-done-label")].every(element => getComputedStyle(element).whiteSpace === "nowrap"),
+        };
+      });
+      assert.ok(state.height <= 48, `${role} ${phase} ${width}px ${theme}: phase panel is ${state.height}px tall`);
+      assert.ok(Math.abs(state.height - 48) <= 1, `${role} ${phase} ${width}px ${theme}: phase panel should keep a 48px slot`);
+      assert.equal(state.scrollWidth, state.clientWidth, `${role} ${phase} ${width}px ${theme}: phase panel has horizontal overflow`);
+      assert.ok(state.documentWidth <= state.viewportWidth, `${role} ${phase} ${width}px ${theme}: page has horizontal overflow`);
+      assert.ok(state.nowrap, `${role} ${phase} ${width}px ${theme}: phase panel text wraps`);
+      assert.ok(Math.abs((state.stateTop + state.stateHeight / 2) - (state.actionsTop + state.actionsHeight / 2)) <= 1, `${role} ${phase} ${width}px ${theme}: phase state and actions are not vertically aligned`);
+      const key = `${role}-${width}-${theme}`;
+      const previous = phasePanelHeights.get(key);
+      if (previous !== undefined) assert.ok(Math.abs(previous - state.height) <= 1, `${role} ${phase} panel height changed at ${width}px ${theme}`);
+      phasePanelHeights.set(key, state.height);
+
+      const expectedPrimaryCount = phase === "results" || role === "participant" ? 0 : 1;
+      assert.equal(await page.locator("#retro-live button.primary:visible").count(), expectedPrimaryCount, `${role} ${phase} should show ${expectedPrimaryCount} primary phase action(s)`);
+      const focusStyles = await panel.locator("button:visible, select:visible").evaluateAll(elements => elements.map(element => {
+        element.focus({ focusVisible: true });
+        const style = getComputedStyle(element);
+        const bounds = element.getBoundingClientRect();
+        const panelBounds = element.closest(".phase-panel").getBoundingClientRect();
+        return {
+          focusVisible: element.matches(":focus-visible"),
+          boxShadow: style.boxShadow,
+          contained: bounds.left >= panelBounds.left && bounds.right <= panelBounds.right && bounds.top >= panelBounds.top && bounds.bottom <= panelBounds.bottom,
+        };
+      }));
+      for (const focus of focusStyles) {
+        assert.ok(focus.focusVisible, `${role} ${phase} ${width}px ${theme}: keyboard focus is not visible`);
+        assert.match(focus.boxShadow, /inset/, `${role} ${phase} ${width}px ${theme}: focus frame should stay inside the phase panel`);
+        assert.ok(focus.contained, `${role} ${phase} ${width}px ${theme}: focused control leaves the panel`);
+      }
+    }
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
+const capturePhasePanel = async (page, role, phase) => {
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page.locator(".board-heading").screenshot({ path: path.join(artifacts, `phase-panel-${phase}-${role}-1024-${theme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
 const assertActionItemsSidebar = async (page, width, phase, label) => {
@@ -1047,7 +1144,7 @@ const assertPrivacyNavStaysOnHeaderLine = async (page, width) => {
 };
 
 const editEntriesAndCheckActionAlignment = async (account, recipientName, updateAccount) => {
-  const page = await login(account, "Спринт 3", "collect");
+  const page = await login(account, "Спринт 3", "collect", seededRoleForRetro(account, "Спринт 3"));
   const consoleErrors = [];
   let fragmentRequests = 0;
   page.on("console", message => {
@@ -1105,7 +1202,7 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   const requestsBeforeUpdate = fragmentRequests;
 
-  const updatePage = await login(updateAccount, "Спринт 3", "collect");
+  const updatePage = await login(updateAccount, "Спринт 3", "collect", seededRoleForRetro(updateAccount, "Спринт 3"));
   await updatePage.locator(`#tab-${liveColumnID}`).click();
   const updateForm = updatePage.locator(`#board-column-inputs-${liveColumnID} form.column-entry`);
   const liveCard = `E2E bfcache update ${Date.now()}`;
@@ -1120,20 +1217,37 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
 const groupingScenario = async (memberLogins, facilitatorName) => {
   const facilitatorAccount = memberLogins.get(facilitatorName);
   assert.ok(facilitatorAccount, `missing facilitator account for ${facilitatorName}`);
-  const leader = await login(facilitatorAccount);
+  const adminBoard = await login(facilitatorAccount, "Спринт 1", "grouping", "admin");
+  const retroFacilitatorName = await adminBoard.locator(".retro-facilitator span[title]").getAttribute("title");
+  assert.ok(retroFacilitatorName, "the seeded retrospective should have a facilitator");
+  assert.ok(memberLogins.get(retroFacilitatorName), `missing account for seeded facilitator ${retroFacilitatorName}`);
+  const leader = retroFacilitatorName === facilitatorName
+    ? adminBoard
+    : await login(memberLogins.get(retroFacilitatorName), "Спринт 1", "grouping", "facilitator");
+  await capturePhasePanel(leader, "facilitator", "grouping");
   const collectStylePage = await leader.context().newPage();
   await collectStylePage.goto(collectReferenceURL);
 
   const kudosNames = await leader.locator(".kudos-recipient h3").allTextContents();
   const longLineRecipient = (await leader.locator(".kudos-recipient").filter({ hasText: "Спасибо за быстрый ответ" }).locator("h3").textContent())?.trim();
-  const firstName = kudosNames.map(name => name.trim()).find(name => name !== facilitatorName && name !== longLineRecipient);
+  const firstName = kudosNames.map(name => name.trim()).find(name =>
+    name !== facilitatorName && name !== retroFacilitatorName && name !== longLineRecipient &&
+    seededRoleForRetro(memberLogins.get(name), "Спринт 1") === "participant",
+  );
   assert.ok(firstName, "the fixture needs a kudos recipient other than the facilitator");
-  const secondName = [...memberLogins.keys()].find(name => name !== facilitatorName && name !== firstName);
+  const secondName = [...memberLogins.keys()].find(name =>
+    name !== facilitatorName && name !== retroFacilitatorName && name !== firstName &&
+    seededRoleForRetro(memberLogins.get(name), "Спринт 1") === "participant",
+  );
   assert.ok(secondName, "the fixture needs a second participant");
   await editEntriesAndCheckActionAlignment(memberLogins.get(secondName), firstName, memberLogins.get(firstName));
-  const first = await login(memberLogins.get(firstName));
-  const second = await login(memberLogins.get(secondName));
-  const usedNames = [facilitatorName, firstName, secondName];
+  const firstRole = seededRoleForRetro(memberLogins.get(firstName), "Спринт 1");
+  const secondRole = seededRoleForRetro(memberLogins.get(secondName), "Спринт 1");
+  assert.ok(firstRole === "participant" || secondRole === "participant", "the fixture needs an ordinary participant on the grouping retro");
+  const first = await login(memberLogins.get(firstName), "Спринт 1", "grouping", firstRole);
+  const second = await login(memberLogins.get(secondName), "Спринт 1", "grouping", secondRole);
+  const leaderRole = retroFacilitatorName === facilitatorName ? "admin" : "facilitator";
+  const usedNames = [facilitatorName, retroFacilitatorName, firstName, secondName];
 
   const tabCount = await leader.locator('#board-tab-list [role="tab"][data-column-id]').count();
   assert.ok(tabCount >= 3, "the fixture needs two regular columns and kudos");
@@ -1173,9 +1287,12 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
-  for (const [page, label] of [[leader, "voting leader"], [first, "voting participant"], [second, "voting second participant"]]) {
+  for (const [page, label, role] of [[leader, "voting leader", leaderRole], [first, "voting participant", firstRole], [second, "voting second participant", secondRole]]) {
     await assertCompactBoardButtons(page, label);
+    await assertPhasePanelAcrossThemes(page, role, "voting");
   }
+  await capturePhasePanel(leader, "facilitator", "voting");
+  await capturePhasePanel(first, "participant-before-done", "voting");
   for (const [page, label] of [[leader, "grouping to voting leader"], [first, "voting participant"], [second, "voting second participant"]]) {
     await page.setViewportSize({ width: 1024, height: 900 });
     await assertNoHorizontalOverflow(page, label);
@@ -1206,7 +1323,18 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await assertSelectedBoardTabMatchesPanel(first);
   const firstPanel = first.locator(`#${panelID}`);
   const groupLike = firstPanel.locator(`.board-theme form[data-entry-kind="theme"][data-entry-id="${groupID}"] button`);
+  const leaderNotDoneToggle = leader.locator("[data-voting-not-done-toggle]");
+  await expect(leaderNotDoneToggle).toBeVisible();
+  await leaderNotDoneToggle.click();
+  await expect(leader.locator("#voting-not-done-popup")).toBeVisible();
+  const popoverTopBeforeUpdate = await leader.locator("#voting-not-done-popup").evaluate(element => element.getBoundingClientRect().top);
+  const leaderFragmentAfterVote = leader.waitForResponse(response => response.url().includes(`/retrospectives/${new URL(leader.url()).pathname.split("/")[2]}/fragment`) && response.status() === 200, { timeout: 20000 });
   await groupLike.click();
+  await leaderFragmentAfterVote;
+  await expect(leader.locator("[data-voting-not-done-toggle]")).toHaveAttribute("aria-expanded", "true");
+  await expect(leader.locator("#voting-not-done-popup")).toBeVisible();
+  const popoverTopAfterUpdate = await leader.locator("#voting-not-done-popup").evaluate(element => element.getBoundingClientRect().top);
+  assert.ok(Math.abs(popoverTopAfterUpdate - popoverTopBeforeUpdate) <= 1, "unfinished voters popup should stay open in place after fragment update");
   await expect(groupLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
   await expect(first.locator(`#tab-${columnID} .board-tab-vote-remaining`)).toHaveText("осталось 0");
   const neighborColumnID = await leader.locator('#board-tab-list [role="tab"][data-column-id]').nth(0).getAttribute("data-column-id");
@@ -1259,7 +1387,9 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(secondClapReaction).toHaveAttribute("aria-pressed", "false");
 
   await first.getByRole("button", { name: "Я закончил" }).click();
-  await expect(leader.locator("#voting-progress")).toContainText("Закончили: 1 из 10", { timeout: 20000 });
+  await assertPhasePanelAcrossThemes(first, firstRole, "voting");
+  await capturePhasePanel(first, "participant-after-done", "voting");
+  await expect(leader.locator("#retro-board-action")).toContainText("Закончили 1 из 10", { timeout: 20000 });
   await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(0);
   await expect(firstKudosMessage.locator(".kudos-reactions .kudos-reaction-pill")).toHaveCount(1);
   await expect(firstKudosMessage.locator(".kudos-reactions button")).toHaveCount(0);
@@ -1268,8 +1398,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(finishedReactionPill).toHaveCount(1);
   await expect(finishedReactionPill).toHaveClass(/is-selected/);
   await assertVotingReactionPillsHaveNoCounts(first, "voting after marking done");
-  await first.getByRole("button", { name: "Продолжить голосование" }).click();
-  await expect(leader.locator("#voting-progress")).toContainText("Закончили: 0 из 10", { timeout: 20000 });
+  await first.getByRole("button", { name: "Вернуться к голосованию" }).click();
+  await expect(leader.locator("#retro-board-action")).toContainText("Закончили 0 из 10", { timeout: 20000 });
   await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(1);
   await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toBeEnabled();
   await chooseKudosReaction(firstKudosMessage, "❤️");
@@ -1282,8 +1412,9 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
-  for (const [page, label] of [[leader, "discussion leader"], [first, "discussion participant"], [second, "discussion second participant"]]) {
+  for (const [page, label, role] of [[leader, "discussion leader", leaderRole], [first, "discussion participant", firstRole], [second, "discussion second participant", secondRole]]) {
     await assertCompactBoardButtons(page, label);
+    await assertPhasePanelAcrossThemes(page, role, "discussion");
     await page.setViewportSize({ width: 1024, height: 900 });
     await assertNoHorizontalOverflow(page, label);
     for (const tab of await page.locator('#board-tab-list [role="tab"]').all()) {
@@ -1299,6 +1430,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     }
     await page.setViewportSize({ width: 1440, height: 1100 });
   }
+  await capturePhasePanel(leader, "facilitator", "discussion");
   await captureKudosBoardScreenshots(leader, "discussion", leader.locator(`#tab-${columnID}`));
 
   const resultPanel = leader.locator(`#${panelID}`);
@@ -1542,6 +1674,10 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
   await assertCompactBoardButtons(leader, "results leader");
   await assertCompactBoardButtons(second, "results participant");
+  await assertPhasePanelAcrossThemes(leader, "facilitator", "results");
+  await assertPhasePanelAcrossThemes(first, "participant", "results");
+  await assertPhasePanelAcrossThemes(second, "participant", "results");
+  await capturePhasePanel(leader, "facilitator", "results");
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
   await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
   await expect(leader.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
@@ -1583,7 +1719,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
 
 const emptyDiscussionScenario = async account => {
   assert.ok(account, "missing account for empty discussion fixture");
-  const page = await login(account, "E2E Empty Discussion", "discussion");
+  const page = await login(account, "E2E Empty Discussion", "discussion", "admin");
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
   await expect(page.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей");
   page.once("dialog", dialog => dialog.accept());
@@ -1598,7 +1734,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await mkdir(artifacts, { recursive: true });
   const adminAccount = memberLogins.get(adminName);
   assert.ok(adminAccount, `missing administrator account for ${adminName}`);
-  const admin = await login(adminAccount);
+  const admin = await login(adminAccount, "Спринт 1", "grouping", "admin");
   await admin.goto(`${baseURL}/retrospectives`);
   await expect(admin.locator('.site-header .site-brand a[href="/retrospectives"]')).toHaveAttribute("aria-current", "page");
   await expect(admin.locator(".site-nav")).toHaveCount(0);
@@ -1616,11 +1752,11 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.locator("#facilitator").selectOption({ label: recipientName });
   await admin.getByRole("button", { name: "Создать" }).click();
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
-  const facilitatorPage = await login(memberLogins.get(recipientName), facilitatorRetroTitle, "collect");
+  const facilitatorPage = await login(memberLogins.get(recipientName), facilitatorRetroTitle, "collect", "facilitator");
+  await capturePhasePanel(facilitatorPage, "facilitator", "collect");
   collectReferenceURL = facilitatorPage.url();
-  await expect(facilitatorPage.locator("#collection-summary .collection-summary-metrics")).toBeVisible();
-  await expect(facilitatorPage.locator("#collection-summary")).toContainText("Написали участников:");
-  await expect(facilitatorPage.locator(".collection-summary-table")).toHaveCount(0);
+  await expect(facilitatorPage.locator("#retro-board-action .phase-panel-collect")).toBeVisible();
+  await expect(facilitatorPage.locator("#retro-board-action")).toContainText("Написали 0 из 10");
 
   await admin.goto(`${baseURL}/retrospectives/new`);
   const retroTitle = `Admin participant ${Date.now()}`;
@@ -1629,6 +1765,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.getByRole("button", { name: "Создать" }).click();
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   const retroID = new URL(admin.url()).pathname.split("/").at(-1);
+  await assertPhasePanelAcrossThemes(admin, "admin", "collect");
 
   const regularTab = admin.locator('#board-tab-list [role="tab"][data-column-id]').first();
   const columnID = await regularTab.getAttribute("data-column-id");
@@ -1671,11 +1808,15 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.once("dialog", dialog => dialog.accept());
   await admin.getByRole("button", { name: "Раскрыть карточки" }).click();
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
+  await capturePhasePanel(admin, "admin", "grouping");
+  await assertPhasePanelAcrossThemes(admin, "admin", "grouping");
   await assertCompactBoardButtons(admin, "board grouping");
   await admin.locator("#voting-budget").selectOption("1");
   await admin.once("dialog", dialog => dialog.accept());
   await admin.getByRole("button", { name: "Начать голосование" }).click();
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");
+  await capturePhasePanel(admin, "admin", "voting");
+  await assertPhasePanelAcrossThemes(admin, "admin", "voting");
   await assertCompactBoardButtons(admin, "board voting");
 
   const participant = await login(memberLogins.get(recipientName), retroTitle, "voting");
@@ -1719,7 +1860,15 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await chooseKudosReaction(adminMessage, "👏");
   await expect(adminMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toBeVisible();
 
-  const staleAdminSession = await login(adminAccount, retroTitle, "voting");
+  const staleAdminSession = await login(adminAccount, retroTitle, "voting", "admin");
+  admin.once("dialog", dialog => dialog.accept());
+  await admin.getByRole("button", { name: "Завершить голосование" }).click();
+  await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  await assertPhasePanelAcrossThemes(admin, "admin", "discussion");
+  admin.once("dialog", dialog => dialog.accept());
+  await admin.getByRole("button", { name: "Завершить обсуждение" }).click();
+  await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+  await assertPhasePanelAcrossThemes(admin, "admin", "results");
   await admin.goto(`${baseURL}/admin/members`);
   const adminRow = admin.locator(".roster-table tbody tr").filter({ hasText: adminName });
   await adminRow.getByRole("button", { name: "Снять права администратора" }).click();

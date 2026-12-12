@@ -41,6 +41,8 @@ type retrospectivesPageData struct {
 type boardPageData struct {
 	Board                domain.RetroBoard
 	CollectionProgress   app.CollectionProgress
+	CollectionCardCount  int
+	CollectionKudosCount int
 	TeamName             string
 	Language             string
 	Messages             []string
@@ -91,6 +93,7 @@ type boardPageData struct {
 	VotingDoneCount      int
 	VotingParticipants   int
 	VotingNotDone        []app.Member
+	VotingNotDoneMore    int
 	CanManageTeam        bool
 	UserID               domain.ID
 	UserName             string
@@ -1390,10 +1393,16 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	for _, column := range board.Columns {
 		data.ColumnTitles[column.ID] = column.Title
 	}
-	if data.CanManage && board.Retro.Phase == domain.PhaseCollect {
+	if board.Retro.Phase == domain.PhaseCollect {
 		data.CollectionProgress, err = h.retros.CollectionProgress(r.Context(), board.Retro.ID)
 		if err != nil {
 			return boardPageData{}, err
+		}
+		data.CollectionKudosCount = board.KudosCount
+		for _, column := range board.Columns {
+			if column.Kind == domain.ColumnRegular {
+				data.CollectionCardCount += board.CardCounts[column.ID]
+			}
 		}
 	}
 	for _, c := range board.Cards {
@@ -1472,6 +1481,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		data.KudosVoteRemaining = max(0, status.KudosBudget-status.KudosUsed)
 		data.VotingDoneCount, data.VotingParticipants = status.Done, status.Participants
 		data.VotingNotDone = status.NotDoneMembers
+		data.VotingNotDoneMore = max(0, len(data.VotingNotDone)-5)
 		for memberIndex := range data.VotingNotDone {
 			for teamMemberIndex := range members {
 				if data.VotingNotDone[memberIndex].ID == members[teamMemberIndex].ID {
