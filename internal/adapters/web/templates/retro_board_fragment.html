@@ -1,5 +1,7 @@
 {{define "retro_board_fragment.html"}}
   {{$data := .}}
+  {{template "results-tab" .}}
+  {{template "results-panel" .}}
   {{if .Board.Columns}}
     {{range .Board.Columns}}
       {{$column := boardColumn $data .}}
@@ -10,6 +12,7 @@
   {{end}}
   {{template "action-items-tab" .}}
   {{template "action-items" .}}
+  {{template "results-tab-actions" .}}
   {{template "board-moderation-message" .}}
   {{template "grouping-submit" .}}
   {{template "retro-phase-steps" .}}

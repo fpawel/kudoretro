@@ -53,8 +53,8 @@ func hasBoardColumnCount(markup string, columnID domain.ID, count int) bool {
 
 func boardTabSelected(markup, key string) bool {
 	key = regexp.QuoteMeta(key)
-	tab := regexp.MustCompile(`(?s)<button\s+class="board-tab"\s+id="tab-` + key + `"[^>]*aria-selected="true"`)
-	panel := regexp.MustCompile(`(?s)<section\s+class="board-tab-panel"\s+id="panel-` + key + `"[^>]*>`)
+	tab := regexp.MustCompile(`(?s)<button\s+class="board-tab[^"]*"\s+id="tab-` + key + `"[^>]*aria-selected="true"`)
+	panel := regexp.MustCompile(`(?s)<section\s+class="board-tab-panel[^"]*"\s+id="panel-` + key + `"[^>]*>`)
 	match := panel.FindString(markup)
 	return tab.MatchString(markup) && match != "" && !strings.Contains(match, " hidden")
 }
@@ -397,6 +397,50 @@ func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 	require.NoError(t, err)
 	emptyFinish := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(emptyRetro.ID)+"/discussion/finish", finish.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
 	assert.Equal(t, http.StatusNoContent, emptyFinish.Code, "discussion can finish without any action items")
+}
+
+func TestResultsTabAndMarkdownExportAreAvailableOnlyAfterDiscussion(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Results", "bob-results@example.test")
+	require.NoError(t, err)
+	retro, err := h.retros.Create(context.Background(), h.team.ID, "Sprint 42 / Results", h.admin.ID)
+	require.NoError(t, err)
+	path := "/retrospectives/" + string(retro.ID)
+	adminCookie := loginAdmin(t, h.handler, h.adminPassword)
+	validatedAdmin, err := h.teams.ValidateMemberSession(context.Background(), h.team.ID, h.admin.ID)
+	require.NoError(t, err)
+	require.True(t, validatedAdmin.IsAdmin)
+	participantCookie, _ := participantSession(t, &h, h.team.ID, bob.ID)
+
+	beforeResults := serve(t, h.handler, http.MethodGet, path+"/export.md", "", []*http.Cookie{participantCookie})
+	assert.Equal(t, http.StatusNotFound, beforeResults.Code)
+
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='results' WHERE id=?`, retro.ID)
+	require.NoError(t, err)
+
+	facilitatorBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, facilitatorBoard.Code)
+	assert.True(t, boardTabSelected(facilitatorBoard.Body.String(), "results"), "results tab should be selected by default")
+	assert.Contains(t, facilitatorBoard.Body.String(), "Главные темы")
+	assert.Contains(t, facilitatorBoard.Body.String(), "Kudos спринта")
+	assert.Contains(t, facilitatorBoard.Body.String(), "Договорённости")
+	assert.Contains(t, facilitatorBoard.Body.String(), "next-retro-action")
+	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Скопировать итоги"`)
+	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Скачать .md"`)
+
+	participantBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{participantCookie})
+	require.Equal(t, http.StatusOK, participantBoard.Code)
+	assert.NotContains(t, participantBoard.Body.String(), "next-retro-action")
+	assert.Contains(t, participantBoard.Body.String(), `aria-label="Скопировать итоги"`)
+	assert.Contains(t, participantBoard.Body.String(), `aria-label="Скачать .md"`)
+
+	export := serve(t, h.handler, http.MethodGet, path+"/export.md", "", []*http.Cookie{participantCookie})
+	require.Equal(t, http.StatusOK, export.Code)
+	assert.Equal(t, "text/markdown; charset=utf-8", export.Header().Get("Content-Type"))
+	assert.Contains(t, export.Header().Get("Content-Disposition"), "filename*=")
+	assert.Contains(t, export.Body.String(), "# Sprint 42 / Results")
+	assert.Contains(t, export.Body.String(), "Ведущий:")
 }
 
 func TestKudosReactionsArePrivateInVotingAndSummedInDiscussion(t *testing.T) {
@@ -1086,7 +1130,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	for _, target := range []string{`id="board-column-live-`, `id="retro-phase-live"`, `id="retro-board-action"`} {
 		assert.Contains(t, fragment.Body.String(), target, "board update fragment")
 	}
-	assert.Equal(t, 13, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
+	assert.Equal(t, 16, strings.Count(fragment.Body.String(), `hx-swap-oob="outerHTML"`), "board update fragment OOB elements")
 	body := "Скрытый текст обратной связи"
 	cardForm := url.Values{"csrf": {participantCSRF}, "column_id": {columnID}, "body": {body}}
 	added := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), []*http.Cookie{participantCookie})
@@ -1197,7 +1241,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	revealedFragment := serve(t, h.handler, http.MethodGet, boardPath+"/fragment", "", []*http.Cookie{participantCookie})
 	require.NotContains(t, revealedFragment.Body.String(), "<textarea", "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
 	require.NotContains(t, revealedFragment.Body.String(), `class="column-owned"`, "revealed board update must remove participant inputs and owned entries: %s", revealedFragment.Body.String())
-	assert.Equal(t, 16, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
+	assert.Equal(t, 19, strings.Count(revealedFragment.Body.String(), `hx-swap-oob="outerHTML"`), "revealed board OOB element count")
 	assert.Contains(t, revealedFragment.Body.String(), "grouping-submit-form")
 	response := serve(t, h.handler, http.MethodPost, boardPath+"/cards", cardForm.Encode(), ownCookies)
 	assert.Equal(t, http.StatusNotFound, response.Code, "card submission after reveal")
@@ -1289,6 +1333,7 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.Contains(t, facilitatorBoard.Body.String(), `id="retro-board-action"`, "board action slot should remain present for phase-specific controls")
 	newRetroPage := serve(t, h.handler, http.MethodGet, "/retrospectives/new?after="+id, "", []*http.Cookie{facilitator})
 	require.Contains(t, newRetroPage.Body.String(), `name="facilitator_member_id" value="`+string(h.member.ID)+`"`, "new retrospective form did not default to the previous facilitator")
+	require.Contains(t, newRetroPage.Body.String(), `class="retro-copy-columns"`, "new retrospective form did not show copied columns")
 	require.Contains(t, newRetroPage.Body.String(), "Ведущий", "new retrospective form did not default to the previous facilitator")
 	require.NotContains(t, newRetroPage.Body.String(), "Фасилитатор", "new retrospective form did not default to the previous facilitator")
 	for _, test := range []struct {
@@ -1305,6 +1350,15 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	nextRetroID := strings.TrimPrefix(nextRetro.Header().Get("Location"), "/retrospectives/")
 	nextRetroBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+nextRetroID, "", []*http.Cookie{facilitator})
 	assert.Equal(t, http.StatusOK, nextRetroBoard.Code, "facilitator-created retro should open")
+	previousBoard, err := h.retros.Board(context.Background(), h.team.ID, domain.ID(id))
+	require.NoError(t, err)
+	createdBoard, err := h.retros.Board(context.Background(), h.team.ID, domain.ID(nextRetroID))
+	require.NoError(t, err)
+	require.Len(t, createdBoard.Columns, len(previousBoard.Columns))
+	for index := range previousBoard.Columns {
+		assert.Equal(t, previousBoard.Columns[index].Title, createdBoard.Columns[index].Title)
+		assert.Equal(t, previousBoard.Columns[index].Kind, createdBoard.Columns[index].Kind)
+	}
 }
 
 func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {

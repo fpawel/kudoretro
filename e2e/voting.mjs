@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -773,6 +773,7 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   const email = typeof account === "string" ? account : account.email;
   const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
   const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
   context.setDefaultTimeout(10000);
   context.setDefaultNavigationTimeout(15000);
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
@@ -913,7 +914,33 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 900 });
       const panel = page.locator("#retro-board-action");
-      await expect(panel).toBeVisible();
+      if (phase === "results") {
+        await expect(panel).toHaveCount(0);
+      } else {
+        await expect(panel).toBeVisible();
+      }
+      const compactHeaderButtons = await page.evaluate(() => [...document.querySelectorAll(".board-heading button:not([role='tab']), .board-heading [role='button'], #board-tab-row button:not([role='tab']), #board-tab-row [role='button']")].filter(button => button.getClientRects().length > 0 && getComputedStyle(button).visibility !== "hidden").map(button => {
+        const bounds = button.getBoundingClientRect();
+        const transition = button.matches(".phase-transition-form button.primary");
+        const container = button.closest("#retro-board-action, #board-tab-row, .board-phase-leader");
+        const containerBounds = container.getBoundingClientRect();
+        return {
+          label: button.getAttribute("aria-label") || button.textContent.trim(),
+          height: bounds.height,
+          maxHeight: transition ? 36 : 32,
+          contained: bounds.top >= containerBounds.top && bounds.bottom <= containerBounds.bottom,
+        };
+      }));
+      for (const button of compactHeaderButtons) {
+        assert.ok(button.height <= button.maxHeight, `${role} ${phase} ${width}px ${theme}: ${button.label} is ${button.height}px high`);
+        assert.ok(button.contained, `${role} ${phase} ${width}px ${theme}: ${button.label} extends beyond its container`);
+      }
+      if (phase === "results") {
+        await expect(page.locator("#results-tab-actions")).toBeVisible();
+        assert.equal(await page.locator("#retro-live button.primary:visible").count(), 0, `${role} results should not show a primary action`);
+        await assertNoHorizontalOverflow(page, `results tab actions for ${role} at ${width}px in ${theme} theme`);
+        continue;
+      }
       const state = await page.evaluate(() => {
         const panel = document.querySelector("#retro-board-action");
         const state = panel.querySelector(".phase-panel-state");
@@ -946,7 +973,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       if (previous !== undefined) assert.ok(Math.abs(previous - state.height) <= 1, `${role} ${phase} panel height changed at ${width}px ${theme}`);
       phasePanelHeights.set(key, state.height);
 
-      const expectedPrimaryCount = phase === "results" || role === "participant" ? 0 : 1;
+      const expectedPrimaryCount = role === "participant" ? 0 : 1;
       assert.equal(await page.locator("#retro-live button.primary:visible").count(), expectedPrimaryCount, `${role} ${phase} should show ${expectedPrimaryCount} primary phase action(s)`);
       const focusStyles = await panel.locator("button:visible, select:visible").evaluateAll(elements => elements.map(element => {
         element.focus({ focusVisible: true });
@@ -971,6 +998,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
 };
 
 const capturePhasePanel = async (page, role, phase) => {
+  if (phase === "results") return;
   await mkdir(artifacts, { recursive: true });
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
@@ -1293,6 +1321,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#voting-budget")).toHaveValue("1", { timeout: 20000 });
   const groupID = await newTheme.getAttribute("data-group-id");
   assert.ok(groupID, "new group should have an ID");
+  const groupFirstCardText = (await newTheme.locator(".board-card").first().locator("p").textContent())?.trim();
+  assert.ok(groupFirstCardText, "group should contain a first card for the untitled-theme check");
   await captureKudosBoardScreenshots(leader, "grouping", leader.locator(`#tab-${columnID}`));
   await mkdir(artifacts, { recursive: true });
   for (const theme of ["light", "dark"]) {
@@ -1850,16 +1880,86 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await assertPhasePanelAcrossThemes(leader, "facilitator", "results");
   await assertPhasePanelAcrossThemes(first, "participant", "results");
   await assertPhasePanelAcrossThemes(second, "participant", "results");
-  await capturePhasePanel(leader, "facilitator", "results");
-  await expect(leader.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
-  await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
+  const resultsRetroPath = new URL(leader.url()).pathname;
+  execFileSync("sqlite3", [databasePath, `UPDATE themes SET title = '', vote_count = 1 WHERE id = '${groupID}'`]);
+  for (const [page, role] of [[leader, "facilitator"], [second, "participant"]]) {
+    await page.goto(`${baseURL}${resultsRetroPath}?e2e-results-default=1`);
+    await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+    for (const theme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+      for (const width of [1024, 1400]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.locator('#tab-results[aria-selected="true"]')).toBeVisible();
+        await expect(page.locator("#panel-results")).toBeVisible();
+        await assertNoHorizontalOverflow(page, `results tab for ${role} at ${width}px in ${theme} theme`);
+        const sortedKudos = await page.locator("#panel-results .retro-results-kudos > li").evaluateAll(items => items.map(item => ({
+          name: item.querySelector(".retro-results-recipient > span:nth-child(2)")?.textContent?.trim() ?? "",
+          votes: Number.parseInt(item.querySelector("[data-result-votes]")?.textContent ?? "0", 10),
+          messages: Number.parseInt(item.querySelector("[data-result-kudos-count]")?.textContent ?? "0", 10),
+        })));
+        assert.equal(await page.locator("#panel-results .retro-results-recipient-stat[title='Голоса в голосовании'], #panel-results .retro-results-recipient-stat[title='Сообщений kudos']").count(), await page.locator("#panel-results .retro-results-recipient-stat").count(), "results recipient counters should expose descriptive titles");
+        assert.ok(sortedKudos.length >= 2, "results fixture should include multiple kudos recipients");
+        assert.equal(await page.locator("#panel-results .kudos-message-text, #panel-results .retro-results-kudos-messages").count(), 0, "results summary should not render kudos message text");
+        assert.equal(await page.locator("#panel-results .retro-results-votes, #panel-results .retro-results-recipient-stat").filter({ hasText: /^0/ }).count(), 0, "results summary should omit zero vote counts");
+        const unnamedTheme = page.locator("#panel-results .retro-results-highlights > li").filter({ has: page.locator(".retro-results-item-title").getByText(groupFirstCardText, { exact: true }) });
+        await expect(unnamedTheme.locator(".retro-results-item-title")).toHaveText(groupFirstCardText);
+        await expect(unnamedTheme.locator(".retro-results-theme-cards")).toContainText(groupedCardText);
+        assert.match(await unnamedTheme.innerText(), /2 карточки/);
+        assert.doesNotMatch(await unnamedTheme.innerText(), /2\s+2\s+карточки/, "theme card count should not be duplicated");
+        assert.ok(sortedKudos.some((item, index) => index > 0 && item.votes === sortedKudos[index - 1].votes), "results fixture should include tied kudos vote totals");
+        for (let index = 1; index < sortedKudos.length; index++) {
+          const previous = sortedKudos[index - 1];
+          const current = sortedKudos[index];
+          assert.ok(previous.votes > current.votes || previous.votes === current.votes && (previous.messages > current.messages || previous.messages === current.messages && previous.name <= current.name), `kudos recipients should have deterministic vote/message/name order: ${JSON.stringify(sortedKudos)}`);
+        }
+        if (role === "participant" && width === 1024) {
+          await page.screenshot({ path: path.join(artifacts, `results-summary-participant-1024-${theme}.png`), fullPage: true });
+        }
+        await page.locator("#board-tab-row").screenshot({ path: path.join(artifacts, `results-tab-row-${role}-${width}-${theme}.png`) });
+        if (role === "facilitator" && width === 1024) {
+          await page.locator("#board-tab-row").screenshot({ path: path.join(artifacts, `results-phase-panel-facilitator-1024-${theme}.png`) });
+        }
+      }
+    }
+  }
+  const resultTitle = (await second.locator(".site-retro-title").textContent())?.trim();
+  assert.ok(resultTitle, "results board should show its title in navigation");
+  const copyResults = second.locator("[data-results-copy]");
+  await expect(copyResults).toHaveAttribute("aria-label", "Скопировать итоги");
+  await copyResults.click();
+  await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
+  const copiedResults = await second.evaluate(() => navigator.clipboard.readText());
+  assert.ok(copiedResults.includes(`# ${resultTitle}`), "clipboard should contain the Markdown results title");
+  const [resultsDownload] = await Promise.all([
+    second.waitForEvent("download"),
+    second.locator(".results-download-action").click(),
+  ]);
+  assert.equal(resultsDownload.suggestedFilename(), `${resultTitle}.md`);
+  const markdownResults = await readFile(await resultsDownload.path(), "utf8");
+  assert.ok(markdownResults.includes("## Kudos спринта"));
+  assert.match(markdownResults, /\*\*1 голос, группа:\*\* Тема \(\d+ карточки?\)/, "untitled groups should have a non-empty Markdown heading");
+  assert.doesNotMatch(markdownResults, /отправитель|автор:/i, "export must not include kudos senders");
+  const recipientNames = new Set(await second.locator("#panel-results .retro-results-recipient > span:nth-child(2)").allTextContents().then(names => names.map(name => name.trim())));
+  const actionItemResponsibleNames = new Set(await second.locator("#panel-results .retro-action-item-responsible span").allTextContents().then(names => names.map(name => name.trim())));
+  const hiddenSenderName = [firstName, secondName, ...memberLogins.keys()].find(name => name !== retroFacilitatorName && !recipientNames.has(name) && !actionItemResponsibleNames.has(name));
+  assert.ok(hiddenSenderName, "results fixture should include a team member who is not a kudos recipient");
+  assert.equal(markdownResults.includes(hiddenSenderName), false, "export must not disclose a team member as a kudos sender");
+  for (const account of memberLogins.values()) assert.equal(markdownResults.includes(account.email), false, "export must not include participant emails");
+  assert.equal(await leader.locator(".next-retro-action").count(), 1, "facilitator should be offered a next retrospective");
+  assert.equal(await second.locator(".next-retro-action").count(), 0, "participants should not be offered a next retrospective");
+  await expect(leader.locator("#panel-results .retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
+  await expect(second.locator("#panel-results .retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
   await expect(leader.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
   await expect(second.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
   await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
-  await expect(leader.locator(`#${panelID} .board-theme`).filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("0");
+  await expect(leader.locator(`#${panelID} .board-theme`).filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("1");
   await expect(leader.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
   await expect(second.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
-  await expect(second.locator(`#${panelID} .board-theme`).filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("0");
+  await expect(second.locator(`#${panelID} .board-theme`).filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("1");
   await expect(second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
   const retroID = new URL(leader.url()).pathname.split("/")[2];
   const remainingReactionRows = execFileSync("sqlite3", [databasePath, `SELECT count(*) FROM kudos_reactions WHERE retro_id = '${retroID}'`], { encoding: "utf8" }).trim();
