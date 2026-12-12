@@ -16,11 +16,16 @@
         {{template "board-tab" (boardColumn $ $column)}}
       {{end}}
     </div>
-    {{range $index, $column := .Board.Columns}}
-      {{template "board-tab-panel" (boardColumn $ $column)}}
-    {{end}}
   {{end}}
 </section>
+{{end}}
+
+{{define "board-column-panels"}}
+<div class="board-tab-panels">
+  {{range $index, $column := .Board.Columns}}
+    {{template "board-tab-panel" (boardColumn $ $column)}}
+  {{end}}
+</div>
 {{end}}
 
 {{define "board-tab"}}
