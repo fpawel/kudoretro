@@ -82,15 +82,17 @@
           <span class="voting-done-label">✓ Вы закончили</span>
           <form class="phase-mark-voting-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/voting/continue" hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/continue">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <button class="phase-icon-button phase-icon-button--link" type="submit" aria-label="Вернуться к голосованию" title="Вернуться к голосованию">
+            <button class="phase-voting-action-button secondary outline" type="submit" aria-label="Вернуться к голосованию" title="Вернуться к голосованию">
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-2" /></svg>
+              <span>Вернуться</span>
             </button>
           </form>
         {{else}}
           <form class="phase-mark-voting-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/voting/done" hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/done">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <button class="phase-icon-button secondary outline" type="submit" aria-label="Я закончил" title="Я закончил">
+            <button class="phase-voting-action-button secondary outline" type="submit" title="Я закончил">
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6" /></svg>
+              <span>Я закончил</span>
             </button>
           </form>
         {{end}}
@@ -104,15 +106,17 @@
         <span class="voting-done-label">✓ Вы закончили</span>
         <form class="phase-mark-voting-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/voting/continue" hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/continue">
           <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button class="phase-icon-button phase-icon-button--link" type="submit" aria-label="Вернуться к голосованию" title="Вернуться к голосованию">
+          <button class="phase-voting-action-button secondary outline" type="submit" aria-label="Вернуться к голосованию" title="Вернуться к голосованию">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-2" /></svg>
+            <span>Вернуться</span>
           </button>
         </form>
       {{else}}
         <form class="phase-mark-voting-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/voting/done" hx-post="/retrospectives/{{.Board.Retro.ID}}/voting/done">
           <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <button class="phase-icon-button secondary outline" type="submit" aria-label="Я закончил" title="Я закончил">
+          <button class="phase-voting-action-button secondary outline" type="submit" title="Я закончил">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6" /></svg>
+            <span>Я закончил</span>
           </button>
         </form>
       {{end}}

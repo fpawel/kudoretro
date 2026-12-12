@@ -929,7 +929,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
           stateHeight: stateBounds.height,
           actionsTop: actionsBounds.top,
           actionsHeight: actionsBounds.height,
-          nowrap: [...panel.querySelectorAll(".phase-panel-status, .phase-panel-counts, .voting-budget-label, .voting-done-label")].every(element => getComputedStyle(element).whiteSpace === "nowrap"),
+          nowrap: [...panel.querySelectorAll(".phase-panel-status, .phase-panel-counts, .voting-budget-label, .voting-done-label, .phase-voting-action-button")].every(element => getComputedStyle(element).whiteSpace === "nowrap"),
         };
       });
       assert.ok(state.height <= 48, `${role} ${phase} ${width}px ${theme}: phase panel is ${state.height}px tall`);
@@ -1386,7 +1386,12 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toHaveAttribute("aria-pressed", "true");
   await expect(secondClapReaction).toHaveAttribute("aria-pressed", "false");
 
-  await first.getByRole("button", { name: "Я закончил" }).click();
+  const markVotingDoneButton = first.getByRole("button", { name: "Я закончил" });
+  await expect(markVotingDoneButton).toBeVisible();
+  await expect(markVotingDoneButton).toContainText("Я закончил");
+  await expect(markVotingDoneButton).not.toHaveClass(/primary/);
+  await expect(first.locator("#retro-live button.primary:visible")).toHaveCount(0);
+  await markVotingDoneButton.click();
   await assertPhasePanelAcrossThemes(first, firstRole, "voting");
   await capturePhasePanel(first, "participant-after-done", "voting");
   await expect(leader.locator("#retro-board-action")).toContainText("Закончили 1 из 10", { timeout: 20000 });
@@ -1398,7 +1403,12 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(finishedReactionPill).toHaveCount(1);
   await expect(finishedReactionPill).toHaveClass(/is-selected/);
   await assertVotingReactionPillsHaveNoCounts(first, "voting after marking done");
-  await first.getByRole("button", { name: "Вернуться к голосованию" }).click();
+  const resumeVotingButton = first.getByRole("button", { name: "Вернуться к голосованию" });
+  await expect(resumeVotingButton).toBeVisible();
+  await expect(resumeVotingButton).toContainText("Вернуться");
+  await expect(resumeVotingButton).not.toHaveClass(/primary/);
+  await expect(first.locator("#retro-live button.primary:visible")).toHaveCount(0);
+  await resumeVotingButton.click();
   await expect(leader.locator("#retro-board-action")).toContainText("Закончили 0 из 10", { timeout: 20000 });
   await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(1);
   await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toBeEnabled();
