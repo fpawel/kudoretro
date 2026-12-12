@@ -212,8 +212,8 @@ input[readonly] {
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 0.25rem;
-  padding-inline-start: 0.5rem;
+  gap: 0.4rem;
+  padding-inline-start: 0.25rem;
 }
 
 .results-tab-actions .phase-icon-button {
