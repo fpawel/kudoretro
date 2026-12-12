@@ -286,13 +286,6 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 			return data.SelectedTab == boardTabKey(column)
 		},
 		"boardCount": boardColumnCount,
-		"boardTotalCount": func(data boardPageData) int {
-			total := 0
-			for _, column := range data.Board.Columns {
-				total += boardColumnCount(data.Board.Retro.Phase, data.Board.CardCounts, data.CardGroups, data.Board.KudosCount, column)
-			}
-			return total
-		},
 		"ownedCard": func(data boardPageData, card domain.Card) ownedCardTemplateData {
 			return ownedCardTemplateData{Data: data, Card: card}
 		},
