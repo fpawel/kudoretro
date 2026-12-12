@@ -67,14 +67,16 @@ type session struct {
 }
 
 type adminPageData struct {
-	TeamName        string
-	Members         []app.Member
-	ActiveMembers   []app.Member
-	ArchivedMembers []app.Member
-	CSRF            string
-	Messages        []string
-	NewMember       bool
-	RosterDraft     string
+	TeamName         string
+	Members          []app.Member
+	ActiveMembers    []app.Member
+	ArchivedMembers  []app.Member
+	CurrentMemberID  domain.ID
+	ActiveAdminCount int
+	CSRF             string
+	Messages         []string
+	NewMember        bool
+	RosterDraft      string
 }
 
 type archiveConfirmPageData struct {
@@ -88,7 +90,6 @@ type memberFormPageData struct {
 	TeamName    string
 	Member      app.Member
 	DisplayName string
-	Email       string
 	CSRF        string
 	Messages    []string
 	NameError   string
@@ -387,7 +388,6 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /profile", handler.profilePage)
 	mux.HandleFunc("POST /profile/avatar", handler.uploadAvatar)
 	mux.HandleFunc("POST /profile/avatar/delete", handler.deleteOwnAvatar)
-	mux.HandleFunc("POST /admin/members/{id}/avatar/delete", handler.deleteMemberAvatar)
 	mux.HandleFunc("GET /avatars/{file}", handler.avatarImage)
 	mux.HandleFunc("GET /admin", handler.adminRoster)
 	mux.HandleFunc("GET /admin/members", handler.adminRoster)
@@ -669,10 +669,7 @@ func (h *Handler) editMemberPage(w http.ResponseWriter, r *http.Request) {
 	}
 	member, ok := h.rosterMember(w, r, &sess, false)
 	if ok {
-		data := memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: member.DisplayName, Email: member.Email, CSRF: sess.CSRF}
-		if r.URL.Query().Get("message") == "avatar-deleted" {
-			data.Messages = append(data.Messages, "Фото удалено")
-		}
+		data := memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: member.DisplayName, CSRF: sess.CSRF}
 		h.renderWithSession(r.Context(), w, "member_form.html", data, &sess)
 	}
 }
@@ -707,7 +704,7 @@ func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess
 	if !ok {
 		return
 	}
-	data := memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: r.FormValue("display_name"), Email: member.Email, CSRF: sess.CSRF}
+	data := memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: r.FormValue("display_name"), CSRF: sess.CSRF}
 	if err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, member.ID, data.DisplayName); err != nil {
 		switch {
 		case errors.Is(err, app.ErrDisplayNameTaken):
@@ -799,6 +796,10 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	memberID := domain.ID(r.PathValue("id"))
+	if memberID == sess.MemberID {
+		h.renderAdminStatus(w, r, &sess, "Нельзя архивировать свою учётную запись", http.StatusConflict)
+		return
+	}
 	if err := h.teams.ArchiveMember(r.Context(), sess.TeamID, memberID); err != nil {
 		if errors.Is(err, app.ErrLastActiveAdministrator) {
 			h.renderAdminStatus(w, r, &sess, "В команде должен остаться хотя бы один администратор", http.StatusConflict)
@@ -1148,12 +1149,15 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 		internalError(w, r, "Failed to handle request", err)
 		return
 	}
-	pageData.TeamName, pageData.Members, pageData.CSRF = sess.TeamName, members, sess.CSRF
+	pageData.TeamName, pageData.Members, pageData.CSRF, pageData.CurrentMemberID = sess.TeamName, members, sess.CSRF, sess.MemberID
 	pageData.ActiveMembers, pageData.ArchivedMembers = make([]app.Member, 0, len(members)), make([]app.Member, 0, len(members))
 	for i := range members {
 		m := &members[i]
 		if m.ArchivedAt == nil {
 			pageData.ActiveMembers = append(pageData.ActiveMembers, *m)
+			if m.IsAdmin {
+				pageData.ActiveAdminCount++
+			}
 		} else {
 			pageData.ArchivedMembers = append(pageData.ArchivedMembers, *m)
 		}
@@ -1171,11 +1175,14 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 		internalError(w, r, "Failed to handle request", err)
 		return
 	}
-	data := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, Messages: messages, ActiveMembers: make([]app.Member, 0, len(members)), ArchivedMembers: make([]app.Member, 0, len(members))}
+	data := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, Messages: messages, CurrentMemberID: sess.MemberID, ActiveMembers: make([]app.Member, 0, len(members)), ArchivedMembers: make([]app.Member, 0, len(members))}
 	for i := range members {
 		m := &members[i]
 		if m.ArchivedAt == nil {
 			data.ActiveMembers = append(data.ActiveMembers, *m)
+			if m.IsAdmin {
+				data.ActiveAdminCount++
+			}
 		} else {
 			data.ArchivedMembers = append(data.ArchivedMembers, *m)
 		}

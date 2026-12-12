@@ -532,6 +532,10 @@ func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 	require.Equal(t, http.StatusOK, roster.Code)
 	assert.Contains(t, roster.Body.String(), `<h1 id="active-roster-title">Активные участники (2)</h1>`)
 	assert.Contains(t, roster.Body.String(), `href="/admin/members/new"`)
+	assert.Contains(t, roster.Body.String(), `class="roster-admin-badge" title="Администратор">админ</span>`)
+	assert.Contains(t, roster.Body.String(), `aria-label="Снять права администратора"`)
+	assert.Contains(t, roster.Body.String(), `title="Нельзя снять права последнего администратора"`)
+	assert.Contains(t, roster.Body.String(), `title="Нельзя архивировать свою учётную запись"`)
 	assert.NotContains(t, roster.Body.String(), "Ссылка входа")
 	assert.NotContains(t, roster.Body.String(), "login-link")
 
@@ -545,6 +549,10 @@ func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 
 	editPage := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/edit", "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, editPage.Code)
+	assert.Contains(t, editPage.Body.String(), `id="member-email" class="member-email-value">alice@example.test</p>`)
+	assert.NotContains(t, editPage.Body.String(), `id="member-email" type="email"`)
+	assert.NotContains(t, editPage.Body.String(), "/avatar/delete")
+	assert.NotContains(t, editPage.Body.String(), "Удалить фото")
 	form := url.Values{"csrf": {csrfValueFrom(t, editPage.Body.String())}, "display_name": {"Alice Updated"}, "email": {"changed@example.test"}}
 	updated := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/edit", form.Encode(), []*http.Cookie{adminCookie})
 	assert.Equal(t, http.StatusOK, updated.Code)
@@ -840,8 +848,8 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", []*http.Cookie{otherCookie}).Code)
 	admin := loginAdmin(t, h.handler, h.password)
 	adminDelete := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/avatar/delete", url.Values{"csrf": {csrfFrom(t, h.handler, admin)}}.Encode(), []*http.Cookie{admin})
-	assert.Equal(t, http.StatusSeeOther, adminDelete.Code, "administrator avatar deletion: %s", adminDelete.Body.String())
-	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, avatarPath, "", []*http.Cookie{participant}).Code)
+	assert.Equal(t, http.StatusNotFound, adminDelete.Code, "administrator avatar deletion route must be removed")
+	assert.Equal(t, http.StatusOK, serve(t, h.handler, http.MethodGet, avatarPath, "", []*http.Cookie{participant}).Code, "removed admin route must leave the avatar unchanged")
 	assert.Equal(t, http.StatusSeeOther, upload(participant, csrf).Code, "second avatar upload")
 	deleteOwnHTMX := serveWithHeaders(t, h.handler, http.MethodPost, "/profile/avatar/delete", url.Values{"csrf": {csrf}}.Encode(), []*http.Cookie{participant}, http.Header{"HX-Request": {"true"}})
 	assert.Equal(t, http.StatusNoContent, deleteOwnHTMX.Code)
@@ -942,7 +950,7 @@ func TestTeamManagerPrivilegesFollowActiveMembershipAndKeepLastAdmin(t *testing.
 		"csrf": {adminCSRF},
 	}.Encode(), []*http.Cookie{adminSession})
 	require.Equal(t, http.StatusConflict, lastAdminArchive.Code)
-	assert.Contains(t, lastAdminArchive.Body.String(), "В команде должен остаться хотя бы один администратор")
+	assert.Contains(t, lastAdminArchive.Body.String(), "Нельзя архивировать свою учётную запись")
 
 	ordinaryPage := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participantSessionCookie})
 	require.Equal(t, http.StatusOK, ordinaryPage.Code)
@@ -963,6 +971,11 @@ func TestTeamManagerPrivilegesFollowActiveMembershipAndKeepLastAdmin(t *testing.
 		"csrf": {adminCSRF}, "is_admin": {"true"},
 	}.Encode(), []*http.Cookie{adminSession})
 	require.Equal(t, http.StatusOK, promote.Code)
+	selfArchive := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.admin.ID)+"/archive", url.Values{
+		"csrf": {adminCSRF},
+	}.Encode(), []*http.Cookie{adminSession})
+	require.Equal(t, http.StatusConflict, selfArchive.Code)
+	assert.Contains(t, selfArchive.Body.String(), "Нельзя архивировать свою учётную запись")
 	demote := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.admin.ID)+"/admin", url.Values{
 		"csrf": {adminCSRF}, "is_admin": {"false"},
 	}.Encode(), []*http.Cookie{adminSession})

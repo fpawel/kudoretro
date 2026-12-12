@@ -1,14 +1,11 @@
 {{define "member_form.html"}}
   {{template "layout-start" .}}
+  <section class="member-edit-page">
   <header class="page-heading"><h1>Изменить участника</h1></header>
-  <article class="form-card">
+  <article class="form-card member-edit-card">
     {{if .Data.Member.AvatarUpdatedAt}}
-      <section class="member-avatar-admin">
+      <section class="member-avatar-display">
         {{template "member-avatar" (avatar .Data.Member "md" .Data.Member.DisplayName)}}
-        <form method="post" action="/admin/members/{{.Data.Member.ID}}/avatar/delete">
-          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-          <button class="secondary outline compact-avatar-delete" type="submit">Удалить фото</button>
-        </form>
       </section>
     {{end}}
     <form method="post" action="/admin/members/{{.Data.Member.ID}}/edit">
@@ -17,7 +14,7 @@
       <input id="display-name" name="display_name" value="{{.Data.DisplayName}}" maxlength="100" required autocomplete="name" {{if .Data.NameError}}aria-invalid="true" aria-describedby="member-name-error"{{end}}>
       {{if .Data.NameError}}<small id="member-name-error" class="field-error">{{.Data.NameError}}</small>{{end}}
       <label for="member-email">Email</label>
-      <input id="member-email" type="email" value="{{.Data.Member.Email}}" readonly>
+      <p id="member-email" class="member-email-value">{{.Data.Member.Email}}</p>
       <small class="service-note">Email участника не меняется. При смене адреса создайте новую учётную запись.</small>
       <div class="form-actions">
         <button class="primary" type="submit">Сохранить</button>
@@ -25,5 +22,6 @@
       </div>
     </form>
   </article>
+  </section>
   {{template "layout-end" .}}
 {{end}}
