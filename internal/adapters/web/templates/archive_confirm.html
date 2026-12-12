@@ -8,6 +8,20 @@
       {{.Data.Member.DisplayName}} потеряет доступ к KudoRetro.
       Его email будет удалён из ростера.
     </p>
+    {{if .Data.FacilitatedRetros}}
+      <aside class="archive-facilitated-retros" role="note">
+        <p>Этот участник ведёт ретро, которые останутся без изменений после архивации:</p>
+        <ul>
+          {{range .Data.FacilitatedRetros}}
+            {{$phase := phase .Retro.Phase $.Language}}
+            <li>
+              <a href="/retrospectives/{{.Retro.ID}}">{{.Retro.Title}}</a>
+              <span class="phase-badge {{$phase.Class}}">{{$phase.Label}}</span>
+            </li>
+          {{end}}
+        </ul>
+      </aside>
+    {{end}}
     <div class="form-actions">
       <form method="post" action="/admin/members/{{.Data.Member.ID}}/archive">
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">

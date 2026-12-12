@@ -11,11 +11,7 @@
     <header class="board-heading">
       <div class="board-phase-leader">
         {{template "retro-phase-steps" .Data}}
-        <small class="retro-facilitator service-note">
-          <span>Ведёт</span>
-          {{template "member-avatar" (avatar .Data.Facilitator "sm" "")}}
-          <span title="{{.Data.FacilitatorName}}">{{.Data.FacilitatorName}}</span>
-        </small>
+        {{template "retro-facilitator" .Data}}
       </div>
       {{template "retro-board-action" .Data}}
     </header>
@@ -29,6 +25,7 @@
   <script src="/static/kudos-recipient.js" defer></script>
   <script src="/static/kudos-reaction-picker.js" defer></script>
   <script src="/static/board-action-item-quick-add.js" defer></script>
+  <script src="/static/board-facilitator.js" defer></script>
   <script src="/static/board-phase-panel.js" defer></script>
   {{template "layout-end" .}}
 {{end}}

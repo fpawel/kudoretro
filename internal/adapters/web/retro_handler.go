@@ -77,8 +77,10 @@ type boardPageData struct {
 	KudosGroups             map[domain.ID][]kudosRecipientGroup
 	FacilitatorName         string
 	Facilitator             app.Member
+	FacilitatorError        string
 	CSRF                    string
 	CanManage               bool
+	CanReassignFacilitator  bool
 	CanModerateEntries      bool
 	ModerationMessage       string
 	CanManageActionItems    bool
@@ -607,6 +609,80 @@ func (h *Handler) deleteModeratedEntry(w http.ResponseWriter, r *http.Request) {
 	slog.InfoContext(r.Context(), "Moderated retrospective entry deleted",
 		"retro_id", retroID, "entry_type", kind, "entry_id", entryID, "member_id", sess.MemberID)
 	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) reassignFacilitator(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if errors.Is(err, app.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w, r, "Failed to load retrospective before facilitator reassignment", err)
+		return
+	}
+	if !canFacilitate(&sess.Member, &board.Retro) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	newFacilitatorID := domain.ID(r.FormValue("facilitator_member_id"))
+	if newFacilitatorID == "" {
+		http.Error(w, "Invalid facilitator", http.StatusBadRequest)
+		return
+	}
+	previousFacilitatorID, changed, err := h.retros.ReassignFacilitator(r.Context(), sess.TeamID, retroID, newFacilitatorID)
+	if err != nil {
+		switch {
+		case errors.Is(err, app.ErrNotFound):
+			http.NotFound(w, r)
+		case errors.Is(err, app.ErrRetroResults):
+			h.renderFacilitatorReassignmentError(w, r, &sess, retroID, "В итогах нельзя сменить ведущего.")
+		case errors.Is(err, app.ErrFacilitatorUnavailable):
+			h.renderFacilitatorReassignmentError(w, r, &sess, retroID, "Выберите активного участника команды.")
+		default:
+			internalError(w, r, "Failed to reassign retrospective facilitator", err)
+		}
+		return
+	}
+	if changed {
+		slog.InfoContext(r.Context(), "Retrospective facilitator reassigned",
+			"retro_id", retroID,
+			"changed_by_member_id", sess.MemberID,
+			"previous_facilitator_member_id", previousFacilitatorID,
+			"new_facilitator_member_id", newFacilitatorID,
+		)
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func (h *Handler) renderFacilitatorReassignmentError(w http.ResponseWriter, r *http.Request, sess *session, retroID domain.ID, message string) {
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if err != nil {
+		if errors.Is(err, app.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		internalError(w, r, "Failed to refresh board after facilitator reassignment was rejected", err)
+		return
+	}
+	votingKeyChanged, err := h.recordVotingBoardOpen(r, sess, &board)
+	if err != nil {
+		internalError(w, r, "Failed to refresh voting state after facilitator reassignment was rejected", err)
+		return
+	}
+	data, err := h.boardData(r, sess, &board, &votingKeyChanged)
+	if err != nil {
+		internalError(w, r, "Failed to render board after facilitator reassignment was rejected", err)
+		return
+	}
+	data.OOB = true
+	data.FacilitatorError = message
+	h.render(r.Context(), w, "retro_board_fragment.html", data)
 }
 
 func (h *Handler) renderModeratedEntryMessage(w http.ResponseWriter, r *http.Request, sess *session, retroID domain.ID, message string) {
@@ -1421,7 +1497,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanModerateEntries: canModerateEntries(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, ShowActionItemsTab: board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft), ActionItemMemberAvatars: make(map[domain.ID]app.Member)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanReassignFacilitator: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase != domain.PhaseResults, CanModerateEntries: canModerateEntries(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, ShowActionItemsTab: board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft), ActionItemMemberAvatars: make(map[domain.ID]app.Member)}
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}

@@ -1,0 +1,53 @@
+{{define "retro-facilitator"}}
+<div
+  class="retro-facilitator service-note"
+  id="retro-facilitator"
+  {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
+>
+  <span>Ведёт</span>
+  {{template "member-avatar" (avatar .Facilitator "sm" "")}}
+  <span class="retro-facilitator-name" title="{{.FacilitatorName}}">{{.FacilitatorName}}</span>
+  {{if .CanReassignFacilitator}}
+    <div class="facilitator-reassignment">
+      <button
+        class="owned-icon-button facilitator-reassignment-toggle"
+        type="button"
+        aria-label="Сменить ведущего"
+        title="Сменить ведущего"
+        aria-expanded="false"
+        aria-controls="facilitator-reassignment-popover"
+        data-facilitator-reassignment-toggle
+      >
+        <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M7 7h12l-3-3m3 3-3 3M17 17H5l3 3m-3-3 3-3" />
+        </svg>
+      </button>
+      <div class="facilitator-reassignment-popover" id="facilitator-reassignment-popover" data-facilitator-reassignment-popover hidden>
+        <ul>
+          {{range .ActionItemMembers}}
+            <li>
+              <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/facilitator" hx-post="/retrospectives/{{$.Board.Retro.ID}}/facilitator" hx-swap="none" {{if and (eq $.UserID $.Board.Retro.FacilitatorMemberID) (ne .ID $.UserID)}}hx-confirm="Вы перестанете вести это ретро"{{end}}>
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="facilitator_member_id" value="{{.ID}}">
+                <button class="facilitator-reassignment-choice" type="submit" {{if eq .ID $.Board.Retro.FacilitatorMemberID}}aria-current="true"{{end}}>
+                  {{template "member-avatar" (avatar . "sm" "")}}
+                  <span>{{.DisplayName}}</span>
+                  {{if eq .ID $.Board.Retro.FacilitatorMemberID}}<span class="facilitator-reassignment-current">Текущий ведущий</span>{{end}}
+                </button>
+              </form>
+            </li>
+          {{end}}
+          {{if and .Facilitator.ArchivedAt (not (memberIsActive .ActionItemMembers .Facilitator.ID))}}
+            <li class="facilitator-reassignment-archived">
+              {{template "member-avatar" (avatar .Facilitator "sm" "")}}
+              <span>{{.FacilitatorName}} (в архиве)</span>
+              <span class="facilitator-reassignment-current">Текущий ведущий</span>
+            </li>
+          {{end}}
+        </ul>
+      </div>
+    </div>
+  {{end}}
+  {{if .FacilitatorError}}<p class="facilitator-reassignment-error" role="alert">{{.FacilitatorError}}</p>{{end}}
+</div>
+{{end}}

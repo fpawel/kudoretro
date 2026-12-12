@@ -78,6 +78,40 @@ func (q *Queries) GetRetrospective(ctx context.Context, arg GetRetrospectivePara
 	return i, err
 }
 
+const getRetrospectiveFacilitator = `-- name: GetRetrospectiveFacilitator :one
+SELECT facilitator_member_id FROM retrospectives
+WHERE team_id = ?1 AND id = ?2
+`
+
+type GetRetrospectiveFacilitatorParams struct {
+	TeamID  string
+	RetroID string
+}
+
+func (q *Queries) GetRetrospectiveFacilitator(ctx context.Context, arg GetRetrospectiveFacilitatorParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getRetrospectiveFacilitator, arg.TeamID, arg.RetroID)
+	var facilitator_member_id string
+	err := row.Scan(&facilitator_member_id)
+	return facilitator_member_id, err
+}
+
+const getRetrospectivePhase = `-- name: GetRetrospectivePhase :one
+SELECT CAST(phase AS TEXT) FROM retrospectives
+WHERE team_id = ?1 AND id = ?2
+`
+
+type GetRetrospectivePhaseParams struct {
+	TeamID  string
+	RetroID string
+}
+
+func (q *Queries) GetRetrospectivePhase(ctx context.Context, arg GetRetrospectivePhaseParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getRetrospectivePhase, arg.TeamID, arg.RetroID)
+	var phase string
+	err := row.Scan(&phase)
+	return phase, err
+}
+
 const getVotingMemberKeyCheck = `-- name: GetVotingMemberKeyCheck :one
 SELECT k.key_check
 FROM retro_member_keys k
@@ -172,6 +206,25 @@ func (q *Queries) InsertRetrospective(ctx context.Context, arg InsertRetrospecti
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const isActiveTeamMember = `-- name: IsActiveTeamMember :one
+SELECT EXISTS (
+    SELECT 1 FROM team_members
+    WHERE team_id = ?1 AND id = ?2 AND archived_at IS NULL
+)
+`
+
+type IsActiveTeamMemberParams struct {
+	TeamID   string
+	MemberID string
+}
+
+func (q *Queries) IsActiveTeamMember(ctx context.Context, arg IsActiveTeamMemberParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isActiveTeamMember, arg.TeamID, arg.MemberID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listRetroColumns = `-- name: ListRetroColumns :many
@@ -274,6 +327,29 @@ func (q *Queries) ListRetrospectives(ctx context.Context, teamID string) ([]List
 		return nil, err
 	}
 	return items, nil
+}
+
+const reassignRetrospectiveFacilitator = `-- name: ReassignRetrospectiveFacilitator :execrows
+UPDATE retrospectives SET facilitator_member_id = ?1
+WHERE retrospectives.team_id = ?2 AND retrospectives.id = ?3 AND retrospectives.phase <> 'results'
+  AND EXISTS (
+    SELECT 1 FROM team_members m
+    WHERE m.team_id = retrospectives.team_id AND m.id = ?1 AND m.archived_at IS NULL
+  )
+`
+
+type ReassignRetrospectiveFacilitatorParams struct {
+	MemberID string
+	TeamID   string
+	RetroID  string
+}
+
+func (q *Queries) ReassignRetrospectiveFacilitator(ctx context.Context, arg ReassignRetrospectiveFacilitatorParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reassignRetrospectiveFacilitator, arg.MemberID, arg.TeamID, arg.RetroID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const setGroupingPhase = `-- name: SetGroupingPhase :execrows

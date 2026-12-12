@@ -78,9 +78,10 @@ type adminPageData struct {
 }
 
 type archiveConfirmPageData struct {
-	TeamName string
-	Member   app.Member
-	CSRF     string
+	TeamName          string
+	Member            app.Member
+	FacilitatedRetros []app.RetrospectiveListItem
+	CSRF              string
 }
 
 type memberFormPageData struct {
@@ -397,6 +398,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /retrospectives/new", handler.newRetrospectivePage)
 	mux.HandleFunc("POST /retrospectives", handler.createRetrospective)
 	mux.HandleFunc("POST /retrospectives/{id}/reveal", handler.revealRetrospective)
+	mux.HandleFunc("POST /retrospectives/{id}/facilitator", handler.reassignFacilitator)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/start", handler.startVoting)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/finish", handler.finishVoting)
 	mux.HandleFunc("POST /retrospectives/{id}/votes/add", handler.changeVote)
@@ -841,7 +843,19 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 	for i := range members {
 		member := &members[i]
 		if member.ID == memberID && member.ArchivedAt == nil {
-			h.renderWithSession(r.Context(), w, "archive_confirm.html", archiveConfirmPageData{TeamName: sess.TeamName, Member: *member, CSRF: sess.CSRF}, &sess)
+			retros, listErr := h.retros.List(r.Context(), sess.TeamID)
+			if listErr != nil {
+				internalError(w, r, "Failed to list retrospectives before member archive", listErr)
+				return
+			}
+			var facilitatedRetros []app.RetrospectiveListItem
+			for i := range retros {
+				item := &retros[i]
+				if item.Retro.FacilitatorMemberID == member.ID && item.Retro.Phase != domain.PhaseResults {
+					facilitatedRetros = append(facilitatedRetros, *item)
+				}
+			}
+			h.renderWithSession(r.Context(), w, "archive_confirm.html", archiveConfirmPageData{TeamName: sess.TeamName, Member: *member, FacilitatedRetros: facilitatedRetros, CSRF: sess.CSRF}, &sess)
 			return
 		}
 	}

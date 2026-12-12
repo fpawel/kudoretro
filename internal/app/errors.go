@@ -35,6 +35,8 @@ var (
 	ErrModeratedEntryNotFound           = errors.New("moderated entry was not found")
 	ErrModeratedEntryUnavailable        = errors.New("moderated entry cannot be deleted in this phase")
 	ErrInvalidModeratedEntry            = errors.New("invalid moderated entry type")
+	ErrRetroResults                     = errors.New("retrospective is already in results")
+	ErrFacilitatorUnavailable           = errors.New("new facilitator is not an active team member")
 	ErrInvalidDisplayName               = errors.New("display name must contain between 1 and 100 characters")
 	ErrDisplayNameTaken                 = errors.New("display name already exists in team")
 	ErrInvalidEmail                     = errors.New("valid email is required")

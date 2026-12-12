@@ -16,6 +16,9 @@ const startedAt = performance.now();
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "kudoretro-voting-e2e-"));
 const databasePath = path.join(temporaryDirectory, "kudoretro.db");
 const emptyDiscussionID = randomUUID();
+const facilitatorTransferRetroID = randomUUID();
+const facilitatorTransferColumnIDs = [randomUUID(), randomUUID(), randomUUID()];
+const facilitatorTransferCardIDs = [randomUUID(), randomUUID()];
 const retroListFixtures = { collect: randomUUID(), voting: randomUUID(), results: randomUUID() };
 let application;
 let browser;
@@ -576,7 +579,7 @@ const assertRetroHeaderLayout = async page => {
   const teamName = page.locator(".site-brand .team-name");
   const originalTeamName = await teamName.textContent();
   const originalTeamNameAttribute = await teamName.getAttribute("title");
-  const facilitatorName = page.locator(".retro-facilitator > span:last-child");
+  const facilitatorName = page.locator(".retro-facilitator-name");
   const originalFacilitatorName = await facilitatorName.textContent();
   const originalFacilitatorTitle = await facilitatorName.getAttribute("title");
   await page.setViewportSize({ width: 1024, height: 1100 });
@@ -600,7 +603,7 @@ const assertRetroHeaderLayout = async page => {
     const phaseSteps = document.querySelector("#retro-phase-live .phase-steps").getBoundingClientRect();
     const lastPhase = document.querySelector("#retro-phase-live .phase-steps li:last-child").getBoundingClientRect();
     const facilitator = document.querySelector(".retro-facilitator").getBoundingClientRect();
-    const leaderName = document.querySelector(".retro-facilitator > span:last-child");
+    const leaderName = document.querySelector(".retro-facilitator-name");
     const leaderNameStyle = getComputedStyle(leaderName);
     const leaderNameBox = leaderName.getBoundingClientRect();
     const user = document.querySelector(".site-user-name").getBoundingClientRect();
@@ -883,7 +886,7 @@ const assertSelectedBoardTabMatchesPanel = async page => {
 const assertCompactBoardButtons = async (page, label) => {
   const wideButtons = await page.locator("#retro-live button:visible").evaluateAll(buttons => buttons.flatMap(button => {
     if (button.matches(".recipient-combobox-trigger") || button.closest(".phase-transition-form")) return [];
-    const container = button.closest(".board-column-live, .board-theme, .board-card, .kudos-recipient, .retro-action-items, .board-tab-list, .phase-panel")
+    const container = button.closest(".board-column-live, .board-theme, .board-card, .kudos-recipient, .retro-action-items, .board-tab-list, .phase-panel, .retro-facilitator")
       ?? button.closest("[role='group']")
       ?? button.parentElement;
     if (!container) return [];
@@ -1914,6 +1917,87 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   return usedNames;
 };
 
+const facilitatorReassignmentScenario = async memberLogins => {
+  const isAdminAccount = account => execFileSync("sqlite3", [databasePath, `SELECT is_admin FROM team_members WHERE account_id=(SELECT id FROM accounts WHERE email='${account.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim() === "1";
+  const facilitatorAccount = [...memberLogins.values()].find(account => !isAdminAccount(account));
+  const nextFacilitatorAccount = [...memberLogins.values()].find(account => account !== facilitatorAccount && !isAdminAccount(account));
+  const adminAccount = [...memberLogins.values()].find(isAdminAccount);
+  assert.ok(facilitatorAccount && nextFacilitatorAccount && adminAccount, "the fixture needs an admin and two participants");
+  const facilitatorName = [...memberLogins.entries()].find(([, account]) => account.email === facilitatorAccount.email)?.[0];
+  const nextFacilitatorName = [...memberLogins.entries()].find(([, account]) => account.email === nextFacilitatorAccount.email)?.[0];
+  assert.ok(facilitatorName && nextFacilitatorName, "the fixture should map transfer accounts to member names");
+  const facilitatorMemberID = execFileSync("sqlite3", [databasePath, `SELECT id FROM team_members WHERE account_id=(SELECT id FROM accounts WHERE email='${facilitatorAccount.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim();
+  const nextFacilitatorMemberID = execFileSync("sqlite3", [databasePath, `SELECT id FROM team_members WHERE account_id=(SELECT id FROM accounts WHERE email='${nextFacilitatorAccount.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim();
+  execFileSync("sqlite3", [databasePath, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    SELECT '${facilitatorTransferRetroID}', team_id, 'E2E Facilitator Transfer', 'grouping', '${facilitatorMemberID}', '2026-01-03T00:00:00Z'
+    FROM team_members WHERE id='${facilitatorMemberID}';
+    INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES
+      ('${facilitatorTransferColumnIDs[0]}', '${facilitatorTransferRetroID}', 'What went well?', 'regular', 0),
+      ('${facilitatorTransferColumnIDs[1]}', '${facilitatorTransferRetroID}', 'What could improve?', 'regular', 1),
+      ('${facilitatorTransferColumnIDs[2]}', '${facilitatorTransferRetroID}', 'Kudos', 'kudos', 2);
+    INSERT INTO cards (id, retro_id, column_id, body, position) VALUES
+      ('${facilitatorTransferCardIDs[0]}', '${facilitatorTransferRetroID}', '${facilitatorTransferColumnIDs[0]}', 'Transfer fixture card one', 0),
+      ('${facilitatorTransferCardIDs[1]}', '${facilitatorTransferRetroID}', '${facilitatorTransferColumnIDs[0]}', 'Transfer fixture card two', 1);`]);
+  assert.equal(seededRoleForRetro(facilitatorAccount, "E2E Facilitator Transfer"), "facilitator");
+  assert.equal(seededRoleForRetro(nextFacilitatorAccount, "E2E Facilitator Transfer"), "participant");
+
+  const leader = await login(facilitatorAccount, "E2E Facilitator Transfer", "grouping", "facilitator");
+  const target = await login(nextFacilitatorAccount, "E2E Facilitator Transfer", "grouping", "participant");
+  const archiveAdmin = await login(adminAccount, "E2E Facilitator Transfer", "grouping", "admin");
+  await archiveAdmin.setViewportSize({ width: 1024, height: 900 });
+  await archiveAdmin.goto(`${baseURL}/admin/members/${facilitatorMemberID}/archive/confirm`);
+  await expect(archiveAdmin.getByText("E2E Facilitator Transfer", { exact: true })).toBeVisible();
+  await expect(archiveAdmin.locator(".archive-facilitated-retros li").filter({ hasText: "E2E Facilitator Transfer" }).locator(".phase-badge")).toHaveText("Группировка");
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await leader.setViewportSize({ width: 1024, height: 900 });
+    const chooserToggle = leader.locator("[data-facilitator-reassignment-toggle]");
+    if (await chooserToggle.getAttribute("aria-expanded") !== "true") await chooserToggle.click();
+    const chooser = leader.locator("[data-facilitator-reassignment-popover]");
+    await expect(chooser).toBeVisible();
+    const chooserColors = await chooser.evaluate(element => ({
+      panel: getComputedStyle(element).color,
+      item: getComputedStyle(element.querySelector(".facilitator-reassignment-choice > span:nth-child(2)")).color,
+      page: getComputedStyle(document.body).color,
+    }));
+    assert.equal(chooserColors.panel, chooserColors.page, `${theme}: facilitator chooser should use the current theme text color`);
+    assert.equal(chooserColors.item, chooserColors.page, `${theme}: facilitator options should use the current theme text color`);
+    await chooser.screenshot({ path: path.join(artifacts, `facilitator-reassignment-popover-1024-${theme}.png`) });
+    await archiveAdmin.emulateMedia({ colorScheme: theme });
+    await archiveAdmin.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await archiveAdmin.screenshot({ path: path.join(artifacts, `facilitator-archive-warning-1024-${theme}.png`), fullPage: true });
+  }
+
+  await target.locator(`#tab-${facilitatorTransferColumnIDs[0]}`).click();
+  const transferCards = target.locator(`#panel-${facilitatorTransferColumnIDs[0]} .board-card:not(.board-card--grouped)`);
+  await expect(transferCards).toHaveCount(2);
+  await transferCards.nth(0).dragTo(transferCards.nth(1));
+  await expect(leader.locator(`#board-column-live-${facilitatorTransferColumnIDs[0]} .board-theme`)).toHaveCount(1, { timeout: 20000 });
+  await expect(leader.locator("[data-facilitator-reassignment-popover]")).toBeVisible({ timeout: 20000 });
+
+  const targetChoice = leader.locator(".facilitator-reassignment-choice").filter({ hasText: nextFacilitatorName });
+  await expect(targetChoice).toBeVisible();
+  leader.once("dialog", dialog => {
+    assert.equal(dialog.message(), "Вы перестанете вести это ретро");
+    dialog.accept();
+  });
+  await targetChoice.click();
+  await expect(leader.locator("[data-facilitator-reassignment-toggle]")).toHaveCount(0, { timeout: 20000 });
+  await expect(leader.locator("#retro-board-action button.primary:visible")).toHaveCount(0, { timeout: 20000 });
+  await expect(leader.locator(".moderated-entry-delete")).toHaveCount(0, { timeout: 20000 });
+  await expect(target.locator("[data-facilitator-reassignment-toggle]")).toBeVisible({ timeout: 20000 });
+  await expect(target.locator("#retro-board-action button.primary:visible")).toHaveCount(1, { timeout: 20000 });
+  await expect(target.locator(".moderated-entry-delete")).toHaveCount(2, { timeout: 20000 });
+};
+
 const emptyDiscussionScenario = async account => {
   assert.ok(account, "missing account for empty discussion fixture");
   const page = await login(account, "E2E Empty Discussion", "discussion", "admin");
@@ -2387,6 +2471,7 @@ try {
   browser = await chromium.launch({ headless: true });
   await adminParticipantScenario(memberLogins, facilitatorName);
   const usedNames = await groupingScenario(memberLogins, facilitatorName);
+  await facilitatorReassignmentScenario(memberLogins);
   const screenshotUser = [...memberLogins.keys()].find(name => !usedNames.includes(name));
   assert.ok(screenshotUser, "the fixture needs a free account for the screenshot scenario");
   await screenshotScenario(memberLogins.get(screenshotUser));

@@ -24,6 +24,28 @@ WHERE r.team_id = sqlc.arg(team_id) ORDER BY r.created_at DESC, r.id;
 SELECT id, team_id, title, phase, facilitator_member_id, created_at
 FROM retrospectives WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id);
 
+-- name: GetRetrospectiveFacilitator :one
+SELECT facilitator_member_id FROM retrospectives
+WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id);
+
+-- name: ReassignRetrospectiveFacilitator :execrows
+UPDATE retrospectives SET facilitator_member_id = sqlc.arg(member_id)
+WHERE retrospectives.team_id = sqlc.arg(team_id) AND retrospectives.id = sqlc.arg(retro_id) AND retrospectives.phase <> 'results'
+  AND EXISTS (
+    SELECT 1 FROM team_members m
+    WHERE m.team_id = retrospectives.team_id AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL
+  );
+
+-- name: GetRetrospectivePhase :one
+SELECT CAST(phase AS TEXT) FROM retrospectives
+WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id);
+
+-- name: IsActiveTeamMember :one
+SELECT EXISTS (
+    SELECT 1 FROM team_members
+    WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at IS NULL
+);
+
 -- name: ListRetroColumns :many
 SELECT id, retro_id, title, kind, position
 FROM retro_columns WHERE retro_id = sqlc.arg(retro_id) ORDER BY position;
