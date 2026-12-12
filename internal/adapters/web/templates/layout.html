@@ -38,17 +38,15 @@
           <ul class="site-brand">
             <li><a href="/retrospectives" class="brand" {{if and (eq .ActiveNav "retrospectives") (not .RetroTitle)}}aria-current="page"{{end}}>KudoRetro</a></li>
             {{if .TeamName}}
-              <li><span class="team-name" title="{{.TeamName}}">{{.TeamName}}</span></li>
+              <li class="site-team-name-item"><span class="team-name" title="{{.TeamName}}">{{.TeamName}}</span></li>
             {{end}}
-          </ul>
-          {{if and .HasSession .RetroTitle}}
-            <ul class="site-nav">
+            {{if and .HasSession .RetroTitle}}
               <li class="site-retro-title-separator" aria-hidden="true">/</li>
               <li class="site-retro-title-item">
                 <h1 class="site-retro-title" aria-current="page" title="{{.RetroTitle}}">{{.RetroTitle}}</h1>
               </li>
-            </ul>
-          {{end}}
+            {{end}}
+          </ul>
         {{end}}
         <ul class="site-user-nav{{if .Auth}} site-user-nav--auth{{end}}">
           {{if gt (len .Memberships) 1}}

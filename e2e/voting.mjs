@@ -560,6 +560,9 @@ const assertRetroHeaderLayout = async page => {
   const heading = page.locator(".site-retro-title");
   const originalTitle = await heading.textContent();
   const originalTitleAttribute = await heading.getAttribute("title");
+  const teamName = page.locator(".site-brand .team-name");
+  const originalTeamName = await teamName.textContent();
+  const originalTeamNameAttribute = await teamName.getAttribute("title");
   const facilitatorName = page.locator(".retro-facilitator > span:last-child");
   const originalFacilitatorName = await facilitatorName.textContent();
   const originalFacilitatorTitle = await facilitatorName.getAttribute("title");
@@ -568,6 +571,11 @@ const assertRetroHeaderLayout = async page => {
     const longTitle = "A deliberately long retrospective title that must shorten to leave room for the profile and logout";
     element.textContent = longTitle;
     element.title = longTitle;
+  });
+  await teamName.evaluate(element => {
+    const longName = "Демо команда с очень длинным названием для проверки обрезки в хлебных крошках";
+    element.textContent = longName;
+    element.title = longName;
   });
   await facilitatorName.evaluate(element => {
     const longName = "Елена Морозова с исключительно длинным полным именем ведущего ретроспективы";
@@ -595,7 +603,7 @@ const assertRetroHeaderLayout = async page => {
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth,
       fontSize: headingStyle.fontSize,
-      navFontSize: getComputedStyle(document.querySelector(".site-nav")).fontSize,
+      navFontSize: getComputedStyle(document.querySelector(".site-brand")).fontSize,
       fontWeight: headingStyle.fontWeight,
       phaseCenter: phaseSteps.top + phaseSteps.height / 2,
       facilitatorCenter: facilitator.top + facilitator.height / 2,
@@ -609,6 +617,10 @@ const assertRetroHeaderLayout = async page => {
       nameWhiteSpace: leaderNameStyle.whiteSpace,
       nameTitle: leaderName.title,
       teamNameWhiteSpace: getComputedStyle(document.querySelector(".team-name")).whiteSpace,
+      teamNameOverflow: getComputedStyle(document.querySelector(".team-name")).textOverflow,
+      teamNameClientWidth: document.querySelector(".team-name").clientWidth,
+      teamNameScrollWidth: document.querySelector(".team-name").scrollWidth,
+      teamNameTitle: document.querySelector(".team-name").title,
       facilitatorLabel: document.querySelector(".retro-facilitator > span:first-child").textContent,
       hasAvatar: document.querySelector(".retro-facilitator .member-avatar") !== null,
       boardHeadingRight: document.querySelector(".board-phase-leader").getBoundingClientRect().right,
@@ -638,6 +650,9 @@ const assertRetroHeaderLayout = async page => {
   assert.equal(styles.nameTitle, "Елена Морозова с исключительно длинным полным именем ведущего ретроспективы", "full facilitator name should remain available on hover");
   assert.equal(styles.facilitatorLabel, "Ведёт", "facilitator label should remain visible");
   assert.equal(styles.teamNameWhiteSpace, "nowrap", "team name should remain on one navigation line");
+  assert.equal(styles.teamNameOverflow, "ellipsis", "long team name should use an ellipsis");
+  assert.ok(styles.teamNameScrollWidth > styles.teamNameClientWidth, "test team name should be shortened at 1024px");
+  assert.equal(styles.teamNameTitle, "Демо команда с очень длинным названием для проверки обрезки в хлебных крошках", "full team name should remain available on hover");
   assert.equal(styles.hasAvatar, true, "facilitator avatar should remain visible");
   assert.ok(styles.nameRight <= styles.facilitatorRight && styles.facilitatorRight <= styles.boardHeadingRight, "facilitator name should stay inside the board");
   assert.ok(styles.userRight <= styles.viewportWidth && styles.logoutRight <= styles.viewportWidth, "profile and logout should remain visible");
@@ -648,7 +663,7 @@ const assertRetroHeaderLayout = async page => {
   await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, "board header with long title and facilitator");
   await expect(page.locator('.site-header .site-brand a[href="/retrospectives"]')).toHaveCount(1);
-  await expect(page.locator('.site-header .site-nav a[href="/retrospectives"]')).toHaveCount(0);
+  await expect(page.locator(".site-header .site-nav")).toHaveCount(0);
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.evaluate(selectedTheme => {
@@ -662,6 +677,9 @@ const assertRetroHeaderLayout = async page => {
         const nav = header.querySelector(".site-nav-bar");
         const brand = header.querySelector(".site-brand").getBoundingClientRect();
         const user = header.querySelector(".site-user-nav").getBoundingClientRect();
+        const team = header.querySelector(".team-name").getBoundingClientRect();
+        const separator = header.querySelector(".site-retro-title-separator").getBoundingClientRect();
+        const retroTitle = header.querySelector(".site-retro-title").getBoundingClientRect();
         return {
           height: header.getBoundingClientRect().height,
           flexWrap: getComputedStyle(nav).flexWrap,
@@ -669,10 +687,13 @@ const assertRetroHeaderLayout = async page => {
           userTop: user.top,
           userBottom: user.bottom,
           brandBottom: brand.bottom,
+          teamToSeparator: separator.left - team.right,
+          separatorToRetro: retroTitle.left - separator.right,
         };
       });
       headerHeights.push(state.height);
       assert.equal(state.flexWrap, "nowrap", `board header must not wrap at ${width}px`);
+      assert.ok(Math.abs(state.teamToSeparator - state.separatorToRetro) <= 2, `breadcrumb gaps should match at ${width}px in ${theme} theme: ${state.teamToSeparator}px vs ${state.separatorToRetro}px`);
       assert.ok(Math.abs((state.brandTop + state.brandBottom) / 2 - (state.userTop + state.userBottom) / 2) <= 1, `board header groups should remain vertically aligned at ${width}px`);
       if (width === 1024) await page.locator(".site-header").screenshot({ path: path.join(artifacts, `header-board-1024-${theme}.png`) });
     }
@@ -687,6 +708,8 @@ const assertRetroHeaderLayout = async page => {
   assert.equal(truncatedTitle.overflow, "ellipsis");
   await heading.evaluate((element, title) => { element.textContent = title; }, originalTitle);
   await heading.evaluate((element, title) => { element.title = title; }, originalTitleAttribute);
+  await teamName.evaluate((element, name) => { element.textContent = name; }, originalTeamName);
+  await teamName.evaluate((element, title) => { element.title = title; }, originalTeamNameAttribute);
   await facilitatorName.evaluate((element, name) => { element.textContent = name; }, originalFacilitatorName);
   await facilitatorName.evaluate((element, title) => { element.title = title; }, originalFacilitatorTitle);
   await page.setViewportSize({ width: 1440, height: 1100 });

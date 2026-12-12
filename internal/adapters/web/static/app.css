@@ -114,7 +114,7 @@ body {
 .site-brand {
   gap: 0.6rem;
   min-width: 0;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
 }
 
 .site-brand > li {
@@ -126,13 +126,9 @@ body {
   flex: 0 0 auto;
 }
 
-.site-brand > li:last-child {
+.site-brand > .site-team-name-item {
   flex: 0 1 auto;
   min-width: 5rem;
-}
-
-.site-nav a {
-  white-space: nowrap;
 }
 
 .page-content {
@@ -990,11 +986,6 @@ img.member-avatar {
   margin-block-end: 0;
 }
 
-.site-nav [aria-disabled="true"] {
-  color: var(--pico-muted-color);
-  cursor: not-allowed;
-}
-
 .board-phase {
   margin-bottom: 0.75rem;
 }
@@ -1334,15 +1325,6 @@ img.member-avatar {
   padding-block: 0;
 }
 
-.site-nav {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.site-nav > li {
-  min-width: 0;
-}
-
 .site-retro-title-separator {
   color: var(--pico-muted-color);
 }
@@ -1369,7 +1351,6 @@ img.member-avatar {
   white-space: nowrap;
 }
 
-.site-nav a[aria-current="page"],
 .site-user-nav a[aria-current="page"] {
   color: var(--pico-primary);
   font-weight: 700;

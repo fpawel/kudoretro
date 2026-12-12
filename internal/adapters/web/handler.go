@@ -1262,8 +1262,7 @@ func makePageView(name string, data any, status int) pageView {
 		view.UserAvatar = page.UserAvatar
 		if !page.New {
 			view.ActiveNav = "retrospectives"
-		}
-		if page.New {
+		} else {
 			view.Title = "Новое ретро · KudoRetro"
 		}
 		view.UserName = page.UserName
