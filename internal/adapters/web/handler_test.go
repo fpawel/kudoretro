@@ -556,7 +556,7 @@ func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 	require.Equal(t, http.StatusOK, roster.Code)
 	assert.Contains(t, roster.Body.String(), `<h1 id="active-roster-title">Активные участники (2)</h1>`)
 	assert.Contains(t, roster.Body.String(), `href="/admin/members/new"`)
-	assert.Contains(t, roster.Body.String(), `class="roster-admin-badge" data-hint-title="Администратор"`)
+	assert.Contains(t, roster.Body.String(), `class="roster-admin-badge" data-hint-key="admin-badge" data-hint-title="Администратор"`)
 	assert.Contains(t, roster.Body.String(), `aria-label="Снять права администратора"`)
 	assert.Contains(t, roster.Body.String(), `data-hint-title="Последний администратор"`)
 	assert.Contains(t, roster.Body.String(), `data-hint-text="Нельзя архивировать свою учётную запись."`)

@@ -95,5 +95,5 @@ func hintAttrs(key string, arguments ...any) (template.HTMLAttr, error) {
 		}
 	}
 	// #nosec G203 -- оба значения экранированы до сборки атрибутов.
-	return template.HTMLAttr(`data-hint-title="` + html.EscapeString(title) + `" data-hint-text="` + html.EscapeString(value.Text) + `"`), nil
+	return template.HTMLAttr(`data-hint-key="` + html.EscapeString(key) + `" data-hint-title="` + html.EscapeString(title) + `" data-hint-text="` + html.EscapeString(value.Text) + `"`), nil
 }

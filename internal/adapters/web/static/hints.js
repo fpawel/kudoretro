@@ -9,6 +9,17 @@
   let focusSource = null;
   let frame = 0;
   let hiddenAt = 0;
+  const warnedSources = new WeakSet();
+
+  const hasBox = element => {
+    const bounds = element.getBoundingClientRect();
+    if (bounds.width > 0 && bounds.height > 0) return true;
+    if (!warnedSources.has(element)) {
+      console.warn("Cannot show control hint for an element without a box:", element.dataset.hintKey || element.dataset.hintTitle);
+      warnedSources.add(element);
+    }
+    return false;
+  };
 
   const eligible = element => {
     if (!element?.isConnected) return false;
@@ -54,7 +65,7 @@
     }
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
-      if (!eligible(element)) return hide();
+      if (!eligible(element) || !hasBox(element)) return hide();
       source = element;
       title.textContent = element.dataset.hintTitle;
       text.textContent = element.dataset.hintText || "";
@@ -67,7 +78,7 @@
   };
 
   const check = () => {
-    if (!source || !eligible(source)) return hide();
+    if (!source || !eligible(source) || !hasBox(source)) return hide();
     place(source);
     frame = requestAnimationFrame(check);
   };

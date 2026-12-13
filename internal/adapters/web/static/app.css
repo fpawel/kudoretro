@@ -4143,7 +4143,3 @@ button.nav-logout-link:hover {
 .action-item-completion-form input:disabled {
   pointer-events: none;
 }
-
-.roster-actions form[data-hint-title] button:disabled {
-  pointer-events: none;
-}

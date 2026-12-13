@@ -1215,6 +1215,7 @@ const seededRoleForRetro = (account, retroTitle) => {
 };
 
 const assertNoHorizontalOverflow = async (page, label) => {
+  await assertHintSourcesHaveBoxes(page, label);
   const state = await page.evaluate(() => {
     const scrollStrips = ["#retro-phase-live", ".board-tab-list"]
       .map(selector => {
@@ -1256,6 +1257,14 @@ const assertNoHorizontalOverflow = async (page, label) => {
       assert.ok(["auto", "scroll"].includes(strip.overflowX), `${label} ${strip.selector} content does not scroll: ${JSON.stringify(strip)}`);
     }
   }
+};
+
+const assertHintSourcesHaveBoxes = async (page, label) => {
+  const invalid = await page.locator("[data-hint-title]:visible").evaluateAll(elements => elements.flatMap(element => {
+    const bounds = element.getBoundingClientRect();
+    return bounds.width > 0 && bounds.height > 0 ? [] : [{ key: element.dataset.hintKey, title: element.dataset.hintTitle, tag: element.tagName, className: element.className }];
+  }));
+  assert.deepEqual(invalid, [], `${label}: visible hint sources must have a non-zero box`);
 };
 
 const assertSelectedBoardTabMatchesPanel = async page => {
@@ -1316,12 +1325,15 @@ const assertHintVisible = async (page, locator, label, screenshotPath) => {
   const state = await locator.evaluate(element => {
     const tip = document.querySelector("#control-hint");
     const bounds = tip.getBoundingClientRect();
+    const source = element.getBoundingClientRect();
     return {
       hasNativeTitle: element.hasAttribute("title"),
       described: element.getAttribute("aria-describedby") === "control-hint",
       title: tip.querySelector(".control-hint-title").textContent,
       text: tip.querySelector(".control-hint-text").textContent,
       inside: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight,
+      adjacentVertically: Math.abs(bounds.bottom - source.top) <= 12 || Math.abs(bounds.top - source.bottom) <= 12,
+      alignedHorizontally: bounds.left < source.right && bounds.right > source.left || bounds.left <= 8 || bounds.right >= innerWidth - 8,
       fontSize: Number.parseFloat(getComputedStyle(tip).fontSize),
     };
   });
@@ -1329,6 +1341,8 @@ const assertHintVisible = async (page, locator, label, screenshotPath) => {
   assert.equal(state.described, true, `${label}: source should reference the visible tooltip`);
   assert.ok(state.title && state.text, `${label}: hint should have a title and explanation`);
   assert.ok(state.inside, `${label}: tooltip extends outside the viewport`);
+  assert.ok(state.adjacentVertically, `${label}: tooltip is not vertically adjacent to its source`);
+  assert.ok(state.alignedHorizontally, `${label}: tooltip is not horizontally aligned with its source`);
   assert.ok(state.fontSize >= 13, `${label}: tooltip text is smaller than 13px`);
   if (screenshotPath) await page.screenshot({ path: screenshotPath });
   return tooltip;
@@ -1393,6 +1407,7 @@ const assertIconButtonGeometry = async (page, label) => {
       }];
     }));
   assert.deepEqual(violations, [], `${label}: icon buttons need SVGs <=18px with >=5px clearance from each border`);
+  await assertHintSourcesHaveBoxes(page, label);
 };
 
 const assertPhasePanelAcrossThemes = async (page, role, phase) => {
@@ -2803,7 +2818,17 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
       assert.ok(rosterLayout.iconButtons.every(button => button.width === 28 && button.height === 28), `roster icon buttons must be 28px: ${JSON.stringify(rosterLayout.iconButtons)}`);
       if (width === 1024) {
         await admin.locator(".roster-table-wrap").screenshot({ path: path.join(artifacts, `roster-members-1024-${theme}.png`) });
-        const disabledArchive = admin.locator(".hint-disabled-control");
+        const activeAdminToggle = recipientRow.locator('button[data-hint-key="admin-toggle"]');
+        const activeTooltip = await assertHintVisible(admin, activeAdminToggle, `active admin toggle ${theme}`, path.join(artifacts, `control-hint-roster-admin-toggle-1024-${theme}.png`));
+        await expect(activeTooltip.locator(".control-hint-title")).toHaveText("Права администратора");
+        await admin.mouse.move(2, 2);
+        await expect(admin.locator("#control-hint")).toBeHidden();
+        const lastAdminToggle = admin.locator('.roster-actions .hint-disabled-control[data-hint-key="last-admin"]');
+        const lastAdminTooltip = await assertHintVisible(admin, lastAdminToggle, `last admin toggle ${theme}`, path.join(artifacts, `control-hint-roster-last-admin-1024-${theme}.png`));
+        await expect(lastAdminTooltip.locator(".control-hint-title")).toHaveText("Последний администратор");
+        await admin.mouse.move(2, 2);
+        await expect(admin.locator("#control-hint")).toBeHidden();
+        const disabledArchive = admin.locator('.hint-disabled-control[data-hint-key="archive-self"]');
         await assertHintVisible(admin, disabledArchive, `disabled roster action ${theme}`, path.join(artifacts, `control-hint-roster-disabled-1024-${theme}.png`));
         await admin.mouse.move(2, 2);
         await expect(admin.locator("#control-hint")).toBeHidden();
@@ -2812,9 +2837,9 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   }
   const ownRow = admin.locator(".roster-table tbody tr").filter({ hasText: adminName });
   await expect(ownRow.locator('button[aria-label^="Снять права администратора"]')).toBeDisabled();
-  await expect(ownRow.locator('form[data-hint-title="Последний администратор"]')).toHaveAttribute("data-hint-text", "Сначала назначьте другого администратора, затем снимайте права.");
+  await expect(ownRow.locator('.hint-disabled-control[data-hint-key="last-admin"]')).toHaveAttribute("data-hint-text", "Сначала назначьте другого администратора, затем снимайте права.");
   await expect(ownRow.locator('button[aria-label^="Архивировать"]')).toBeDisabled();
-  await expect(ownRow.locator('.hint-disabled-control')).toHaveAttribute("data-hint-text", "Нельзя архивировать свою учётную запись.");
+  await expect(ownRow.locator('.hint-disabled-control[data-hint-key="archive-self"]')).toHaveAttribute("data-hint-text", "Нельзя архивировать свою учётную запись.");
   await recipientRow.locator('a[aria-label^="Изменить "]').click();
   await expect(admin.locator("#member-email")).toHaveText(memberLogins.get(recipientName).email);
   await expect(admin.getByText("Удалить фото", { exact: true })).toHaveCount(0);
