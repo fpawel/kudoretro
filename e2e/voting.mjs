@@ -1062,6 +1062,33 @@ const waitForActionItemCheckboxTheme = async (page, theme, label) => {
   }), { message: `${label}: action item checkbox should use the settled ${theme} Pico colors` }).toBe(true);
 };
 
+const assertActionItemsFilterTabs = async (page, label) => {
+  const nav = page.locator("#team-action-items-list .board-tab-list--links");
+  await expect(nav.locator("a.board-tab")).toHaveCount(3);
+  await expect(nav.locator("button, a.primary, a.secondary, a.button, a[role=button]")).toHaveCount(0);
+  const itemsByStatus = new Map();
+  const counts = new Map();
+  for (const status of ["open", "done", "all"]) {
+    const link = nav.locator(`a[href="/action-items?status=${status}"]`);
+    await link.click();
+    await expect(link).toHaveAttribute("aria-current", "page");
+    const count = Number((await link.locator(".board-tab-count").textContent()).trim());
+    const items = await page.locator("#team-action-items-list .team-action-item-list > li").evaluateAll(elements => elements.map(element => element.querySelector('input[name="action_item_id"]')?.value).filter(Boolean));
+    assert.equal(count, items.length, `${label}: ${status} tab badge should match the visible list`);
+    counts.set(status, count);
+    itemsByStatus.set(status, new Set(items));
+  }
+  const openItems = itemsByStatus.get("open");
+  const doneItems = itemsByStatus.get("done");
+  const allItems = itemsByStatus.get("all");
+  assert.equal(openItems.size + doneItems.size, allItems.size, `${label}: changing filters should divide the list into open and completed items`);
+  assert.ok([...openItems].every(id => allItems.has(id)), `${label}: open items should be present in the all filter`);
+  assert.ok([...doneItems].every(id => allItems.has(id)), `${label}: completed items should be present in the all filter`);
+  await nav.locator('a[href="/action-items?status=open"]').click();
+  await expect(nav.locator('a[href="/action-items?status=open"]')).toHaveAttribute("aria-current", "page");
+  return counts;
+};
+
 const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   const participantEmail = execFileSync("sqlite3", [databasePath, `SELECT a.email
     FROM team_members m JOIN accounts a ON a.id=m.account_id
@@ -1108,6 +1135,7 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
       await expect.poll(() => teamPage.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
       if (theme === "light") await assertLightFormControlBackgrounds(teamPage, `team action items ${width}px`);
       await waitForActionItemCheckboxTheme(teamPage, theme, `team list ${width}px`);
+      const filterCounts = await assertActionItemsFilterTabs(teamPage, `team action items ${width}px ${theme}`);
       const checkboxStyle = await teamPage.locator('.team-action-item-list input[type="checkbox"]').first().evaluate(element => ({
         background: getComputedStyle(element).backgroundColor,
         colorScheme: getComputedStyle(element).colorScheme,
@@ -1117,6 +1145,7 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
       assert.equal(checkboxStyle.colorScheme, theme, `team action item checkbox uses the ${theme} color scheme`);
       assert.equal(checkboxStyle.disabled, false, `admin can toggle team action item status: ${JSON.stringify(checkboxStyle)}`);
       assert.ok(colorsMatchWithinRounding(checkboxStyle.background, checkboxStyle.formBackground), `team action item checkbox uses Pico form background: ${JSON.stringify(checkboxStyle)}`);
+      assert.ok(filterCounts.get("all") >= filterCounts.get("open") && filterCounts.get("all") >= filterCounts.get("done"), `filter counts should include each subset: ${JSON.stringify(Object.fromEntries(filterCounts))}`);
       await assertActionItemsHeaderDoesNotOverlap(teamPage, `team action items ${width}px ${theme}`);
       await adminBoard.setViewportSize({ width, height: 900 });
       await assertActionItemsHeaderDoesNotOverlap(adminBoard, `board ${width}px ${theme}`);
@@ -1132,8 +1161,14 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
     }
   }
   const firstItem = teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`);
+  const openBeforeToggle = Number((await teamPage.locator('.team-action-item-filters a[href="/action-items?status=open"] .board-tab-count').textContent()).trim());
+  const doneBeforeToggle = Number((await teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count').textContent()).trim());
+  const allBeforeToggle = Number((await teamPage.locator('.team-action-item-filters a[href="/action-items?status=all"] .board-tab-count').textContent()).trim());
   await firstItem.locator("xpath=..//input[@type='checkbox']").check();
   await expect(teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`)).toHaveCount(0);
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=open"] .board-tab-count')).toHaveText(String(openBeforeToggle - 1));
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count')).toHaveText(String(doneBeforeToggle + 1));
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=all"] .board-tab-count')).toHaveText(String(allBeforeToggle));
   await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
   await expect(adminBoard.locator("#phase-open-action-items-popup")).toBeVisible();
   await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });

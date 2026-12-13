@@ -120,10 +120,26 @@ type teamActionItemsPageData struct {
 	Language                string
 	CSRF                    string
 	Status                  string
+	FilterTabs              linkTabListData
 	Items                   []domain.ActionItem
 	Groups                  []teamActionItemGroup
+	OpenCount               int
+	DoneCount               int
+	AllCount                int
 	Members                 map[domain.ID]app.Member
 	ActionItemToggleAllowed map[domain.ID]bool
+}
+
+type linkTabListData struct {
+	Label string
+	Tabs  []linkTabData
+}
+
+type linkTabData struct {
+	Label   string
+	Href    string
+	Count   int
+	Current bool
 }
 
 type teamActionItemGroup struct {

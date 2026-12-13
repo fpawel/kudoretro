@@ -103,9 +103,10 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) teamActionItemsData(r *http.Request, sess *session, status string) (teamActionItemsPageData, error) {
-	items, err := h.retros.ListTeamActionItems(r.Context(), sess.TeamID, status, "")
+	status = actionItemStatusFilter(status)
+	allItems, err := h.retros.ListTeamActionItems(r.Context(), sess.TeamID, "all", "")
 	if err != nil {
-		return teamActionItemsPageData{}, fmt.Errorf("list filtered team action items: %w", err)
+		return teamActionItemsPageData{}, fmt.Errorf("list team action items: %w", err)
 	}
 	retros, err := h.retros.List(r.Context(), sess.TeamID)
 	if err != nil {
@@ -115,10 +116,32 @@ func (h *Handler) teamActionItemsData(r *http.Request, sess *session, status str
 	if err != nil {
 		return teamActionItemsPageData{}, fmt.Errorf("list team members for action items: %w", err)
 	}
+	openCount, doneCount := 0, 0
+	items := make([]domain.ActionItem, 0, len(allItems))
+	for i := range allItems {
+		item := allItems[i]
+		if item.Completed {
+			doneCount++
+		} else {
+			openCount++
+		}
+		if status == "all" || (status == "done" && item.Completed) || (status == "open" && !item.Completed) {
+			items = append(items, item)
+		}
+	}
 	data := teamActionItemsPageData{
 		TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Status: status,
+		OpenCount: openCount, DoneCount: doneCount, AllCount: len(allItems),
 		Items: items, Members: make(map[domain.ID]app.Member, len(members)),
 		ActionItemToggleAllowed: make(map[domain.ID]bool, len(items)),
+	}
+	data.FilterTabs = linkTabListData{
+		Label: "Фильтр договорённостей",
+		Tabs: []linkTabData{
+			{Label: "Открытые", Href: "/action-items?status=open", Count: openCount, Current: status == "open"},
+			{Label: "Выполненные", Href: "/action-items?status=done", Count: doneCount, Current: status == "done"},
+			{Label: "Все", Href: "/action-items?status=all", Count: len(allItems), Current: status == "all"},
+		},
 	}
 	groupIndexes := make(map[domain.ID]int)
 	for i := range items {

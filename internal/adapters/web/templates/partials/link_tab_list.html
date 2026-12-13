@@ -1,0 +1,10 @@
+{{define "link-tab-list"}}
+<nav class="board-tab-list board-tab-list--links team-action-item-filters" aria-label="{{.Label}}">
+  {{range .Tabs}}
+    <a class="board-tab" href="{{.Href}}" {{if .Current}}aria-current="page"{{end}}>
+      <span>{{.Label}}</span>
+      <span class="board-tab-count">{{.Count}}</span>
+    </a>
+  {{end}}
+</nav>
+{{end}}
