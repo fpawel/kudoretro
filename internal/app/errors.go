@@ -12,6 +12,7 @@ var (
 	ErrInvalidDemoMemberCount           = errors.New("demo member count must be between 1 and 50")
 	ErrBaseURLRequired                  = errors.New("base URL is required")
 	ErrInvalidCard                      = errors.New("card text must contain between 1 and 2000 characters")
+	ErrInvalidKudos                     = errors.New("invalid kudos")
 	ErrGroupingUnavailable              = errors.New("retrospective is not in the grouping phase")
 	ErrInvalidGrouping                  = errors.New("invalid card grouping")
 	ErrInvalidGroupTitle                = errors.New("group title must contain at most 100 characters")

@@ -225,6 +225,23 @@ const assertVotingReactionPillsHaveNoCounts = async (page, label) => {
   for (const pill of pills) assert.equal(/\d/.test(pill), false, `${label} reaction pill must not show a count: ${pill}`);
 };
 
+const assertCollectionTabCount = async (page, tab, ownItems, label) => {
+  const expected = await ownItems.count();
+  const count = tab.locator(".board-tab-count");
+  const details = await tab.evaluate(element => ({
+    title: element.querySelector(".board-tab-count")?.title ?? "",
+    text: element.querySelector(".board-tab-count")?.textContent.trim() ?? "",
+    hidden: element.querySelector(".board-tab-count")?.hidden ?? true,
+  }));
+  assert.equal(details.title, `Ваших записей: ${expected}`, `${label}: collection tab title should describe the member's own entries`);
+  if (expected === 0) {
+    assert.equal(details.hidden, true, `${label}: empty collection counter should stay hidden`);
+    return;
+  }
+  await expect(count).toHaveText(String(expected));
+  await expect(count).toBeVisible();
+};
+
 const assertKudosInlinePickerLayout = async (page, label) => {
   const messages = page.locator("#panel-kudos .kudos-messages li:not(:has(.kudos-reaction-pill))");
   const metrics = await messages.evaluateAll(items => items.map(item => {
@@ -344,6 +361,29 @@ const captureKudosReactionStates = async (page, phase) => {
       await page.mouse.move(0, 0);
       await messageWithReactions.hover();
       const lastPill = messageWithReactions.locator(".kudos-reactions .kudos-reaction-pill").last();
+      const pillContrast = await messageWithReactions.evaluate(element => {
+        const selected = element.querySelector(".kudos-reaction-pill.is-selected");
+        const unselected = element.querySelector(".kudos-reaction-pill:not(.is-selected)");
+        if (!selected || !unselected) return null;
+        const selectedStyle = getComputedStyle(selected);
+        const unselectedStyle = getComputedStyle(unselected);
+        return {
+          selectedBorder: selectedStyle.borderColor,
+          selectedBackground: selectedStyle.backgroundColor,
+          unselectedBorder: unselectedStyle.borderColor,
+          unselectedBackground: unselectedStyle.backgroundColor,
+          cardBackground: getComputedStyle(element.closest(".kudos-recipient")).backgroundColor,
+        };
+      });
+      assert.ok(pillContrast, `${theme}: fixture needs selected and unselected reaction pills`);
+      assert.ok(
+        pillContrast.selectedBorder !== pillContrast.unselectedBorder || pillContrast.selectedBackground !== pillContrast.unselectedBackground,
+        `${theme}: own reaction must look different from another participant's: ${JSON.stringify(pillContrast)}`,
+      );
+      assert.ok(
+        pillContrast.unselectedBorder !== pillContrast.cardBackground || pillContrast.unselectedBackground !== pillContrast.cardBackground,
+        `${theme}: unselected reaction pill must stand out from its card: ${JSON.stringify(pillContrast)}`,
+      );
       const lastPillBounds = await lastPill.boundingBox();
       const rowSummary = messageWithReactions.locator(".kudos-reactions .kudos-reaction-picker > summary");
       const rowSummaryBounds = await rowSummary.boundingBox();
@@ -1509,6 +1549,14 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
   await cardForm.getByRole("button", { name: "Добавить карточку" }).click();
   const ownCard = page.locator(".owned-item").filter({ hasText: cardText });
   await expect(ownCard).toBeVisible();
+  const ownColumnItems = page.locator(`#board-column-inputs-${columnID} .owned-item`);
+  const ownColumnCount = await ownColumnItems.count();
+  await assertCollectionTabCount(
+    page,
+    firstColumnTab,
+    ownColumnItems,
+    "own card count",
+  );
   await ownCard.getByRole("button", { name: "Изменить карточку" }).click();
   await expect(ownCard.locator(".owned-entry-edit textarea")).toBeVisible();
   await assertOwnedEditActionsAligned(page, "card");
@@ -1525,6 +1573,21 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
   await kudosForm.getByRole("button", { name: "Отправить kudos" }).click();
   const ownKudos = page.locator(".owned-item").filter({ hasText: message });
   await expect(ownKudos).toBeVisible();
+  const kudosTab = page.locator("#tab-kudos");
+  await assertCollectionTabCount(page, kudosTab, page.locator("#panel-kudos .owned-item"), "own kudos count");
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.screenshot({ path: path.join(artifacts, `collection-tabs-${width}-${theme}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
   await ownKudos.getByRole("button", { name: "Изменить kudos" }).click();
   await expect(ownKudos.locator(".owned-entry-edit textarea")).toBeVisible();
   await assertOwnedEditActionsAligned(page, "kudos");
@@ -1553,6 +1616,8 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
   await updateForm.locator('textarea[name="body"]').fill(liveCard);
   await updateForm.getByRole("button", { name: "Добавить карточку" }).click();
   await expect(updatePage.locator(".owned-item").filter({ hasText: liveCard })).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(`#tab-${liveColumnID} .board-tab-count`)).toHaveText(String(ownColumnCount), { timeout: 20000 });
+  await expect(page.locator(`#tab-${liveColumnID} .board-tab-count`)).toHaveAttribute("title", `Ваших записей: ${ownColumnCount}`);
   await expect.poll(() => fragmentRequests, { timeout: 20000 }).toBeGreaterThan(requestsBeforeUpdate);
   assert.deepEqual(consoleErrors, [], "back-forward cache restore and live update should not log console errors");
   await page.setViewportSize({ width: 1440, height: 1100 });
@@ -1863,7 +1928,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const resultCard = resultPanel.locator(".board-column-live > .board-card").filter({ hasText: cardText }).locator(".board-vote-total");
   const resultGroup = resultPanel.locator(".board-theme").filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total");
   await expect(resultCard).toHaveText("2");
-  await expect(resultGroup).toHaveText("0");
+  await expect(resultGroup).toHaveCount(0);
   const resultRecipient = leader.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total");
   await expect(resultRecipient).toHaveText("1");
   await leader.locator("#tab-kudos").click();
@@ -1887,7 +1952,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
 
   const participantResultPanel = second.locator(`#${panelID}`);
   await expect(participantResultPanel.locator(".board-column-live > .board-card").filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
-  await expect(participantResultPanel.locator(".board-theme").filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveText("0");
+  await expect(participantResultPanel.locator(".board-theme").filter({ hasText: groupedCardText }).locator(":scope > .board-vote-total")).toHaveCount(0);
   await second.locator("#tab-kudos").click();
   await assertSelectedBoardTabMatchesPanel(second);
   await expect(second.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).locator(".recipient-vote-total")).toHaveText("1");
@@ -2179,6 +2244,10 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await leader.getByRole("button", { name: "Завершить обсуждение" }).click();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  for (const page of [leader, second]) {
+    await expect(page.locator(".board-vote-total--empty, .recipient-vote-total--empty")).toHaveCount(0);
+    await expect(page.locator(".board-vote-total, .recipient-vote-total").filter({ hasText: /0/ })).toHaveCount(0);
+  }
   await assertCompactBoardButtons(leader, "results leader");
   await assertCompactBoardButtons(second, "results participant");
   await assertPhasePanelAcrossThemes(leader, "facilitator", "results");
@@ -2855,10 +2924,10 @@ const screenshotScenario = async account => {
   await assertPrivacyNavStaysOnHeaderLine(page, 1024);
   await page.setViewportSize({ width: 1440, height: 1100 });
   await expect(visiblePanel.locator(".board-theme").first()).toBeVisible();
-  const cardZero = visiblePanel.locator(".board-card .board-vote-total--empty").first();
-  const cardPositive = visiblePanel.locator(".board-card .board-vote-total:not(.board-vote-total--empty)").first();
-  const groupZero = visiblePanel.locator(".board-theme > .board-vote-total--empty").first();
-  const groupPositive = visiblePanel.locator(".board-theme > .board-vote-total:not(.board-vote-total--empty)").first();
+  const cardZero = visiblePanel.locator(".board-card:not(:has(.board-vote-total))").first();
+  const cardPositive = visiblePanel.locator(".board-card .board-vote-total").first();
+  const groupZero = visiblePanel.locator(".board-theme:not(:has(> .board-vote-total))").first();
+  const groupPositive = visiblePanel.locator(".board-theme > .board-vote-total").first();
   await expect(cardZero).toBeVisible();
   await expect(cardPositive).toBeVisible();
   await expect(groupZero).toBeVisible();
@@ -2877,10 +2946,10 @@ const screenshotScenario = async account => {
     }, theme);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await assertRetroHeaderLayout(page);
-    await assertVoteColor(cardZero, "--pico-muted-color");
-    await assertVoteColor(groupZero, "--pico-muted-color");
     await assertVoteColor(cardPositive, "--retro-like");
     await assertVoteColor(groupPositive, "--retro-like");
+    await expect(visiblePanel.locator(".board-vote-total--empty")).toHaveCount(0);
+    await expect(visiblePanel.locator(".board-vote-total").filter({ hasText: /0/ })).toHaveCount(0);
     await assertEntryBoundary(standaloneCard);
     await assertEntryBoundary(group);
     await assertEntryBoundary(groupedCard);
@@ -2888,25 +2957,30 @@ const screenshotScenario = async account => {
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 900 });
       await assertCardVoteTotalsDoNotOverlapText(page, `discussion vote totals at ${width}px in ${theme} theme`);
-      await visiblePanel.screenshot({ path: path.join(artifacts, `discussion-vote-totals-${width}-${theme}.png`) });
+      await visiblePanel.screenshot({ path: path.join(artifacts, `discussion-cards-no-zero-${width}-${theme}.png`) });
     }
     await page.setViewportSize({ width: 1440, height: 1100 });
 
     await page.locator("#tab-kudos").click();
     await assertSelectedBoardTabMatchesPanel(page);
     const kudosPanel = page.locator("#panel-kudos");
-    const recipientZero = kudosPanel.locator(".recipient-vote-total--empty").first();
-    const recipientPositive = kudosPanel.locator(".recipient-vote-total:not(.recipient-vote-total--empty)").first();
+    const recipientZero = kudosPanel.locator(".kudos-recipient:not(:has(.recipient-vote-total))").first();
+    const recipientPositive = kudosPanel.locator(".recipient-vote-total").first();
     await expect(recipientZero).toBeVisible();
     await expect(recipientPositive).toBeVisible();
-    await assertVoteColor(recipientZero, "--pico-muted-color");
     await assertVoteColor(recipientPositive, "--retro-like");
+    await expect(kudosPanel.locator(".recipient-vote-total--empty")).toHaveCount(0);
+    await expect(kudosPanel.locator(".recipient-vote-total").filter({ hasText: /0/ })).toHaveCount(0);
     const recipientCard = kudosPanel.locator(".kudos-recipient").first();
     const kudosMessage = recipientCard.locator(".kudos-messages li").first();
     await expect(kudosMessage.locator(".kudos-message-marker[aria-hidden=\"true\"]")).toBeVisible();
     await assertEntryBoundary(recipientCard);
     await assertKudosMessageStyle(kudosMessage);
-    await kudosPanel.screenshot({ path: path.join(artifacts, `voting-kudos-${theme}.png`) });
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 900 });
+      await kudosPanel.screenshot({ path: path.join(artifacts, `discussion-kudos-no-zero-${width}-${theme}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 1100 });
     await firstRegularTab.click();
     await assertSelectedBoardTabMatchesPanel(page);
   }
@@ -2917,6 +2991,46 @@ const screenshotScenario = async account => {
   assert.deepEqual(consoleErrors.slice(consoleErrorsBeforeNavigation), [], "leaving a board should not log console errors");
 
   await mkdir(artifacts, { recursive: true });
+  await page.goto(`${baseURL}/profile`);
+  for (const [avatarTone, color] of [["light", "#f2f2f2"], ["dark", "#222222"]]) {
+    const dataURL = await page.evaluate(colorValue => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 256;
+      const context = canvas.getContext("2d");
+      context.fillStyle = colorValue;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png");
+    }, color);
+    await page.locator("#profile-avatar-file").setInputFiles({
+      name: `${avatarTone}-avatar.png`,
+      mimeType: "image/png",
+      buffer: Buffer.from(dataURL.split(",")[1], "base64"),
+    });
+    await expect(page.locator("#avatar-crop-panel")).toBeVisible();
+    await page.locator("#profile-avatar-save").click();
+    const deletePhoto = page.getByRole("button", { name: "Удалить фото" });
+    await expect(deletePhoto).toBeVisible();
+    const deleteStyle = await deletePhoto.evaluate(button => {
+      const style = getComputedStyle(button);
+      const rect = button.getBoundingClientRect();
+      return { width: rect.width, height: rect.height, border: style.borderTopWidth, background: style.backgroundColor };
+    });
+    assert.ok(Math.abs(deleteStyle.width - 28) <= 1 && Math.abs(deleteStyle.height - 28) <= 1, `avatar delete action should be 28px: ${JSON.stringify(deleteStyle)}`);
+    assert.equal(deleteStyle.border, "1px", `avatar delete action should have a visible border: ${JSON.stringify(deleteStyle)}`);
+    for (const theme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+      for (const width of [1024, 1400]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.locator(".profile-avatar-control").screenshot({
+          path: path.join(artifacts, `profile-photo-${avatarTone}-avatar-${width}-${theme}.png`),
+        });
+      }
+    }
+  }
   await page.goto(`${baseURL}/privacy`);
   await expect(page.locator(".site-nav")).toHaveCount(0);
   await expect(page.locator(".site-user-name")).toBeVisible();

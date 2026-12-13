@@ -38,7 +38,7 @@
 {{define "board-tab"}}
 {{$column := .Column}}
 {{$data := .Data}}
-{{$count := boardCount $data.Board.Retro.Phase $data.Board.CardCounts $data.CardGroups $data.Board.KudosCount $column}}
+{{$count := boardCount $data.Board.Retro.Phase $data.OwnCards $data.OwnKudos $data.CardGroups $data.Board.KudosCount $column}}
 <button
   class="board-tab"
   id="tab-{{tabKey $column}}"
@@ -73,7 +73,7 @@
       <small class="board-tab-vote-remaining" {{if eq $remaining 0}}data-empty="true"{{end}}>осталось {{$remaining}}</small>
     {{end}}
   {{else}}
-    <span class="board-tab-count" {{if eq $count 0}}hidden{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
+    <span class="board-tab-count" {{if eq $data.Board.Retro.Phase "collect"}}title="Ваших записей: {{$count}}"{{end}} {{if eq $count 0}}hidden{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
   {{end}}
 </button>
 {{end}}
