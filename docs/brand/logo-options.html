@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KudoRetro logo options</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #f3f4f6;
+      --surface: #fff;
+      --ink: #20232b;
+      --muted: #647084;
+      --line: #d7dce5;
+      --accent: #8a3ffc;
+      font: 16px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 1024px; background: var(--page); color: var(--ink); }
+    .page { width: min(100% - 48px, 1400px); margin: 0 auto; padding: 32px 0 48px; }
+    h1 { margin: 0 0 8px; font-size: 30px; line-height: 1.15; }
+    .intro { margin: 0 0 24px; color: var(--muted); }
+    .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .option { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+    .option h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 16px; font-size: 20px; }
+    .number { color: var(--muted); font-size: 13px; font-weight: 600; }
+    h3 { margin: 18px 0 8px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+    .sizes { display: flex; align-items: end; gap: 12px; }
+    .size { display: grid; justify-items: center; gap: 6px; min-width: 72px; color: var(--muted); font-size: 12px; }
+    .size-stage { display: grid; place-items: center; width: 140px; height: 142px; }
+    .size-stage svg { display: block; color: var(--accent); }
+    .wordmarks, .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .header-sample { display: flex; align-items: center; gap: 8px; min-height: 54px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: #252934; }
+    .header-sample.dark { border-color: #303541; background: #171a22; color: #f0f1f5; }
+    .header-sample.dark svg, .tab-window.dark .tab svg { color: #d0a6ff; }
+    .header-sample svg { width: 24px; height: 24px; flex: 0 0 auto; color: var(--accent); }
+    .wordmark { font-size: 19.2px; font-weight: 700; letter-spacing: -.025em; }
+    .tab-window { overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: #f1f3f6; }
+    .tab-window.dark { border-color: #303541; background: #12151b; }
+    .tab-strip { display: flex; align-items: center; height: 34px; padding: 5px 7px 0; }
+    .tab { display: flex; align-items: center; gap: 7px; width: 190px; height: 29px; padding: 0 9px; border: 1px solid var(--line); border-bottom-color: var(--surface); border-radius: 7px 7px 0 0; background: var(--surface); color: #30343c; font-size: 12px; }
+    .tab-window.dark .tab { border-color: #343a46; border-bottom-color: #20242d; background: #20242d; color: #e8eaf0; }
+    .tab svg { width: 16px; height: 16px; flex: 0 0 auto; color: var(--accent); }
+    .tab-close { margin-left: auto; color: #858b96; font-size: 15px; }
+    .window-line { height: 1px; background: var(--line); }
+    .tab-window.dark .window-line { background: #343a46; }
+    .option-note { margin: 13px 0 0; color: var(--muted); font-size: 13px; }
+    svg.definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+  </style>
+</head>
+<body>
+  <svg class="definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="bubble-star" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M5 3.5h14A2.5 2.5 0 0 1 21.5 6v8A2.5 2.5 0 0 1 19 16.5h-7.2L6 20v-3.5H5A2.5 2.5 0 0 1 2.5 14V6A2.5 2.5 0 0 1 5 3.5Z"/>
+      <path fill="#fff" d="m14 5.7 1.15 2.35 2.6.38-1.88 1.83.44 2.58L14 11.62l-2.32 1.22.44-2.58-1.88-1.83 2.6-.38L14 5.7Z"/>
+    </symbol>
+    <symbol id="bubble-heart" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M5 3.5h14A2.5 2.5 0 0 1 21.5 6v8A2.5 2.5 0 0 1 19 16.5h-7.2L6 20v-3.5H5A2.5 2.5 0 0 1 2.5 14V6A2.5 2.5 0 0 1 5 3.5Z"/>
+      <path fill="#fff" d="M14 13.2 9.3 9.05A2.55 2.55 0 0 1 13 5.55L14 6.6l1-1.05a2.55 2.55 0 0 1 3.7 3.5L14 13.2Z"/>
+    </symbol>
+    <symbol id="two-bubbles-k" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M5 3h4v7.2L16 3h5l-8 8.7L21 21h-5l-7-7.3V21H5z"/>
+      <path fill="currentColor" d="M5 17v6l4-2.7V17z"/>
+    </symbol>
+    <symbol id="retro-star" viewBox="0 0 24 24">
+      <path d="M19.2 9A7.6 7.6 0 0 0 5.8 6.4L4 8.5m0 0V4.7m0 3.8h3.8M4.8 15a7.6 7.6 0 0 0 13.4 2.6l1.8-2.1m0 0v3.8m0-3.8h-3.8" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path fill="currentColor" d="m12 7.4 1.35 2.75 3.03.44-2.19 2.13.52 3.02L12 14.32l-2.71 1.42.52-3.02-2.19-2.13 3.03-.44L12 7.4Z"/>
+    </symbol>
+  </svg>
+
+  <main class="page">
+    <h1>KudoRetro logo options</h1>
+    <p class="intro">Four flat marks from the current purple palette. Each option is shown at favicon size, beside the wordmark, and in a browser tab mock on light and dark surfaces.</p>
+    <div class="options">
+      <article class="option">
+        <h2><span class="number">01</span> Bubble and star</h2>
+        <h3>Mark size</h3>
+        <div class="sizes">
+          <div class="size"><div class="size-stage"><svg width="16" height="16" role="img" aria-label="Bubble and star, 16 pixels"><use href="#bubble-star"/></svg></div>16 px</div>
+          <div class="size"><div class="size-stage"><svg width="32" height="32" role="img" aria-label="Bubble and star, 32 pixels"><use href="#bubble-star"/></svg></div>32 px</div>
+          <div class="size"><div class="size-stage"><svg width="64" height="64" role="img" aria-label="Bubble and star, 64 pixels"><use href="#bubble-star"/></svg></div>64 px</div>
+          <div class="size"><div class="size-stage"><svg width="128" height="128" role="img" aria-label="Bubble and star, 128 pixels"><use href="#bubble-star"/></svg></div>128 px</div>
+        </div>
+        <h3>Wordmark in the header</h3>
+        <div class="wordmarks">
+          <div class="header-sample"><svg aria-hidden="true"><use href="#bubble-star"/></svg><span class="wordmark">KudoRetro</span></div>
+          <div class="header-sample dark"><svg aria-hidden="true"><use href="#bubble-star"/></svg><span class="wordmark">KudoRetro</span></div>
+        </div>
+        <h3>Browser tab mock</h3>
+        <div class="tabs">
+          <div class="tab-window"><div class="tab-strip"><div class="tab"><svg aria-hidden="true"><use href="#bubble-star"/></svg>KudoRetro<span class="tab-close">×</span></div></div><div class="window-line"></div></div>
+          <div class="tab-window dark"><div class="tab-strip"><div class="tab"><svg aria-hidden="true"><use href="#bubble-star"/></svg>KudoRetro<span class="tab-close">×</span></div></div><div class="window-line"></div></div>
+        </div>
+      </article>
+
+      <article class="option">
+        <h2><span class="number">02</span> Bubble and heart</h2>
+        <h3>Mark size</h3>
+        <div class="sizes">
+          <div class="size"><div class="size-stage"><svg width="16" height="16" role="img" aria-label="Bubble and heart, 16 pixels"><use href="#bubble-heart"/></svg></div>16 px</div>
+          <div class="size"><div class="size-stage"><svg width="32" height="32" role="img" aria-label="Bubble and heart, 32 pixels"><use href="#bubble-heart"/></svg></div>32 px</div>
+          <div class="size"><div class="size-stage"><svg width="64" height="64" role="img" aria-label="Bubble and heart, 64 pixels"><use href="#bubble-heart"/></svg></div>64 px</div>
+          <div class="size"><div class="size-stage"><svg width="128" height="128" role="img" aria-label="Bubble and heart, 128 pixels"><use href="#bubble-heart"/></svg></div>128 px</div>
+        </div>
+        <h3>Wordmark in the header</h3>
+        <div class="wordmarks">
+          <div class="header-sample"><svg aria-hidden="true"><use href="#bubble-heart"/></svg><span class="wordmark">KudoRetro</span></div>
+          <div class="header-sample dark"><svg aria-hidden="true"><use href="#bubble-heart"/></svg><span class="wordmark">KudoRetro</span></div>
+        </div>
+        <h3>Browser tab mock</h3>
+        <div class="tabs">
+          <div class="tab-window"><div class="tab-strip"><div class="tab"><svg aria-hidden="true"><use href="#bubble-heart"/></svg>KudoRetro<span class="tab-close">×</span></div></div><div class="window-line"></div></div>
+          <div class="tab-window dark"><div class="tab-strip"><div class="tab"><svg aria-hidden="true"><use href="#bubble-heart"/></svg>KudoRetro<span class="tab-close">×</span></div></div><div class="window-line"></div></div>
+        </div>
+      </article>
+
+      <article class="option">
+        <h2><span class="number">03</span> K speech mark</h2>
+        <h3>Mark size</h3>
+        <div class="sizes">
+          <div class="size"><div class="size-stage"><svg width="16" height="16" role="img" aria-label="K speech mark, 16 pixels"><use href="#two-bubbles-k"/></svg></div>16 px</div>
+          <div class="size"><div class="size-stage"><svg width="32" height="32" role="img" aria-label="K speech mark, 32 pixels"><use href="#two-bubbles-k"/></svg></div>32 px</div>
+          <div class="size"><div class="size-stage"><svg width="64" height="64" role="img" aria-label="K speech mark, 64 pixels"><use href="#two-bubbles-k"/></svg></div>64 px</div>
+          <div class="size"><div class="size-stage"><svg width="128" height="128" role="img" aria-label="K speech mark, 128 pixels"><use href="#two-bubbles-k"/></svg></div>128 px</div>
+        </div>
+        <h3>Wordmark in the header</h3>
+        <div class="wordmarks">
+          <div class="header-sample"><svg aria-hidden="true"><use href="#two-bubbles-k"/></svg><span class="wordmark">KudoRetro</span></div>
+          <div class="header-sample dark"><svg aria-hidden="true"><use href="#two-bubbles-k"/></svg><span class="wordmark">KudoRetro</span></div>
+        </div>
+        <h3>Browser tab mock</h3>
+        <div class="tabs">
+          <div class="tab-window"><div class="tab-strip"><div class="tab"><svg aria-hidden="true"><use href="#two-bubbles-k"/></svg>KudoRetro<span class="tab-close">×</span></div></div><div class="window-line"></div></div>
+          <div class="tab-window dark"><div class="tab-strip"><div class="tab"><svg aria-hidden="true"><use href="#two-bubbles-k"/></svg>KudoRetro<span class="tab-close">×</span></div></div><div class="window-line"></div></div>
+        </div>
+      </article>
+
+      <article class="option">
+        <h2><span class="number">04</span> Retro arrow and star</h2>
+        <h3>Mark size</h3>
+        <div class="sizes">
+          <div class="size"><div class="size-stage"><svg width="16" height="16" role="img" aria-label="Retro arrow and star, 16 pixels"><use href="#retro-star"/></svg></div>16 px</div>
+          <div class="size"><div class="size-stage"><svg width="32" height="32" role="img" aria-label="Retro arrow and star, 32 pixels"><use href="#retro-star"/></svg></div>32 px</div>
+          <div class="size"><div class="size-stage"><svg width="64" height="64" role="img" aria-label="Retro arrow and star, 64 pixels"><use href="#retro-star"/></svg></div>64 px</div>
+          <div class="size"><div class="size-stage"><svg width="128" height="128" role="img" aria-label="Retro arrow and star, 128 pixels"><use href="#retro-star"/></svg></div>128 px</div>
+        </div>
+        <h3>Wordmark in the header</h3>
+        <div class="wordmarks">
+          <div class="header-sample"><svg aria-hidden="true"><use href="#retro-star"/></svg><span class="wordmark">KudoRetro</span></div>
+          <div class="header-sample dark"><svg aria-hidden="true"><use href="#retro-star"/></svg><span class="wordmark">KudoRetro</span></div>
+        </div>
+        <h3>Browser tab mock</h3>
+        <div class="tabs">
+          <div class="tab-window"><div class="tab-strip"><div class="tab"><svg aria-hidden="true"><use href="#retro-star"/></svg>KudoRetro<span class="tab-close">×</span></div></div><div class="window-line"></div></div>
+          <div class="tab-window dark"><div class="tab-strip"><div class="tab"><svg aria-hidden="true"><use href="#retro-star"/></svg>KudoRetro<span class="tab-close">×</span></div></div><div class="window-line"></div></div>
+        </div>
+      </article>
+    </div>
+  </main>
+</body>
+</html>

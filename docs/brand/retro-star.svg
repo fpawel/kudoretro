@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-labelledby="title">
+  <title id="title">KudoRetro circular arrow with a star</title>
+  <style>
+    svg { color: #8a3ffc; }
+    @media (prefers-color-scheme: dark) { svg { color: #d0a6ff; } }
+  </style>
+  <path d="M19.2 9A7.6 7.6 0 0 0 5.8 6.4L4 8.5m0 0V4.7m0 3.8h3.8M4.8 15a7.6 7.6 0 0 0 13.4 2.6l1.8-2.1m0 0v3.8m0-3.8h-3.8" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path fill="currentColor" d="m12 7.4 1.35 2.75 3.03.44-2.19 2.13.52 3.02L12 14.32l-2.71 1.42.52-3.02-2.19-2.13 3.03-.44L12 7.4Z"/>
+</svg>
