@@ -49,7 +49,7 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := h.retros.TeamActionItem(r.Context(), sess.TeamID, itemID)
 	if errors.Is(err, app.ErrActionItemNotFound) {
-		http.NotFound(w, r)
+		http.Error(w, "Договорённость уже удалена.", http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -67,7 +67,7 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.retros.SetActionItemCompleted(r.Context(), sess.TeamID, itemID, completed); err != nil {
 		if errors.Is(err, app.ErrActionItemNotFound) {
-			http.NotFound(w, r)
+			http.Error(w, "Договорённость уже удалена.", http.StatusNotFound)
 			return
 		}
 		internalError(w, r, "Failed to change action item completion", err)

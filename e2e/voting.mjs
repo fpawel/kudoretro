@@ -1180,10 +1180,10 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   await expect(completedTeamCheckbox).toBeChecked();
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=open"] .board-tab-count')).toHaveText(String(openBeforeToggle - 1));
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count')).toHaveText(String(doneBeforeToggle + 1));
-  await teamPage.route("**/action-items/toggle", route => route.fulfill({ status: 409, body: "Conflict" }));
+  await teamPage.route("**/action-items/toggle", route => route.abort());
   await completedTeamCheckbox.uncheck();
   await expect(completedTeamCheckbox).toBeChecked();
-  await expect(completedTeamItem.locator("xpath=ancestor::form").locator(".action-item-completion-error")).toHaveText("Договорённость больше недоступна для изменения.");
+  await expect(completedTeamItem.locator("xpath=ancestor::form").locator(".action-item-completion-error")).toHaveText("Не удалось сохранить. Обновите страницу и попробуйте ещё раз.");
   await teamPage.unroute("**/action-items/toggle");
   await completedTeamCheckbox.uncheck();
   await expect(teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`)).toHaveCount(0);
@@ -2512,6 +2512,27 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#tab-action-items .board-tab-count")).toHaveText("1", { timeout: 20000 });
   await expect(second.locator("#tab-action-items .board-tab-count")).toHaveText("1", { timeout: 20000 });
   await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toHaveCount(1);
+
+  const actionItemBeforeStaleToggle = leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText });
+  const actionItemIDBeforeStaleToggle = await actionItemBeforeStaleToggle.locator('input[name="action_item_id"]').first().inputValue();
+  const completedBoardCheckbox = actionItemBeforeStaleToggle.locator('.action-item-completion-form input[type="checkbox"]');
+  await completedBoardCheckbox.check();
+  await expect(completedBoardCheckbox).toBeChecked();
+  const staleTogglePage = await leader.context().newPage();
+  await staleTogglePage.goto(`${baseURL}/action-items?status=done`);
+  const staleCompletedItem = staleTogglePage.locator(`.team-action-item-list input[name="action_item_id"][value="${actionItemIDBeforeStaleToggle}"]`);
+  const staleCompletedCheckbox = staleCompletedItem.locator("xpath=..//input[@type='checkbox']");
+  await expect(staleCompletedCheckbox).toBeChecked();
+  leader.once("dialog", dialog => dialog.accept());
+  await actionItemBeforeStaleToggle.locator('form[action$="/action-items/delete"] button').click();
+  await expect(leader.locator(`.retro-action-item-list input[name="action_item_id"][value="${actionItemIDBeforeStaleToggle}"]`)).toHaveCount(0);
+  await staleCompletedCheckbox.uncheck();
+  await expect(staleCompletedCheckbox).toBeChecked();
+  await expect(staleCompletedItem.locator("xpath=ancestor::form").locator(".action-item-completion-error")).toHaveText("Договорённость уже удалена.");
+  await staleTogglePage.close();
+  await leader.locator(".action-item-create-form textarea").fill(finalActionText);
+  await leader.locator(".action-item-create-form textarea").press("Control+Enter");
+  await expect(leader.locator("#tab-action-items .board-tab-count")).toHaveText("1", { timeout: 20000 });
 
   const discussionCompletion = leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText }).locator('.action-item-completion-form input[type="checkbox"]');
   await discussionCompletion.check();

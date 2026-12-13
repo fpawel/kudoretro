@@ -177,6 +177,12 @@ func TestPostHandlersReturnBadRequestForMalformedIDsAndNotFoundForMissingObjects
 		response := serve(t, h.handler, http.MethodPost, test.path, test.form.Encode(), []*http.Cookie{adminCookie})
 		assert.Equal(t, http.StatusNotFound, response.Code, test.path)
 	}
+	missingToggle := url.Values{
+		"csrf": {csrf}, "source": {"team"}, "action_item_id": {string(domain.NewID())}, "completed": {"false"},
+	}
+	missingToggleResponse := serve(t, h.handler, http.MethodPost, "/action-items/toggle", missingToggle.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusNotFound, missingToggleResponse.Code)
+	assert.Contains(t, missingToggleResponse.Body.String(), "Договорённость уже удалена.")
 }
 
 type retroBoardErrorRepository struct {
