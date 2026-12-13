@@ -1174,10 +1174,35 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
   await expect(participantBoard.locator("#phase-open-action-items-popup")).toBeVisible();
 
+  await teamPage.goto(`${baseURL}/action-items?status=done`);
+  const completedTeamItem = teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`);
+  const completedTeamCheckbox = completedTeamItem.locator("xpath=..//input[@type='checkbox']");
+  await expect(completedTeamCheckbox).toBeChecked();
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=open"] .board-tab-count')).toHaveText(String(openBeforeToggle - 1));
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count')).toHaveText(String(doneBeforeToggle + 1));
+  await teamPage.route("**/action-items/toggle", route => route.fulfill({ status: 409, body: "Conflict" }));
+  await completedTeamCheckbox.uncheck();
+  await expect(completedTeamCheckbox).toBeChecked();
+  await expect(completedTeamItem.locator("xpath=ancestor::form").locator(".action-item-completion-error")).toHaveText("Договорённость больше недоступна для изменения.");
+  await teamPage.unroute("**/action-items/toggle");
+  await completedTeamCheckbox.uncheck();
+  await expect(teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`)).toHaveCount(0);
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=open"] .board-tab-count')).toHaveText(String(openBeforeToggle));
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count')).toHaveText(String(doneBeforeToggle));
+  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount), { timeout: 20000 });
+  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount), { timeout: 20000 });
+  await teamPage.goto(`${baseURL}/action-items?status=open`);
+  await teamPage.reload();
+  await expect(teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`)).toHaveCount(1);
+  await expect(teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`).locator("xpath=..//input[@type='checkbox']")).not.toBeChecked();
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=open"] .board-tab-count')).toHaveText(String(openBeforeToggle));
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count')).toHaveText(String(doneBeforeToggle));
+  await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=all"] .board-tab-count')).toHaveText(String(allBeforeToggle));
+
   const secondPreviousItem = adminBoard.locator(`#phase-open-action-items-popup input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[1]}"]`);
   await secondPreviousItem.locator("xpath=..//input[@type='checkbox']").check();
-  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 2), { timeout: 20000 });
-  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 2), { timeout: 20000 });
+  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
+  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
   await expect(participantBoard.locator(`#phase-open-action-items-popup input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[1]}"]`)).toHaveCount(0);
 
   for (const theme of ["light", "dark"]) {
@@ -2488,9 +2513,20 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(second.locator("#tab-action-items .board-tab-count")).toHaveText("1", { timeout: 20000 });
   await expect(second.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toHaveCount(1);
 
+  const discussionCompletion = leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText }).locator('.action-item-completion-form input[type="checkbox"]');
+  await discussionCompletion.check();
+  await expect(discussionCompletion).toBeChecked();
   await leader.reload();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
   await leader.locator("#tab-action-items").click();
+  const discussionCompletionAfterReload = leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText }).locator('.action-item-completion-form input[type="checkbox"]');
+  await expect(discussionCompletionAfterReload).toBeChecked();
+  await discussionCompletionAfterReload.uncheck();
+  await expect(discussionCompletionAfterReload).not.toBeChecked();
+  await leader.reload();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  await leader.locator("#tab-action-items").click();
+  await expect(leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText }).locator('.action-item-completion-form input[type="checkbox"]')).not.toBeChecked();
   await expect(leader.locator(".retro-action-item-body").filter({ hasText: finalActionText })).toBeVisible();
   await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: cardText }).locator(".board-vote-total")).toHaveText("2");
 
@@ -2502,6 +2538,21 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await leader.getByRole("button", { name: "Завершить обсуждение" }).click();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  await leader.locator("#tab-action-items").click();
+  const resultsCompletion = leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText }).locator('.action-item-completion-form input[type="checkbox"]');
+  await resultsCompletion.check();
+  await expect(resultsCompletion).toBeChecked();
+  await leader.reload();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+  await leader.locator("#tab-action-items").click();
+  const resultsCompletionAfterReload = leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText }).locator('.action-item-completion-form input[type="checkbox"]');
+  await expect(resultsCompletionAfterReload).toBeChecked();
+  await resultsCompletionAfterReload.uncheck();
+  await expect(resultsCompletionAfterReload).not.toBeChecked();
+  await leader.reload();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+  await leader.locator("#tab-action-items").click();
+  await expect(leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText }).locator('.action-item-completion-form input[type="checkbox"]')).not.toBeChecked();
   for (const page of [leader, second]) {
     await expect(page.locator(".board-vote-total--empty, .recipient-vote-total--empty")).toHaveCount(0);
     await expect(page.locator(".board-vote-total, .recipient-vote-total").filter({ hasText: /0/ })).toHaveCount(0);
