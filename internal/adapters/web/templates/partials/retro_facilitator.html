@@ -4,7 +4,7 @@
   id="retro-facilitator"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  <span>Ведёт</span>
+  <span {{hintAttrs "facilitator"}}>Ведёт</span>
   {{template "member-avatar" (avatar .Facilitator "sm" "")}}
   <span class="retro-facilitator-name" title="{{.FacilitatorName}}">{{.FacilitatorName}}</span>
   {{if .CanReassignFacilitator}}
@@ -13,7 +13,7 @@
         class="owned-icon-button facilitator-reassignment-toggle"
         type="button"
         aria-label="Сменить ведущего"
-        title="Сменить ведущего"
+        {{hintAttrs "facilitator-change"}}
         aria-expanded="false"
         aria-controls="facilitator-reassignment-popover"
         data-facilitator-reassignment-toggle

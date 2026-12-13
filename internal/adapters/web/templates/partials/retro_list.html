@@ -8,7 +8,7 @@
         role="button"
         href="/retrospectives/new"
         aria-label="Создать ретро"
-        title="Создать ретро"
+        {{hintAttrs "retro-create"}}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path
@@ -35,6 +35,7 @@
         </thead>
         <tbody>
           {{range .Retros}}
+            {{$retro := .}}
             <tr>
               <th scope="row">
                 <a href="/retrospectives/{{.Retro.ID}}">{{.Retro.Title}}</a>
@@ -48,7 +49,7 @@
               <td>{{dateOnly .Retro.CreatedAt $.Language}}</td>
               <td>
                 {{with phase .Retro.Phase $.Language}}
-                  <span class="phase-badge {{.Class}}">{{.Label}}</span>
+                  <span class="phase-badge {{.Class}}" {{hintAttrs "retro-phase"}}>{{.Label}}</span>
                 {{end}}
               </td>
             </tr>

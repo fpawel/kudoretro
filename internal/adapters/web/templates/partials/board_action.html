@@ -11,15 +11,15 @@
   <div class="phase-panel-state">
     {{if eq .Board.Retro.Phase "collect"}}
       <div class="phase-panel-collect">
-        <span class="phase-panel-status">Написали {{.CollectionProgress.Contributors}} из {{.CollectionProgress.Participants}}</span>
+        <span class="phase-panel-status" {{hintAttrs "collection-progress"}}>Написали {{.CollectionProgress.Contributors}} из {{.CollectionProgress.Participants}}</span>
         <progress value="{{.CollectionProgress.Contributors}}" max="{{if gt .CollectionProgress.Participants 0}}{{.CollectionProgress.Participants}}{{else}}1{{end}}" aria-label="Написали участников"></progress>
-        <span class="phase-panel-counts">Карточек {{.CollectionCardCount}} · kudos {{.CollectionKudosCount}}</span>
+        <span class="phase-panel-counts" {{hintAttrs "collection-counts"}}>Карточек {{.CollectionCardCount}} · kudos {{.CollectionKudosCount}}</span>
       </div>
     {{else if eq .Board.Retro.Phase "grouping"}}
-      <span class="phase-panel-status">Перетаскивайте карточки, чтобы объединить их</span>
+      <span class="phase-panel-status" {{hintAttrs "grouping-progress"}}>Перетаскивайте карточки, чтобы объединить их</span>
     {{else if eq .Board.Retro.Phase "voting"}}
       <div class="phase-panel-voting">
-        <span class="phase-panel-status">Закончили {{.VotingDoneCount}} из {{.VotingParticipants}}</span>
+        <span class="phase-panel-status" {{hintAttrs "voting-progress"}}>Закончили {{.VotingDoneCount}} из {{.VotingParticipants}}</span>
         <progress value="{{.VotingDoneCount}}" max="{{if gt .VotingParticipants 0}}{{.VotingParticipants}}{{else}}1{{end}}" aria-label="Закончили голосование"></progress>
         {{if and .CanManage .VotingNotDone}}
           <div class="voting-not-done">
@@ -27,7 +27,7 @@
               class="voting-not-done-toggle"
               type="button"
               aria-label="Кто ещё не закончил ({{len .VotingNotDone}})"
-              title="Кто ещё не закончил"
+              {{hintAttrs "voting-not-done"}}
               aria-expanded="false"
               aria-controls="voting-not-done-popup"
               data-voting-not-done-toggle
@@ -56,13 +56,13 @@
         {{end}}
       </div>
     {{else if eq .Board.Retro.Phase "discussion"}}
-      <span class="phase-panel-status">Договорённостей {{len .Board.ActionItems}}</span>
+      <span class="phase-panel-status" {{hintAttrs "discussion-progress"}}>Договорённостей {{len .Board.ActionItems}}</span>
     {{end}}
   </div>
   <div class="phase-panel-actions">
     {{if and (ne .Board.Retro.Phase "results") .PreviousActionItems}}
       <div class="phase-open-action-items">
-        <button class="phase-open-action-items-toggle secondary outline" type="button" data-open-action-items-toggle aria-expanded="false" aria-controls="phase-open-action-items-popup" aria-label="Открытых договорённостей: {{len .PreviousActionItems}}" title="Открытых договорённостей: {{len .PreviousActionItems}}">
+        <button class="phase-open-action-items-toggle secondary outline" type="button" data-open-action-items-toggle aria-expanded="false" aria-controls="phase-open-action-items-popup" aria-label="Открытых договорённостей: {{len .PreviousActionItems}}" {{hintAttrs "previous-action-items"}}>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h12M8 12h12M8 19h12M3 5h.01M3 12h.01M3 19h.01" /></svg>
           <span>{{len .PreviousActionItems}}</span>
         </button>
@@ -148,7 +148,7 @@
             class="phase-icon-button secondary outline action-item-quick-toggle"
             type="button"
             aria-label="Добавить договорённость"
-            title="Добавить договорённость"
+            {{hintAttrs "add-action-item"}}
             aria-expanded="false"
             aria-controls="action-item-quick-popover"
             data-action-item-quick-toggle
@@ -173,7 +173,7 @@
                     <option value="{{.ID}}" {{if and $.ActionItemDraftQuick $.ActionItemDraft.Present (eq .ID $.ActionItemDraft.ResponsibleID)}}selected{{end}}>{{.DisplayName}}</option>
                   {{end}}
                 </select>
-                <button class="owned-icon-button" type="submit" aria-label="Добавить договорённость" title="Добавить договорённость">
+                <button class="owned-icon-button" type="submit" aria-label="Добавить договорённость" {{hintAttrs "add-action-item"}}>
                   <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-7-7 7 7-7 7" /></svg>
                 </button>
               </div>

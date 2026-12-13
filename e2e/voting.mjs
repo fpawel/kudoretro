@@ -229,7 +229,7 @@ const assertCollectionTabCount = async (page, tab, ownItems, label) => {
   const expected = await ownItems.count();
   const count = tab.locator(".board-tab-count");
   const details = await tab.evaluate(element => ({
-    title: element.querySelector(".board-tab-count")?.title ?? "",
+    title: element.querySelector(".board-tab-count")?.dataset.hintTitle ?? "",
     text: element.querySelector(".board-tab-count")?.textContent.trim() ?? "",
     hidden: element.querySelector(".board-tab-count")?.hidden ?? true,
   }));
@@ -790,6 +790,8 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 1100 });
       await assertIconButtonGeometry(page, `${label} ${width}px ${theme}`);
+      const duplicateHints = await page.locator("[data-hint-title][title]").count();
+      assert.equal(duplicateHints, 0, `${label} ${width}px ${theme}: hinted controls must not have a native title`);
       const state = await page.locator(".site-header").evaluate(header => {
         const nav = header.querySelector(".site-nav-bar");
         const brand = header.querySelector(".site-brand").getBoundingClientRect();
@@ -882,7 +884,7 @@ const assertActionItemsHeaderDoesNotOverlap = async (page, label) => {
   assert.deepEqual(overlap, [], `${label}: action items link does not overlap another header item`);
   const icon = await page.locator(".site-action-items-link").evaluate(link => ({
     label: link.getAttribute("aria-label"),
-    title: link.title,
+    title: link.getAttribute("data-hint-title"),
     svgWidth: link.querySelector("svg")?.getBoundingClientRect().width,
     svgHeight: link.querySelector("svg")?.getBoundingClientRect().height,
   }));
@@ -905,7 +907,7 @@ const assertActionItemsHeaderDoesNotOverlap = async (page, label) => {
   const memberLink = page.locator('.site-user-nav a[href="/admin/members"]');
   if (await memberLink.count()) {
     await expect(memberLink).toHaveAttribute("aria-label", "Участники");
-    await expect(memberLink).toHaveAttribute("title", "Участники");
+    await expect(memberLink).toHaveAttribute("data-hint-title", "Участники");
     assert.equal(await memberLink.locator("svg").evaluate(svg => svg.getBoundingClientRect().width), 20, `${label}: members icon is 20px wide`);
     if (await memberLink.getAttribute("aria-current") === "page") {
       const activeColor = await memberLink.evaluate(link => getComputedStyle(link).color);
@@ -988,7 +990,7 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   await participantBoard.goto(currentRetroURL);
   await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
   await expect(participantBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
-  const initialOpenCount = Number((await adminBoard.locator(".phase-open-action-items-toggle").getAttribute("title")).match(/\d+$/)?.[0]);
+  const initialOpenCount = Number((await adminBoard.locator(".phase-open-action-items-toggle").getAttribute("aria-label")).match(/\d+$/)?.[0]);
   assert.ok(initialOpenCount >= 3, "the next retro popover should include open action items from previous retros");
 
   await adminBoard.locator("[data-open-action-items-toggle]").click();
@@ -1213,6 +1215,66 @@ const assertCompactBoardButtons = async (page, label) => {
     }];
   }));
   assert.deepEqual(wideButtons, [], `${label}: action buttons should not fill their containers; exceptions are phase transition buttons and recipient selectors`);
+  const duplicateHints = await page.locator("[data-hint-title][title]").evaluateAll(elements => elements.map(element => element.outerHTML));
+  assert.deepEqual(duplicateHints, [], `${label}: hinted controls must not also show a native title tooltip`);
+};
+
+const assertHintVisible = async (page, locator, label, screenshotPath) => {
+  const started = performance.now();
+  await locator.hover();
+  const tooltip = page.locator("#control-hint");
+  await expect(tooltip).toBeVisible({ timeout: 300 });
+  assert.ok(performance.now() - started <= 300, `${label}: hint took longer than 300ms`);
+  const state = await locator.evaluate(element => {
+    const tip = document.querySelector("#control-hint");
+    const bounds = tip.getBoundingClientRect();
+    return {
+      hasNativeTitle: element.hasAttribute("title"),
+      described: element.getAttribute("aria-describedby") === "control-hint",
+      title: tip.querySelector(".control-hint-title").textContent,
+      text: tip.querySelector(".control-hint-text").textContent,
+      inside: bounds.left >= 0 && bounds.right <= innerWidth && bounds.top >= 0 && bounds.bottom <= innerHeight,
+      fontSize: Number.parseFloat(getComputedStyle(tip).fontSize),
+    };
+  });
+  assert.equal(state.hasNativeTitle, false, `${label}: native title tooltip duplicates the hint`);
+  assert.equal(state.described, true, `${label}: source should reference the visible tooltip`);
+  assert.ok(state.title && state.text, `${label}: hint should have a title and explanation`);
+  assert.ok(state.inside, `${label}: tooltip extends outside the viewport`);
+  assert.ok(state.fontSize >= 13, `${label}: tooltip text is smaller than 13px`);
+  if (screenshotPath) await page.screenshot({ path: screenshotPath });
+  return tooltip;
+};
+
+const assertHintLifecycle = async (page, hintedTarget, tabTarget, label) => {
+  const tooltip = await assertHintVisible(page, hintedTarget, `${label} hover`);
+  await page.mouse.move(2, 2);
+  await expect(tooltip).toBeHidden();
+
+  const adjacentHint = page.locator(".results-copy-action");
+  await hintedTarget.hover();
+  await expect(tooltip).toBeVisible({ timeout: 300 });
+  const adjacentStarted = performance.now();
+  await adjacentHint.hover();
+  await expect(tooltip.locator(".control-hint-title")).toHaveText("Скопировать итоги", { timeout: 150 });
+  assert.ok(performance.now() - adjacentStarted < 150, `${label}: adjacent hint should show without the initial delay`);
+  await page.mouse.move(2, 2);
+  await expect(tooltip).toBeHidden();
+
+  await page.locator(".theme-toggle").evaluate(element => element.focus({ focusVisible: true }));
+  await expect(tooltip).toBeVisible({ timeout: 300 });
+  assert.equal(await page.locator(".theme-toggle").evaluate(element => element.matches(":focus-visible")), true, `${label}: keyboard focus hint should require focus-visible`);
+  await page.keyboard.press("Escape");
+  await expect(tooltip).toBeHidden();
+
+  await assertHintVisible(page, hintedTarget, `${label} click close`);
+  await tabTarget.click();
+  await expect(tooltip).toBeHidden();
+
+  await assertHintVisible(page, hintedTarget, `${label} scroll close`);
+  await page.evaluate(() => window.dispatchEvent(new Event("scroll")));
+  await expect(tooltip).toBeHidden();
+  await page.evaluate(() => window.scrollTo(0, 0));
 };
 
 const assertIconButtonGeometry = async (page, label) => {
@@ -1283,6 +1345,21 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
         assert.equal(await page.locator("#retro-live button.primary:visible").count(), 0, `${role} results should not show a primary action`);
         await assertNoHorizontalOverflow(page, `results tab actions for ${role} at ${width}px in ${theme} theme`);
         continue;
+      }
+      if (phase === "voting" && role === "admin") {
+        const progressHint = page.locator("#retro-board-action .phase-panel-status");
+        const screenshotPath = width === 1024
+          ? path.join(artifacts, `control-hint-voting-progress-${width}-${theme}.png`)
+          : undefined;
+        await assertHintVisible(page, progressHint, `${role} voting progress ${width}px ${theme}`, screenshotPath);
+        await page.mouse.move(2, 2);
+        await expect(page.locator("#control-hint")).toBeHidden();
+        const voteButton = page.locator(".board-vote-controls button:visible").first();
+        await voteButton.evaluate(element => element.focus({ focusVisible: true }));
+        await expect(page.locator("#control-hint")).toBeVisible({ timeout: 300 });
+        assert.equal(await voteButton.locator("xpath=..").getAttribute("aria-describedby"), "control-hint", `${role} vote button focus should be associated with the hint`);
+        await voteButton.evaluate(element => element.blur());
+        await expect(page.locator("#control-hint")).toBeHidden();
       }
       const state = await page.evaluate(() => {
         const panel = document.querySelector("#retro-board-action");
@@ -1418,7 +1495,7 @@ const assertActionItemsTab = async (page, width, phase, label) => {
     assert.ok(formHeight <= 140, `${label} ${phase} ${width}px: action-item form is ${formHeight}px tall`);
     const addButton = createForm.getByRole("button", { name: "Добавить договорённость" });
     await expect(addButton).toHaveAttribute("aria-label", "Добавить договорённость");
-    await expect(addButton).toHaveAttribute("title", "Добавить договорённость");
+    await expect(addButton).toHaveAttribute("data-hint-title", "Добавить договорённость");
     const addButtonWidth = await addButton.evaluate(element => element.getBoundingClientRect().width);
     assert.ok(addButtonWidth <= 40, `${label} ${phase} ${width}px: add icon is ${addButtonWidth}px wide`);
     await expect(createForm.locator("#action-item-new-body")).toHaveAttribute("placeholder", "Новая договорённость");
@@ -1426,7 +1503,7 @@ const assertActionItemsTab = async (page, width, phase, label) => {
     await expect(createForm.locator("#action-item-new-responsible option").first()).toHaveText("Без ответственного");
     await assertActionItemControlsCompact(createForm, `${label} ${phase} create`);
     await expect(quickToggle).toHaveAttribute("aria-label", "Добавить договорённость");
-    await expect(quickToggle).toHaveAttribute("title", "Добавить договорённость");
+    await expect(quickToggle).toHaveAttribute("data-hint-title", "Добавить договорённость");
   }
 };
 
@@ -1617,7 +1694,7 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
   await updateForm.getByRole("button", { name: "Добавить карточку" }).click();
   await expect(updatePage.locator(".owned-item").filter({ hasText: liveCard })).toBeVisible({ timeout: 20000 });
   await expect(page.locator(`#tab-${liveColumnID} .board-tab-count`)).toHaveText(String(ownColumnCount), { timeout: 20000 });
-  await expect(page.locator(`#tab-${liveColumnID} .board-tab-count`)).toHaveAttribute("title", `Ваших записей: ${ownColumnCount}`);
+  await expect(page.locator(`#tab-${liveColumnID} .board-tab-count`)).toHaveAttribute("data-hint-title", `Ваших записей: ${ownColumnCount}`);
   await expect.poll(() => fragmentRequests, { timeout: 20000 }).toBeGreaterThan(requestsBeforeUpdate);
   assert.deepEqual(consoleErrors, [], "back-forward cache restore and live update should not log console errors");
   await page.setViewportSize({ width: 1440, height: 1100 });
@@ -1980,8 +2057,13 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await quickForm.locator("#action-item-quick-body").fill(discussionActionText);
   await quickForm.locator("#action-item-quick-responsible").selectOption({ label: secondName });
   const leaderFragmentUpdate = leader.waitForResponse(response => response.url().includes(`/retrospectives/${new URL(leader.url()).pathname.split("/")[2]}/fragment`) && response.status() === 200, { timeout: 20000 });
+  const secondPhaseHint = await assertHintVisible(second, second.locator("#retro-board-action .phase-panel-status"), "discussion SSE hint close");
+  const secondBoardPath = new URL(second.url()).pathname;
+  const secondFragmentUpdate = second.waitForResponse(response => response.url().includes(`${secondBoardPath}/fragment`) && response.status() === 200, { timeout: 20000 });
   await chooseKudosReaction(secondReactionMessage, "😂");
   await leaderFragmentUpdate;
+  await secondFragmentUpdate;
+  await expect(secondPhaseHint).toBeHidden();
   await expect(actionQuickToggle).toHaveAttribute("aria-expanded", "true");
   await expect(quickForm.locator("#action-item-quick-body")).toHaveValue(discussionActionText);
   await expect(quickForm.locator("#action-item-quick-responsible")).toHaveValue(await quickForm.locator("#action-item-quick-responsible option").filter({ hasText: secondName }).getAttribute("value"));
@@ -2274,7 +2356,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
           votes: Number.parseInt(item.querySelector("[data-result-votes]")?.textContent ?? "0", 10),
           messages: Number.parseInt(item.querySelector("[data-result-kudos-count]")?.textContent ?? "0", 10),
         })));
-        assert.equal(await page.locator("#panel-results .retro-results-recipient-stat[title='Голоса в голосовании'], #panel-results .retro-results-recipient-stat[title='Сообщений kudos']").count(), await page.locator("#panel-results .retro-results-recipient-stat").count(), "results recipient counters should expose descriptive titles");
+        assert.equal(await page.locator("#panel-results .retro-results-recipient-stat[data-hint-title]").count(), await page.locator("#panel-results .retro-results-recipient-stat").count(), "results recipient counters should expose descriptive hints");
         assert.ok(sortedKudos.length >= 2, "results fixture should include multiple kudos recipients");
         assert.equal(await page.locator("#panel-results .kudos-message-text, #panel-results .retro-results-kudos-messages").count(), 0, "results summary should not render kudos message text");
         assert.equal(await page.locator("#panel-results .retro-results-votes, #panel-results .retro-results-recipient-stat").filter({ hasText: /^0/ }).count(), 0, "results summary should omit zero vote counts");
@@ -2295,6 +2377,14 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
         await page.locator("#board-tab-row").screenshot({ path: path.join(artifacts, `results-tab-row-${role}-${width}-${theme}.png`) });
         if (role === "facilitator" && width === 1024) {
           await page.locator("#board-tab-row").screenshot({ path: path.join(artifacts, `results-phase-panel-facilitator-1024-${theme}.png`) });
+          const downloadHint = page.locator(".results-download-action");
+          await assertHintVisible(page, downloadHint, `results download hint ${theme}`, path.join(artifacts, `control-hint-results-${width}-${theme}.png`));
+          await page.mouse.move(2, 2);
+          await expect(page.locator("#control-hint")).toBeHidden();
+          if (theme === "light") {
+            await assertHintLifecycle(page, downloadHint, page.locator("#tab-action-items"), "results tooltip lifecycle");
+            await page.locator("#tab-results").click();
+          }
         }
       }
     }
@@ -2585,14 +2675,20 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
       assert.ok(rosterLayout.actionWidths.every(widthValue => widthValue === rosterLayout.actionWidths[0]), `roster action columns have different widths: ${JSON.stringify(rosterLayout.actionWidths)}`);
       assert.ok(rosterLayout.rowCenters.every(row => [row.name, ...row.icons].every(center => Math.abs(center - row.email) <= 2)), `roster row content is not vertically aligned: ${JSON.stringify(rosterLayout.rowCenters)}`);
       assert.ok(rosterLayout.iconButtons.every(button => button.width === 28 && button.height === 28), `roster icon buttons must be 28px: ${JSON.stringify(rosterLayout.iconButtons)}`);
-      if (width === 1024) await admin.locator(".roster-table-wrap").screenshot({ path: path.join(artifacts, `roster-members-1024-${theme}.png`) });
+      if (width === 1024) {
+        await admin.locator(".roster-table-wrap").screenshot({ path: path.join(artifacts, `roster-members-1024-${theme}.png`) });
+        const disabledArchive = admin.locator(".hint-disabled-control");
+        await assertHintVisible(admin, disabledArchive, `disabled roster action ${theme}`, path.join(artifacts, `control-hint-roster-disabled-1024-${theme}.png`));
+        await admin.mouse.move(2, 2);
+        await expect(admin.locator("#control-hint")).toBeHidden();
+      }
     }
   }
   const ownRow = admin.locator(".roster-table tbody tr").filter({ hasText: adminName });
   await expect(ownRow.locator('button[aria-label^="Снять права администратора"]')).toBeDisabled();
-  await expect(ownRow.locator('button[aria-label^="Снять права администратора"]')).toHaveAttribute("title", "Нельзя снять права последнего администратора");
+  await expect(ownRow.locator('form[data-hint-title="Последний администратор"]')).toHaveAttribute("data-hint-text", "Сначала назначьте другого администратора, затем снимайте права.");
   await expect(ownRow.locator('button[aria-label^="Архивировать"]')).toBeDisabled();
-  await expect(ownRow.locator('button[aria-label^="Архивировать"]')).toHaveAttribute("title", "Нельзя архивировать свою учётную запись");
+  await expect(ownRow.locator('.hint-disabled-control')).toHaveAttribute("data-hint-text", "Нельзя архивировать свою учётную запись.");
   await recipientRow.locator('a[aria-label^="Изменить "]').click();
   await expect(admin.locator("#member-email")).toHaveText(memberLogins.get(recipientName).email);
   await expect(admin.getByText("Удалить фото", { exact: true })).toHaveCount(0);

@@ -120,6 +120,30 @@ func TestSessionCookieIsEncryptedAndRejectsTampering(t *testing.T) {
 	assert.Equal(t, "/login", response.Header().Get("Location"))
 }
 
+func TestHintBearingPagesRender(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	retro, err := h.retros.Create(ctx, h.team.ID, "Hint page rendering", h.admin.ID)
+	require.NoError(t, err)
+	admin := loginAdmin(t, h.handler, h.adminPassword)
+
+	for _, path := range []string{"/login", "/privacy", "/activate", "/password/recover"} {
+		response := serve(t, h.handler, http.MethodGet, path, "", nil)
+		require.Equal(t, http.StatusOK, response.Code, "%s: %s", path, response.Body.String())
+	}
+	for _, path := range []string{
+		"/retrospectives", "/action-items", "/profile", "/admin/members", "/admin/members/new",
+		"/admin/members/" + string(h.member.ID) + "/edit",
+		"/admin/members/" + string(h.member.ID) + "/archive/confirm",
+		"/retrospectives/new?after=" + string(retro.ID),
+		"/retrospectives/" + string(retro.ID),
+	} {
+		response := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
+		require.Equal(t, http.StatusOK, response.Code, "%s: %s", path, response.Body.String())
+	}
+}
+
 func TestPrivacyPageExplainsServiceOperatorLimit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
@@ -532,10 +556,10 @@ func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 	require.Equal(t, http.StatusOK, roster.Code)
 	assert.Contains(t, roster.Body.String(), `<h1 id="active-roster-title">Активные участники (2)</h1>`)
 	assert.Contains(t, roster.Body.String(), `href="/admin/members/new"`)
-	assert.Contains(t, roster.Body.String(), `class="roster-admin-badge" title="Администратор">админ</span>`)
+	assert.Contains(t, roster.Body.String(), `class="roster-admin-badge" data-hint-title="Администратор"`)
 	assert.Contains(t, roster.Body.String(), `aria-label="Снять права администратора"`)
-	assert.Contains(t, roster.Body.String(), `title="Нельзя снять права последнего администратора"`)
-	assert.Contains(t, roster.Body.String(), `title="Нельзя архивировать свою учётную запись"`)
+	assert.Contains(t, roster.Body.String(), `data-hint-title="Последний администратор"`)
+	assert.Contains(t, roster.Body.String(), `data-hint-text="Нельзя архивировать свою учётную запись."`)
 	assert.NotContains(t, roster.Body.String(), "Ссылка входа")
 	assert.NotContains(t, roster.Body.String(), "login-link")
 

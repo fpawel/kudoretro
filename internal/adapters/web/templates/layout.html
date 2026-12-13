@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="/static/app.css">
     <script src="/static/theme.js" defer></script>
     <script src="/static/copy-link.js" defer></script>
+    <script src="/static/hints.js" defer></script>
     {{if .WithHTMX}}
       <script src="/static/htmx.min.js"></script>
     {{end}}
@@ -74,7 +75,7 @@
                 href="/admin/members"
                 {{if eq .ActiveNav "members"}}aria-current="page"{{end}}
                 aria-label="Участники"
-                title="Участники"
+                {{hintAttrs "members"}}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -86,7 +87,7 @@
           {{end}}
           {{if .HasSession}}
             <li>
-              <a class="site-header-icon-link site-action-items-link" href="/action-items" {{if eq .ActiveNav "action-items"}}aria-current="page"{{end}} aria-label="Договорённости" title="Договорённости">
+              <a class="site-header-icon-link site-action-items-link" href="/action-items" {{if eq .ActiveNav "action-items"}}aria-current="page"{{end}} aria-label="Договорённости" {{hintAttrs "action-items"}}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path d="M9 6h12M9 12h12M9 18h12" />
                   <path d="m3 6 1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2" />
@@ -99,7 +100,7 @@
               class="privacy-nav-link"
               href="/privacy"
               aria-label="О приватности"
-              title="О приватности"
+              {{hintAttrs "privacy"}}
               {{if .PrivacyPage}}aria-current="page"{{end}}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -114,7 +115,7 @@
               type="button"
               data-theme-toggle
               aria-label="Переключить тему"
-              title="Переключить тему"
+              {{hintAttrs "theme"}}
             >
               <svg
                 class="theme-icon theme-icon--sun"
@@ -164,6 +165,10 @@
 
 {{define "layout-end"}}
     </main>
+    <div class="control-hint" id="control-hint" role="tooltip" hidden>
+      <strong class="control-hint-title"></strong>
+      <span class="control-hint-text"></span>
+    </div>
   </body>
 </html>
 {{end}}
