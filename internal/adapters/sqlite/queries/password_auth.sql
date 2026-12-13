@@ -98,3 +98,33 @@ DELETE FROM credential_codes AS cc WHERE cc.account_id = sqlc.arg(account_id)
 
 -- name: DeleteCredentialCodesExpired :exec
 DELETE FROM credential_codes WHERE expires_at <= sqlc.arg(now);
+
+-- name: AccountEmailExists :one
+SELECT EXISTS(SELECT 1 FROM accounts WHERE email = sqlc.arg(email));
+
+-- name: CreateEmailChangeRequest :exec
+INSERT INTO email_change_requests (account_id, old_email, new_email, token_hash, expires_at, created_at)
+VALUES (sqlc.arg(account_id), sqlc.arg(old_email), sqlc.arg(new_email), sqlc.arg(token_hash), sqlc.arg(expires_at), sqlc.arg(created_at))
+ON CONFLICT(account_id) DO UPDATE SET
+    old_email = excluded.old_email,
+    new_email = excluded.new_email,
+    token_hash = excluded.token_hash,
+    expires_at = excluded.expires_at,
+    created_at = excluded.created_at;
+
+-- name: FindEmailChangeRequestByToken :one
+SELECT account_id, old_email, new_email, token_hash, expires_at
+FROM email_change_requests WHERE token_hash = sqlc.arg(token_hash);
+
+-- name: CompleteEmailChange :execrows
+UPDATE accounts
+SET email = sqlc.arg(new_email), auth_version = auth_version + 1
+WHERE id = sqlc.arg(account_id) AND email = sqlc.arg(old_email)
+  AND EXISTS (
+      SELECT 1 FROM email_change_requests
+      WHERE account_id = sqlc.arg(account_id) AND token_hash = sqlc.arg(token_hash)
+        AND expires_at > sqlc.arg(now)
+  );
+
+-- name: DeleteEmailChangeRequest :execrows
+DELETE FROM email_change_requests WHERE account_id = sqlc.arg(account_id) AND token_hash = sqlc.arg(token_hash);

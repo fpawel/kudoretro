@@ -48,6 +48,15 @@ type CredentialCode struct {
 	CreatedAt string
 }
 
+type EmailChangeRequest struct {
+	AccountID string
+	OldEmail  string
+	NewEmail  string
+	TokenHash string
+	ExpiresAt string
+	CreatedAt string
+}
+
 type EntryQuotum struct {
 	RetroID  string
 	OwnerKey string

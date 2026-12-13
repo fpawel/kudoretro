@@ -276,3 +276,82 @@ func (r TeamRepository) DeleteExpiredCredentialCodes(ctx context.Context, now ti
 	}
 	return nil
 }
+
+func (r TeamRepository) AccountEmailExists(ctx context.Context, email string) (bool, error) {
+	exists, err := sqlcgen.New(r.db).AccountEmailExists(ctx, email)
+	if err != nil {
+		return false, fmt.Errorf("check account email: %w", err)
+	}
+	return exists, nil
+}
+
+func (r TeamRepository) CreateEmailChangeRequest(ctx context.Context, request *app.EmailChangeRequest) error {
+	if err := sqlcgen.New(r.db).CreateEmailChangeRequest(ctx, sqlcgen.CreateEmailChangeRequestParams{
+		AccountID: string(request.AccountID), OldEmail: request.OldEmail, NewEmail: request.NewEmail,
+		TokenHash: request.TokenHash, ExpiresAt: formatTime(request.ExpiresAt), CreatedAt: formatTime(request.CreatedAt),
+	}); err != nil {
+		if isDuplicateMemberEmail(err) {
+			return app.ErrEmailAlreadyInUse
+		}
+		return fmt.Errorf("store email change request: %w", err)
+	}
+	return nil
+}
+
+func (r TeamRepository) CompleteEmailChange(ctx context.Context, tokenHash string, now time.Time) (app.EmailChangeResult, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("begin email change confirmation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	request, err := q.FindEmailChangeRequestByToken(ctx, tokenHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.EmailChangeResult{}, app.ErrEmailChangeLinkInvalid
+	}
+	if err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("load email change request: %w", err)
+	}
+	expiresAt, err := parseTime(request.ExpiresAt)
+	if err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("parse email change expiry: %w", err)
+	}
+	if !now.Before(expiresAt) {
+		return app.EmailChangeResult{}, app.ErrEmailChangeLinkInvalid
+	}
+	exists, err := q.AccountEmailExists(ctx, request.NewEmail)
+	if err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("check requested email: %w", err)
+	}
+	if exists {
+		return app.EmailChangeResult{}, app.ErrEmailAlreadyInUse
+	}
+	count, err := q.CompleteEmailChange(ctx, sqlcgen.CompleteEmailChangeParams{
+		NewEmail: request.NewEmail, AccountID: request.AccountID, OldEmail: request.OldEmail,
+		TokenHash: tokenHash, Now: formatTime(now),
+	})
+	if err != nil {
+		if isDuplicateMemberEmail(err) {
+			return app.EmailChangeResult{}, app.ErrEmailAlreadyInUse
+		}
+		return app.EmailChangeResult{}, fmt.Errorf("update account email: %w", err)
+	}
+	if count != 1 {
+		return app.EmailChangeResult{}, app.ErrEmailChangeLinkInvalid
+	}
+	count, err = q.DeleteEmailChangeRequest(ctx, sqlcgen.DeleteEmailChangeRequestParams{AccountID: request.AccountID, TokenHash: tokenHash})
+	if err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("consume email change request: %w", err)
+	}
+	if count != 1 {
+		return app.EmailChangeResult{}, app.ErrEmailChangeLinkInvalid
+	}
+	row, err := q.FindAccountByID(ctx, request.AccountID)
+	if err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("reload account after email change: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return app.EmailChangeResult{}, fmt.Errorf("commit email change: %w", err)
+	}
+	return app.EmailChangeResult{Account: mapPasswordAccount(row.ID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), OldEmail: request.OldEmail, NewEmail: request.NewEmail}, nil
+}

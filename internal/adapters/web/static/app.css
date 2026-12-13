@@ -219,6 +219,64 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   min-height: 28px;
 }
 
+.roster-name-editor {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.roster-name-popover {
+  position: absolute;
+  z-index: 30;
+  inset-inline-start: 0;
+  inset-block-start: calc(100% + 0.35rem);
+  width: 18rem;
+  max-width: 24rem;
+  padding: 0.6rem;
+}
+
+.roster-name-popover[hidden] {
+  display: none;
+}
+
+.roster-name-popover form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.roster-name-popover input {
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+}
+
+.roster-name-error {
+  grid-column: 1 / -1;
+  color: var(--pico-del-color);
+  font-size: 0.8rem;
+}
+
+.roster-name-actions {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.roster-name-actions .owned-icon-button,
+.roster-name-editor > .roster-icon-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 5px;
+}
+
 .roster-member-label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1933,6 +1991,31 @@ button.nav-logout-link:hover {
   width: min(100%, 26.25rem);
   margin-inline: auto;
   margin-block: 0;
+}
+
+.profile-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.profile-email-change-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem;
+  margin: 0.75rem 0 0;
+}
+
+.profile-email-change-form input,
+.profile-email-change-form button {
+  width: auto;
+  margin: 0;
+}
+
+.profile-email-change-form button {
+  justify-self: start;
 }
 
 .section-title {

@@ -69,6 +69,20 @@ func TestRecoveryCredentialMessageExplainsOneTimeCode(t *testing.T) {
 	assert.Contains(t, got, "https://retro.example.com/password/recover?request=abc")
 }
 
+func TestEmailChangeMessagesConfirmNewAddressAndNotifyOldAddress(t *testing.T) {
+	t.Parallel()
+	from := mail.Address{Name: "KudoRetro", Address: "no-reply@example.com"}
+	confirmation, err := emailChangeMessage(from, "new.person@example.test", "https://retro.example.test/profile/email/confirm?token=secret-token")
+	require.NoError(t, err)
+	assert.Contains(t, decodeMessageParts(t, confirmation), "https://retro.example.test/profile/email/confirm?token=secret-token")
+	notice, err := emailChangedNoticeMessage(from, "old.person@example.test", "new.person@example.test")
+	require.NoError(t, err)
+	content := decodeMessageParts(t, notice)
+	assert.Contains(t, content, "n***@example.test")
+	assert.NotContains(t, content, "new.person@example.test")
+	assert.NotContains(t, content, "old.person@example.test")
+}
+
 func decodeMessageParts(t *testing.T, message []byte) string {
 	t.Helper()
 	parsed, err := mail.ReadMessage(strings.NewReader(string(message)))

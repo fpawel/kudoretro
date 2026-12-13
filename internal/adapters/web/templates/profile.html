@@ -97,9 +97,18 @@
     <section class="profile-details">
       <label for="profile-name">Имя</label>
       <input id="profile-name" value="{{.Data.Member.DisplayName}}" readonly>
-      <label for="profile-email">Email</label>
+      <label for="profile-email">Текущий email</label>
       <input id="profile-email" type="email" value="{{.Data.Member.Email}}" readonly>
-      <small class="service-note">Имя и email меняет администратор команды.</small>
+      <form class="profile-email-change-form" method="post" action="/profile/email">
+        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+        <label for="new-email">Новый email</label>
+        <input id="new-email" type="email" name="new_email" value="{{.Data.NewEmail}}" required autocomplete="email" {{if .Data.EmailError}}aria-invalid="true" aria-describedby="email-change-error"{{end}}>
+        {{if .Data.EmailError}}<small id="email-change-error" class="field-error" role="alert">{{.Data.EmailError}}</small>{{end}}
+        <label for="current-password">Текущий пароль</label>
+        <input id="current-password" type="password" name="current_password" required autocomplete="current-password">
+        <button class="secondary outline" type="submit">Отправить ссылку подтверждения</button>
+        <small class="service-note">Новый адрес начнёт действовать после подтверждения по ссылке. Старый адрес останется для входа до этого момента.</small>
+      </form>
     </section>
   </article>
   <script src="/static/avatar-upload.js" defer></script>

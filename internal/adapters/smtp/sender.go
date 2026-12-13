@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"html"
 	"mime"
 	"mime/multipart"
 	"net"
@@ -94,26 +93,24 @@ func (s *Sender) SendCredentialCode(ctx context.Context, recipient, link, code s
 	return s.sendMessage(ctx, recipient, message)
 }
 
-func credentialCodeMessage(from mail.Address, recipient, link, code string, purpose app.CredentialPurpose) ([]byte, error) {
-	title := "Активируйте аккаунт KudoRetro"
-	intro := "Введите код, чтобы активировать аккаунт и задать пароль."
-	switch purpose {
-	case app.CredentialActivation:
-	case app.CredentialRecovery:
-		title = "Восстановление пароля KudoRetro"
-		intro = "Введите код, чтобы задать новый пароль."
-	}
-	body := intro + " Код действует 24 часа:\n\n" + code + "\n\n" + link + "\n\nЕсли вы не запрашивали это действие, проигнорируйте письмо."
-	htmlBody := `<p>` + html.EscapeString(intro) + `</p><p><strong>` + html.EscapeString(code) + `</strong></p><p><a href="` + html.EscapeString(link) + `">Продолжить</a></p><p>Если вы не запрашивали это действие, проигнорируйте письмо.</p>`
-	message, err := emailMessage(from, recipient, title, body, htmlBody)
-	if err != nil {
-		return nil, err
-	}
-	return message, nil
-}
-
 func (s *Sender) EnqueueCredentialCode(ctx context.Context, _ domain.ID, recipient, link, code string, purpose app.CredentialPurpose) error {
 	return s.SendCredentialCode(ctx, recipient, link, code, purpose)
+}
+
+func (s *Sender) EnqueueEmailChange(ctx context.Context, _ domain.ID, newEmail, link string) error {
+	message, err := emailChangeMessage(s.from, newEmail, link)
+	if err != nil {
+		return err
+	}
+	return s.sendMessage(ctx, newEmail, message)
+}
+
+func (s *Sender) EnqueueEmailChangedNotice(ctx context.Context, _ domain.ID, oldEmail, newEmail string) error {
+	message, err := emailChangedNoticeMessage(s.from, oldEmail, newEmail)
+	if err != nil {
+		return err
+	}
+	return s.sendMessage(ctx, oldEmail, message)
 }
 
 func (s *Sender) sendMessage(ctx context.Context, recipient string, message []byte) error {

@@ -41,6 +41,8 @@ var (
 	ErrInvalidDisplayName               = errors.New("display name must contain between 1 and 100 characters")
 	ErrDisplayNameTaken                 = errors.New("display name already exists in team")
 	ErrInvalidEmail                     = errors.New("valid email is required")
+	ErrEmailAlreadyInUse                = errors.New("email is already in use")
+	ErrEmailChangeLinkInvalid           = errors.New("email change link is invalid or expired")
 	ErrAvatarUnsupportedFormat          = errors.New("unsupported avatar format")
 	ErrAvatarUnreadable                 = errors.New("avatar image is unreadable")
 	ErrAvatarTooLarge                   = errors.New("avatar image resolution is too large")
