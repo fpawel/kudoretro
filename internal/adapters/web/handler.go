@@ -87,15 +87,6 @@ type archiveConfirmPageData struct {
 	CSRF              string
 }
 
-type memberFormPageData struct {
-	TeamName    string
-	Member      app.Member
-	DisplayName string
-	CSRF        string
-	Messages    []string
-	NameError   string
-}
-
 type profileNotice struct {
 	Text    string
 	IsError bool
@@ -110,6 +101,21 @@ type profilePageData struct {
 	Messages     []profileNotice
 	NameError    string
 	AvatarError  string
+	NewEmail     string
+	EmailError   string
+}
+
+type emailChangeConfirmPageData struct {
+	Token       string
+	MaskedEmail string
+	Message     string
+}
+
+type rosterRowData struct {
+	Member           app.Member
+	CurrentMemberID  domain.ID
+	ActiveAdminCount int
+	CSRF             string
 }
 
 type loginPageData struct {
@@ -354,6 +360,9 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		"avatar": func(member app.Member, size, alt string) avatarView {
 			return avatarTemplateData(&member, size, alt)
 		},
+		"rosterRow": func(member app.Member, currentMemberID domain.ID, activeAdminCount int, csrf string) rosterRowData {
+			return rosterRowData{Member: member, CurrentMemberID: currentMemberID, ActiveAdminCount: activeAdminCount, CSRF: csrf}
+		},
 		"cardsInColumn": func(cards []domain.Card, columnID domain.ID) []domain.Card {
 			var result []domain.Card
 			for _, card := range cards {
@@ -388,6 +397,9 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /{$}", handler.landing)
 	mux.HandleFunc("POST /logout", handler.logout)
 	mux.HandleFunc("GET /profile", handler.profilePage)
+	mux.HandleFunc("POST /profile/email", handler.requestProfileEmailChange)
+	mux.HandleFunc("GET /profile/email/confirm", handler.confirmProfileEmailChange)
+	mux.HandleFunc("POST /profile/email/confirm", handler.postConfirmProfileEmailChange)
 	mux.HandleFunc("POST /profile/avatar", handler.uploadAvatar)
 	mux.HandleFunc("POST /profile/avatar/delete", handler.deleteOwnAvatar)
 	mux.HandleFunc("GET /avatars/{file}", handler.avatarImage)
@@ -395,8 +407,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /admin/members", handler.adminRoster)
 	mux.HandleFunc("GET /admin/members/new", handler.newMemberPage)
 	mux.HandleFunc("POST /admin/members", handler.addMembers)
-	mux.HandleFunc("GET /admin/members/{id}/edit", handler.editMemberPage)
-	mux.HandleFunc("POST /admin/members/{id}/edit", handler.updateMember)
+	mux.HandleFunc("POST /admin/members/{id}/name", handler.updateMemberName)
 	mux.HandleFunc("POST /admin/members/{id}/activation", handler.resendActivation)
 	mux.HandleFunc("POST /admin/members/{id}/admin", handler.setMemberAdmin)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
@@ -593,10 +604,89 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF}
+	switch r.URL.Query().Get("message") {
+	case "email-change-requested":
+		data.Messages = append(data.Messages, profileNotice{Text: "Проверьте новый адрес и перейдите по ссылке из письма."})
+	case "email-updated":
+		data.Messages = append(data.Messages, profileNotice{Text: "Email изменён. Войдите снова с новым адресом."})
+	}
 	if message := avatarMessage(r); message != "" {
 		data.Messages = append(data.Messages, profileNotice{Text: message})
 	}
 	h.renderWithSession(r.Context(), w, "profile.html", data, &sess)
+}
+
+func (h *Handler) requestProfileEmailChange(w http.ResponseWriter, r *http.Request) {
+	sess, member, ok := h.authorizeProfilePost(w, r)
+	if !ok {
+		return
+	}
+	newEmail := strings.TrimSpace(r.FormValue("new_email"))
+	err := h.passwordAuth.RequestEmailChange(r.Context(), member.AccountID, newEmail, r.FormValue("current_password"), clientIP(r), h.baseURL)
+	if err != nil {
+		data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, NewEmail: newEmail, EmailError: emailChangeMessage(err)}
+		status := http.StatusBadRequest
+		if errors.Is(err, app.ErrRateLimited) {
+			status = http.StatusTooManyRequests
+			w.Header().Set("Retry-After", "60")
+		}
+		h.renderStatusWithSession(r.Context(), w, "profile.html", data, status, &sess)
+		return
+	}
+	http.Redirect(w, r, "/profile?message=email-change-requested", http.StatusSeeOther)
+}
+
+func (h *Handler) confirmProfileEmailChange(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	data := emailChangeConfirmPageData{Token: token}
+	preview, err := h.passwordAuth.PreviewEmailChange(r.Context(), token)
+	status := http.StatusOK
+	switch {
+	case errors.Is(err, app.ErrEmailAlreadyInUse):
+		data.MaskedEmail = preview.MaskedEmail
+		data.Message = "Этот адрес уже используется. Запросите смену email ещё раз."
+		status = http.StatusConflict
+	case errors.Is(err, app.ErrEmailChangeLinkInvalid):
+		data.Message = "Ссылка недействительна или срок её действия истёк. Запросите смену email ещё раз."
+		status = http.StatusBadRequest
+	case err != nil:
+		internalError(w, r, "Failed to preview account email change", err)
+		return
+	default:
+		data.MaskedEmail = preview.MaskedEmail
+	}
+	h.renderStatus(r.Context(), w, "email_change_confirm.html", data, status)
+}
+
+func (h *Handler) postConfirmProfileEmailChange(w http.ResponseWriter, r *http.Request) {
+	token := r.FormValue("token")
+	result, err := h.passwordAuth.ConfirmEmailChange(r.Context(), token)
+	if errors.Is(err, app.ErrEmailAlreadyInUse) || errors.Is(err, app.ErrEmailChangeLinkInvalid) {
+		data := emailChangeConfirmPageData{Token: token}
+		if errors.Is(err, app.ErrEmailAlreadyInUse) {
+			data.Message = "Этот адрес уже используется. Запросите смену email ещё раз."
+			preview, previewErr := h.passwordAuth.PreviewEmailChange(r.Context(), token)
+			if errors.Is(previewErr, app.ErrEmailAlreadyInUse) {
+				data.MaskedEmail = preview.MaskedEmail
+			}
+		} else {
+			data.Message = "Ссылка недействительна или срок её действия истёк. Запросите смену email ещё раз."
+		}
+		status := http.StatusBadRequest
+		if errors.Is(err, app.ErrEmailAlreadyInUse) {
+			status = http.StatusConflict
+		}
+		h.renderStatus(r.Context(), w, "email_change_confirm.html", data, status)
+		return
+	}
+	if err != nil && result.Account.AccountID == "" {
+		internalError(w, r, "Failed to confirm account email change", err)
+		return
+	}
+	if err != nil {
+		slog.WarnContext(r.Context(), "Email changed but notification to previous address failed", "reason", err)
+	}
+	http.Redirect(w, r, "/login?message=email-updated", http.StatusSeeOther)
 }
 func (h *Handler) authorizeProfile(w http.ResponseWriter, r *http.Request) (session, app.Member, bool) {
 	sess, ok := h.authorizeMember(w, r)
@@ -667,26 +757,6 @@ func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
 	h.renderAdmin(w, r, &sess, &adminPageData{NewMember: true})
 }
 
-func (h *Handler) editMemberPage(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeTeamManager(w, r)
-	if !ok {
-		return
-	}
-	member, ok := h.rosterMember(w, r, &sess, false)
-	if ok {
-		data := memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: member.DisplayName, CSRF: sess.CSRF}
-		h.renderWithSession(r.Context(), w, "member_form.html", data, &sess)
-	}
-}
-
-func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeTeamManagerPost(w, r)
-	if !ok {
-		return
-	}
-	h.saveMemberDetails(w, r, &sess)
-}
-
 func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *session, archived bool) (app.Member, bool) {
 	memberID, valid := requirePathID(w, r, "id")
 	if !valid {
@@ -707,28 +777,49 @@ func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *ses
 	return app.Member{}, false
 }
 
-func (h *Handler) saveMemberDetails(w http.ResponseWriter, r *http.Request, sess *session) {
-	member, ok := h.rosterMember(w, r, sess, false)
+func (h *Handler) updateMemberName(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeTeamManagerPost(w, r)
 	if !ok {
 		return
 	}
-	data := memberFormPageData{TeamName: sess.TeamName, Member: member, DisplayName: r.FormValue("display_name"), CSRF: sess.CSRF}
-	if err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, member.ID, data.DisplayName); err != nil {
+	member, ok := h.rosterMember(w, r, &sess, false)
+	if !ok {
+		return
+	}
+	if err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, member.ID, r.FormValue("display_name")); err != nil {
 		switch {
 		case errors.Is(err, app.ErrDisplayNameTaken):
-			data.NameError = "Такое имя уже есть в команде"
-			h.renderStatusWithSession(r.Context(), w, "member_form.html", data, http.StatusConflict, sess)
+			http.Error(w, "Такое имя уже есть в команде", http.StatusConflict)
 		case errors.Is(err, app.ErrInvalidDisplayName):
-			data.NameError = "Имя должно содержать от 1 до 100 символов"
-			h.renderStatusWithSession(r.Context(), w, "member_form.html", data, http.StatusBadRequest, sess)
+			http.Error(w, "Имя должно содержать от 1 до 100 символов", http.StatusBadRequest)
 		case errors.Is(err, app.ErrNotFound):
-			http.NotFound(w, r)
+			http.Error(w, "Участник не найден", http.StatusNotFound)
 		default:
 			internalError(w, r, "Failed to update team member name", err)
 		}
 		return
 	}
-	h.renderAdminStatus(w, r, sess, "Имя участника обновлено", http.StatusOK)
+	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to reload team roster", err)
+		return
+	}
+	for i := range members {
+		if members[i].ID == member.ID {
+			member = members[i]
+			break
+		}
+	}
+	adminCount := 0
+	for i := range members {
+		if members[i].ArchivedAt == nil && members[i].IsAdmin {
+			adminCount++
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := h.page.ExecuteTemplate(w, "active-roster-row-response", rosterRowData{Member: member, CurrentMemberID: sess.MemberID, ActiveAdminCount: adminCount, CSRF: sess.CSRF}); err != nil {
+		slog.ErrorContext(r.Context(), "Failed to render updated roster row", "reason", err)
+	}
 }
 
 func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
@@ -926,7 +1017,11 @@ func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, "Failed to create session cookie", err)
 		return
 	}
-	data := loginData("ru", "")
+	message := ""
+	if r.URL.Query().Get("message") == "email-updated" {
+		message = "Email изменён. Войдите снова с новым адресом."
+	}
+	data := loginData("ru", message)
 	data.CSRF = csrf
 	w.Header().Set("Cache-Control", "no-store")
 	h.render(r.Context(), w, "login.html", data)
@@ -1253,6 +1348,21 @@ func loginData(language, message string) loginPageData {
 	return d
 }
 
+func emailChangeMessage(err error) string {
+	switch {
+	case errors.Is(err, app.ErrInvalidCredentials):
+		return "Текущий пароль неверен"
+	case errors.Is(err, app.ErrEmailAlreadyInUse):
+		return "Этот адрес уже используется"
+	case errors.Is(err, app.ErrInvalidEmail):
+		return "Введите корректный email"
+	case errors.Is(err, app.ErrRateLimited):
+		return "Слишком много попыток. Попробуйте позже."
+	default:
+		return "Не удалось отправить письмо. Попробуйте позже."
+	}
+}
+
 func (h *Handler) render(ctx context.Context, w http.ResponseWriter, name string, data any) {
 	h.renderStatus(ctx, w, name, data, http.StatusOK)
 }
@@ -1312,8 +1422,6 @@ func makePageView(name string, data any, status int) pageView {
 		data = *page
 	case *archiveConfirmPageData:
 		data = *page
-	case *memberFormPageData:
-		data = *page
 	case *profilePageData:
 		data = *page
 	case *teamSelectionPageData:
@@ -1341,6 +1449,7 @@ func makePageView(name string, data any, status int) pageView {
 	case adminPageData:
 		view.Title, view.TeamName = "Участники · KudoRetro", page.TeamName
 		view.CSRF = page.CSRF
+		view.WithHTMX = true
 		view.ActiveNav, view.HasSession, view.CanManageTeam = "members", true, true
 		if page.NewMember {
 			view.Title = "Добавить участников · KudoRetro"
@@ -1382,12 +1491,6 @@ func makePageView(name string, data any, status int) pageView {
 	case archiveConfirmPageData:
 		view.Title, view.TeamName, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, page.CSRF
 		view.ActiveNav, view.HasSession, view.CanManageTeam = "members", true, true
-	case memberFormPageData:
-		view.Title, view.TeamName, view.CSRF = "Изменить участника · KudoRetro", page.TeamName, page.CSRF
-		view.ActiveNav, view.HasSession, view.CanManageTeam = "members", true, true
-		for _, message := range page.Messages {
-			addMessage(message, true)
-		}
 	case profilePageData:
 		view.Title, view.TeamName, view.CSRF = "Профиль · KudoRetro", page.TeamName, page.CSRF
 		view.CSRFMeta, view.WithHTMX = page.CSRF, true
@@ -1396,6 +1499,8 @@ func makePageView(name string, data any, status int) pageView {
 		for _, message := range page.Messages {
 			addMessage(message.Text, message.IsError)
 		}
+	case emailChangeConfirmPageData:
+		view.Title = "Подтверждение email · KudoRetro"
 	case teamSelectionPageData:
 		view.Title, view.Auth, view.CSRF = "Выберите команду · KudoRetro", true, page.CSRF
 		view.Memberships, view.CurrentMemberID = page.Memberships, page.CurrentMemberID
@@ -1408,11 +1513,6 @@ func makePageView(name string, data any, status int) pageView {
 	}
 	if name == "archive_confirm.html" {
 		view.Language = "ru"
-	}
-	if name == "member_form.html" && status >= http.StatusBadRequest {
-		for i := range view.Messages {
-			view.Messages[i].Kind, view.Messages[i].Role = "error", "alert"
-		}
 	}
 	if name == "admin.html" && status >= http.StatusBadRequest {
 		for i := range view.Messages {

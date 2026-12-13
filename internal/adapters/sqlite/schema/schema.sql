@@ -56,6 +56,18 @@ CREATE TABLE credential_codes (
 
 CREATE INDEX credential_codes_by_expiry ON credential_codes (expires_at);
 
+CREATE TABLE email_change_requests (
+    account_id TEXT PRIMARY KEY,
+    old_email TEXT NOT NULL,
+    new_email TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (account_id) REFERENCES accounts (id) ON DELETE CASCADE
+) WITHOUT ROWID;
+
+CREATE INDEX email_change_requests_by_expiry ON email_change_requests (expires_at);
+
 CREATE TABLE retrospectives (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,

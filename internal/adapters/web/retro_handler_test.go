@@ -131,7 +131,7 @@ func TestPostHandlersReturnBadRequestForMalformedIDsAndNotFoundForMissingObjects
 		{path: adminCookiePath + "/action-items/update", form: url.Values{"action_item_id": {"bad-id"}, "body": {"text"}}},
 		{path: adminCookiePath + "/action-items/delete", form: url.Values{"action_item_id": {"bad-id"}}},
 		{path: "/action-items/toggle", form: url.Values{"source": {"team"}, "action_item_id": {"bad-id"}}},
-		{path: "/admin/members/bad-id/edit", form: url.Values{"display_name": {"Changed"}}},
+		{path: "/admin/members/bad-id/name", form: url.Values{"display_name": {"Changed"}}},
 		{path: "/admin/members/bad-id/archive", form: url.Values{}},
 		{path: "/admin/members/bad-id/activation", form: url.Values{}},
 		{path: "/admin/members/bad-id/admin", form: url.Values{"is_admin": {"true"}}},

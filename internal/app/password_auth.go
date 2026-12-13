@@ -6,11 +6,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fpawel/kudoretro/internal/domain"
 )
@@ -18,6 +20,7 @@ import (
 const (
 	credentialCodeLifetime = 24 * time.Hour
 	credentialCodeMaxTries = 5
+	emailChangeLifetime    = time.Hour
 )
 
 type CredentialPurpose string
@@ -48,6 +51,25 @@ type CredentialCode struct {
 	Attempts  int64
 }
 
+type EmailChangeRequest struct {
+	AccountID domain.ID
+	OldEmail  string
+	NewEmail  string
+	TokenHash string
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+type EmailChangeResult struct {
+	Account  PasswordAccount
+	OldEmail string
+	NewEmail string
+}
+
+type EmailChangePreview struct {
+	MaskedEmail string
+}
+
 type PasswordAuthRepository interface {
 	CreatePasswordAuthTeam(context.Context, *Team, *Member) (PasswordAccount, error)
 	ConfigureDemoPasswordTeam(context.Context, domain.ID, domain.ID, string, time.Time) error
@@ -61,11 +83,17 @@ type PasswordAuthRepository interface {
 	FindCredentialCodeByEmail(context.Context, string, CredentialPurpose) (CredentialCode, error)
 	RedeemCredentialCode(context.Context, string, CredentialPurpose, string, time.Time, string, []byte) (PasswordAccount, error)
 	DeleteExpiredCredentialCodes(context.Context, time.Time) error
+	AccountEmailExists(context.Context, string) (bool, error)
+	CreateEmailChangeRequest(context.Context, *EmailChangeRequest) error
+	FindEmailChangeRequest(context.Context, string) (EmailChangeRequest, error)
+	CompleteEmailChange(context.Context, string, time.Time) (EmailChangeResult, error)
 }
 
 type CredentialMailer interface {
 	Enabled() bool
 	EnqueueCredentialCode(context.Context, domain.ID, string, string, string, CredentialPurpose) error
+	EnqueueEmailChange(context.Context, domain.ID, string, string) error
+	EnqueueEmailChangedNotice(context.Context, domain.ID, string, string) error
 }
 
 type DisabledMailer struct{}
@@ -73,6 +101,14 @@ type DisabledMailer struct{}
 func (DisabledMailer) Enabled() bool { return false }
 
 func (DisabledMailer) EnqueueCredentialCode(context.Context, domain.ID, string, string, string, CredentialPurpose) error {
+	return errEmailDeliveryDisabled
+}
+
+func (DisabledMailer) EnqueueEmailChange(context.Context, domain.ID, string, string) error {
+	return errEmailDeliveryDisabled
+}
+
+func (DisabledMailer) EnqueueEmailChangedNotice(context.Context, domain.ID, string, string) error {
 	return errEmailDeliveryDisabled
 }
 
@@ -251,6 +287,98 @@ func (s *PasswordAuthService) RequestRecovery(ctx context.Context, email, ip, ba
 	}
 	_, err = s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialRecovery, false)
 	return err
+}
+
+func (s *PasswordAuthService) RequestEmailChange(ctx context.Context, accountID domain.ID, newEmail, password, ip, baseURL string) error {
+	newEmail = NormalizeEmail(newEmail)
+	if !ValidEmail(newEmail) {
+		return ErrInvalidEmail
+	}
+	if !s.mailer.Enabled() {
+		return errEmailDeliveryDisabled
+	}
+	now := s.now().UTC()
+	if !s.limiter.Allow(hashToken("email-change|"+string(accountID)), ip, now) {
+		return ErrRateLimited
+	}
+	account, err := s.repository.FindPasswordAccountByID(ctx, accountID)
+	if err != nil {
+		return fmt.Errorf("load account for email change: %w", err)
+	}
+	if account.PasswordHash == "" || account.EmailConfirmedAt == "" || !s.hasher.Verify(account.PasswordHash, password) {
+		return ErrInvalidCredentials
+	}
+	if newEmail == account.Email {
+		return ErrEmailAlreadyInUse
+	}
+	exists, err := s.repository.AccountEmailExists(ctx, newEmail)
+	if err != nil {
+		return fmt.Errorf("check email for account change: %w", err)
+	}
+	if exists {
+		return ErrEmailAlreadyInUse
+	}
+	tokenBytes := make([]byte, 32)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return fmt.Errorf("generate email change token: %w", err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(tokenBytes)
+	request := EmailChangeRequest{
+		AccountID: accountID, OldEmail: account.Email, NewEmail: newEmail,
+		TokenHash: hashToken("email-change|" + token), ExpiresAt: now.Add(emailChangeLifetime), CreatedAt: now,
+	}
+	if err := s.repository.CreateEmailChangeRequest(ctx, &request); err != nil {
+		return fmt.Errorf("store email change request: %w", err)
+	}
+	link := strings.TrimRight(baseURL, "/") + "/profile/email/confirm?token=" + token
+	if err := s.mailer.EnqueueEmailChange(ctx, accountID, newEmail, link); err != nil {
+		return fmt.Errorf("enqueue email change confirmation: %w", redactedRecipientError{err: err, recipient: newEmail})
+	}
+	return nil
+}
+
+func (s *PasswordAuthService) ConfirmEmailChange(ctx context.Context, token string) (EmailChangeResult, error) {
+	if token == "" {
+		return EmailChangeResult{}, ErrEmailChangeLinkInvalid
+	}
+	result, err := s.repository.CompleteEmailChange(ctx, hashToken("email-change|"+token), s.now().UTC())
+	if err != nil {
+		return EmailChangeResult{}, err
+	}
+	if err := s.mailer.EnqueueEmailChangedNotice(ctx, result.Account.AccountID, result.OldEmail, result.NewEmail); err != nil {
+		return result, fmt.Errorf("enqueue old email change notice: %w", redactedRecipientError{err: err, recipient: result.OldEmail})
+	}
+	return result, nil
+}
+
+func (s *PasswordAuthService) PreviewEmailChange(ctx context.Context, token string) (EmailChangePreview, error) {
+	if token == "" {
+		return EmailChangePreview{}, ErrEmailChangeLinkInvalid
+	}
+	request, err := s.repository.FindEmailChangeRequest(ctx, hashToken("email-change|"+token))
+	if err != nil {
+		return EmailChangePreview{}, err
+	}
+	if !s.now().UTC().Before(request.ExpiresAt) {
+		return EmailChangePreview{}, ErrEmailChangeLinkInvalid
+	}
+	exists, err := s.repository.AccountEmailExists(ctx, request.NewEmail)
+	if err != nil {
+		return EmailChangePreview{}, fmt.Errorf("check requested email: %w", err)
+	}
+	if exists {
+		return EmailChangePreview{MaskedEmail: maskEmail(request.NewEmail)}, ErrEmailAlreadyInUse
+	}
+	return EmailChangePreview{MaskedEmail: maskEmail(request.NewEmail)}, nil
+}
+
+func maskEmail(email string) string {
+	local, domainPart, ok := strings.Cut(email, "@")
+	if !ok || local == "" {
+		return "***"
+	}
+	first, _ := utf8.DecodeRuneInString(local)
+	return string(first) + "***@" + domainPart
 }
 
 func (s *PasswordAuthService) createCode(ctx context.Context, accountID domain.ID, recipient, baseURL string, purpose CredentialPurpose, allowNoMailer bool) (string, error) {

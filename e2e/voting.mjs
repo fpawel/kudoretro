@@ -79,6 +79,31 @@ const waitForRecoveryCode = async (recipient, after) => {
 	return code;
 };
 
+const waitForEmailChangeLink = async (recipient, after) => {
+  let link = "";
+  await expect.poll(async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${mailpitHTTPPort}/api/v1/messages`);
+      if (response.status !== 200) return "";
+      const page = await response.json();
+      const message = (page.messages ?? []).find(item =>
+        Date.parse(item.Created) >= after &&
+        item.Subject?.includes("Подтвердите новый email") &&
+        item.To?.some(address => address.Address?.toLowerCase() === recipient.toLowerCase()),
+      );
+      if (!message) return "";
+      const detailResponse = await fetch(`http://127.0.0.1:${mailpitHTTPPort}/api/v1/message/${message.ID}`);
+      const detail = await detailResponse.json();
+      const body = `${detail.Text ?? ""}\n${detail.HTML ?? ""}`;
+      link = body.match(/https?:\/\/[^\s<>"']+\/profile\/email\/confirm\?token=[A-Za-z0-9_-]+/)?.[0] ?? "";
+      return link;
+    } catch {
+      return "";
+    }
+  }, { timeout: 20000, intervals: [20, 50, 100, 250], message: `email change confirmation for ${recipient}` }).toContain("/profile/email/confirm?token=");
+  return link;
+};
+
 const resetParticipantPassword = async (page, account, retroURL, cardID) => {
   await page.goto(`${baseURL}/password/recover`);
   const form = page.locator('form[action="/password/recover"]');
@@ -953,6 +978,96 @@ const loginDirect = async account => {
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
   return page;
+};
+
+const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, accountName) => {
+  const account = memberLogins.get(accountName);
+  assert.ok(rosterAdminPage && account?.email, "the fixture needs an administrator and a regular member for profile changes");
+  const memberID = execFileSync("sqlite3", [databasePath, `SELECT id FROM team_members WHERE account_id=(SELECT id FROM accounts WHERE email='${account.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim();
+  assert.ok(memberID, "the profile email fixture should have an active team membership");
+  const page = rosterAdminPage;
+  const rowSelector = `#roster-member-${memberID}`;
+
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${baseURL}/admin/members`);
+      const row = page.locator(rowSelector);
+      await expect(row).toBeVisible();
+      await row.locator("[data-roster-name-open]").click();
+      const popover = row.locator("[data-roster-name-popover]");
+      await expect(popover).toBeVisible();
+      await page.screenshot({ path: path.join(artifacts, `roster-name-popover-${width}-${theme}.png`), fullPage: true });
+      if (theme === "light" && width === 1024) {
+        await page.keyboard.press("Escape");
+        await expect(page.locator(rowSelector).locator("[data-roster-name-popover]")).toBeHidden();
+        await page.reload();
+        const freshRow = page.locator(rowSelector);
+        await freshRow.locator("[data-roster-name-open]").click();
+        const emptyInput = freshRow.locator("[data-roster-name-input]");
+        await emptyInput.fill("");
+        await emptyInput.press("Enter");
+        await expect(freshRow.locator("[data-roster-name-error]")).toContainText("Имя должно содержать от 1 до 100 символов");
+        await emptyInput.fill("Alice Updated E2E");
+        await emptyInput.press("Enter");
+        await expect(page.locator(rowSelector)).toContainText("Alice Updated E2E");
+      }
+    }
+  }
+
+  const profilePage = await loginDirect(account);
+  await profilePage.goto(`${baseURL}/profile`);
+  await expect(profilePage.locator('form[action="/profile/email"]')).toBeVisible();
+  for (const theme of ["light", "dark"]) {
+    await profilePage.emulateMedia({ colorScheme: theme });
+    await profilePage.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await profilePage.setViewportSize({ width, height: 900 });
+      await profilePage.locator(".profile-avatar-picker").hover();
+      await profilePage.screenshot({ path: path.join(artifacts, `profile-email-change-${width}-${theme}.png`), fullPage: true });
+    }
+  }
+
+  await profilePage.setViewportSize({ width: 1400, height: 900 });
+  const emailForm = profilePage.locator('form[action="/profile/email"]');
+  const changedEmail = account.email.replace("@", ".changed@");
+  await emailForm.locator('[name="new_email"]').fill(changedEmail);
+  await emailForm.locator('[name="current_password"]').fill(account.password);
+  const requestedAt = Date.now() - 1000;
+  await emailForm.getByRole("button").click();
+  await expect(profilePage.getByRole("status")).toContainText("Проверьте новый адрес");
+  const confirmationLink = await waitForEmailChangeLink(changedEmail, requestedAt);
+  await profilePage.goto(confirmationLink);
+	await expect(profilePage.getByRole("heading", { name: "Подтверждение нового email" })).toBeVisible();
+	await expect(profilePage.getByText(`${changedEmail[0]}***@${changedEmail.split("@")[1]}`)).toBeVisible();
+	for (const theme of ["light", "dark"]) {
+	  await profilePage.emulateMedia({ colorScheme: theme });
+	  await profilePage.evaluate(selectedTheme => {
+	    localStorage.setItem("kudoretro-theme", selectedTheme);
+	    document.documentElement.dataset.theme = selectedTheme;
+	  }, theme);
+	  for (const width of [1024, 1400]) {
+	    await profilePage.setViewportSize({ width, height: 900 });
+	    await profilePage.goto(confirmationLink);
+	    await expect(profilePage.getByRole("button", { name: "Подтвердить" })).toBeVisible();
+	    await profilePage.screenshot({ path: path.join(artifacts, `profile-email-confirm-${width}-${theme}.png`), fullPage: true });
+	  }
+	}
+	await profilePage.goto(confirmationLink);
+	await profilePage.getByRole("button", { name: "Подтвердить" }).click();
+  await expect(profilePage).toHaveURL(/\/login\?message=email-updated/);
+  await profilePage.locator("#email").fill(changedEmail);
+  await profilePage.locator("#password").fill(account.password);
+  await profilePage.getByRole("button", { name: "Войти" }).click();
+  await profilePage.waitForURL(/\/team(?:\?|$)/);
 };
 
 const assertActionItemsHeaderDoesNotOverlap = async (page, label) => {
@@ -2870,7 +2985,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const recipientName = [...memberLogins.keys()].find(name => name !== adminName);
   assert.ok(recipientName, "the fixture needs a kudos recipient other than the administrator");
   const recipientRow = admin.locator(".roster-table tbody tr").filter({ hasText: recipientName });
-  const recipientID = new URL(await recipientRow.locator('a[aria-label^="Изменить "]').getAttribute("href"), baseURL).pathname.split("/")[3];
+  const recipientID = (await recipientRow.getAttribute("id")).replace("roster-member-", "");
   for (const theme of ["light", "dark"]) {
     await admin.emulateMedia({ colorScheme: theme });
     await admin.evaluate(selectedTheme => {
@@ -2947,20 +3062,6 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await expect(ownRow.locator('.hint-disabled-control[data-hint-key="last-admin"]')).toHaveAttribute("data-hint-text", "Сначала назначьте другого администратора, затем снимайте права.");
   await expect(ownRow.locator('button[aria-label^="Архивировать"]')).toBeDisabled();
   await expect(ownRow.locator('.hint-disabled-control[data-hint-key="archive-self"]')).toHaveAttribute("data-hint-text", "Нельзя архивировать свою учётную запись.");
-  await recipientRow.locator('a[aria-label^="Изменить "]').click();
-  await expect(admin.locator("#member-email")).toHaveText(memberLogins.get(recipientName).email);
-  await expect(admin.getByText("Удалить фото", { exact: true })).toHaveCount(0);
-  for (const theme of ["light", "dark"]) {
-    await admin.emulateMedia({ colorScheme: theme });
-    await admin.evaluate(selectedTheme => {
-      localStorage.setItem("kudoretro-theme", selectedTheme);
-      document.documentElement.dataset.theme = selectedTheme;
-    }, theme);
-    await admin.setViewportSize({ width: 1024, height: 900 });
-    await assertIconButtonGeometry(admin, `member edit ${theme}`);
-    await admin.screenshot({ path: path.join(artifacts, `roster-member-edit-1024-${theme}.png`), fullPage: true });
-  }
-  await admin.goto(`${baseURL}/admin/members`);
   await admin.goto(`${baseURL}/retrospectives/new`);
   const facilitatorRetroTitle = `Facilitator collect ${Date.now()}`;
   await admin.locator("#title").fill(facilitatorRetroTitle);
@@ -3523,9 +3624,11 @@ try {
   assert.ok(screenshotUser, "the fixture needs a free account for the screenshot scenario");
   await screenshotScenario(memberLogins.get(screenshotUser));
   await emptyDiscussionScenario(memberLogins.get(facilitatorName));
+  await emailChangeAndRosterNameScenario(memberLogins, adminSessions.promotedAdminPage, screenshotUser);
   for (const session of sessions) await session.context.tracing.stop();
   console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
   console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);
+  console.log("Email/name screenshots: e2e/artifacts/roster-name-popover-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-change-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-confirm-{1024,1400}-{light,dark}.png");
 } catch (error) {
   await mkdir(artifacts, { recursive: true });
   for (const [index, session] of sessions.entries()) {

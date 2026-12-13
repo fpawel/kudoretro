@@ -63,6 +63,12 @@ func (m *authTestMailer) EnqueueCredentialCode(_ context.Context, accountID doma
 	m.mails = append(m.mails, authTestMail{accountID: accountID, email: email, link: link, code: code, purpose: purpose})
 	return nil
 }
+func (*authTestMailer) EnqueueEmailChange(context.Context, domain.ID, string, string) error {
+	return nil
+}
+func (*authTestMailer) EnqueueEmailChangedNotice(context.Context, domain.ID, string, string) error {
+	return nil
+}
 func (m *authTestMailer) last() authTestMail {
 	m.mu.Lock()
 	defer m.mu.Unlock()

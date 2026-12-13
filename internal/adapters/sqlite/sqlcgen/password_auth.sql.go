@@ -10,6 +10,17 @@ import (
 	"database/sql"
 )
 
+const accountEmailExists = `-- name: AccountEmailExists :one
+SELECT EXISTS(SELECT 1 FROM accounts WHERE email = ?1)
+`
+
+func (q *Queries) AccountEmailExists(ctx context.Context, email string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, accountEmailExists, email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const activateAccountPassword = `-- name: ActivateAccountPassword :execrows
 UPDATE accounts SET password_hash = ?1,
     key_salt = ?2, email_confirmed_at = ?3, auth_version = auth_version + 1
@@ -29,6 +40,39 @@ func (q *Queries) ActivateAccountPassword(ctx context.Context, arg ActivateAccou
 		arg.KeySalt,
 		arg.ConfirmedAt,
 		arg.AccountID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const completeEmailChange = `-- name: CompleteEmailChange :execrows
+UPDATE accounts
+SET email = ?1, auth_version = auth_version + 1
+WHERE id = ?2 AND email = ?3
+  AND EXISTS (
+      SELECT 1 FROM email_change_requests
+      WHERE account_id = ?2 AND token_hash = ?4
+        AND expires_at > ?5
+  )
+`
+
+type CompleteEmailChangeParams struct {
+	NewEmail  string
+	AccountID string
+	OldEmail  string
+	TokenHash string
+	Now       string
+}
+
+func (q *Queries) CompleteEmailChange(ctx context.Context, arg CompleteEmailChangeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, completeEmailChange,
+		arg.NewEmail,
+		arg.AccountID,
+		arg.OldEmail,
+		arg.TokenHash,
+		arg.Now,
 	)
 	if err != nil {
 		return 0, err
@@ -89,6 +133,38 @@ func (q *Queries) CreateCredentialCode(ctx context.Context, arg CreateCredential
 	return err
 }
 
+const createEmailChangeRequest = `-- name: CreateEmailChangeRequest :exec
+INSERT INTO email_change_requests (account_id, old_email, new_email, token_hash, expires_at, created_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+ON CONFLICT(account_id) DO UPDATE SET
+    old_email = excluded.old_email,
+    new_email = excluded.new_email,
+    token_hash = excluded.token_hash,
+    expires_at = excluded.expires_at,
+    created_at = excluded.created_at
+`
+
+type CreateEmailChangeRequestParams struct {
+	AccountID string
+	OldEmail  string
+	NewEmail  string
+	TokenHash string
+	ExpiresAt string
+	CreatedAt string
+}
+
+func (q *Queries) CreateEmailChangeRequest(ctx context.Context, arg CreateEmailChangeRequestParams) error {
+	_, err := q.db.ExecContext(ctx, createEmailChangeRequest,
+		arg.AccountID,
+		arg.OldEmail,
+		arg.NewEmail,
+		arg.TokenHash,
+		arg.ExpiresAt,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const deleteAccountCredentialCodes = `-- name: DeleteAccountCredentialCodes :exec
 DELETE FROM credential_codes WHERE account_id = ?1
 `
@@ -140,6 +216,23 @@ DELETE FROM credential_codes WHERE expires_at <= ?1
 func (q *Queries) DeleteCredentialCodesExpired(ctx context.Context, now string) error {
 	_, err := q.db.ExecContext(ctx, deleteCredentialCodesExpired, now)
 	return err
+}
+
+const deleteEmailChangeRequest = `-- name: DeleteEmailChangeRequest :execrows
+DELETE FROM email_change_requests WHERE account_id = ?1 AND token_hash = ?2
+`
+
+type DeleteEmailChangeRequestParams struct {
+	AccountID string
+	TokenHash string
+}
+
+func (q *Queries) DeleteEmailChangeRequest(ctx context.Context, arg DeleteEmailChangeRequestParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteEmailChangeRequest, arg.AccountID, arg.TokenHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const findAccountByEmail = `-- name: FindAccountByEmail :one
@@ -326,6 +419,32 @@ func (q *Queries) FindCredentialCodeByEmail(ctx context.Context, arg FindCredent
 		&i.CodeHash,
 		&i.ExpiresAt,
 		&i.Attempts,
+	)
+	return i, err
+}
+
+const findEmailChangeRequestByToken = `-- name: FindEmailChangeRequestByToken :one
+SELECT account_id, old_email, new_email, token_hash, expires_at
+FROM email_change_requests WHERE token_hash = ?1
+`
+
+type FindEmailChangeRequestByTokenRow struct {
+	AccountID string
+	OldEmail  string
+	NewEmail  string
+	TokenHash string
+	ExpiresAt string
+}
+
+func (q *Queries) FindEmailChangeRequestByToken(ctx context.Context, tokenHash string) (FindEmailChangeRequestByTokenRow, error) {
+	row := q.db.QueryRowContext(ctx, findEmailChangeRequestByToken, tokenHash)
+	var i FindEmailChangeRequestByTokenRow
+	err := row.Scan(
+		&i.AccountID,
+		&i.OldEmail,
+		&i.NewEmail,
+		&i.TokenHash,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
