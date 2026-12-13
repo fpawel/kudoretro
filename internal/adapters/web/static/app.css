@@ -628,6 +628,7 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 
 .board-card--moderated {
   position: relative;
+  min-height: 4.75rem;
 }
 
 .board-card--moderated > p {
