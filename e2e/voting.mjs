@@ -16,6 +16,7 @@ const startedAt = performance.now();
 const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "kudoretro-voting-e2e-"));
 const databasePath = path.join(temporaryDirectory, "kudoretro.db");
 const emptyDiscussionID = randomUUID();
+const singleLineActionKudosID = randomUUID();
 const teamActionItemsFixture = {
   previousRetroID: randomUUID(),
   currentRetroID: randomUUID(),
@@ -294,6 +295,93 @@ const assertCardVoteTotalsDoNotOverlapText = async (page, label) => {
       : [];
   }));
   assert.deepEqual(overlaps, [], `${label}: vote total must not overlap card text`);
+};
+
+const textLineCount = async locator => locator.evaluate(element => {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const tops = [...range.getClientRects()]
+    .filter(rect => rect.width > 0 && rect.height > 0)
+    .map(rect => rect.top)
+    .sort((left, right) => left - right);
+  return tops.reduce((count, top, index) => count + (index === 0 || top - tops[index - 1] > 2 ? 1 : 0), 0);
+});
+
+const findSingleLineModeratedCard = async (page, columnID, excludedText) => {
+  const cards = page.locator(`#board-column-live-${columnID} > .board-card--moderated`);
+  for (const card of await cards.all()) {
+    const text = (await card.locator(":scope > p").textContent())?.trim() ?? "";
+    if (text === excludedText || !text || await textLineCount(card.locator(":scope > p")) !== 1) continue;
+    return { card, text };
+  }
+  throw new Error("fixture needs a single-line moderated card in the selected column");
+};
+
+const assertActionIconsStayInsideAndSeparate = async (container, selector, label) => {
+  const result = await container.evaluate((root, selectorValue) => {
+    const bounds = root.getBoundingClientRect();
+    const icons = [...root.querySelectorAll(selectorValue)].filter(element => {
+      const style = getComputedStyle(element);
+      return element.getClientRects().length > 0 && style.visibility !== "hidden" && style.display !== "none";
+    }).map(element => {
+      const rect = element.getBoundingClientRect();
+      return { label: element.getAttribute("aria-label") || element.className, left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+    });
+    const outside = icons.filter(icon => icon.left < bounds.left - 1 || icon.top < bounds.top - 1 || icon.right > bounds.right + 1 || icon.bottom > bounds.bottom + 1);
+    const overlaps = [];
+    for (let left = 0; left < icons.length; left++) {
+      for (let right = left + 1; right < icons.length; right++) {
+        const a = icons[left];
+        const b = icons[right];
+        if (a.left < b.right - 0.5 && a.right > b.left + 0.5 && a.top < b.bottom - 0.5 && a.bottom > b.top + 0.5) overlaps.push([a, b]);
+      }
+    }
+    return { icons, outside, overlaps, height: bounds.height };
+  }, selector);
+  assert.ok(result.icons.length, `${label}: expected visible action icons`);
+  assert.deepEqual(result.outside, [], `${label}: action icons must stay inside their card: ${JSON.stringify(result)}`);
+  assert.deepEqual(result.overlaps, [], `${label}: action icons must not overlap: ${JSON.stringify(result)}`);
+  return result;
+};
+
+const assertSingleLineBoardActions = async (page, columnID, cardText, kudosID, phase, cardScreenshot, kudosScreenshot) => {
+  await page.locator(`#tab-${columnID}`).click();
+  const cards = page.locator(`#board-column-live-${columnID} > .board-card--moderated`);
+  let card;
+  for (const candidate of await cards.all()) {
+    if ((await candidate.locator(":scope > p").textContent())?.trim() === cardText) {
+      card = candidate;
+      break;
+    }
+  }
+  assert.ok(card, `${phase}: expected a moderated card with exact text ${cardText}`);
+  await expect(card).toBeVisible();
+  assert.equal(await textLineCount(card.locator(":scope > p")), 1, `${phase}: card fixture must stay on one line`);
+  if (phase === "voting") {
+    await expect(card.locator(".board-vote-controls button")).toBeVisible();
+  }
+  await expect(card.locator(".moderated-card-delete button")).toBeVisible();
+  await card.hover();
+  const cardLayout = await assertActionIconsStayInsideAndSeparate(
+    card,
+    ".board-vote-controls button, .board-vote-total, .moderated-card-delete button, .group-card-actions button, .owned-item-actions button",
+    `${phase} card at ${await page.evaluate(() => innerWidth)}px ${await page.evaluate(() => document.documentElement.dataset.theme)}`,
+  );
+  if (cardScreenshot) await card.screenshot({ path: cardScreenshot });
+
+  await page.locator("#tab-kudos").click();
+  const message = page.locator(`#panel-kudos .kudos-messages li[data-kudos-id="${kudosID}"]`);
+  await expect(message).toBeVisible();
+  assert.equal(await textLineCount(message.locator(".kudos-message-text")), 1, `${phase}: kudos fixture must stay on one line`);
+  const recipient = message.locator("xpath=ancestor::article[contains(concat(' ', normalize-space(@class), ' '), ' kudos-recipient ')]");
+  await message.hover();
+  const kudosLayout = await assertActionIconsStayInsideAndSeparate(
+    recipient,
+    ".kudos-vote-control button, .kudos-messages .moderated-entry-delete button",
+    `${phase} kudos at ${await page.evaluate(() => innerWidth)}px ${await page.evaluate(() => document.documentElement.dataset.theme)}`,
+  );
+  if (kudosScreenshot) await message.screenshot({ path: kudosScreenshot });
+  return { cardLayout, kudosLayout };
 };
 
 const assertRetroPhaseBadges = async page => {
@@ -1798,6 +1886,31 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     await assertCompactBoardButtons(page, label);
     await assertPhasePanelAcrossThemes(page, role, "voting");
   }
+  await leader.setViewportSize({ width: 1024, height: 900 });
+  await leader.locator(`#tab-${columnID}`).click();
+  const singleLineCandidate = await findSingleLineModeratedCard(leader, columnID, separateCardText);
+  const escapedCandidateText = singleLineCandidate.text.replaceAll("'", "''");
+  execFileSync("sqlite3", [databasePath, `UPDATE cards SET body = 'ZXQ' WHERE retro_id = (SELECT id FROM retrospectives WHERE title = 'Спринт 1') AND column_id = '${columnID}' AND body = '${escapedCandidateText}'`]);
+  await leader.reload();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  await leader.locator(`#tab-${columnID}`).click();
+  const singleLineVotingCard = await findSingleLineModeratedCard(leader, columnID, separateCardText);
+  const singleLineVotingCardText = "ZXQ";
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await leader.setViewportSize({ width, height: 900 });
+      const cardScreenshot = width === 1024 ? path.join(artifacts, `card-action-icons-card-voting-1024-${theme}.png`) : undefined;
+      const kudosScreenshot = width === 1024 ? path.join(artifacts, `card-action-icons-kudos-voting-1024-${theme}.png`) : undefined;
+      await assertSingleLineBoardActions(leader, columnID, singleLineVotingCardText, singleLineActionKudosID, "voting", cardScreenshot, kudosScreenshot);
+    }
+  }
+  await leader.setViewportSize({ width: 1440, height: 1100 });
+  await leader.locator(`#tab-${columnID}`).click();
   await capturePhasePanel(leader, "facilitator", "voting");
   await capturePhasePanel(first, "participant-before-done", "voting");
   for (const [page, label] of [[leader, "grouping to voting leader"], [first, "voting participant"], [second, "voting second participant"]]) {
@@ -1998,6 +2111,19 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     }
     await page.setViewportSize({ width: 1440, height: 1100 });
   }
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await leader.setViewportSize({ width, height: 900 });
+      await assertSingleLineBoardActions(leader, columnID, singleLineVotingCardText, singleLineActionKudosID, "discussion");
+    }
+  }
+  await leader.setViewportSize({ width: 1440, height: 1100 });
+  await leader.locator(`#tab-${columnID}`).click();
   await capturePhasePanel(leader, "facilitator", "discussion");
   await captureKudosBoardScreenshots(leader, "discussion", leader.locator(`#tab-${columnID}`));
 
@@ -3236,6 +3362,12 @@ try {
     INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
     SELECT '${retroListFixtures.results}', team_id, 'E2E list results', 'results', id, '2030-01-01T12:00:00.000000000Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;`]);
+  execFileSync("sqlite3", [databasePath, `INSERT INTO kudos (id, team_id, retro_id, column_id, recipient_member_id, message, position)
+    SELECT '${singleLineActionKudosID}', retro.team_id, retro.id, kudos_column.id, recipient.id, 'Ок!', 100
+    FROM retrospectives retro
+    JOIN retro_columns kudos_column ON kudos_column.retro_id = retro.id AND kudos_column.kind = 'kudos'
+    JOIN team_members recipient ON recipient.team_id = retro.team_id AND recipient.account_id = (SELECT id FROM accounts WHERE email = 'member02@kudoretro.test') AND recipient.archived_at IS NULL
+    WHERE retro.title = 'Спринт 1';`]);
   retroListOriginalPhases = execFileSync("sqlite3", [databasePath, "SELECT id || '|' || phase FROM retrospectives;"], { encoding: "utf8" }).trim().split("\n").map(line => line.split("|"));
 
   application = spawn(binaryPath, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });

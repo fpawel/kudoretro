@@ -90,8 +90,6 @@ func hintAttrs(key string, arguments ...any) (template.HTMLAttr, error) {
 		switch argument := arguments[0].(type) {
 		case int:
 			title = fmt.Sprintf(title, argument)
-		case string:
-			title = argument
 		default:
 			return "", fmt.Errorf("%w for %q: %T", errInvalidControlHintArg, key, arguments[0])
 		}
