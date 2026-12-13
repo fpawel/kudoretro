@@ -28,7 +28,25 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	itemID := domain.ID(r.FormValue("action_item_id"))
+	itemID, valid := requireFormID(w, r, "action_item_id")
+	if !valid {
+		return
+	}
+	source := r.FormValue("source")
+	if source != "team" && source != "board" {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	status := r.FormValue("status")
+	if status != "" && status != "open" && status != "done" && status != "all" {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	completed := r.FormValue("completed")
+	if completed != "true" && completed != "false" {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
 	item, err := h.retros.TeamActionItem(r.Context(), sess.TeamID, itemID)
 	if errors.Is(err, app.ErrActionItemNotFound) {
 		http.NotFound(w, r)
@@ -47,7 +65,7 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
-	if err := h.retros.SetActionItemCompleted(r.Context(), sess.TeamID, itemID, r.FormValue("completed") == "true"); err != nil {
+	if err := h.retros.SetActionItemCompleted(r.Context(), sess.TeamID, itemID, completed == "true"); err != nil {
 		if errors.Is(err, app.ErrActionItemNotFound) {
 			http.NotFound(w, r)
 			return
@@ -56,8 +74,8 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.FormValue("source") == "team" {
-		status := actionItemStatusFilter(r.FormValue("status"))
+	if source == "team" {
+		status = actionItemStatusFilter(status)
 		data, err := h.teamActionItemsData(r, &sess, status)
 		if err != nil {
 			internalError(w, r, "Failed to refresh team action items", err)
@@ -69,7 +87,7 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if r.FormValue("source") == "board" {
+	if source == "board" {
 		if r.Header.Get("HX-Request") == "true" {
 			w.WriteHeader(http.StatusNoContent)
 			return

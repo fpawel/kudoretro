@@ -380,7 +380,7 @@ func (s RetroService) AddKudos(ctx context.Context, key PersonalKey, memberID, r
 		return domain.Kudos{}, ErrEmptyText
 	}
 	if utf8.RuneCountInString(message) > 500 || memberID == recipientID {
-		return domain.Kudos{}, ErrInvalidRetro
+		return domain.Kudos{}, ErrInvalidKudos
 	}
 	commitRate, err := s.rateLimit.Reserve(retroID, memberID)
 	if err != nil {
@@ -419,7 +419,7 @@ func (s RetroService) UpdateOwnedKudos(ctx context.Context, key PersonalKey, mem
 		return ErrEmptyText
 	}
 	if utf8.RuneCountInString(message) > 500 || memberID == recipientID {
-		return ErrNotFound
+		return ErrInvalidKudos
 	}
 	keyForRecipient := func(id domain.ID) string { return kudosPairKey(key, retroID, memberID, id) }
 	if err := s.repository.UpdateOwnedKudos(ctx, memberID, retroID, kudosID, entryOwnerTag(key, retroID, memberID, kudosID), keyForRecipient, string(recipientID), message); err != nil {

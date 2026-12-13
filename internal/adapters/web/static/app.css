@@ -839,17 +839,28 @@ img.member-avatar {
 
 .profile-avatar-delete .owned-icon-button {
   display: grid;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
   place-items: center;
   margin: 0;
-  padding: 0.3rem;
+  padding: 0;
+  border: 1px solid var(--pico-muted-border-color);
   border-radius: 50%;
-  background: var(--pico-background-color);
+  background: var(--pico-card-background-color);
+  color: var(--pico-color);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
 }
 
-.profile-avatar-delete .owned-icon-button svg {
-  fill: currentColor;
+.profile-avatar-delete .owned-icon-button svg.icon-stroke {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
 }
 
 .profile-avatar-delete .owned-icon-button:hover {
@@ -1298,9 +1309,9 @@ img.member-avatar {
 
 .kudos-reaction-pill:is(button):hover,
 .kudos-reaction-pill.is-selected {
-  border-color: color-mix(in srgb, var(--pico-primary) 40%, var(--pico-muted-border-color));
-  background: color-mix(in srgb, var(--pico-primary) 12%, var(--retro-entry-surface));
-  color: var(--pico-primary);
+  border-color: var(--retro-accent);
+  background: color-mix(in srgb, var(--retro-accent) 16%, var(--retro-entry-surface));
+  color: var(--retro-accent);
 }
 
 .kudos-reaction-option:focus:not(:focus-visible) {
@@ -1332,7 +1343,7 @@ img.member-avatar {
   min-height: 1.5rem;
   margin: 0;
   padding: 0.05rem 0.4rem;
-  border: 1px solid var(--pico-muted-border-color);
+  border: 1px solid color-mix(in srgb, var(--retro-accent) 44%, var(--retro-entry-border));
   border-radius: 999px;
   background: var(--retro-entry-surface);
   color: var(--pico-muted-color);
@@ -2703,10 +2714,6 @@ button.nav-logout-link:hover {
   font-size: 0.8rem;
 }
 
-.board-vote-total--empty {
-  color: var(--pico-muted-color);
-}
-
 .board-vote-total svg {
   width: 0.95rem;
   height: 0.95rem;
@@ -3714,10 +3721,6 @@ button.nav-logout-link:hover {
   margin-inline-start: 0.5rem;
   color: var(--retro-like);
   font-size: 0.8rem;
-}
-
-.recipient-vote-total--empty {
-  color: var(--pico-muted-color);
 }
 
 .recipient-vote-total svg {

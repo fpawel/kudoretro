@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	sseadapter "github.com/fpawel/kudoretro/internal/adapters/sse"
 	"github.com/fpawel/kudoretro/internal/app"
@@ -541,7 +542,10 @@ func (h *Handler) selectTeam(w http.ResponseWriter, r *http.Request) {
 		internalError(w, r, "Failed to load account memberships", err)
 		return
 	}
-	memberID := domain.ID(r.FormValue("member_id"))
+	memberID, valid := requireFormID(w, r, "member_id")
+	if !valid {
+		return
+	}
 	for i := range memberships {
 		member := &memberships[i]
 		if member.ID == memberID {
@@ -683,12 +687,15 @@ func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *session, archived bool) (app.Member, bool) {
+	memberID, valid := requirePathID(w, r, "id")
+	if !valid {
+		return app.Member{}, false
+	}
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
 		internalError(w, r, "Failed to load team member", err)
 		return app.Member{}, false
 	}
-	memberID := domain.ID(r.PathValue("id"))
 	for i := range members {
 		member := &members[i]
 		if member.ID == memberID && (member.ArchivedAt != nil) == archived {
@@ -728,33 +735,50 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	type memberRow struct {
+		lineNumber int
+		name       string
+		email      string
+	}
+	var rows []memberRow
 	var messages []string
-	added := 0
 	for lineNumber, line := range strings.Split(r.FormValue("members"), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
 		name, email, err := parseRosterLine(line)
-		if err != nil {
+		if err != nil || utf8.RuneCountInString(name) > 100 {
 			messages = append(messages, rosterLineError(lineNumber+1, "укажите строку в формате Имя <email@example.com>"))
 			continue
 		}
-		member, err := h.teams.AddMember(r.Context(), sess.TeamID, name, email)
+		rows = append(rows, memberRow{lineNumber: lineNumber + 1, name: name, email: email})
+	}
+	if len(messages) > 0 {
+		h.renderAdminStatusMessages(w, r, &sess, messages, http.StatusBadRequest)
+		return
+	}
+	if len(rows) == 0 {
+		h.renderAdminStatusMessages(w, r, &sess, []string{"Введите хотя бы одного участника в формате Имя <email@example.com>"}, http.StatusBadRequest)
+		return
+	}
+	added := 0
+	for _, row := range rows {
+		member, err := h.teams.AddMember(r.Context(), sess.TeamID, row.name, row.email)
 		if err != nil {
 			switch {
 			case errors.Is(err, app.ErrDuplicateEmail):
-				messages = append(messages, rosterLineError(lineNumber+1, "email уже есть в ростере"))
+				messages = append(messages, rosterLineError(row.lineNumber, "email уже есть в ростере"))
 			case errors.Is(err, app.ErrDisplayNameTaken):
-				messages = append(messages, rosterLineError(lineNumber+1, "такое имя уже есть в команде"))
+				messages = append(messages, rosterLineError(row.lineNumber, "такое имя уже есть в команде"))
 			default:
-				messages = append(messages, rosterLineError(lineNumber+1, "проверьте имя и email"))
+				messages = append(messages, rosterLineError(row.lineNumber, "проверьте имя и email"))
 			}
 			continue
 		}
 		if err := h.passwordAuth.CreateActivation(r.Context(), &member, h.baseURL); err != nil && !errors.Is(err, app.ErrPasswordAuthUnavailable) {
 			slog.ErrorContext(r.Context(), "Failed to send member activation", "member_id", member.ID, "reason", err)
-			messages = append(messages, rosterLineError(lineNumber+1, "участник добавлен, но письмо активации не отправлено"))
+			messages = append(messages, rosterLineError(row.lineNumber, "участник добавлен, но письмо активации не отправлено"))
 		}
 		added++
 	}
@@ -769,9 +793,17 @@ func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, domain.ID(r.PathValue("id")))
+	memberID, valid := requirePathID(w, r, "id")
+	if !valid {
+		return
+	}
+	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, memberID)
 	if err != nil {
-		http.NotFound(w, r)
+		if errors.Is(err, app.ErrNotFound) {
+			http.NotFound(w, r)
+		} else {
+			internalError(w, r, "Failed to validate member before resending activation", err)
+		}
 		return
 	}
 	if member.EmailConfirmedAt != "" {
@@ -795,17 +827,23 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	memberID := domain.ID(r.PathValue("id"))
+	memberID, valid := requirePathID(w, r, "id")
+	if !valid {
+		return
+	}
 	if memberID == sess.MemberID {
 		h.renderAdminStatus(w, r, &sess, "Нельзя архивировать свою учётную запись", http.StatusConflict)
 		return
 	}
 	if err := h.teams.ArchiveMember(r.Context(), sess.TeamID, memberID); err != nil {
-		if errors.Is(err, app.ErrLastActiveAdministrator) {
+		switch {
+		case errors.Is(err, app.ErrLastActiveAdministrator):
 			h.renderAdminStatus(w, r, &sess, "В команде должен остаться хотя бы один администратор", http.StatusConflict)
-			return
+		case errors.Is(err, app.ErrNotFound):
+			h.renderAdminStatus(w, r, &sess, "Не удалось архивировать участника", http.StatusNotFound)
+		default:
+			internalError(w, r, "Failed to archive team member", err)
 		}
-		h.renderAdminStatus(w, r, &sess, "Не удалось архивировать участника", http.StatusNotFound)
 		return
 	}
 	h.events.CloseMembership(sess.TeamID, memberID)
@@ -817,8 +855,16 @@ func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	memberID := domain.ID(r.PathValue("id"))
-	isAdmin := r.FormValue("is_admin") == "true"
+	memberID, valid := requirePathID(w, r, "id")
+	if !valid {
+		return
+	}
+	adminValue := r.FormValue("is_admin")
+	if adminValue != "true" && adminValue != "false" {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	isAdmin := adminValue == "true"
 	if err := h.teams.SetMemberAdmin(r.Context(), sess.TeamID, memberID, isAdmin); err != nil {
 		switch {
 		case errors.Is(err, app.ErrLastActiveAdministrator):
@@ -842,12 +888,15 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
+	memberID, valid := requirePathID(w, r, "id")
+	if !valid {
+		return
+	}
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
 		internalError(w, r, "Failed to handle request", err)
 		return
 	}
-	memberID := domain.ID(r.PathValue("id"))
 	for i := range members {
 		member := &members[i]
 		if member.ID == memberID && member.ArchivedAt == nil {
