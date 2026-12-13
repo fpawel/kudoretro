@@ -20,18 +20,25 @@
           <td class="roster-email">{{.Email}}</td>
           <td class="roster-actions-cell">
             <div class="roster-actions">
-              <form method="post" action="/admin/members/{{.ID}}/admin" {{if and (eq .ID $.CurrentMemberID) .IsAdmin (eq $.ActiveAdminCount 1)}}{{hintAttrs "last-admin"}}{{else}}{{hintAttrs "admin-toggle"}}{{end}}>
+              <form method="post" action="/admin/members/{{.ID}}/admin">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="is_admin" value="{{if .IsAdmin}}false{{else}}true{{end}}">
+                {{if and (eq .ID $.CurrentMemberID) .IsAdmin (eq $.ActiveAdminCount 1)}}
+                  <span class="hint-disabled-control" {{hintAttrs "last-admin"}}>
+                {{end}}
                 <button
                   class="owned-icon-button roster-icon-button"
                   type="submit"
                   aria-label="{{if .IsAdmin}}Снять права администратора{{else}}Сделать администратором{{end}}"
                   hx-confirm="{{if .IsAdmin}}Снять права администратора у {{.DisplayName}}?{{else}}Назначить {{.DisplayName}} администратором?{{end}}"
                   {{if and (eq .ID $.CurrentMemberID) .IsAdmin (eq $.ActiveAdminCount 1)}}disabled{{end}}
+                  {{if not (and (eq .ID $.CurrentMemberID) .IsAdmin (eq $.ActiveAdminCount 1))}}{{hintAttrs "admin-toggle"}}{{end}}
                 >
                   <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.7-2.9 8-7 10-4.1-2-7-5.3-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
                 </button>
+                {{if and (eq .ID $.CurrentMemberID) .IsAdmin (eq $.ActiveAdminCount 1)}}
+                  </span>
+                {{end}}
               </form>
               <a class="owned-icon-button roster-icon-button" role="button" href="/admin/members/{{.ID}}/edit" aria-label="Изменить {{.DisplayName}}" {{hintAttrs "member-edit"}}>
                 <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z"/><path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z"/></svg>
