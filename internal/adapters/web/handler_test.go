@@ -273,8 +273,8 @@ func TestPasswordLoginRecoveryAndArchivedMember(t *testing.T) {
 
 	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{member})
 	assert.Equal(t, http.StatusOK, profile.Code)
-	assert.Contains(t, profile.Body.String(), `id="profile-name"`)
-	assert.Contains(t, profile.Body.String(), `readonly`)
+	assert.Contains(t, profile.Body.String(), `<p id="profile-name" class="profile-readonly-value">`)
+	assert.Contains(t, profile.Body.String(), `<p id="profile-email" class="profile-readonly-value">alice@example.test</p>`)
 	post := serve(t, h.handler, http.MethodPost, "/profile", url.Values{"display_name": {"Changed"}}.Encode(), []*http.Cookie{member})
 	assert.Equal(t, http.StatusMethodNotAllowed, post.Code)
 
@@ -545,15 +545,13 @@ func TestProfileAllowsOnlySelfServiceEmailChange(t *testing.T) {
 	admin := loginAdmin(t, h.handler, h.adminPassword)
 	page := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{participant})
 	require.Equal(t, http.StatusOK, page.Code)
-	assert.Contains(t, page.Body.String(), `id="profile-name"`)
-	assert.Contains(t, page.Body.String(), `readonly`)
-	assert.Contains(t, page.Body.String(), `value="alice@example.test"`)
+	assert.Contains(t, page.Body.String(), `<p id="profile-name" class="profile-readonly-value">`)
+	assert.Contains(t, page.Body.String(), `<p id="profile-email" class="profile-readonly-value">alice@example.test</p>`)
 	assert.Contains(t, page.Body.String(), `action="/profile/email"`)
 	adminProfile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{admin})
 	assert.Equal(t, http.StatusOK, adminProfile.Code)
-	assert.Contains(t, adminProfile.Body.String(), `id="profile-name"`)
-	assert.Contains(t, adminProfile.Body.String(), `value="admin@example.test"`)
-	assert.Contains(t, adminProfile.Body.String(), `readonly`)
+	assert.Contains(t, adminProfile.Body.String(), `<p id="profile-name" class="profile-readonly-value">`)
+	assert.Contains(t, adminProfile.Body.String(), `<p id="profile-email" class="profile-readonly-value">admin@example.test</p>`)
 	assert.Equal(t, http.StatusMethodNotAllowed, serve(t, h.handler, http.MethodPost, "/profile", "display_name=Changed", []*http.Cookie{participant}).Code)
 	for _, oldRoute := range []string{"/profile/name"} {
 		assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodPost, oldRoute, "display_name=Changed&email=changed@example.test", []*http.Cookie{participant}).Code)
@@ -602,9 +600,22 @@ func TestSelfServiceEmailChangeConfirmationAndSessionRevocation(t *testing.T) {
 		require.NoError(t, err)
 		return parsed.Query().Get("token")
 	}
-	confirmation := serve(t, h.handler, http.MethodGet, "/profile/email/confirm?token="+url.QueryEscape(linkToken(confirmationMail.Link)), "", nil)
-	require.Equal(t, http.StatusSeeOther, confirmation.Code)
-	assert.Equal(t, "/login?message=email-updated", confirmation.Header().Get("Location"))
+	token := linkToken(confirmationMail.Link)
+	confirmationURL := "/profile/email/confirm?token=" + url.QueryEscape(token)
+	confirmation := serve(t, h.handler, http.MethodGet, confirmationURL, "", nil)
+	require.Equal(t, http.StatusOK, confirmation.Code)
+	assert.Contains(t, confirmation.Body.String(), "a***@example.test")
+	assert.Contains(t, confirmation.Body.String(), `action="/profile/email/confirm"`)
+	assert.NotContains(t, confirmation.Body.String(), "alice.new@example.test")
+	var emailBeforePost string
+	var pendingBeforePost int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT email FROM accounts WHERE id = ?`, h.member.AccountID).Scan(&emailBeforePost))
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM email_change_requests WHERE account_id = ?`, h.member.AccountID).Scan(&pendingBeforePost))
+	assert.Equal(t, "alice@example.test", emailBeforePost)
+	assert.Equal(t, 1, pendingBeforePost, "GET must not consume the email change request")
+	postConfirm := serve(t, h.handler, http.MethodPost, "/profile/email/confirm", url.Values{"token": {token}}.Encode(), nil)
+	require.Equal(t, http.StatusSeeOther, postConfirm.Code)
+	assert.Equal(t, "/login?message=email-updated", postConfirm.Header().Get("Location"))
 	updatedCalls := h.setupMailer.snapshotCalls()
 	require.Len(t, updatedCalls, 4)
 	var notice mailCall
@@ -632,8 +643,9 @@ func TestSelfServiceEmailChangeConfirmationAndSessionRevocation(t *testing.T) {
 	key, err := testPasswordHasher{}.DerivePersonalKey(h.memberPassword, keySaltBefore)
 	require.NoError(t, err)
 	assert.Equal(t, key, personalKeyBefore.PersonalKey)
-	reused := serve(t, h.handler, http.MethodGet, "/profile/email/confirm?token="+url.QueryEscape(linkToken(confirmationMail.Link)), "", nil)
+	reused := serve(t, h.handler, http.MethodPost, "/profile/email/confirm", url.Values{"token": {token}}.Encode(), nil)
 	assert.Equal(t, http.StatusBadRequest, reused.Code)
+	assert.Contains(t, reused.Body.String(), "Ссылка недействительна")
 }
 
 func TestSelfServiceEmailChangeLinkExpires(t *testing.T) {
@@ -657,6 +669,35 @@ func TestSelfServiceEmailChangeLinkExpires(t *testing.T) {
 	response := serve(t, h.handler, http.MethodGet, "/profile/email/confirm?token="+url.QueryEscape(parsed.Query().Get("token")), "", nil)
 	assert.Equal(t, http.StatusBadRequest, response.Code)
 	assert.Contains(t, response.Body.String(), "Ссылка недействительна")
+	assert.Contains(t, response.Body.String(), "Подтверждение нового email")
+}
+
+func TestEmailChangeConfirmationShowsOccupiedAddressInPage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{enabled: true})
+	cookie := loginPassword(t, h.handler, h.member.Email, h.memberPassword)
+	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{cookie})
+	form := url.Values{"csrf": {csrfValueFrom(t, profile.Body.String())}, "new_email": {"alice.new@example.test"}, "current_password": {h.memberPassword}}
+	requested := serve(t, h.handler, http.MethodPost, "/profile/email", form.Encode(), []*http.Cookie{cookie})
+	require.Equal(t, http.StatusSeeOther, requested.Code)
+	var link string
+	for _, call := range h.setupMailer.snapshotCalls() {
+		if call.Kind == "email-change" {
+			link = call.Link
+		}
+	}
+	require.NotEmpty(t, link)
+	parsed, err := url.Parse(link)
+	require.NoError(t, err)
+	token := parsed.Query().Get("token")
+	_, err = h.db.ExecContext(context.Background(), `UPDATE accounts SET email = ? WHERE id = (SELECT id FROM accounts WHERE email = 'admin@example.test')`, "alice.new@example.test")
+	require.NoError(t, err)
+	get := serve(t, h.handler, http.MethodGet, "/profile/email/confirm?token="+url.QueryEscape(token), "", nil)
+	assert.Equal(t, http.StatusConflict, get.Code)
+	assert.Contains(t, get.Body.String(), "Этот адрес уже используется")
+	post := serve(t, h.handler, http.MethodPost, "/profile/email/confirm", url.Values{"token": {token}}.Encode(), nil)
+	assert.Equal(t, http.StatusConflict, post.Code)
+	assert.Contains(t, post.Body.String(), "Этот адрес уже используется")
 }
 
 func TestAdminRosterAndMemberNameEditing(t *testing.T) {

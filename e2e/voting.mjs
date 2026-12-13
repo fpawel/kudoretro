@@ -1031,6 +1031,7 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
     }, theme);
     for (const width of [1024, 1400]) {
       await profilePage.setViewportSize({ width, height: 900 });
+      await profilePage.locator(".profile-avatar-picker").hover();
       await profilePage.screenshot({ path: path.join(artifacts, `profile-email-change-${width}-${theme}.png`), fullPage: true });
     }
   }
@@ -1045,6 +1046,23 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
   await expect(profilePage.getByRole("status")).toContainText("Проверьте новый адрес");
   const confirmationLink = await waitForEmailChangeLink(changedEmail, requestedAt);
   await profilePage.goto(confirmationLink);
+	await expect(profilePage.getByRole("heading", { name: "Подтверждение нового email" })).toBeVisible();
+	await expect(profilePage.getByText(`${changedEmail[0]}***@${changedEmail.split("@")[1]}`)).toBeVisible();
+	for (const theme of ["light", "dark"]) {
+	  await profilePage.emulateMedia({ colorScheme: theme });
+	  await profilePage.evaluate(selectedTheme => {
+	    localStorage.setItem("kudoretro-theme", selectedTheme);
+	    document.documentElement.dataset.theme = selectedTheme;
+	  }, theme);
+	  for (const width of [1024, 1400]) {
+	    await profilePage.setViewportSize({ width, height: 900 });
+	    await profilePage.goto(confirmationLink);
+	    await expect(profilePage.getByRole("button", { name: "Подтвердить" })).toBeVisible();
+	    await profilePage.screenshot({ path: path.join(artifacts, `profile-email-confirm-${width}-${theme}.png`), fullPage: true });
+	  }
+	}
+	await profilePage.goto(confirmationLink);
+	await profilePage.getByRole("button", { name: "Подтвердить" }).click();
   await expect(profilePage).toHaveURL(/\/login\?message=email-updated/);
   await profilePage.locator("#email").fill(changedEmail);
   await profilePage.locator("#password").fill(account.password);
@@ -3610,7 +3628,7 @@ try {
   for (const session of sessions) await session.context.tracing.stop();
   console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
   console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);
-  console.log("Email/name screenshots: e2e/artifacts/roster-name-popover-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-change-{1024,1400}-{light,dark}.png");
+  console.log("Email/name screenshots: e2e/artifacts/roster-name-popover-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-change-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-confirm-{1024,1400}-{light,dark}.png");
 } catch (error) {
   await mkdir(artifacts, { recursive: true });
   for (const [index, session] of sessions.entries()) {

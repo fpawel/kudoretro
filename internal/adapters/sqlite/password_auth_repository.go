@@ -298,6 +298,21 @@ func (r TeamRepository) CreateEmailChangeRequest(ctx context.Context, request *a
 	return nil
 }
 
+func (r TeamRepository) FindEmailChangeRequest(ctx context.Context, tokenHash string) (app.EmailChangeRequest, error) {
+	row, err := sqlcgen.New(r.db).FindEmailChangeRequestByToken(ctx, tokenHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return app.EmailChangeRequest{}, app.ErrEmailChangeLinkInvalid
+	}
+	if err != nil {
+		return app.EmailChangeRequest{}, fmt.Errorf("load email change request: %w", err)
+	}
+	expiresAt, err := parseTime(row.ExpiresAt)
+	if err != nil {
+		return app.EmailChangeRequest{}, fmt.Errorf("parse email change expiry: %w", err)
+	}
+	return app.EmailChangeRequest{AccountID: domain.ID(row.AccountID), OldEmail: row.OldEmail, NewEmail: row.NewEmail, TokenHash: row.TokenHash, ExpiresAt: expiresAt}, nil
+}
+
 func (r TeamRepository) CompleteEmailChange(ctx context.Context, tokenHash string, now time.Time) (app.EmailChangeResult, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {

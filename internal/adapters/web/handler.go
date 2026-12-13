@@ -105,6 +105,12 @@ type profilePageData struct {
 	EmailError   string
 }
 
+type emailChangeConfirmPageData struct {
+	Token       string
+	MaskedEmail string
+	Message     string
+}
+
 type rosterRowData struct {
 	Member           app.Member
 	CurrentMemberID  domain.ID
@@ -393,6 +399,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /profile", handler.profilePage)
 	mux.HandleFunc("POST /profile/email", handler.requestProfileEmailChange)
 	mux.HandleFunc("GET /profile/email/confirm", handler.confirmProfileEmailChange)
+	mux.HandleFunc("POST /profile/email/confirm", handler.postConfirmProfileEmailChange)
 	mux.HandleFunc("POST /profile/avatar", handler.uploadAvatar)
 	mux.HandleFunc("POST /profile/avatar/delete", handler.deleteOwnAvatar)
 	mux.HandleFunc("GET /avatars/{file}", handler.avatarImage)
@@ -630,13 +637,46 @@ func (h *Handler) requestProfileEmailChange(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) confirmProfileEmailChange(w http.ResponseWriter, r *http.Request) {
-	result, err := h.passwordAuth.ConfirmEmailChange(r.Context(), r.URL.Query().Get("token"))
-	if errors.Is(err, app.ErrEmailAlreadyInUse) {
-		http.Error(w, "Этот адрес уже используется. Запросите смену email ещё раз.", http.StatusConflict)
+	token := r.URL.Query().Get("token")
+	data := emailChangeConfirmPageData{Token: token}
+	preview, err := h.passwordAuth.PreviewEmailChange(r.Context(), token)
+	status := http.StatusOK
+	switch {
+	case errors.Is(err, app.ErrEmailAlreadyInUse):
+		data.MaskedEmail = preview.MaskedEmail
+		data.Message = "Этот адрес уже используется. Запросите смену email ещё раз."
+		status = http.StatusConflict
+	case errors.Is(err, app.ErrEmailChangeLinkInvalid):
+		data.Message = "Ссылка недействительна или срок её действия истёк. Запросите смену email ещё раз."
+		status = http.StatusBadRequest
+	case err != nil:
+		internalError(w, r, "Failed to preview account email change", err)
 		return
+	default:
+		data.MaskedEmail = preview.MaskedEmail
 	}
-	if errors.Is(err, app.ErrEmailChangeLinkInvalid) {
-		http.Error(w, "Ссылка недействительна или срок её действия истёк. Запросите смену email ещё раз.", http.StatusBadRequest)
+	h.renderStatus(r.Context(), w, "email_change_confirm.html", data, status)
+}
+
+func (h *Handler) postConfirmProfileEmailChange(w http.ResponseWriter, r *http.Request) {
+	token := r.FormValue("token")
+	result, err := h.passwordAuth.ConfirmEmailChange(r.Context(), token)
+	if errors.Is(err, app.ErrEmailAlreadyInUse) || errors.Is(err, app.ErrEmailChangeLinkInvalid) {
+		data := emailChangeConfirmPageData{Token: token}
+		if errors.Is(err, app.ErrEmailAlreadyInUse) {
+			data.Message = "Этот адрес уже используется. Запросите смену email ещё раз."
+			preview, previewErr := h.passwordAuth.PreviewEmailChange(r.Context(), token)
+			if errors.Is(previewErr, app.ErrEmailAlreadyInUse) {
+				data.MaskedEmail = preview.MaskedEmail
+			}
+		} else {
+			data.Message = "Ссылка недействительна или срок её действия истёк. Запросите смену email ещё раз."
+		}
+		status := http.StatusBadRequest
+		if errors.Is(err, app.ErrEmailAlreadyInUse) {
+			status = http.StatusConflict
+		}
+		h.renderStatus(r.Context(), w, "email_change_confirm.html", data, status)
 		return
 	}
 	if err != nil && result.Account.AccountID == "" {
@@ -1459,6 +1499,8 @@ func makePageView(name string, data any, status int) pageView {
 		for _, message := range page.Messages {
 			addMessage(message.Text, message.IsError)
 		}
+	case emailChangeConfirmPageData:
+		view.Title = "Подтверждение email · KudoRetro"
 	case teamSelectionPageData:
 		view.Title, view.Auth, view.CSRF = "Выберите команду · KudoRetro", true, page.CSRF
 		view.Memberships, view.CurrentMemberID = page.Memberships, page.CurrentMemberID

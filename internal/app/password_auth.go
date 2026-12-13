@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fpawel/kudoretro/internal/domain"
 )
@@ -65,6 +66,10 @@ type EmailChangeResult struct {
 	NewEmail string
 }
 
+type EmailChangePreview struct {
+	MaskedEmail string
+}
+
 type PasswordAuthRepository interface {
 	CreatePasswordAuthTeam(context.Context, *Team, *Member) (PasswordAccount, error)
 	ConfigureDemoPasswordTeam(context.Context, domain.ID, domain.ID, string, time.Time) error
@@ -80,6 +85,7 @@ type PasswordAuthRepository interface {
 	DeleteExpiredCredentialCodes(context.Context, time.Time) error
 	AccountEmailExists(context.Context, string) (bool, error)
 	CreateEmailChangeRequest(context.Context, *EmailChangeRequest) error
+	FindEmailChangeRequest(context.Context, string) (EmailChangeRequest, error)
 	CompleteEmailChange(context.Context, string, time.Time) (EmailChangeResult, error)
 }
 
@@ -343,6 +349,36 @@ func (s *PasswordAuthService) ConfirmEmailChange(ctx context.Context, token stri
 		return result, fmt.Errorf("enqueue old email change notice: %w", redactedRecipientError{err: err, recipient: result.OldEmail})
 	}
 	return result, nil
+}
+
+func (s *PasswordAuthService) PreviewEmailChange(ctx context.Context, token string) (EmailChangePreview, error) {
+	if token == "" {
+		return EmailChangePreview{}, ErrEmailChangeLinkInvalid
+	}
+	request, err := s.repository.FindEmailChangeRequest(ctx, hashToken("email-change|"+token))
+	if err != nil {
+		return EmailChangePreview{}, err
+	}
+	if !s.now().UTC().Before(request.ExpiresAt) {
+		return EmailChangePreview{}, ErrEmailChangeLinkInvalid
+	}
+	exists, err := s.repository.AccountEmailExists(ctx, request.NewEmail)
+	if err != nil {
+		return EmailChangePreview{}, fmt.Errorf("check requested email: %w", err)
+	}
+	if exists {
+		return EmailChangePreview{MaskedEmail: maskEmail(request.NewEmail)}, ErrEmailAlreadyInUse
+	}
+	return EmailChangePreview{MaskedEmail: maskEmail(request.NewEmail)}, nil
+}
+
+func maskEmail(email string) string {
+	local, domainPart, ok := strings.Cut(email, "@")
+	if !ok || local == "" {
+		return "***"
+	}
+	first, _ := utf8.DecodeRuneInString(local)
+	return string(first) + "***@" + domainPart
 }
 
 func (s *PasswordAuthService) createCode(ctx context.Context, accountID domain.ID, recipient, baseURL string, purpose CredentialPurpose, allowNoMailer bool) (string, error) {

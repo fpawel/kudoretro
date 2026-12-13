@@ -893,6 +893,11 @@ img.member-avatar {
   opacity: 1;
 }
 
+.profile-avatar-overlay--empty {
+  opacity: 1;
+  background: color-mix(in srgb, var(--pico-card-background-color) 45%, rgb(0 0 0 / 65%));
+}
+
 .profile-avatar-picker:focus-visible {
   outline: 3px solid var(--pico-primary);
   outline-offset: 3px;
@@ -2001,6 +2006,16 @@ button.nav-logout-link:hover {
   min-width: 0;
 }
 
+.profile-field-label {
+  color: var(--pico-muted-color);
+  font-size: 0.875rem;
+}
+
+.profile-readonly-value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .profile-email-change-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2016,6 +2031,23 @@ button.nav-logout-link:hover {
 
 .profile-email-change-form button {
   justify-self: start;
+}
+
+.profile-email-change-form .profile-email-submit {
+  min-height: 0;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+
+.email-change-confirm form {
+  margin-block: 0.75rem;
+}
+
+.email-change-confirm form button {
+  width: auto;
+  min-height: 0;
+  padding: 0.45rem 0.8rem;
 }
 
 .section-title {
