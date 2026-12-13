@@ -2,6 +2,7 @@
   {{template "layout-start" .}}
   <header class="roster-heading"><h1>Договорённости</h1></header>
   {{template "team-action-items-list" .Data}}
+  <script src="/static/action-item-completion.js" defer></script>
   {{template "layout-end" .}}
 {{end}}
 
@@ -50,6 +51,9 @@
     <input type="hidden" name="source" value="{{.Source}}">
     <input type="hidden" name="retro_id" value="{{.RetroID}}">
     <input type="hidden" name="status" value="{{.Status}}">
+    <input type="hidden" name="completed" value="false">
     <input type="checkbox" name="completed" value="true" aria-label="{{if .Item.Completed}}Снять отметку «Выполнено»{{else}}Отметить выполненной{{end}}: {{.Item.Body}}" {{if .Item.Completed}}checked{{end}} {{if not .CanToggle}}disabled{{end}}>
+    <small class="action-item-completion-error" role="alert" hidden></small>
+    <noscript><button class="action-item-no-script-submit" type="submit">Сохранить</button></noscript>
   </form>
 {{end}}

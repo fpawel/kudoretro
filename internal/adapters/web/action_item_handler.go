@@ -34,22 +34,22 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 	}
 	source := r.FormValue("source")
 	if source != "team" && source != "board" {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		http.Error(w, "Не удалось изменить состояние договорённости. Обновите страницу и попробуйте ещё раз.", http.StatusBadRequest)
 		return
 	}
 	status := r.FormValue("status")
 	if status != "" && status != "open" && status != "done" && status != "all" {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		http.Error(w, "Не удалось изменить состояние договорённости. Обновите страницу и попробуйте ещё раз.", http.StatusBadRequest)
 		return
 	}
-	completed := r.FormValue("completed")
-	if completed != "true" && completed != "false" {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+	completed, valid := actionItemCompletionTarget(r)
+	if !valid {
+		http.Error(w, "Не удалось изменить состояние договорённости. Обновите страницу и попробуйте ещё раз.", http.StatusBadRequest)
 		return
 	}
 	item, err := h.retros.TeamActionItem(r.Context(), sess.TeamID, itemID)
 	if errors.Is(err, app.ErrActionItemNotFound) {
-		http.NotFound(w, r)
+		http.Error(w, "Договорённость уже удалена.", http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -62,12 +62,12 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canToggleActionItemStatus(&sess.Member, &item, retros) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		http.Error(w, "У вас нет прав менять эту договорённость.", http.StatusForbidden)
 		return
 	}
-	if err := h.retros.SetActionItemCompleted(r.Context(), sess.TeamID, itemID, completed == "true"); err != nil {
+	if err := h.retros.SetActionItemCompleted(r.Context(), sess.TeamID, itemID, completed); err != nil {
 		if errors.Is(err, app.ErrActionItemNotFound) {
-			http.NotFound(w, r)
+			http.Error(w, "Договорённость уже удалена.", http.StatusNotFound)
 			return
 		}
 		internalError(w, r, "Failed to change action item completion", err)
@@ -76,6 +76,10 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 
 	if source == "team" {
 		status = actionItemStatusFilter(status)
+		if r.Header.Get("HX-Request") != "true" {
+			http.Redirect(w, r, "/action-items?status="+url.QueryEscape(status), http.StatusSeeOther)
+			return
+		}
 		data, err := h.teamActionItemsData(r, &sess, status)
 		if err != nil {
 			internalError(w, r, "Failed to refresh team action items", err)
@@ -131,7 +135,6 @@ func (h *Handler) teamActionItemsData(r *http.Request, sess *session, status str
 	}
 	data := teamActionItemsPageData{
 		TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, Status: status,
-		OpenCount: openCount, DoneCount: doneCount, AllCount: len(allItems),
 		Items: items, Members: make(map[domain.ID]app.Member, len(members)),
 		ActionItemToggleAllowed: make(map[domain.ID]bool, len(items)),
 	}
@@ -179,6 +182,24 @@ func (h *Handler) authorizeActionItemTogglePost(w http.ResponseWriter, r *http.R
 		return session{}, false
 	}
 	return sess, true
+}
+
+func actionItemCompletionTarget(r *http.Request) (completed, valid bool) {
+	values, ok := r.PostForm["completed"]
+	if !ok || len(values) == 0 {
+		return false, false
+	}
+	completed = false
+	for _, value := range values {
+		switch value {
+		case "false":
+		case "true":
+			completed = true
+		default:
+			return false, false
+		}
+	}
+	return completed, true
 }
 
 func actionItemStatusFilter(value string) string {

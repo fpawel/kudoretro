@@ -177,6 +177,12 @@ func TestPostHandlersReturnBadRequestForMalformedIDsAndNotFoundForMissingObjects
 		response := serve(t, h.handler, http.MethodPost, test.path, test.form.Encode(), []*http.Cookie{adminCookie})
 		assert.Equal(t, http.StatusNotFound, response.Code, test.path)
 	}
+	missingToggle := url.Values{
+		"csrf": {csrf}, "source": {"team"}, "action_item_id": {string(domain.NewID())}, "completed": {"false"},
+	}
+	missingToggleResponse := serve(t, h.handler, http.MethodPost, "/action-items/toggle", missingToggle.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusNotFound, missingToggleResponse.Code)
+	assert.Contains(t, missingToggleResponse.Body.String(), "Договорённость уже удалена.")
 }
 
 type retroBoardErrorRepository struct {
@@ -551,8 +557,12 @@ func TestActionItemCompletionPermissionsAndTeamPage(t *testing.T) {
 	plainCookie, plainCSRF := participantSession(t, &h, h.team.ID, plain.ID)
 	post := func(cookie *http.Cookie, csrf string, completed bool, status int) {
 		t.Helper()
-		form := url.Values{"csrf": {csrf}, "action_item_id": {string(item.ID)}, "completed": {fmt.Sprint(completed)}, "source": {"team"}, "status": {"all"}}
-		response := serve(t, h.handler, http.MethodPost, "/action-items/toggle", form.Encode(), []*http.Cookie{cookie})
+		completedValues := []string{"false"}
+		if completed {
+			completedValues = []string{"true", "false"}
+		}
+		form := url.Values{"csrf": {csrf}, "action_item_id": {string(item.ID)}, "completed": completedValues, "source": {"team"}, "status": {"all"}}
+		response := serveWithHeaders(t, h.handler, http.MethodPost, "/action-items/toggle", form.Encode(), []*http.Cookie{cookie}, http.Header{"HX-Request": {"true"}})
 		assert.Equal(t, status, response.Code)
 	}
 
@@ -566,9 +576,32 @@ func TestActionItemCompletionPermissionsAndTeamPage(t *testing.T) {
 
 	post(plainCookie, plainCSRF, true, http.StatusForbidden)
 	post(adminCookie, adminCSRF, true, http.StatusOK)
+	stored, err := h.retros.TeamActionItem(context.Background(), h.team.ID, item.ID)
+	require.NoError(t, err)
+	assert.True(t, stored.Completed, "explicit target state marks the item completed")
 	post(ownerCookie, ownerCSRF, false, http.StatusOK)
+	stored, err = h.retros.TeamActionItem(context.Background(), h.team.ID, item.ID)
+	require.NoError(t, err)
+	assert.False(t, stored.Completed, "explicit false target clears completion")
 	post(sourceCookie, sourceCSRF, true, http.StatusOK)
 	post(currentCookie, currentCSRF, false, http.StatusOK)
+
+	noScriptForm := url.Values{"csrf": {adminCSRF}, "action_item_id": {string(item.ID)}, "completed": {"true", "false"}, "source": {"team"}, "status": {"all"}}
+	noScriptMarked := serve(t, h.handler, http.MethodPost, "/action-items/toggle", noScriptForm.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusSeeOther, noScriptMarked.Code, "a regular form submission redirects after marking complete")
+	stored, err = h.retros.TeamActionItem(context.Background(), h.team.ID, item.ID)
+	require.NoError(t, err)
+	assert.True(t, stored.Completed)
+	noScriptForm.Set("completed", "false")
+	noScriptUnmarked := serve(t, h.handler, http.MethodPost, "/action-items/toggle", noScriptForm.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusSeeOther, noScriptUnmarked.Code, "a regular form submission redirects after clearing completion")
+
+	missingCompletion := url.Values{"csrf": {adminCSRF}, "action_item_id": {string(item.ID)}, "source": {"team"}, "status": {"all"}}
+	missingResponse := serve(t, h.handler, http.MethodPost, "/action-items/toggle", missingCompletion.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusBadRequest, missingResponse.Code, "a missing completion target is invalid")
+	stored, err = h.retros.TeamActionItem(context.Background(), h.team.ID, item.ID)
+	require.NoError(t, err)
+	assert.False(t, stored.Completed, "an invalid request leaves completion unchanged")
 
 	boardPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(currentRetro.ID), "", []*http.Cookie{plainCookie})
 	require.Equal(t, http.StatusOK, boardPage.Code)
@@ -585,7 +618,7 @@ func TestActionItemCompletionPermissionsAndTeamPage(t *testing.T) {
 	foreignResponse := serve(t, h.handler, http.MethodPost, "/action-items/toggle", foreignForm.Encode(), []*http.Cookie{foreignCookie})
 	assert.Equal(t, http.StatusNotFound, foreignResponse.Code, "an item from another team is not addressable")
 
-	stored, err := h.retros.TeamActionItem(context.Background(), h.team.ID, item.ID)
+	stored, err = h.retros.TeamActionItem(context.Background(), h.team.ID, item.ID)
 	require.NoError(t, err)
 	assert.False(t, stored.Completed)
 	assert.Equal(t, "Keep the release checklist", stored.Body, "completion only changes the status")

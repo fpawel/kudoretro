@@ -123,9 +123,6 @@ type teamActionItemsPageData struct {
 	FilterTabs              linkTabListData
 	Items                   []domain.ActionItem
 	Groups                  []teamActionItemGroup
-	OpenCount               int
-	DoneCount               int
-	AllCount                int
 	Members                 map[domain.ID]app.Member
 	ActionItemToggleAllowed map[domain.ID]bool
 }
