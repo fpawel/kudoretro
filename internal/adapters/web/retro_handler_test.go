@@ -558,8 +558,10 @@ func TestActionItemCompletionPermissionsAndTeamPage(t *testing.T) {
 
 	page := serve(t, h.handler, http.MethodGet, "/action-items?status=open", "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), `<h1>Договорённости</h1>`)
 	assert.Contains(t, page.Body.String(), "Keep the release checklist")
-	assert.Contains(t, page.Body.String(), `href="/action-items" aria-current="page"`)
+	assert.Contains(t, page.Body.String(), `href="/action-items?status=open" aria-current="page"`)
+	assert.Contains(t, page.Body.String(), `class="board-tab-count">1</span>`)
 	assert.Contains(t, page.Body.String(), `id="team-action-items-list"`)
 
 	post(plainCookie, plainCSRF, true, http.StatusForbidden)

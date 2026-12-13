@@ -1,17 +1,13 @@
 {{define "team_action_items.html"}}
   {{template "layout-start" .}}
-  {{template "page-heading" (heading "Договорённости" "" "")}}
-  <nav class="team-action-item-filters" aria-label="Фильтр договорённостей">
-    <a href="/action-items?status=open" {{if eq .Data.Status "open"}}aria-current="page"{{end}}>Открытые</a>
-    <a href="/action-items?status=done" {{if eq .Data.Status "done"}}aria-current="page"{{end}}>Выполненные</a>
-    <a href="/action-items?status=all" {{if eq .Data.Status "all"}}aria-current="page"{{end}}>Все</a>
-  </nav>
+  <header class="roster-heading"><h1>Договорённости</h1></header>
   {{template "team-action-items-list" .Data}}
   {{template "layout-end" .}}
 {{end}}
 
 {{define "team-action-items-list"}}
   <section class="team-action-item-list-section" id="team-action-items-list">
+    {{template "link-tab-list" .FilterTabs}}
     {{if .Groups}}
       {{range .Groups}}
         <section class="team-action-item-retro-group">
