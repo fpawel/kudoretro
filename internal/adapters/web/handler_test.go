@@ -695,6 +695,7 @@ func TestEmailChangeConfirmationShowsOccupiedAddressInPage(t *testing.T) {
 	get := serve(t, h.handler, http.MethodGet, "/profile/email/confirm?token="+url.QueryEscape(token), "", nil)
 	assert.Equal(t, http.StatusConflict, get.Code)
 	assert.Contains(t, get.Body.String(), "Этот адрес уже используется")
+	assert.Contains(t, get.Body.String(), "a***@example.test")
 	post := serve(t, h.handler, http.MethodPost, "/profile/email/confirm", url.Values{"token": {token}}.Encode(), nil)
 	assert.Equal(t, http.StatusConflict, post.Code)
 	assert.Contains(t, post.Body.String(), "Этот адрес уже используется")
