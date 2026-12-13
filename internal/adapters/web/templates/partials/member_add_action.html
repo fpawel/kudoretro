@@ -4,7 +4,7 @@
   role="button"
   href="/admin/members/new"
   aria-label="Добавить участников"
-  title="Добавить участников"
+  {{with hint "add-member"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}
 >
   <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
     <circle cx="9" cy="8" r="3.5" />

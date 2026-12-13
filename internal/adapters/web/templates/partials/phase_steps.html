@@ -11,32 +11,32 @@
   data-phase="{{$phase}}"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  <ol class="phase-steps" aria-label="Этапы ретро">
-    <li class="{{$collectState}}">
+  <ol class="phase-steps" aria-label="Этапы ретро" {{with hint "phase-steps"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+    <li class="{{$collectState}}" {{with hint "step-collect"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
       {{if eq $collectState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "collect" .Language}}</span>
     </li>
-    <li class="{{$groupingState}}">
+    <li class="{{$groupingState}}" {{with hint "step-grouping"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
       {{if eq $groupingState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "grouping" .Language}}</span>
     </li>
-    <li class="{{$votingState}}">
+    <li class="{{$votingState}}" {{with hint "step-voting"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
       {{if eq $votingState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "voting" .Language}}</span>
     </li>
-    <li class="{{$discussionState}}">
+    <li class="{{$discussionState}}" {{with hint "step-discussion"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
       {{if eq $discussionState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "discussion" .Language}}</span>
     </li>
-    <li class="{{$resultsState}}">
+    <li class="{{$resultsState}}" {{with hint "step-results"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
       {{if eq $resultsState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}

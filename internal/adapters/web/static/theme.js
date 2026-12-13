@@ -21,7 +21,8 @@
     const targetTheme = currentTheme() === "dark" ? "light" : "dark";
     const label = targetTheme === "light" ? "Светлая тема" : "Тёмная тема";
     button.setAttribute("aria-label", label);
-    button.title = label;
+    if (button.hasAttribute("data-hint-title")) button.removeAttribute("title");
+    else button.title = label;
   };
 
   const initialTheme = savedTheme();

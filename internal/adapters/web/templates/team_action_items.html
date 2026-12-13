@@ -46,7 +46,7 @@
 {{end}}
 
 {{define "action-item-completion-control"}}
-  <form class="action-item-completion-form" method="post" action="/action-items/toggle"
+  <form class="action-item-completion-form" method="post" action="/action-items/toggle" {{if .CanToggle}}{{with hint "action-item-status"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{else}}{{with hint "action-item-readonly"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{end}}
     hx-trigger="change"
     {{if eq .Source "team"}}hx-post="/action-items/toggle" hx-target="#team-action-items-list" hx-swap="outerHTML"{{else if eq .Source "board"}}hx-post="/action-items/toggle" hx-swap="none"{{end}}>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -54,6 +54,6 @@
     <input type="hidden" name="source" value="{{.Source}}">
     <input type="hidden" name="retro_id" value="{{.RetroID}}">
     <input type="hidden" name="status" value="{{.Status}}">
-    <input type="checkbox" name="completed" value="true" aria-label="{{if .Item.Completed}}Снять отметку «Выполнено»{{else}}Отметить выполненной{{end}}: {{.Item.Body}}" {{if .Item.Completed}}checked{{end}} {{if not .CanToggle}}disabled title="Менять статус может администратор, ответственный или ведущий ретро"{{end}}>
+    <input type="checkbox" name="completed" value="true" aria-label="{{if .Item.Completed}}Снять отметку «Выполнено»{{else}}Отметить выполненной{{end}}: {{.Item.Body}}" {{if .Item.Completed}}checked{{end}} {{if not .CanToggle}}disabled{{end}}>
   </form>
 {{end}}

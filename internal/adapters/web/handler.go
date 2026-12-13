@@ -242,6 +242,8 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		return nil, fmt.Errorf("initialize session cookie encryption: %w", err)
 	}
 	page, err := template.New("pages").Funcs(template.FuncMap{
+		"hint":      hint,
+		"hintTitle": hintTitle,
 		"phase":     presentPhase,
 		"phaseStep": phaseStepClass,
 		"phaseStepLabel": func(phase domain.RetroPhase, language string) string {

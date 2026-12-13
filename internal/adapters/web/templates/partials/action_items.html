@@ -96,12 +96,12 @@
                       <form method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/action-items/edit#tab-action-items">
                         <input type="hidden" name="csrf" value="{{$data.CSRF}}">
                         <input type="hidden" name="action_item_id" value="{{$item.ID}}">
-                        <button class="owned-icon-button" type="submit" aria-label="Изменить договорённость" title="Изменить договорённость"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z"/><path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z"/></svg></button>
+                        <button class="owned-icon-button" type="submit" aria-label="Изменить договорённость" {{with hint "entry-edit"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z"/><path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z"/></svg></button>
                       </form>
                       <form method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/action-items/delete" hx-post="/retrospectives/{{$data.Board.Retro.ID}}/action-items/delete" hx-swap="none" hx-confirm="Удалить договорённость?">
                         <input type="hidden" name="csrf" value="{{$data.CSRF}}">
                         <input type="hidden" name="action_item_id" value="{{$item.ID}}">
-                        <button class="owned-icon-button owned-delete" type="submit" aria-label="Удалить договорённость" title="Удалить договорённость"><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg></button>
+                        <button class="owned-icon-button owned-delete" type="submit" aria-label="Удалить договорённость" {{with hint "entry-delete"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg></button>
                       </form>
                       {{end}}
                     </div>
@@ -134,7 +134,7 @@
                   <option value="{{.ID}}" {{if and (not $.ActionItemDraftQuick) (not $.EditActionItemID) (eq .ID $.ActionItemDraft.ResponsibleID) $.ActionItemDraft.Present}}selected{{end}}>{{.DisplayName}}</option>
                 {{end}}
               </select>
-              <button class="owned-icon-button" type="submit" aria-label="Добавить договорённость" title="Добавить договорённость">
+              <button class="owned-icon-button" type="submit" aria-label="Добавить договорённость" {{with hint "add-action-item"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
                 <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
               </button>
             </div>

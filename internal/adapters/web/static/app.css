@@ -4104,3 +4104,45 @@ button.nav-logout-link:hover {
   height: 16px;
   stroke-width: 1.75;
 }
+.control-hint {
+  position: fixed;
+  z-index: 10000;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  color: var(--pico-color);
+  box-shadow: var(--pico-box-shadow);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.control-hint[hidden],
+.control-hint-title:empty,
+.control-hint-text[hidden] {
+  display: none;
+}
+
+.control-hint-title,
+.control-hint-text {
+  display: block;
+}
+
+.hint-disabled-control {
+  display: inline-flex;
+}
+
+.hint-disabled-control > :disabled {
+  pointer-events: none;
+}
+
+.action-item-completion-form input:disabled {
+  pointer-events: none;
+}
+
+.roster-actions form[data-hint-title] button:disabled {
+  pointer-events: none;
+}

@@ -4,6 +4,7 @@
 {{if and $data.CanVote (ne $data.UserID $group.MemberID)}}
   <form
     class="kudos-vote-control{{if $group.OwnVote}} is-selected{{end}}"
+    {{if $group.OwnVote}}{{with hint "vote-remove"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{else if $data.KudosVoteRemaining}}{{with hint "vote-add"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{else}}{{with hint "vote-disabled"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{end}}
     data-entry-kind="recipient"
     data-entry-id="{{$group.MemberID}}"
     method="post"
@@ -17,7 +18,6 @@
     <button
       type="submit"
       aria-label="{{if $group.OwnVote}}Убрать голос{{else}}Нравится{{end}}"
-      title="{{if $group.OwnVote}}Убрать голос{{else if not $data.KudosVoteRemaining}}Голоса в этой колонке закончились{{else}}Нравится{{end}}"
       {{if and (not $group.OwnVote) (not $data.KudosVoteRemaining)}}disabled{{end}}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

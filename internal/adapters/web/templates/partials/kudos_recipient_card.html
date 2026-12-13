@@ -6,9 +6,9 @@
     {{template "member-avatar" (avatar $group.Avatar "md" "")}}
     <div>
       <h3>{{$group.Name}}</h3>
-      <span class="recipient-kudos-count">{{kudosCount $group.Count "ru"}}</span>
+      <span class="recipient-kudos-count" {{with hint "kudos-messages"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>{{kudosCount $group.Count "ru"}}</span>
       {{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $group.VoteCount 0)}}
-        <span class="recipient-vote-total" aria-label="Голоса">
+        <span class="recipient-vote-total" aria-label="Голоса" {{with hint "vote-count"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />
           </svg>
@@ -41,6 +41,7 @@
             <span class="kudos-reactions kudos-reactions--inline" aria-label="Реакции"><span class="kudos-reaction-picker-anchor">
           {{- end -}}
           {{- range $reactionMessage.Pills -}}
+            {{$reaction := .}}
             {{if .CanToggle}}
               <form
                 method="post"
@@ -56,16 +57,16 @@
                   type="submit"
                   aria-pressed="{{.Own}}"
                   aria-label="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}{{if .ShowCount}}: {{.Count}}{{end}}"
-                  title="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}"
+                  {{if $reaction.Own}}{{with hint "reaction-remove"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{else}}{{with hint "reaction-add"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{end}}
                 >{{.Emoji}}{{if .ShowCount}} <span>{{.Count}}</span>{{end}}</button>
               </form>
             {{else}}
-              <span class="kudos-reaction-pill{{if .Own}} is-selected{{end}}" aria-label="{{.Emoji}}{{if .ShowCount}}: {{.Count}}{{end}}">{{.Emoji}}{{if .ShowCount}} {{.Count}}{{end}}</span>
+              <span class="kudos-reaction-pill{{if .Own}} is-selected{{end}}" aria-label="{{.Emoji}}{{if .ShowCount}}: {{.Count}}{{end}}" {{with hint "reaction-count"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>{{$reaction.Emoji}}{{if $reaction.ShowCount}} {{$reaction.Count}}{{end}}</span>
             {{end}}
           {{- end -}}
           {{- if $reactionMessage.Picker -}}
             <details class="kudos-reaction-picker">
-              <summary aria-label="Добавить реакцию" title="Добавить реакцию">
+              <summary aria-label="Добавить реакцию" {{with hint "reaction-picker"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <circle cx="9" cy="9.5" r="6.25"></circle>
                   <path d="M6.8 8.3h.1m4.2 0h.1M6.8 11.6c1.1 1.2 3.3 1.2 4.4 0M18 13.5v7m-3.5-3.5h7"></path>
@@ -73,6 +74,7 @@
               </summary>
               <div class="kudos-reaction-picker-options" role="group" aria-label="Выбрать реакцию">
                 {{range $reactionMessage.Picker}}
+                  {{$reaction := .}}
                   <form
                     method="post"
                     action="/retrospectives/{{$data.Board.Retro.ID}}/reactions/{{if .Own}}remove{{else}}add{{end}}"
@@ -87,7 +89,7 @@
                       type="submit"
                       aria-pressed="{{.Own}}"
                       aria-label="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}"
-                      title="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}"
+                      {{if $reaction.Own}}{{with hint "reaction-remove"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{else}}{{with hint "reaction-add"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{end}}
                     >{{.Emoji}}</button>
                   </form>
                 {{end}}
