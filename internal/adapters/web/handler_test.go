@@ -120,6 +120,30 @@ func TestSessionCookieIsEncryptedAndRejectsTampering(t *testing.T) {
 	assert.Equal(t, "/login", response.Header().Get("Location"))
 }
 
+func TestHintBearingPagesRender(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	retro, err := h.retros.Create(ctx, h.team.ID, "Hint page rendering", h.admin.ID)
+	require.NoError(t, err)
+	admin := loginAdmin(t, h.handler, h.adminPassword)
+
+	for _, path := range []string{"/login", "/privacy", "/activate", "/password/recover"} {
+		response := serve(t, h.handler, http.MethodGet, path, "", nil)
+		require.Equal(t, http.StatusOK, response.Code, "%s: %s", path, response.Body.String())
+	}
+	for _, path := range []string{
+		"/retrospectives", "/action-items", "/profile", "/admin/members", "/admin/members/new",
+		"/admin/members/" + string(h.member.ID) + "/edit",
+		"/admin/members/" + string(h.member.ID) + "/archive/confirm",
+		"/retrospectives/new?after=" + string(retro.ID),
+		"/retrospectives/" + string(retro.ID),
+	} {
+		response := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
+		require.Equal(t, http.StatusOK, response.Code, "%s: %s", path, response.Body.String())
+	}
+}
+
 func TestPrivacyPageExplainsServiceOperatorLimit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})

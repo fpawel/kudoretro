@@ -1251,6 +1251,16 @@ const assertHintLifecycle = async (page, hintedTarget, tabTarget, label) => {
   await page.mouse.move(2, 2);
   await expect(tooltip).toBeHidden();
 
+  const adjacentHint = page.locator(".results-copy-action");
+  await hintedTarget.hover();
+  await expect(tooltip).toBeVisible({ timeout: 300 });
+  const adjacentStarted = performance.now();
+  await adjacentHint.hover();
+  await expect(tooltip.locator(".control-hint-title")).toHaveText("Скопировать итоги", { timeout: 150 });
+  assert.ok(performance.now() - adjacentStarted < 150, `${label}: adjacent hint should show without the initial delay`);
+  await page.mouse.move(2, 2);
+  await expect(tooltip).toBeHidden();
+
   await page.locator(".theme-toggle").evaluate(element => element.focus({ focusVisible: true }));
   await expect(tooltip).toBeVisible({ timeout: 300 });
   assert.equal(await page.locator(".theme-toggle").evaluate(element => element.matches(":focus-visible")), true, `${label}: keyboard focus hint should require focus-visible`);

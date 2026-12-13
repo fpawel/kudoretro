@@ -4,7 +4,7 @@
 {{$id := .ID}}
 <form
   class="board-vote-controls{{if .Count}} is-selected{{end}}"
-  {{if .Count}}{{with hint "vote-remove"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{else if .Remaining}}{{with hint "vote-add"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{else}}{{with hint "vote-disabled"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{end}}
+  {{if .Count}}{{hintAttrs "vote-remove"}}{{else if .Remaining}}{{hintAttrs "vote-add"}}{{else}}{{hintAttrs "vote-disabled"}}{{end}}
   data-entry-kind="{{$kind}}"
   data-entry-id="{{$id}}"
   method="post"

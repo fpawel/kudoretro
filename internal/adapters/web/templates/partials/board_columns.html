@@ -67,13 +67,13 @@
   <span>{{$column.Title}}</span>
   {{if $data.CanVote}}
     {{if eq $column.Kind "kudos"}}
-      <small class="board-tab-vote-remaining" {{if eq $data.KudosVoteRemaining 0}}data-empty="true"{{end}} {{with hint "vote-budget"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>осталось {{$data.KudosVoteRemaining}}</small>
+      <small class="board-tab-vote-remaining" {{if eq $data.KudosVoteRemaining 0}}data-empty="true"{{end}} {{hintAttrs "vote-budget"}}>осталось {{$data.KudosVoteRemaining}}</small>
     {{else}}
       {{$remaining := index $data.VoteRemaining $column.ID}}
-      <small class="board-tab-vote-remaining" {{if eq $remaining 0}}data-empty="true"{{end}} {{with hint "vote-budget"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>осталось {{$remaining}}</small>
+      <small class="board-tab-vote-remaining" {{if eq $remaining 0}}data-empty="true"{{end}} {{hintAttrs "vote-budget"}}>осталось {{$remaining}}</small>
     {{end}}
   {{else}}
-    <span class="board-tab-count" {{if eq $count 0}}hidden{{end}} {{if eq $data.Board.Retro.Phase "collect"}}data-hint-title="{{hintTitle "collection-own-count" $count}}"{{with hint "collection-own-count"}}data-hint-text="{{.Text}}"{{end}}{{else}}{{with hint "tab-count"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
+    <span class="board-tab-count" {{if eq $count 0}}hidden{{end}} {{if eq $data.Board.Retro.Phase "collect"}}{{hintAttrs "collection-own-count" $count}}{{else}}{{hintAttrs "tab-count"}}{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
   {{end}}
 </button>
 {{end}}

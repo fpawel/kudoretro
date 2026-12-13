@@ -4,7 +4,7 @@
     class="owned-icon-button"
     type="submit"
     aria-label="Сохранить"
-    {{with hint "save"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}
+    {{hintAttrs "save"}}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path
@@ -22,7 +22,7 @@
     role="button"
     href="{{.}}"
     aria-label="Отмена"
-    {{with hint "cancel"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}
+    {{hintAttrs "cancel"}}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path

@@ -1,14 +1,23 @@
 package web
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"html"
+	"html/template"
+)
 
 type controlHint struct {
 	Title string
 	Text  string
 }
 
-// Названия и пояснения собраны здесь, чтобы их можно было переводить вместе.
 var (
+	errUnknownControlHint     = errors.New("unknown control hint")
+	errTooManyControlHintArgs = errors.New("too many control hint arguments")
+	errInvalidControlHintArg  = errors.New("invalid control hint argument")
+
+	// Названия и пояснения собраны здесь, чтобы их можно было переводить вместе.
 	controlHints = map[string]controlHint{
 		"privacy":               {"О приватности", "Как устроена анонимность в ретро."},
 		"members":               {"Участники", "Открыть управление составом команды."},
@@ -41,15 +50,11 @@ var (
 		"vote-add":              {"Нравится", "Потратить один голос на эту запись."},
 		"vote-remove":           {"Убрать голос", "Вернуть голос в свой бюджет."},
 		"vote-disabled":         {"Голоса закончились", "Чтобы проголосовать здесь, сначала снимите другой голос."},
-		"phase-grouping":        {"Группировка", "Перейти к объединению карточек по темам."},
-		"phase-voting":          {"Голосование", "Распределить бюджет голосов между записями."},
-		"phase-discussion":      {"Обсуждение", "Обсудить результаты голосования и договорённости."},
-		"phase-results":         {"Итоги", "Посмотреть завершённые результаты ретро."},
-		"step-collect":          {"Сбор", "Добавить карточки и kudos к ретро."},
-		"step-grouping":         {"Группировка", "Объединить карточки в темы."},
-		"step-voting":           {"Голосование", "Распределить голоса между записями."},
-		"step-discussion":       {"Обсуждение", "Обсудить результаты и записать договорённости."},
-		"step-results":          {"Итоги", "Посмотреть результаты завершённого ретро."},
+		"step-collect":          {"Сбор", "Участники пишут карточки и kudos, каждый видит только свои."},
+		"step-grouping":         {"Группировка", "Ведущий и участники объединяют карточки в темы."},
+		"step-voting":           {"Голосование", "Участники распределяют голоса между карточками и темами."},
+		"step-discussion":       {"Обсуждение", "Команда обсуждает результаты и записывает договорённости."},
+		"step-results":          {"Итоги", "Команда видит результаты и договорённости ретро."},
 		"save":                  {"Сохранить", "Записать изменения."},
 		"cancel":                {"Отмена", "Вернуться без сохранения изменений."},
 		"last-admin":            {"Последний администратор", "Сначала назначьте другого администратора, затем снимайте права."},
@@ -58,7 +63,7 @@ var (
 		"avatar-delete":         {"Удалить фото", "Убрать текущий аватар профиля."},
 		"group-drag":            {"Перетащить группу", "Переместить тему в другую колонку."},
 		"group-title-save":      {"Сохранить название", "Применить новое название темы."},
-		"phase-collect":         {"Сбор", "Участники добавляют карточки и kudos."},
+		"retro-phase":           {"Фаза ретро", "Показывает, на каком этапе находится это ретро."},
 		"admin-badge":           {"Администратор", "Участник может управлять командой и вести ретро."},
 		"tab-count":             {"Записей в колонке", "Число ваших записей в сборе или общее число после раскрытия."},
 		"collection-own-count":  {"Ваших записей: %d", "Число ваших карточек и kudos в этой колонке."},
@@ -72,10 +77,25 @@ var (
 	}
 )
 
-func hint(key string) controlHint {
-	return controlHints[key]
-}
-
-func hintTitle(key string, value int) string {
-	return fmt.Sprintf(controlHints[key].Title, value)
+func hintAttrs(key string, arguments ...any) (template.HTMLAttr, error) {
+	value, ok := controlHints[key]
+	if !ok {
+		return "", fmt.Errorf("%w: %q", errUnknownControlHint, key)
+	}
+	if len(arguments) > 1 {
+		return "", fmt.Errorf("%w: %q", errTooManyControlHintArgs, key)
+	}
+	title := value.Title
+	if len(arguments) == 1 {
+		switch argument := arguments[0].(type) {
+		case int:
+			title = fmt.Sprintf(title, argument)
+		case string:
+			title = argument
+		default:
+			return "", fmt.Errorf("%w for %q: %T", errInvalidControlHintArg, key, arguments[0])
+		}
+	}
+	// #nosec G203 -- оба значения экранированы до сборки атрибутов.
+	return template.HTMLAttr(`data-hint-title="` + html.EscapeString(title) + `" data-hint-text="` + html.EscapeString(value.Text) + `"`), nil
 }

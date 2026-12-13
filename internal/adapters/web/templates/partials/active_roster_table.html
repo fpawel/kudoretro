@@ -14,13 +14,13 @@
           <th scope="row">
             <span class="roster-member-name">
               {{template "member-avatar" (avatar . "sm" "")}}
-              <span class="roster-member-label">{{.DisplayName}}{{if .IsAdmin}} <span class="roster-admin-badge" {{with hint "admin-badge"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>админ</span>{{end}}</span>
+              <span class="roster-member-label">{{.DisplayName}}{{if .IsAdmin}} <span class="roster-admin-badge" {{hintAttrs "admin-badge"}}>админ</span>{{end}}</span>
             </span>
           </th>
           <td class="roster-email">{{.Email}}</td>
           <td class="roster-actions-cell">
             <div class="roster-actions">
-              <form method="post" action="/admin/members/{{.ID}}/admin" {{if and (eq .ID $.CurrentMemberID) .IsAdmin (eq $.ActiveAdminCount 1)}}{{with hint "last-admin"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{else}}{{with hint "admin-toggle"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}{{end}}>
+              <form method="post" action="/admin/members/{{.ID}}/admin" {{if and (eq .ID $.CurrentMemberID) .IsAdmin (eq $.ActiveAdminCount 1)}}{{hintAttrs "last-admin"}}{{else}}{{hintAttrs "admin-toggle"}}{{end}}>
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="is_admin" value="{{if .IsAdmin}}false{{else}}true{{end}}">
                 <button
@@ -33,15 +33,15 @@
                   <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.7-2.9 8-7 10-4.1-2-7-5.3-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
                 </button>
               </form>
-              <a class="owned-icon-button roster-icon-button" role="button" href="/admin/members/{{.ID}}/edit" aria-label="Изменить {{.DisplayName}}" {{with hint "member-edit"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+              <a class="owned-icon-button roster-icon-button" role="button" href="/admin/members/{{.ID}}/edit" aria-label="Изменить {{.DisplayName}}" {{hintAttrs "member-edit"}}>
                 <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z"/><path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z"/></svg>
               </a>
               {{if eq .ID $.CurrentMemberID}}
-                <span class="hint-disabled-control" {{with hint "archive-self"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}><button class="owned-icon-button roster-icon-button" type="button" disabled aria-label="Архивировать {{.DisplayName}}">
+                <span class="hint-disabled-control" {{hintAttrs "archive-self"}}><button class="owned-icon-button roster-icon-button" type="button" disabled aria-label="Архивировать {{.DisplayName}}">
                   <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M12 11v5m-2-2 2 2 2-2"/></svg>
                 </button></span>
               {{else}}
-                <a class="owned-icon-button roster-icon-button owned-delete" role="button" href="/admin/members/{{.ID}}/archive/confirm" aria-label="Архивировать {{.DisplayName}}" {{with hint "member-archive"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+                <a class="owned-icon-button roster-icon-button owned-delete" role="button" href="/admin/members/{{.ID}}/archive/confirm" aria-label="Архивировать {{.DisplayName}}" {{hintAttrs "member-archive"}}>
                   <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M12 11v5m-2-2 2 2 2-2"/></svg>
                 </a>
               {{end}}

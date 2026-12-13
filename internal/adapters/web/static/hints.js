@@ -8,6 +8,7 @@
   let timer = 0;
   let focusSource = null;
   let frame = 0;
+  let hiddenAt = 0;
 
   const eligible = element => {
     if (!element?.isConnected) return false;
@@ -20,6 +21,7 @@
     window.clearTimeout(timer);
     timer = 0;
     if (source) {
+      hiddenAt = performance.now();
       const previous = source.dataset.hintPreviousDescribedby;
       if (previous === undefined) source.removeAttribute("aria-describedby");
       else source.setAttribute("aria-describedby", previous);
@@ -72,7 +74,7 @@
 
   document.addEventListener("pointerover", event => {
     const element = event.target.closest?.("[data-hint-title]");
-    if (element) show(element, source ? 0 : 180);
+    if (element) show(element, source || performance.now() - hiddenAt < 300 ? 0 : 180);
   });
   document.addEventListener("pointerout", event => {
     const leaving = event.target.closest?.("[data-hint-title]");

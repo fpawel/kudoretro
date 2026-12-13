@@ -11,32 +11,32 @@
   data-phase="{{$phase}}"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  <ol class="phase-steps" aria-label="Этапы ретро" {{with hint "phase-steps"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
-    <li class="{{$collectState}}" {{with hint "step-collect"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+  <ol class="phase-steps" aria-label="Этапы ретро" {{hintAttrs "phase-steps"}}>
+    <li class="{{$collectState}}" {{hintAttrs "step-collect"}}>
       {{if eq $collectState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "collect" .Language}}</span>
     </li>
-    <li class="{{$groupingState}}" {{with hint "step-grouping"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+    <li class="{{$groupingState}}" {{hintAttrs "step-grouping"}}>
       {{if eq $groupingState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "grouping" .Language}}</span>
     </li>
-    <li class="{{$votingState}}" {{with hint "step-voting"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+    <li class="{{$votingState}}" {{hintAttrs "step-voting"}}>
       {{if eq $votingState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "voting" .Language}}</span>
     </li>
-    <li class="{{$discussionState}}" {{with hint "step-discussion"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+    <li class="{{$discussionState}}" {{hintAttrs "step-discussion"}}>
       {{if eq $discussionState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "discussion" .Language}}</span>
     </li>
-    <li class="{{$resultsState}}" {{with hint "step-results"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+    <li class="{{$resultsState}}" {{hintAttrs "step-results"}}>
       {{if eq $resultsState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}

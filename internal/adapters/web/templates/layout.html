@@ -75,7 +75,7 @@
                 href="/admin/members"
                 {{if eq .ActiveNav "members"}}aria-current="page"{{end}}
                 aria-label="Участники"
-                {{with hint "members"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}
+                {{hintAttrs "members"}}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -87,7 +87,7 @@
           {{end}}
           {{if .HasSession}}
             <li>
-              <a class="site-header-icon-link site-action-items-link" href="/action-items" {{if eq .ActiveNav "action-items"}}aria-current="page"{{end}} aria-label="Договорённости" {{with hint "action-items"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+              <a class="site-header-icon-link site-action-items-link" href="/action-items" {{if eq .ActiveNav "action-items"}}aria-current="page"{{end}} aria-label="Договорённости" {{hintAttrs "action-items"}}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path d="M9 6h12M9 12h12M9 18h12" />
                   <path d="m3 6 1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2" />
@@ -100,7 +100,7 @@
               class="privacy-nav-link"
               href="/privacy"
               aria-label="О приватности"
-              {{with hint "privacy"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}
+              {{hintAttrs "privacy"}}
               {{if .PrivacyPage}}aria-current="page"{{end}}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -115,7 +115,7 @@
               type="button"
               data-theme-toggle
               aria-label="Переключить тему"
-              {{with hint "theme"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}
+              {{hintAttrs "theme"}}
             >
               <svg
                 class="theme-icon theme-icon--sun"

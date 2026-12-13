@@ -13,7 +13,7 @@
   {{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}}
     {{template "vote-controls" (voteControls $data "theme" $theme.ID .OwnVoteCount .Remaining)}}
   {{else if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $voteCount 0)}}
-    <span class="board-vote-total" aria-label="Голоса" {{with hint "vote-count"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}>
+    <span class="board-vote-total" aria-label="Голоса" {{hintAttrs "vote-count"}}>
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />
       </svg>
@@ -28,7 +28,7 @@
         data-group-drag="theme"
         data-group-id="{{$theme.ID}}"
         data-column-id="{{$theme.ColumnID}}"
-        {{with hint "group-drag"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}
+        {{hintAttrs "group-drag"}}
         aria-label="Перетащить группу"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -65,7 +65,7 @@
           class="board-theme-title-save"
           type="submit"
           aria-label="Сохранить название"
-          {{with hint "group-title-save"}}data-hint-title="{{.Title}}" data-hint-text="{{.Text}}"{{end}}
+          {{hintAttrs "group-title-save"}}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="m5 12 4 4L19 6" />
