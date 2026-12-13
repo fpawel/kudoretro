@@ -3533,6 +3533,85 @@ const screenshotScenario = async account => {
       await guestPage.screenshot({ path: path.join(artifacts, `privacy-guest-${width}-${theme}.png`), fullPage: true });
     }
   }
+  return page;
+};
+
+const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
+  const loginPage = await browser.newPage({ locale: "ru-RU", viewport: { width: 1400, height: 900 } });
+  await loginPage.goto(`${baseURL}/login`);
+  const assertBrandSurfaces = async (page, selectedTheme) => {
+    const surfaces = await page.evaluate(() => ({
+      page: getComputedStyle(document.documentElement).getPropertyValue("--pico-background-color").trim(),
+      card: getComputedStyle(document.documentElement).getPropertyValue("--pico-card-background-color").trim(),
+    }));
+    const expected = selectedTheme === "light"
+      ? { page: "#f3f4f6", card: "#fff" }
+      : { page: "#13161e", card: "#1e232c" };
+    assert.deepEqual(surfaces, expected, `page and card surfaces should match the ${selectedTheme} palette`);
+  };
+  const assetPaths = ["/static/favicon.svg", "/static/favicon-32.png", "/static/apple-touch-icon.png", "/static/site.webmanifest"];
+  const responses = new Map();
+  for (const assetPath of assetPaths) {
+    const response = await memberPage.request.get(`${baseURL}${assetPath}`);
+    assert.equal(response.status(), 200, `${assetPath} should be served successfully`);
+    responses.set(assetPath, response);
+  }
+  assert.match(await responses.get("/static/favicon.svg").text(), /prefers-color-scheme:\s*dark/);
+  const manifest = await responses.get("/static/site.webmanifest").json();
+  assert.deepEqual(manifest.icons.map(icon => icon.sizes).sort(), ["180x180", "32x32"]);
+  await expect(loginPage.locator('link[rel="manifest"]')).toHaveAttribute("href", "/static/site.webmanifest");
+
+  const phasePaths = new Map();
+  await memberPage.goto(`${baseURL}/retrospectives`);
+  for (const phase of ["collect", "grouping", "voting", "discussion", "results"]) {
+    const row = memberPage.locator(`.retro-table tbody tr:has(.phase-badge--${phase})`).first();
+    await expect(row, `the demo list should include a ${phase} retro`).toBeVisible();
+    phasePaths.set(phase, await row.locator('th[scope="row"] a').getAttribute("href"));
+  }
+
+  for (const theme of ["light", "dark"]) {
+    for (const width of [1024, 1400]) {
+      const setPageTheme = async page => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(selectedTheme => {
+          localStorage.setItem("kudoretro-theme", selectedTheme);
+          document.documentElement.dataset.theme = selectedTheme;
+        }, theme);
+      };
+      await setPageTheme(loginPage);
+      await loginPage.goto(`${baseURL}/login`);
+      await assertBrandSurfaces(loginPage, theme);
+      await expect(loginPage.locator('.site-brand a.brand[href="/login"]')).toContainText("KudoRetro");
+      await loginPage.screenshot({ path: path.join(artifacts, `brand-login-${width}-${theme}.png`), fullPage: true });
+
+      await setPageTheme(memberPage);
+      await memberPage.goto(`${baseURL}/retrospectives`);
+      await assertBrandSurfaces(memberPage, theme);
+      await memberPage.screenshot({ path: path.join(artifacts, `brand-retrospectives-${width}-${theme}.png`), fullPage: true });
+      for (const [phase, retroPath] of phasePaths) {
+        await setPageTheme(memberPage);
+        await memberPage.goto(`${baseURL}${retroPath}`);
+        await assertBrandSurfaces(memberPage, theme);
+        await expect(memberPage.locator("#retro-phase-live")).toHaveAttribute("data-phase", phase);
+        await memberPage.screenshot({ path: path.join(artifacts, `brand-board-${phase}-${width}-${theme}.png`), fullPage: true });
+      }
+
+      for (const [label, pathname] of [["action-items", "/action-items"], ["profile", "/profile"]]) {
+        await setPageTheme(memberPage);
+        const response = await memberPage.goto(`${baseURL}${pathname}`);
+        assert.equal(response?.status(), 200, `${pathname} should render for the signed-in member`);
+        await assertBrandSurfaces(memberPage, theme);
+        await memberPage.screenshot({ path: path.join(artifacts, `brand-${label}-${width}-${theme}.png`), fullPage: true });
+      }
+
+      await setPageTheme(adminPage);
+      const rosterResponse = await adminPage.goto(`${baseURL}/admin/members`);
+      assert.equal(rosterResponse?.status(), 200, "the administrator roster should render");
+      await assertBrandSurfaces(adminPage, theme);
+      await adminPage.screenshot({ path: path.join(artifacts, `brand-roster-${width}-${theme}.png`), fullPage: true });
+    }
+  }
+  await loginPage.context().close();
 };
 
 try {
@@ -3594,7 +3673,8 @@ try {
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
     INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
     SELECT '${retroListFixtures.results}', team_id, 'E2E list results', 'results', id, '2030-01-01T12:00:00.000000000Z'
-    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;`]);
+    FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
+    UPDATE retrospectives SET votes_per_column = 1 WHERE id = '${retroListFixtures.voting}';`]);
   execFileSync("sqlite3", [databasePath, `INSERT INTO kudos (id, team_id, retro_id, column_id, recipient_member_id, message, position)
     SELECT '${singleLineActionKudosID}', retro.team_id, retro.id, kudos_column.id, recipient.id, 'Ок!', 100
     FROM retrospectives retro
@@ -3622,12 +3702,14 @@ try {
   const screenshotUser = [...memberLogins.entries()].find(([name, account]) => !usedNames.includes(name) &&
     execFileSync("sqlite3", [databasePath, `SELECT count(*) FROM team_members WHERE account_id=(SELECT id FROM accounts WHERE email='${account.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim() === "1")?.[0];
   assert.ok(screenshotUser, "the fixture needs a free account for the screenshot scenario");
-  await screenshotScenario(memberLogins.get(screenshotUser));
+  const screenshotPage = await screenshotScenario(memberLogins.get(screenshotUser));
   await emptyDiscussionScenario(memberLogins.get(facilitatorName));
+  await brandPageScreenshotsScenario(screenshotPage, adminSessions.promotedAdminPage);
   await emailChangeAndRosterNameScenario(memberLogins, adminSessions.promotedAdminPage, screenshotUser);
   for (const session of sessions) await session.context.tracing.stop();
   console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
   console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);
+  console.log("Brand screenshots: e2e/artifacts/brand-{board-{collect,grouping,voting,discussion,results},retrospectives,action-items,roster,profile,login}-{1024,1400}-{light,dark}.png");
   console.log("Email/name screenshots: e2e/artifacts/roster-name-popover-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-change-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-confirm-{1024,1400}-{light,dark}.png");
 } catch (error) {
   await mkdir(artifacts, { recursive: true });

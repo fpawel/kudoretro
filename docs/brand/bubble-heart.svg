@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" role="img" aria-labelledby="title">
-  <title id="title">KudoRetro bubble with a heart</title>
-  <style>
-    svg { color: #8a3ffc; }
-    @media (prefers-color-scheme: dark) { svg { color: #d0a6ff; } }
-  </style>
-  <path fill="currentColor" d="M5 3.5h14A2.5 2.5 0 0 1 21.5 6v8A2.5 2.5 0 0 1 19 16.5h-7.2L6 20v-3.5H5A2.5 2.5 0 0 1 2.5 14V6A2.5 2.5 0 0 1 5 3.5Z"/>
-  <path fill="#fff" d="M14 13.2 9.3 9.05A2.55 2.55 0 0 1 13 5.55L14 6.6l1-1.05a2.55 2.55 0 0 1 3.7 3.5L14 13.2Z"/>
-</svg>

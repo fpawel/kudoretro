@@ -24,7 +24,16 @@
   --phase-results-background: #e5e7eb;
 }
 
+:root:not([data-theme="dark"]) {
+  --pico-background-color: #f3f4f6;
+  --pico-card-background-color: #fff;
+  --pico-card-sectioning-background-color: #f8f9fa;
+}
+
 :root[data-theme="dark"] {
+  --pico-background-color: #13161e;
+  --pico-card-background-color: #1e232c;
+  --pico-card-sectioning-background-color: #252b35;
   --retro-accent: #d0a6ff;
   --retro-primary-contrast: #13161e;
   --retro-like: #ff7593;
@@ -48,6 +57,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
+    --pico-background-color: #13161e;
+    --pico-card-background-color: #1e232c;
+    --pico-card-sectioning-background-color: #252b35;
     --retro-accent: #d0a6ff;
     --retro-primary-contrast: #13161e;
     --retro-like: #ff7593;
@@ -94,10 +106,21 @@ body {
 }
 
 .brand {
-  color: var(--pico-color);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--pico-primary);
   font-size: 1.2rem;
   font-weight: 700;
   text-decoration: none;
+}
+
+.brand-mark {
+  display: block;
+  width: 1.5em;
+  height: 1.5em;
+  flex: 0 0 auto;
+  color: var(--pico-primary);
 }
 
 .team-name {
