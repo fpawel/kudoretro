@@ -21,7 +21,7 @@
           aria-invalid="{{if $draft.MessageError}}true{{else}}false{{end}}"
           rows="2"
           required
-          maxlength="500"
+          maxlength="{{formTextLimit "kudos"}}"
         >{{if $draft.Present}}{{$draft.Message}}{{else}}{{$kudos.Message}}{{end}}</textarea>
         {{template "owned-entry-edit-actions" (printf "/retrospectives/%s#tab-kudos" $data.Board.Retro.ID)}}
       </div>

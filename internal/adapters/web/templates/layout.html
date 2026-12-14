@@ -31,6 +31,7 @@
     <script src="/static/theme.js" defer></script>
     <script src="/static/copy-link.js" defer></script>
     <script src="/static/hints.js" defer></script>
+    <script src="/static/form-errors.js" defer></script>
     {{if .WithHTMX}}
       <script src="/static/htmx.min.js"></script>
     {{end}}
@@ -162,6 +163,7 @@
         </ul>
       </nav>
     </header>
+    <div id="form-error-message" class="form-error-message" role="alert" hidden></div>
     {{if .Messages}}
       <section class="container page-messages" aria-label="Уведомления">
         {{range .Messages}}

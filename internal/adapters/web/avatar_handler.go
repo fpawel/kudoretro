@@ -1,7 +1,6 @@
 package web
 
 import (
-	"crypto/hmac"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -31,8 +30,11 @@ func (h *Handler) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 		h.renderAvatarError(w, r, &sess, &member, message)
 		return
 	}
-	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if !rejectRepeatedFormFields(w, r) {
+		return
+	}
+	if !validFormCSRF(r, sess.CSRF) {
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return
 	}
 	crop, err := parseAvatarCrop(r)
@@ -83,7 +85,7 @@ func avatarErrorMessage(err error) string {
 }
 
 func parseAvatarCrop(r *http.Request) (app.AvatarCrop, error) {
-	values := []string{r.FormValue("crop_x"), r.FormValue("crop_y"), r.FormValue("crop_size")}
+	values := []string{formValue(r, "crop_x"), formValue(r, "crop_y"), formValue(r, "crop_size")}
 	present := 0
 	for _, value := range values {
 		if value != "" {

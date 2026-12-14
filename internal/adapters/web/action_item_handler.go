@@ -32,19 +32,16 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		return
 	}
-	source := r.FormValue("source")
-	if source != "team" && source != "board" {
-		http.Error(w, "Не удалось изменить состояние договорённости. Обновите страницу и попробуйте ещё раз.", http.StatusBadRequest)
-		return
-	}
-	status := r.FormValue("status")
-	if status != "" && status != "open" && status != "done" && status != "all" {
-		http.Error(w, "Не удалось изменить состояние договорённости. Обновите страницу и попробуйте ещё раз.", http.StatusBadRequest)
-		return
-	}
-	completed, valid := actionItemCompletionTarget(r)
+	source, valid := requireFormEnum(w, r, "source", "team", "board")
 	if !valid {
-		http.Error(w, "Не удалось изменить состояние договорённости. Обновите страницу и попробуйте ещё раз.", http.StatusBadRequest)
+		return
+	}
+	status, valid := optionalFormEnum(w, r, "status", "open", "done", "all")
+	if !valid {
+		return
+	}
+	completed, valid := requireCheckboxBool(w, r, "completed")
+	if !valid {
 		return
 	}
 	item, err := h.retros.TeamActionItem(r.Context(), sess.TeamID, itemID)
@@ -103,7 +100,7 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	http.Redirect(w, r, "/action-items?status="+url.QueryEscape(actionItemStatusFilter(r.FormValue("status"))), http.StatusSeeOther)
+	http.Redirect(w, r, "/action-items?status="+url.QueryEscape(actionItemStatusFilter(status)), http.StatusSeeOther)
 }
 
 func (h *Handler) teamActionItemsData(r *http.Request, sess *session, status string) (teamActionItemsPageData, error) {
@@ -174,41 +171,21 @@ func (h *Handler) authorizeActionItemTogglePost(w http.ResponseWriter, r *http.R
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		writeFormError(w, formErrorMessage)
 		return session{}, false
 	}
-	if !hmacEqual(sess.CSRF, r.FormValue("csrf")) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if !validFormCSRF(r, sess.CSRF) {
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
 }
 
-func actionItemCompletionTarget(r *http.Request) (completed, valid bool) {
-	values, ok := r.PostForm["completed"]
-	if !ok || len(values) == 0 {
-		return false, false
-	}
-	completed = false
-	for _, value := range values {
-		switch value {
-		case "false":
-		case "true":
-			completed = true
-		default:
-			return false, false
-		}
-	}
-	return completed, true
-}
-
 func actionItemStatusFilter(value string) string {
-	switch value {
-	case "done", "all":
+	if validFormEnum(value, "done", "all") {
 		return value
-	default:
-		return "open"
 	}
+	return "open"
 }
 
 func canToggleActionItemStatus(member *app.Member, item *domain.ActionItem, retros []app.RetrospectiveListItem) bool {

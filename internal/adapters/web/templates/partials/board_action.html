@@ -160,7 +160,8 @@
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <input type="hidden" name="source" value="quick">
               <label class="visually-hidden" for="action-item-quick-body">Новая договорённость</label>
-              <textarea id="action-item-quick-body" name="body" aria-label="Новая договорённость" placeholder="Новая договорённость" rows="3" maxlength="500" hx-preserve="true">{{if and .ActionItemDraftQuick .ActionItemDraft.Present}}{{.ActionItemDraft.Body}}{{end}}</textarea>
+              <textarea id="action-item-quick-body" name="body" aria-label="Новая договорённость" placeholder="Новая договорённость" rows="3" maxlength="{{formTextLimit "action-item"}}" hx-preserve="true">{{if and .ActionItemDraftQuick .ActionItemDraft.Present}}{{.ActionItemDraft.Body}}{{end}}</textarea>
+              <small class="action-item-quick-form-error" data-form-error hidden></small>
               {{if and .ActionItemDraftQuick .ActionItemDraft.BodyError}}<small role="alert">{{.ActionItemDraft.BodyError}}</small>{{end}}
               <div class="action-item-quick-control-row">
                 <label class="visually-hidden" for="action-item-quick-responsible">Ответственный</label>
