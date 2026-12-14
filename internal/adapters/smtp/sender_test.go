@@ -23,9 +23,9 @@ func TestCredentialCodeMessageHasRussianAndEnglishTextWithoutTracking(t *testing
 		contains string
 	}{
 		{language: "ru", contains: "Введите код, чтобы активировать аккаунт и задать пароль."},
-		{language: "en", contains: "Введите код, чтобы активировать аккаунт и задать пароль."},
+		{language: "en", contains: "Enter this code to activate your account and set a password."},
 	} {
-		message, err := credentialCodeMessage(from, "member@example.com", "https://retro.example.com/activate?request=request-id", "ABC123", app.CredentialActivation)
+		message, err := credentialCodeMessage(from, "member@example.com", "https://retro.example.com/activate?request=request-id", "ABC123", app.CredentialActivation, test.language)
 		require.NoError(t, err, "credentialCodeMessage(%q)", test.language)
 		parsed, err := mail.ReadMessage(strings.NewReader(string(message)))
 		require.NoError(t, err, "parse %s email", test.language)
@@ -61,7 +61,7 @@ func TestCredentialCodeMessageHasRussianAndEnglishTextWithoutTracking(t *testing
 func TestRecoveryCredentialMessageExplainsOneTimeCode(t *testing.T) {
 	t.Parallel()
 	from := mail.Address{Name: "KudoRetro", Address: "no-reply@example.com"}
-	message, err := credentialCodeMessage(from, "member@example.com", "https://retro.example.com/password/recover?request=abc", "XYZ789", app.CredentialRecovery)
+	message, err := credentialCodeMessage(from, "member@example.com", "https://retro.example.com/password/recover?request=abc", "XYZ789", app.CredentialRecovery, "ru")
 	require.NoError(t, err)
 	got := decodeMessageParts(t, message)
 	assert.Contains(t, got, "задать новый пароль")
@@ -72,14 +72,14 @@ func TestRecoveryCredentialMessageExplainsOneTimeCode(t *testing.T) {
 func TestEmailChangeMessagesConfirmNewAddressAndNotifyOldAddress(t *testing.T) {
 	t.Parallel()
 	from := mail.Address{Name: "KudoRetro", Address: "no-reply@example.com"}
-	confirmation, err := emailChangeMessage(from, "new.person@example.test", "https://retro.example.test/profile/email/confirm?token=secret-token")
+	confirmation, err := emailChangeMessage(from, "new.person@example.test", "https://retro.example.test/profile/email/confirm?token=secret-token", "ru")
 	require.NoError(t, err)
-	assert.Contains(t, decodeMessageParts(t, confirmation), "https://retro.example.test/profile/email/confirm?token=secret-token")
-	notice, err := emailChangedNoticeMessage(from, "old.person@example.test", "new.person@example.test")
+	assert.Contains(t, decodeMessageParts(t, confirmation), "https://retro.example.test/profile/email/confirm?token=secret-token", "ru")
+	notice, err := emailChangedNoticeMessage(from, "old.person@example.test", "new.person@example.test", "ru")
 	require.NoError(t, err)
 	content := decodeMessageParts(t, notice)
 	assert.Contains(t, content, "n***@example.test")
-	assert.NotContains(t, content, "new.person@example.test")
+	assert.NotContains(t, content, "new.person@example.test", "ru")
 	assert.NotContains(t, content, "old.person@example.test")
 }
 
