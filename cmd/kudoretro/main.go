@@ -25,12 +25,13 @@ import (
 )
 
 var (
-	errUsage               = errors.New("usage: kudoretro team create --name <name> --admin-name <name> --admin-email <email> | kudoretro team seed-demo --name <name> [--members 10]")
+	errUsage               = errors.New("usage: kudoretro team create --name <name> --admin-name <name> --admin-email <email> [--language ru|en] | kudoretro team seed-demo --name <name> [--members 10] [--language ru|en]")
 	errTeamNameRequired    = errors.New("team name is required")
 	errAdminNameRequired   = errors.New("administrator name is required")
 	errAdminEmailRequired  = errors.New("administrator email is required")
 	errDemoTeamEmpty       = errors.New("demo team has no members")
 	errUnexpectedArguments = errors.New("unexpected arguments; usage: kudoretro team")
+	errInvalidLanguage     = errors.New("language must be ru or en")
 )
 
 const demoE2EPassword = "VotingE2E-Password-123" // #nosec G101 -- тестовые учетные данные используются только в локальном E2E стенде.
@@ -63,6 +64,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	adminName := flags.String("admin-name", "", "first administrator name")
 	adminEmail := flags.String("admin-email", "", "first administrator email")
 	members := flags.Int("members", 10, "number of demo participants")
+	language := flags.String("language", "ru", "team language: ru or en")
 	if err := flags.Parse(args[2:]); err != nil {
 		return fmt.Errorf("parse team command flags: %w", err)
 	}
@@ -77,6 +79,9 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	}
 	if command == "create" && strings.TrimSpace(*adminEmail) == "" {
 		return errAdminEmailRequired
+	}
+	if *language != "ru" && *language != "en" {
+		return errInvalidLanguage
 	}
 	db, err := sqlite.Open(ctx, config.DatabasePath())
 	if err != nil {
@@ -106,7 +111,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	hasher := app.NewPBKDF2PasswordHasher()
 	passwordAuth := app.NewPasswordAuthService(repository, hasher, mailer, app.NewLoginRateLimiter(), time.Now)
 	if command == "create" {
-		team, _, code, createErr := passwordAuth.CreateFirstAdmin(ctx, *name, *adminName, *adminEmail, cfg.BaseURL)
+		team, _, code, createErr := passwordAuth.CreateFirstAdminWithLanguage(ctx, *name, *adminName, *adminEmail, cfg.BaseURL, *language)
 		if createErr != nil {
 			return createErr
 		}
@@ -125,7 +130,7 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 	}
 	retroService := app.NewRetroService(sqlite.NewRetroRepository(db), teamService, discardRetroEvents{}, app.NewUnlimitedCreationLimiter())
 	avatarService := app.NewAvatarService(teamService, repository)
-	result, err := app.NewDemoTeamService(teamService, avatarService, retroService).Create(ctx, *name, *members)
+	result, err := app.NewDemoTeamService(teamService, avatarService, retroService).CreateWithLanguage(ctx, *name, *members, *language)
 	if err != nil {
 		return err
 	}

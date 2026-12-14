@@ -67,6 +67,35 @@ var (
 		"Спасибо, что подхватил дежурство\nи довёл инцидент до решения",
 		"Помог с онбордингом\nи ответил на вопросы по окружению",
 	}
+	demoEnglishMemberNames = [...]string{
+		"Anna Smith", "Ivan Petrov", "Maria Sokolova", "Alex Volkov", "Elena Morozova",
+		"Dmitry Novak", "Olga Fedorova", "Sergey Pavlov", "Natalia Kozlova", "Andrew Lebedev",
+		"Tanya Semyonova", "Mike Egorov", "Irina Nikitina", "Paul Kuznetsov", "Kate Orlova",
+		"Max Andreev", "Svetlana Makarova", "Artem Zakharov", "Julia Zaitseva", "Roman Solovyev",
+		"Alina Borisova", "Vladimir Yakovlev", "Daria Grigorieva", "Nick Romanov", "Vera Vorobyova",
+		"Kirill Sergeev", "Ludmila Krylova", "Egor Pavlov", "Polina Maksimova", "Victor Frolov",
+		"Ksenia Zhukova", "Konstantin Vasiliev", "Marina Smirnova", "Gleb Mironov", "Anastasia Belova",
+		"Timur Komarov", "Nadia Guseva", "Vasily Titov", "Valeria Kiseleva", "Oleg Shestakov",
+		"Kristina Rybakova", "Boris Tsvetkov", "Sofia Kalashnikova", "Anton Melnikov", "Alena Abramova",
+		"Ilya Danilov", "Larisa Savelieva", "Yaroslav Kotov", "Mila Goncharova", "Stepan Afanasiev",
+	}
+	demoEnglishCardTexts = [...]string{
+		"The release went smoothly", "Tests caught a regression before deployment", "Reviews got noticeably faster",
+		"We gave our new teammate a useful onboarding", "Calls were shorter and more focused", "The on-call engineer resolved an incident quickly",
+		"The docs helped support check release settings on their own", "Smaller merge requests made reviews easier",
+		"We agreed on acceptance criteria early and reopened fewer tasks", "After the incident we added an alert check and updated the on-call guide",
+		"The new test environment was easy to use", "Builds got faster", "Planning felt calm and focused",
+		"Integration tests became stable after we fixed a fixture race", "A couple of short calls helped align the API and frontend",
+		"We updated the release runbook and added a clear rollback", "Log checks took less time", "Support gave us early feedback",
+		"Review caught an empty-input edge case", "New teammate was ready in a day",
+	}
+	demoEnglishKudosTexts = [...]string{
+		"Thanks for the quick reply", "You helped me understand the tests", "You kept the release calm", "Thanks for covering on-call",
+		"Great explanation of the context", "Thanks for helping with onboarding", "You found the cause before the call",
+		"The rollback plan was clear", "You helped support verify the fix", "You reviewed the migration carefully",
+		"Thanks for the useful incident notes", "You helped us choose a simple approach", "You took the incident through to the fix",
+		"Thanks for helping with onboarding and environment questions",
+	}
 )
 
 type DemoMemberLogin struct {
@@ -92,6 +121,7 @@ type DemoAvatarUploader interface {
 
 type DemoRetroService interface {
 	Create(context.Context, domain.ID, string, domain.ID) (domain.Retrospective, error)
+	CreateWithLanguage(context.Context, domain.ID, string, domain.ID, string) (domain.Retrospective, error)
 	Board(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
 	AddCard(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, string) (domain.Card, error)
 	AddKudos(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, string) (domain.Kudos, error)
@@ -197,6 +227,10 @@ func drawEllipse(dst *image.RGBA, cx, cy, rx, ry int, fill color.Color) {
 }
 
 func (s DemoTeamService) Create(ctx context.Context, name string, memberCount int) (DemoTeamResult, error) {
+	return s.CreateWithLanguage(ctx, name, memberCount, "ru")
+}
+
+func (s DemoTeamService) CreateWithLanguage(ctx context.Context, name string, memberCount int, language string) (DemoTeamResult, error) {
 	if memberCount < 1 || memberCount > len(demoMemberNames) {
 		return DemoTeamResult{}, ErrInvalidDemoMemberCount
 	}
@@ -206,7 +240,7 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 		return DemoTeamResult{}, fmt.Errorf("check demo team name: %w", err)
 	}
 
-	team, err := s.teams.CreateTeam(ctx, name)
+	team, err := s.teams.CreateTeamWithLanguage(ctx, name, language)
 	if err != nil {
 		if _, findErr := s.teams.FindTeamByName(ctx, strings.TrimSpace(name)); findErr == nil {
 			return DemoTeamResult{}, ErrTeamAlreadyExists
@@ -217,6 +251,9 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 	members := make([]Member, 0, memberCount)
 	for index := 0; index < memberCount; index++ {
 		memberName := demoMemberNames[index]
+		if language == "en" {
+			memberName = demoEnglishMemberNames[index]
+		}
 		email := fmt.Sprintf("member%02d@kudoretro.test", index+1)
 		member, addErr := s.teams.AddMember(ctx, team.ID, memberName, email)
 		if addErr != nil {
@@ -240,17 +277,25 @@ func (s DemoTeamService) Create(ctx context.Context, name string, memberCount in
 			}
 		}
 	}
-	if err := s.seedRetrospectives(ctx, team.ID, members); err != nil {
+	if err := s.seedRetrospectives(ctx, team.ID, members, language); err != nil {
 		return DemoTeamResult{}, fmt.Errorf("seed demo retrospectives: %w", err)
 	}
 	return result, nil
 }
 
-func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.ID, members []Member) error {
+func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.ID, members []Member, language string) error {
 	random := mathrand.New(mathrand.NewSource(demoRandomSeed)) //nolint:gosec // Фиксированный seed нужен для воспроизводимого демо, не для секретов.
-	for index, title := range []string{"Спринт 1", "Спринт 2", "Спринт 3", "Спринт 4", "Спринт 5"} {
+	titles := []string{"Спринт 1", "Спринт 2", "Спринт 3", "Спринт 4", "Спринт 5"}
+	if language == "en" {
+		titles = []string{"Sprint 1", "Sprint 2", "Sprint 3", "Sprint 4", "Sprint 5"}
+	}
+	cardTexts, kudosTexts := demoCardTexts[:], demoKudosTexts[:]
+	if language == "en" {
+		cardTexts, kudosTexts = demoEnglishCardTexts[:], demoEnglishKudosTexts[:]
+	}
+	for index, title := range titles {
 		facilitator := members[index%len(members)]
-		retro, err := s.retros.Create(ctx, teamID, title, facilitator.ID)
+		retro, err := s.retros.CreateWithLanguage(ctx, teamID, title, facilitator.ID, language)
 		if err != nil {
 			return fmt.Errorf("create %s: %w", title, err)
 		}
@@ -268,7 +313,7 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 			}
 		}
 		if index < 2 || index >= 3 {
-			stableOrder, err := s.seedPastRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random)
+			stableOrder, err := s.seedPastRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random, cardTexts, kudosTexts)
 			if err != nil {
 				return fmt.Errorf("fill %s: %w", title, err)
 			}
@@ -276,25 +321,25 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 				return fmt.Errorf("reveal %s: %w", title, err)
 			}
 			if (index == 0 || index == 4) && len(regularColumns) > 0 {
-				if err := s.seedGrouping(ctx, teamID, retro.ID, regularColumns[0].ID); err != nil {
+				if err := s.seedGrouping(ctx, teamID, retro.ID, regularColumns[0].ID, language); err != nil {
 					return fmt.Errorf("group cards in %s: %w", title, err)
 				}
 			}
 			if index >= 3 {
-				if err := s.seedVoting(ctx, teamID, retro.ID, members, index == 4); err != nil {
+				if err := s.seedVoting(ctx, teamID, retro.ID, members, index == 4, language); err != nil {
 					return fmt.Errorf("seed voting in %s: %w", title, err)
 				}
 			}
 			continue
 		}
-		if err := s.seedCurrentRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random); err != nil {
+		if err := s.seedCurrentRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random, cardTexts, kudosTexts); err != nil {
 			return fmt.Errorf("fill current retro: %w", err)
 		}
 	}
 	return nil
 }
 
-func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.ID, members []Member, finish bool) error {
+func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.ID, members []Member, finish bool, language string) error {
 	board, err := s.retros.Board(ctx, teamID, retroID)
 	if err != nil {
 		return fmt.Errorf("load voting demo board: %w", err)
@@ -390,9 +435,9 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 				body          string
 				responsibleID domain.ID
 			}{
-				{body: "Обновить критерии готовности перед следующим релизом", responsibleID: members[1%len(members)].ID},
-				{body: "Добавить короткую проверку восстановления после выкладки"},
-				{body: "Обсудить новый формат дежурств на планировании", responsibleID: members[2%len(members)].ID},
+				{body: localizedDemoText(language, "Обновить критерии готовности перед следующим релизом", "Update the acceptance criteria before the next release"), responsibleID: members[1%len(members)].ID},
+				{body: localizedDemoText(language, "Добавить короткую проверку восстановления после выкладки", "Add a short recovery check after deployment")},
+				{body: localizedDemoText(language, "Обсудить новый формат дежурств на планировании", "Discuss a new on-call rotation during planning"), responsibleID: members[2%len(members)].ID},
 			} {
 				if _, err := s.retros.AddActionItem(ctx, teamID, retroID, item.body, item.responsibleID); err != nil {
 					return fmt.Errorf("seed discussion action item: %w", err)
@@ -403,7 +448,7 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 	return nil
 }
 
-func (s DemoTeamService) seedGrouping(ctx context.Context, teamID, retroID, columnID domain.ID) error {
+func (s DemoTeamService) seedGrouping(ctx context.Context, teamID, retroID, columnID domain.ID, language string) error {
 	board, err := s.retros.Board(ctx, teamID, retroID)
 	if err != nil {
 		return fmt.Errorf("load cards for grouping demo: %w", err)
@@ -438,7 +483,7 @@ func (s DemoTeamService) seedGrouping(ctx context.Context, teamID, retroID, colu
 			if groupID == "" {
 				return ErrNotFound
 			}
-			if err := s.retros.UpdateGroupTitle(ctx, teamID, retroID, groupID, "Упростили релизный процесс"); err != nil {
+			if err := s.retros.UpdateGroupTitle(ctx, teamID, retroID, groupID, localizedDemoText(language, "Упростили релизный процесс", "Simplified the release process")); err != nil {
 				return fmt.Errorf("name demo group: %w", err)
 			}
 		}
@@ -446,7 +491,7 @@ func (s DemoTeamService) seedGrouping(ctx context.Context, teamID, retroID, colu
 	return nil
 }
 
-func (s DemoTeamService) seedPastRetro(ctx context.Context, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand) (map[domain.ID]string, error) {
+func (s DemoTeamService) seedPastRetro(ctx context.Context, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand, cardTexts, kudosTexts []string) (map[domain.ID]string, error) {
 	stableOrder := make(map[domain.ID]string)
 	textIndex := 0
 	for _, column := range columns {
@@ -454,7 +499,7 @@ func (s DemoTeamService) seedPastRetro(ctx context.Context, retroID domain.ID, c
 		count := min(10, len(order))
 		for _, memberIndex := range order[:count] {
 			member := members[memberIndex]
-			body := demoCardTexts[textIndex%len(demoCardTexts)]
+			body := cardTexts[textIndex%len(cardTexts)]
 			textIndex++
 			card, err := s.retros.AddCard(ctx, PersonalKey{}, member.ID, retroID, column.ID, body)
 			if err != nil {
@@ -463,13 +508,13 @@ func (s DemoTeamService) seedPastRetro(ctx context.Context, retroID domain.ID, c
 			stableOrder[card.ID] = "card|" + body
 		}
 	}
-	if err := s.seedPastKudos(ctx, retroID, kudosColumn, members, random, stableOrder); err != nil {
+	if err := s.seedPastKudos(ctx, retroID, kudosColumn, members, random, stableOrder, kudosTexts); err != nil {
 		return nil, err
 	}
 	return stableOrder, nil
 }
 
-func (s DemoTeamService) seedPastKudos(ctx context.Context, retroID, kudosColumn domain.ID, members []Member, random *mathrand.Rand, stableOrder map[domain.ID]string) error {
+func (s DemoTeamService) seedPastKudos(ctx context.Context, retroID, kudosColumn domain.ID, members []Member, random *mathrand.Rand, stableOrder map[domain.ID]string, kudosTexts []string) error {
 	if len(members) < 2 {
 		return nil
 	}
@@ -495,7 +540,7 @@ func (s DemoTeamService) seedPastKudos(ctx context.Context, retroID, kudosColumn
 				if sender.ID == recipient.ID || senderCounts[sender.ID] >= MaxKudosPerMember || usedPairs[pair] {
 					continue
 				}
-				message := demoKudosTexts[textIndex%len(demoKudosTexts)]
+				message := kudosTexts[textIndex%len(kudosTexts)]
 				kudos, err := s.retros.AddKudos(ctx, PersonalKey{}, sender.ID, retroID, kudosColumn, recipient.ID, message)
 				if err != nil {
 					return fmt.Errorf("add kudos for member %s: %w", recipient.ID, err)
@@ -515,7 +560,7 @@ func (s DemoTeamService) seedPastKudos(ctx context.Context, retroID, kudosColumn
 	return nil
 }
 
-func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand) error {
+func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand, cardTexts, kudosTexts []string) error {
 	activeOrder := random.Perm(len(members))
 	activeCount := min(6, len(activeOrder))
 	active := make([]Member, activeCount)
@@ -537,7 +582,7 @@ func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID
 			cardCount = 0
 		}
 		for count := 0; count < cardCount; count++ {
-			if _, err := s.retros.AddCard(ctx, PersonalKey{}, member.ID, retroID, column.ID, demoCardTexts[textIndex%len(demoCardTexts)]); err != nil {
+			if _, err := s.retros.AddCard(ctx, PersonalKey{}, member.ID, retroID, column.ID, cardTexts[textIndex%len(cardTexts)]); err != nil {
 				return fmt.Errorf("add current card: %w", err)
 			}
 			textIndex++
@@ -550,17 +595,24 @@ func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID
 	kudosCount := min(MaxKudosPerMember, activeCount-1)
 	for index := 1; index <= kudosCount; index++ {
 		recipient := active[index%activeCount]
-		if _, err := s.retros.AddKudos(ctx, PersonalKey{}, first.ID, retroID, kudosColumn, recipient.ID, demoKudosTexts[index%len(demoKudosTexts)]); err != nil {
+		if _, err := s.retros.AddKudos(ctx, PersonalKey{}, first.ID, retroID, kudosColumn, recipient.ID, kudosTexts[index%len(kudosTexts)]); err != nil {
 			return fmt.Errorf("add current kudos: %w", err)
 		}
 	}
 	for index := 1; index < activeCount; index++ {
 		sender, recipient := &active[index], first
-		if _, err := s.retros.AddKudos(ctx, PersonalKey{}, sender.ID, retroID, kudosColumn, recipient.ID, demoKudosTexts[(index+3)%len(demoKudosTexts)]); err != nil {
+		if _, err := s.retros.AddKudos(ctx, PersonalKey{}, sender.ID, retroID, kudosColumn, recipient.ID, kudosTexts[(index+3)%len(kudosTexts)]); err != nil {
 			return fmt.Errorf("add current kudos: %w", err)
 		}
 	}
 	return nil
+}
+
+func localizedDemoText(language, russian, english string) string {
+	if language == "en" {
+		return english
+	}
+	return russian
 }
 
 const demoRandomSeed int64 = 241208

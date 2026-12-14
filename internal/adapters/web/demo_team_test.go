@@ -201,6 +201,38 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	}
 }
 
+func TestEnglishDemoTeamUsesEnglishSeedContent(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	retros := app.NewRetroService(sqlite.NewRetroRepository(h.db), h.teams, h.events, app.NewUnlimitedCreationLimiter())
+	result, err := app.NewDemoTeamService(h.teams, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).CreateWithLanguage(context.Background(), "English Demo", 4, "en")
+	require.NoError(t, err)
+	assert.Equal(t, "en", result.Team.Language)
+	assert.Equal(t, "Anna Smith", result.Members[0].Name)
+	items, err := retros.List(context.Background(), result.Team.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, items)
+	var discussionID domain.ID
+	for _, item := range items {
+		if item.Retro.Title == "Sprint 5" {
+			discussionID = item.Retro.ID
+			break
+		}
+	}
+	require.NotEmpty(t, discussionID)
+	board, err := retros.Board(context.Background(), result.Team.ID, discussionID)
+	require.NoError(t, err)
+	for _, column := range board.Columns {
+		assert.NotRegexp(t, `[А-Яа-яЁё]`, column.Title)
+	}
+	for _, card := range board.Cards {
+		assert.NotRegexp(t, `[А-Яа-яЁё]`, card.Body)
+	}
+	for _, kudos := range board.Kudos {
+		assert.NotRegexp(t, `[А-Яа-яЁё]`, kudos.Message)
+	}
+}
+
 func retroIDByTitle(t *testing.T, db *sql.DB, teamID domain.ID, title string) domain.ID {
 	t.Helper()
 	var id domain.ID
