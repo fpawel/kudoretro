@@ -3564,12 +3564,18 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
   assert.deepEqual(manifest.icons.map(icon => icon.sizes).sort(), ["180x180", "32x32"]);
   await expect(loginPage.locator('link[rel="manifest"]')).toHaveAttribute("href", "/static/site.webmanifest");
 
+  // Снимки доски делаем только на ретро с колонками и записями: служебные ретро списка вставлены в базу без колонок.
+  const filledRetroPaths = new Set(execFileSync("sqlite3", [databasePath, `SELECT '/retrospectives/' || r.id FROM retrospectives r
+    WHERE EXISTS (SELECT 1 FROM retro_columns c WHERE c.retro_id = r.id)
+      AND (EXISTS (SELECT 1 FROM cards c WHERE c.retro_id = r.id) OR EXISTS (SELECT 1 FROM kudos k WHERE k.retro_id = r.id));`], { encoding: "utf8" })
+    .trim().split("\n").filter(Boolean));
   const phasePaths = new Map();
   await memberPage.goto(`${baseURL}/retrospectives`);
   for (const phase of ["collect", "grouping", "voting", "discussion", "results"]) {
-    const row = memberPage.locator(`.retro-table tbody tr:has(.phase-badge--${phase})`).first();
-    await expect(row, `the demo list should include a ${phase} retro`).toBeVisible();
-    phasePaths.set(phase, await row.locator('th[scope="row"] a').getAttribute("href"));
+    const hrefs = await memberPage.locator(`.retro-table tbody tr:has(.phase-badge--${phase}) th[scope="row"] a`).evaluateAll(links => links.map(link => link.getAttribute("href")));
+    const retroPath = hrefs.find(href => filledRetroPaths.has(href));
+    assert.ok(retroPath, `the demo list should include a ${phase} retro with columns and entries`);
+    phasePaths.set(phase, retroPath);
   }
 
   for (const theme of ["light", "dark"]) {
@@ -3596,6 +3602,7 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
         await memberPage.goto(`${baseURL}${retroPath}`);
         await assertBrandSurfaces(memberPage, theme);
         await expect(memberPage.locator("#retro-phase-live")).toHaveAttribute("data-phase", phase);
+        await expect(memberPage.locator('#board-tab-list [role="tab"][data-column-id]')).not.toHaveCount(0);
         await memberPage.screenshot({ path: path.join(artifacts, `brand-board-${phase}-${width}-${theme}.png`), fullPage: true });
       }
 
