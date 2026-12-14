@@ -5,6 +5,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const status = container?.querySelector("[data-copy-link-status]");
   if (!button || !field || !status) return;
 
+  const uiText = document.body.dataset;
   const originalText = button.textContent;
   let resetTimer;
   button.addEventListener("click", async () => {
@@ -27,8 +28,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   window.clearTimeout(resetTimer);
   if (copied) {
-    button.textContent = "Скопировано";
-    status.textContent = "Скопировано";
+    button.textContent = (uiText.copiedText || "Copied");
+    status.textContent = (uiText.copiedText || "Copied");
     resetTimer = window.setTimeout(() => {
       button.textContent = originalText;
       status.textContent = "";
@@ -36,6 +37,6 @@ document.addEventListener("DOMContentLoaded", () => {
     return;
   }
 
-  status.textContent = "Нажмите Ctrl+C или ⌘C";
+  status.textContent = (uiText.copyShortcut || "Press Ctrl+C or ⌘C");
   });
 });

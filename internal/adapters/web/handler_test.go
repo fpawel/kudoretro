@@ -41,6 +41,7 @@ type mailCall struct {
 	Link      string
 	NewEmail  string
 	Code      string
+	Language  string
 }
 
 type fakeMailer struct {
@@ -52,9 +53,9 @@ type fakeMailer struct {
 
 func (m *fakeMailer) Enabled() bool { return m.enabled }
 
-func (m *fakeMailer) EnqueueCredentialCode(_ context.Context, _ domain.ID, recipient, link, code string, purpose app.CredentialPurpose) error {
+func (m *fakeMailer) EnqueueCredentialCode(_ context.Context, _ domain.ID, recipient, link, code string, purpose app.CredentialPurpose, language string) error {
 	m.mu.Lock()
-	m.calls = append(m.calls, mailCall{Kind: string(purpose), Recipient: recipient, Link: link, Code: code})
+	m.calls = append(m.calls, mailCall{Kind: string(purpose), Recipient: recipient, Link: link, Code: code, Language: language})
 	m.mu.Unlock()
 	if m.callCh != nil {
 		m.callCh <- struct{}{}
@@ -62,16 +63,16 @@ func (m *fakeMailer) EnqueueCredentialCode(_ context.Context, _ domain.ID, recip
 	return nil
 }
 
-func (m *fakeMailer) EnqueueEmailChange(_ context.Context, _ domain.ID, newEmail, link string) error {
+func (m *fakeMailer) EnqueueEmailChange(_ context.Context, _ domain.ID, newEmail, link, language string) error {
 	m.mu.Lock()
-	m.calls = append(m.calls, mailCall{Kind: "email-change", Recipient: newEmail, Link: link, NewEmail: newEmail})
+	m.calls = append(m.calls, mailCall{Kind: "email-change", Recipient: newEmail, Link: link, NewEmail: newEmail, Language: language})
 	m.mu.Unlock()
 	return nil
 }
 
-func (m *fakeMailer) EnqueueEmailChangedNotice(_ context.Context, _ domain.ID, oldEmail, newEmail string) error {
+func (m *fakeMailer) EnqueueEmailChangedNotice(_ context.Context, _ domain.ID, oldEmail, newEmail, language string) error {
 	m.mu.Lock()
-	m.calls = append(m.calls, mailCall{Kind: "email-changed-notice", Recipient: oldEmail, NewEmail: newEmail})
+	m.calls = append(m.calls, mailCall{Kind: "email-changed-notice", Recipient: oldEmail, NewEmail: newEmail, Language: language})
 	m.mu.Unlock()
 	return nil
 }
@@ -170,7 +171,7 @@ func TestPrivacyPageExplainsServiceOperatorLimit(t *testing.T) {
 		privacy := serve(t, h.handler, http.MethodGet, "/privacy", "", testCase.cookies)
 		require.Equal(t, http.StatusOK, privacy.Code)
 		body := privacy.Body.String()
-		assert.Contains(t, body, "Что защищает анонимность")
+		assert.Contains(t, body, "Границы анонимности")
 		assert.Contains(t, body, "Чтение базы, резервных копий и логов задним числом не раскрывает авторов карточек и kudos")
 		assert.Contains(t, body, "после завершения раунда голоса и реакции остаются только в виде сумм")
 		assert.Contains(t, body, "ADR 0002")
@@ -195,6 +196,123 @@ func TestPrivacyPageExplainsServiceOperatorLimit(t *testing.T) {
 		assert.Contains(t, page.Body.String(), `class="privacy-nav-link"`, path)
 		assert.NotContains(t, page.Body.String(), `<footer`, path)
 	}
+}
+
+func TestEnglishGuestPagesUseSelectedLanguage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	for _, path := range []string{"/", "/login", "/activate", "/password/recover", "/privacy"} {
+		recorder := serveWithHeaders(t, h.handler, http.MethodGet, path, "", []*http.Cookie{{Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}}, http.Header{"Accept-Language": []string{"ru-RU,ru;q=0.9"}})
+		require.Equal(t, http.StatusOK, recorder.Code, path)
+		assert.Contains(t, recorder.Body.String(), `<html lang="en">`, path)
+		if matches := regexp.MustCompile(`[А-Яа-яЁё][А-Яа-яЁё0-9 ·:,.!?«»()<>/&-]*`).FindAllString(recorder.Body.String(), -1); len(matches) > 0 {
+			unique := map[string]bool{}
+			var filtered []string
+			for _, match := range matches {
+				if !unique[match] {
+					unique[match] = true
+					filtered = append(filtered, match)
+				}
+			}
+			t.Logf("English page %s remaining Russian snippets: %q", path, filtered)
+			assert.Empty(t, filtered, "English page %s contains Russian text: %v", path, filtered)
+		}
+	}
+	ctx := context.Background()
+	otherTeam, err := h.teams.CreateTeam(ctx, "Other Team")
+	require.NoError(t, err)
+	_, err = h.teams.AddMember(ctx, otherTeam.ID, "Other Administrator", h.admin.Email)
+	require.NoError(t, err)
+	selectionCookie := loginPassword(t, h.handler, h.admin.Email, h.adminPassword)
+	teamsPage := serveWithHeaders(t, h.handler, http.MethodGet, "/teams", "", []*http.Cookie{selectionCookie, {Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}}, http.Header{"Accept-Language": []string{"ru"}})
+	require.Equal(t, http.StatusOK, teamsPage.Code)
+	assert.Contains(t, teamsPage.Body.String(), `<html lang="en">`)
+	assert.Contains(t, teamsPage.Body.String(), "Choose a team")
+	selectedTeam := serve(t, h.handler, http.MethodPost, "/teams/select", url.Values{
+		"csrf":      {csrfValueFrom(t, teamsPage.Body.String())},
+		"member_id": {string(h.admin.ID)},
+	}.Encode(), []*http.Cookie{selectionCookie, {Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}})
+	require.Equal(t, http.StatusSeeOther, selectedTeam.Code)
+	memberCookie := findCookie(t, selectedTeam)
+
+	var retroIDs []domain.ID
+	for index, phase := range []string{"collect", "grouping", "voting", "discussion", "results"} {
+		retro, err := h.retros.Create(ctx, h.team.ID, fmt.Sprintf("Release retrospective %d", index+1), h.admin.ID)
+		require.NoError(t, err)
+		retroIDs = append(retroIDs, retro.ID)
+		_, err = h.db.ExecContext(ctx, `UPDATE retro_columns SET title = CASE position WHEN 0 THEN 'Went well?' WHEN 1 THEN 'Could improve?' ELSE title END WHERE retro_id = ?`, retro.ID)
+		require.NoError(t, err)
+		if phase != "collect" {
+			require.NoError(t, h.retros.Reveal(ctx, h.team.ID, retro.ID))
+		}
+		if phase == "voting" || phase == "discussion" || phase == "results" {
+			require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, retro.ID, 3))
+		}
+		if phase == "discussion" || phase == "results" {
+			require.NoError(t, h.retros.FinishVoting(ctx, h.team.ID, retro.ID))
+		}
+		if phase == "results" {
+			require.NoError(t, h.retros.FinishDiscussion(ctx, h.team.ID, retro.ID))
+		}
+	}
+	paths := []string{
+		"/retrospectives", "/retrospectives/new", "/admin/members", "/admin/members/new",
+		"/admin/members/" + string(h.member.ID) + "/archive/confirm", "/profile", "/action-items", "/privacy",
+	}
+	for _, path := range paths {
+		cookies := []*http.Cookie{memberCookie, {Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}}
+		recorder := serve(t, h.handler, http.MethodGet, path, "", cookies)
+		require.Equal(t, http.StatusOK, recorder.Code, path)
+		assert.Contains(t, recorder.Body.String(), `<html lang="en">`, path)
+		matches := regexp.MustCompile(`[А-Яа-яЁё][А-Яа-яЁё0-9 ·:,.!?«»()<>/&-]*`).FindAllString(recorder.Body.String(), -1)
+		unique := map[string]bool{}
+		var filtered []string
+		for _, match := range matches {
+			if !unique[match] {
+				unique[match] = true
+				filtered = append(filtered, match)
+			}
+		}
+		t.Logf("English page %s remaining Russian snippets: %q", path, filtered)
+		assert.Empty(t, filtered, "English page %s contains Russian text", path)
+	}
+	invalidEmailConfirmation := serveWithHeaders(t, h.handler, http.MethodGet, "/profile/email/confirm?token=invalid", "", []*http.Cookie{memberCookie, {Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}}, http.Header{"Accept-Language": []string{"ru"}})
+	assert.Equal(t, http.StatusBadRequest, invalidEmailConfirmation.Code)
+	assert.Contains(t, invalidEmailConfirmation.Body.String(), `<html lang="en">`)
+	assert.Contains(t, invalidEmailConfirmation.Body.String(), "This link is invalid")
+	for _, retroID := range retroIDs {
+		for _, suffix := range []string{"", "/fragment"} {
+			recorder := serveWithHeaders(t, h.handler, http.MethodGet, "/retrospectives/"+string(retroID)+suffix, "", []*http.Cookie{memberCookie, {Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}}, http.Header{"Accept-Language": []string{"ru"}})
+			require.Equal(t, http.StatusOK, recorder.Code)
+			matches := regexp.MustCompile(`[А-Яа-яЁё]`).FindAllString(recorder.Body.String(), -1)
+			assert.Empty(t, matches, "English board %s contains Russian UI text", retroID)
+		}
+	}
+	csrf := csrfFrom(t, h.handler, memberCookie)
+	selected := serve(t, h.handler, http.MethodPost, "/language", url.Values{"csrf": {csrf}, "language": {"en"}}.Encode(), []*http.Cookie{memberCookie})
+	require.Equal(t, http.StatusSeeOther, selected.Code)
+	var accountLanguage string
+	require.NoError(t, h.db.QueryRowContext(ctx, `SELECT language FROM accounts WHERE id=?`, h.admin.AccountID).Scan(&accountLanguage))
+	assert.Equal(t, "en", accountLanguage)
+	var updatedSessionCookie *http.Cookie
+	for _, cookie := range selected.Result().Cookies() {
+		if cookie.Name == "kudoretro_session" {
+			updatedSessionCookie = cookie
+		}
+	}
+	require.NotNil(t, updatedSessionCookie)
+	withoutLanguageCookie := serveWithHeaders(t, h.handler, http.MethodGet, "/privacy", "", []*http.Cookie{updatedSessionCookie}, http.Header{"Accept-Language": []string{"ru-RU,ru;q=0.9"}})
+	assert.Contains(t, withoutLanguageCookie.Body.String(), `<html lang="en">`, "account language should be used when the preference cookie is absent")
+}
+
+func TestCredentialEmailUsesAccountLanguageThenTeamLanguage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	_, _, _, err := h.passwordAuth.CreateFirstAdminWithLanguage(context.Background(), "English Mail Team", "Jordan Lee", "jordan@example.test", "http://example.test", "en")
+	require.NoError(t, err)
+	calls := h.setupMailer.snapshotCalls()
+	require.NotEmpty(t, calls)
+	assert.Equal(t, "en", calls[len(calls)-1].Language, "new account uses its team's language until the member chooses one")
 }
 
 func TestPrivacyPageUsesSessionLayoutAndBackLink(t *testing.T) {
@@ -241,7 +359,7 @@ func TestHandlerServesLandingAndSingleLoginPage(t *testing.T) {
 	assert.NotContains(t, body, "Получить ссылку для входа")
 	assert.NotContains(t, body, `href="/admin/login"`)
 	assert.Equal(t, 1, strings.Count(body, `<form method="post" action="/login">`))
-	assert.Equal(t, 1, strings.Count(body, `type="submit"`))
+	assert.Equal(t, 2, strings.Count(body, `type="submit"`)) // Login form and language switch.
 	assert.Equal(t, 1, strings.Count(body, `data-theme-toggle`))
 
 	for _, oldRoute := range []string{"/admin/login", "/login/consume/previous-token"} {

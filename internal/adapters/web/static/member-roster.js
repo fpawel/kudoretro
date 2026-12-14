@@ -1,4 +1,5 @@
 (() => {
+  const genericSaveError = document.body.dataset.memberSaveError || "Could not save the name. Try again.";
   document.addEventListener("click", (event) => {
     const open = event.target.closest("[data-roster-name-open]");
     if (open) {
@@ -45,7 +46,7 @@
         const error = row.querySelector("[data-roster-name-error]");
         const popover = row.querySelector("[data-roster-name-popover]");
         if (error) {
-          error.textContent = "Не удалось сохранить имя. Попробуйте ещё раз.";
+          error.textContent = genericSaveError;
           error.hidden = false;
           popover.hidden = false;
         }
@@ -57,7 +58,7 @@
     const popover = row.querySelector("[data-roster-name-popover]");
     const error = popover?.querySelector("[data-roster-name-error]");
     if (error) {
-      error.textContent = detail.xhr.responseText.trim() || "Не удалось сохранить имя. Попробуйте ещё раз.";
+      error.textContent = detail.xhr.responseText.trim() || genericSaveError;
       error.hidden = false;
       popover.hidden = false;
     }

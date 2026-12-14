@@ -2239,6 +2239,26 @@ button.nav-logout-link:hover {
   color: var(--pico-muted-color);
 }
 
+.language-toggle-form {
+  margin: 0;
+  width: auto;
+}
+
+.language-toggle {
+  width: auto;
+  min-width: 2rem;
+  height: 2rem;
+  margin: 0;
+  padding: 0 0.35rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: transparent;
+  color: var(--pico-color);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .privacy-nav-link {
   display: grid;
   flex: 0 0 auto;

@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -38,6 +39,7 @@ var (
 
 const sessionCookieName = "kudoretro_session"
 const boardFlashCookieName = "kudoretro_board_flash"
+const languageCookieName = "kudoretro_language"
 const participantSessionLifetime = 8 * time.Hour
 const loginFormLifetime = 10 * time.Minute
 
@@ -48,7 +50,7 @@ type Handler struct {
 	avatars       app.AvatarService
 	retros        app.RetroService
 	events        *sseadapter.Hub
-	page          *template.Template
+	page          map[string]*template.Template
 	sessionCipher cipher.AEAD
 	baseURL       string
 	secureCookie  bool
@@ -56,6 +58,7 @@ type Handler struct {
 
 type session struct {
 	Role        string           `json:"r"`
+	Language    string           `json:"l,omitempty"`
 	AccountID   domain.ID        `json:"a,omitempty"`
 	TeamID      domain.ID        `json:"t"`
 	MemberID    domain.ID        `json:"m,omitempty"`
@@ -247,40 +250,27 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	if err != nil {
 		return nil, fmt.Errorf("initialize session cookie encryption: %w", err)
 	}
-	page, err := template.New("pages").Funcs(template.FuncMap{
+	functions := template.FuncMap{
+		"text":          text,
 		"hintAttrs":     hintAttrs,
 		"formTextLimit": formTextLimit,
 		"phase":         presentPhase,
 		"phaseStep":     phaseStepClass,
 		"phaseStepLabel": func(phase domain.RetroPhase, language string) string {
-			if language == "en" {
-				switch phase {
-				case domain.PhaseCollect:
-					return "Collecting"
-				case domain.PhaseGrouping:
-					return "Grouping"
-				case domain.RetroPhase("voting"):
-					return "Voting"
-				case domain.RetroPhase("discussion"):
-					return "Discussion"
-				case domain.RetroPhase("results"):
-					return "Results"
-				}
-			}
+			key := "common.phase_unknown"
 			switch phase {
 			case domain.PhaseCollect:
-				return "Сбор"
+				key = "common.phase_collect"
 			case domain.PhaseGrouping:
-				return "Группировка"
+				key = "common.phase_grouping"
 			case domain.RetroPhase("voting"):
-				return "Голосование"
+				key = "common.phase_voting"
 			case domain.RetroPhase("discussion"):
-				return "Обсуждение"
+				key = "common.phase_discussion"
 			case domain.RetroPhase("results"):
-				return "Итоги"
-			default:
-				return "Неизвестный этап"
+				key = "common.phase_results"
 			}
+			return text(language, key)
 		},
 		"heading": newPageHeading,
 		"headingCount": func(title, action, actionURL string, count int) pageHeadingData {
@@ -301,10 +291,13 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		"actionItemToggle": func(item domain.ActionItem, canToggle bool, csrf, source string, retroID domain.ID, status string) actionItemToggleData {
 			return actionItemToggleData{Item: item, CanToggle: canToggle, CSRF: csrf, Source: source, RetroID: retroID, Status: status}
 		},
-		"entryDeleteConfirmation": func(text string) string {
+		"entryDeleteConfirmation": func(text, locale string) string {
 			runes := []rune(text)
 			if len(runes) > 60 {
 				text = string(runes[:60]) + "…"
+			}
+			if locale == "en" {
+				return "Delete entry “" + text + "”? This cannot be undone."
 			}
 			return "Удалить запись «" + text + "»? Восстановить нельзя."
 		},
@@ -381,12 +374,17 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 			groupKudosByRecipient(items, groups)
 			return groups[items[0].ColumnID]
 		},
-	}).ParseFS(templateFiles, "templates/*.html", "templates/partials/*.html")
-	if err != nil {
-		return nil, fmt.Errorf("parse web templates: %w", err)
+	}
+	pages := make(map[string]*template.Template, 2)
+	for _, locale := range []string{string(languageRussian), string(languageEnglish)} {
+		page, parseErr := parsePageTemplate(functions, locale)
+		if parseErr != nil {
+			return nil, fmt.Errorf("parse %s web templates: %w", locale, parseErr)
+		}
+		pages[locale] = page
 	}
 	handler := &Handler{
-		teams: teams, mailer: mailer, passwordAuth: passwordAuth, avatars: avatars, retros: retros, events: events, page: page, sessionCipher: sessionCipher, baseURL: strings.TrimRight(baseURL, "/"),
+		teams: teams, mailer: mailer, passwordAuth: passwordAuth, avatars: avatars, retros: retros, events: events, page: pages, sessionCipher: sessionCipher, baseURL: strings.TrimRight(baseURL, "/"),
 		secureCookie: strings.HasPrefix(strings.ToLower(baseURL), "https://"),
 	}
 	mux := http.NewServeMux()
@@ -397,6 +395,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFiles))))
 	mux.HandleFunc("GET /{$}", handler.landing)
 	mux.HandleFunc("POST /logout", handler.logout)
+	mux.HandleFunc("POST /language", handler.setLanguage)
 	mux.HandleFunc("GET /profile", handler.profilePage)
 	mux.HandleFunc("POST /profile/email", handler.requestProfileEmailChange)
 	mux.HandleFunc("GET /profile/email/confirm", handler.confirmProfileEmailChange)
@@ -459,7 +458,48 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/title", handler.updateGroupTitle)
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/cards/{card_id}/remove", handler.removeCardFromGroup)
 	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
-	return validateFormSubmissions(mux), nil
+	return withRequestLanguage(validateFormSubmissions(mux)), nil
+}
+
+func parsePageTemplate(functions template.FuncMap, locale string) (*template.Template, error) {
+	localizedFunctions := make(template.FuncMap, len(functions))
+	for name, function := range functions {
+		localizedFunctions[name] = function
+	}
+	localizedFunctions["hintAttrs"] = func(key string, arguments ...any) (template.HTMLAttr, error) {
+		return hintAttrsLanguage(locale, key, arguments...)
+	}
+	localizedFunctions["heading"] = func(title, action, actionURL string) pageHeadingData {
+		return pageHeadingData{Title: translatePhrase(locale, title), Action: translatePhrase(locale, action), ActionURL: actionURL}
+	}
+	localizedFunctions["headingCount"] = func(title, action, actionURL string, count int) pageHeadingData {
+		return pageHeadingData{Title: translatePhrase(locale, title), Action: translatePhrase(locale, action), ActionURL: actionURL, Count: count, ShowCount: true}
+	}
+	localizedFunctions["headingSubmit"] = func(title, action, formID string) pageHeadingData {
+		return pageHeadingData{Title: translatePhrase(locale, title), Action: translatePhrase(locale, action), FormID: formID}
+	}
+	page := template.New("pages").Funcs(localizedFunctions)
+	paths, err := fs.Glob(templateFiles, "templates/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("find page templates: %w", err)
+	}
+	partials, err := fs.Glob(templateFiles, "templates/partials/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("find partial templates: %w", err)
+	}
+	paths = append(paths, partials...)
+	for _, name := range paths {
+		source, readErr := templateFiles.ReadFile(name)
+		if readErr != nil {
+			return nil, fmt.Errorf("read template %s: %w", name, readErr)
+		}
+		base := name[strings.LastIndex(name, "/")+1:]
+		_, parseErr := page.New(base).Parse(localizeTemplateSource(string(source), locale))
+		if parseErr != nil {
+			return nil, fmt.Errorf("parse template %s: %w", name, parseErr)
+		}
+	}
+	return page, nil
 }
 
 func (h *Handler) landing(w http.ResponseWriter, r *http.Request) { h.participantLoginPage(w, r) }
@@ -517,6 +557,15 @@ func (h *Handler) teamsPage(w http.ResponseWriter, r *http.Request) {
 		h.clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
+	}
+	if _, cookieErr := r.Cookie(languageCookieName); cookieErr != nil {
+		preferredLanguage := account.Language
+		if preferredLanguage == "" && len(memberships) > 0 {
+			preferredLanguage = memberships[0].TeamLanguage
+		}
+		if preferredLanguage != "" {
+			*r = *r.WithContext(context.WithValue(r.Context(), requestLanguageContextKey{}, preferredLanguage))
+		}
 	}
 	csrf := sess.CSRF
 	if csrf == "" {
@@ -596,7 +645,11 @@ func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request) (sessio
 
 func (h *Handler) setMemberSession(w http.ResponseWriter, r *http.Request, account *app.PasswordAccount, member *app.Member) error {
 	key := account.PersonalKey
-	return h.setSessionCookie(w, r, &session{Role: "participant", AccountID: account.AccountID, TeamID: member.TeamID, MemberID: member.ID, TeamName: member.TeamName, AuthVersion: account.AuthVersion, PersonalKey: &key, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	language := member.Language
+	if language == "" {
+		language = member.TeamLanguage
+	}
+	return h.setSessionCookie(w, r, &session{Role: "participant", Language: language, AccountID: account.AccountID, TeamID: member.TeamID, MemberID: member.ID, TeamName: member.TeamName, AuthVersion: account.AuthVersion, PersonalKey: &key, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
 }
 
 func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
@@ -716,6 +769,7 @@ func (h *Handler) validateAccountSession(ctx context.Context, sess *session) err
 	}
 	sess.Role = "participant"
 	sess.Member = member
+	sess.Language = member.Language
 	sess.TeamName = member.TeamName
 	return nil
 }
@@ -832,7 +886,7 @@ func (h *Handler) updateMemberName(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := h.page.ExecuteTemplate(w, "active-roster-row-response", rosterRowData{Member: member, CurrentMemberID: sess.MemberID, ActiveAdminCount: adminCount, CSRF: sess.CSRF}); err != nil {
+	if err := h.page[pageLanguage(r)].ExecuteTemplate(w, "active-roster-row-response", rosterRowData{Member: member, CurrentMemberID: sess.MemberID, ActiveAdminCount: adminCount, CSRF: sess.CSRF}); err != nil {
 		slog.ErrorContext(r.Context(), "Failed to render updated roster row", "reason", err)
 	}
 }
@@ -894,7 +948,7 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 		added++
 	}
 	if added > 0 {
-		messages = append([]string{formatAddedMessage(added)}, messages...)
+		messages = append([]string{formatAddedMessage(added, pageLanguage(r))}, messages...)
 	}
 	h.renderAdminStatusMessages(w, r, &sess, messages, http.StatusOK)
 }
@@ -1038,10 +1092,47 @@ func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("message") == "email-updated" {
 		message = "Email изменён. Войдите снова с новым адресом."
 	}
-	data := loginData("ru", message)
+	data := loginData(pageLanguage(r), message)
 	data.CSRF = csrf
 	w.Header().Set("Cache-Control", "no-store")
 	h.render(r.Context(), w, "login.html", data)
+}
+
+func (h *Handler) setLanguage(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		writeFormError(w, formErrorMessage)
+		return
+	}
+	selected, ok := requireFormEnum(w, r, "language", string(languageRussian), string(languageEnglish))
+	if !ok {
+		return
+	}
+	if cookie, err := r.Cookie(sessionCookieName); err == nil {
+		if sess, verifyErr := h.verifySession(cookie.Value); verifyErr == nil && sess.AccountID != "" && (sess.Role == "participant" || sess.Role == "team-selection") {
+			if !validFormCSRF(r, sess.CSRF) {
+				http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+				return
+			}
+			if err := h.passwordAuth.SetLanguage(r.Context(), sess.AccountID, selected); err != nil {
+				internalError(w, r, "Failed to save account language", err)
+				return
+			}
+			sess.Language = selected
+			if err := h.setSessionCookie(w, r, &sess); err != nil {
+				internalError(w, r, "Failed to update session language", err)
+				return
+			}
+		}
+	}
+	secure := h.secureCookie || r.TLS != nil
+	//nolint:gosec // Secure is enabled for HTTPS deployments; HTTP is supported for local development.
+	http.SetCookie(w, &http.Cookie{Name: languageCookieName, Value: selected, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: 365 * 24 * 60 * 60})
+	location := "/"
+	if referrer, err := url.Parse(r.Header.Get("Referer")); err == nil && referrer.IsAbs() && referrer.Host == r.Host {
+		location = referrer.RequestURI()
+	}
+	//nolint:gosec // The destination is accepted only from an absolute same-host referrer.
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
 func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
@@ -1055,6 +1146,9 @@ func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if h.validateAccountSession(r.Context(), &sess) == nil && sess.Role == "participant" {
+				if _, languageErr := r.Cookie(languageCookieName); languageErr != nil && sess.Language != "" {
+					*r = *r.WithContext(context.WithValue(r.Context(), requestLanguageContextKey{}, sess.Language))
+				}
 				data := privacyPageData{BackHref: "/retrospectives", TeamName: sess.TeamName, CSRF: sess.CSRF}
 				if sess.MemberID != "" {
 					member, memberErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
@@ -1098,7 +1192,7 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 			internalError(w, r, "Failed to authenticate account", err)
 			return
 		}
-		h.renderLoginStatus(r.Context(), w, "ru", message, status, email, loginSession.CSRF)
+		h.renderLoginStatus(r.Context(), w, pageLanguage(r), message, status, email, loginSession.CSRF)
 		return
 	}
 	if len(account.Memberships) == 1 {
@@ -1342,6 +1436,9 @@ func (h *Handler) authorizeMember(w http.ResponseWriter, r *http.Request) (sessi
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false
 	}
+	if _, err := r.Cookie(languageCookieName); err != nil && sess.Language != "" {
+		*r = *r.WithContext(context.WithValue(r.Context(), requestLanguageContextKey{}, sess.Language))
+	}
 	return sess, true
 }
 
@@ -1442,7 +1539,7 @@ func (h *Handler) renderWithSession(ctx context.Context, w http.ResponseWriter, 
 
 func internalError(w http.ResponseWriter, r *http.Request, message string, err error) {
 	slog.ErrorContext(r.Context(), message, "path", r.URL.Path, "reason", err)
-	http.Error(w, "Internal server error", http.StatusInternalServerError)
+	http.Error(w, text(pageLanguage(r), "error.internal"), http.StatusInternalServerError)
 }
 
 func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name string, data any, status int) {
@@ -1452,18 +1549,29 @@ func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name 
 func (h *Handler) renderStatusWithSession(ctx context.Context, w http.ResponseWriter, name string, data any, status int, sess *session) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if name == "retro_board_fragment.html" {
+		locale := requestLanguageFromContext(ctx)
+		if board, ok := data.(*boardPageData); ok && board.Language != "" {
+			locale = board.Language
+		}
+		data = localizedPageData(locale, data)
 		w.WriteHeader(status)
-		if err := h.page.ExecuteTemplate(w, name, data); err != nil {
+		if err := h.page[locale].ExecuteTemplate(w, name, data); err != nil {
 			slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
 		}
 		return
 	}
 	view := makePageView(name, data, status)
+	view.Language = requestLanguageFromContext(ctx)
+	view.Title = translatePhrase(view.Language, view.Title)
+	view.Data = localizedPageData(view.Language, view.Data)
+	for index := range view.Messages {
+		view.Messages[index].Text = translatePhrase(view.Language, view.Messages[index].Text)
+	}
 	if sess != nil && sess.AccountID != "" {
 		memberships, err := h.passwordAuth.ActiveMemberships(ctx, sess.AccountID)
 		if err != nil {
 			slog.ErrorContext(ctx, "Failed to load account memberships for page header", "reason", err)
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			http.Error(w, text(requestLanguageFromContext(ctx), "error.internal"), http.StatusInternalServerError)
 			return
 		}
 		view.Memberships = memberships
@@ -1475,9 +1583,70 @@ func (h *Handler) renderStatusWithSession(ctx context.Context, w http.ResponseWr
 		}
 	}
 	w.WriteHeader(status)
-	if err := h.page.ExecuteTemplate(w, name, view); err != nil {
+	if err := h.page[view.Language].ExecuteTemplate(w, name, view); err != nil {
 		slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
 		return
+	}
+}
+
+func localizedPageData(language string, value any) any {
+	localize := func(text string) string { return translatePhrase(language, text) }
+	switch page := value.(type) {
+	case *boardPageData:
+		localized := *page
+		localized.Language = language
+		for index := range localized.Messages {
+			localized.Messages[index] = localize(localized.Messages[index])
+		}
+		localized.ActionItemError, localized.KudosRecipientError, localized.FacilitatorError, localized.ModerationMessage = localize(localized.ActionItemError), localize(localized.KudosRecipientError), localize(localized.FacilitatorError), localize(localized.ModerationMessage)
+		return &localized
+	case boardPageData:
+		localized := page
+		localized.Language = language
+		for index := range localized.Messages {
+			localized.Messages[index] = localize(localized.Messages[index])
+		}
+		localized.ActionItemError, localized.KudosRecipientError, localized.FacilitatorError, localized.ModerationMessage = localize(localized.ActionItemError), localize(localized.KudosRecipientError), localize(localized.FacilitatorError), localize(localized.ModerationMessage)
+		return localized
+	case adminPageData:
+		for index := range page.Messages {
+			page.Messages[index] = localize(page.Messages[index])
+		}
+		return page
+	case retrospectivesPageData:
+		for index := range page.Messages {
+			page.Messages[index] = localize(page.Messages[index])
+		}
+		page.TitleError, page.FacilitatorError = localize(page.TitleError), localize(page.FacilitatorError)
+		return page
+	case profilePageData:
+		for index := range page.Messages {
+			page.Messages[index].Text = localize(page.Messages[index].Text)
+		}
+		page.NameError, page.AvatarError, page.EmailError = localize(page.NameError), localize(page.AvatarError), localize(page.EmailError)
+		return page
+	case loginPageData:
+		page.Message, page.Error = localize(page.Message), localize(page.Error)
+		return page
+	case credentialPageData:
+		page.Message, page.CodeError, page.PasswordError, page.ConfirmError = localize(page.Message), localize(page.CodeError), localize(page.PasswordError), localize(page.ConfirmError)
+		return page
+	case emailChangeConfirmPageData:
+		page.Message = localize(page.Message)
+		return page
+	case teamActionItemsPageData:
+		page.FilterTabs.Label = localize(page.FilterTabs.Label)
+		for index := range page.FilterTabs.Tabs {
+			page.FilterTabs.Tabs[index].Label = localize(page.FilterTabs.Tabs[index].Label)
+		}
+		return page
+	case pageView:
+		for index := range page.Messages {
+			page.Messages[index].Text = localize(page.Messages[index].Text)
+		}
+		return page
+	default:
+		return value
 	}
 }
 
@@ -1573,6 +1742,7 @@ func makePageView(name string, data any, status int) pageView {
 	case teamSelectionPageData:
 		view.Title, view.Auth, view.CSRF = "Выберите команду · KudoRetro", true, page.CSRF
 		view.Memberships, view.CurrentMemberID = page.Memberships, page.CurrentMemberID
+		view.HasSession = true
 	case privacyPageData:
 		view.Title, view.PrivacyPage = "О приватности · KudoRetro", true
 		view.Document = true
@@ -1646,37 +1816,11 @@ func phaseStepClass(current, step domain.RetroPhase) string {
 }
 
 func cardCountLabel(count int, language string) string {
-	word := "карточек"
-	if language == "en" {
-		word = "cards"
-		if count == 1 {
-			word = "card"
-		}
-	} else {
-		lastTwo, last := count%100, count%10
-		switch {
-		case lastTwo >= 11 && lastTwo <= 14:
-			word = "карточек"
-		case last == 1:
-			word = "карточка"
-		case last >= 2 && last <= 4:
-			word = "карточки"
-		}
-	}
-	return strconv.Itoa(count) + " " + word
+	return strconv.Itoa(count) + " " + languagePlural(language, "count.card", count)
 }
 
-func voteCountLabel(count int) string {
-	lastTwo, last := count%100, count%10
-	word := "голосов"
-	if lastTwo < 11 || lastTwo > 14 {
-		if last == 1 {
-			word = "голос"
-		} else if last >= 2 && last <= 4 {
-			word = "голоса"
-		}
-	}
-	return strconv.Itoa(count) + " " + word
+func voteCountLabel(count int, language string) string {
+	return strconv.Itoa(count) + " " + languagePlural(language, "count.vote", count)
 }
 
 func formatDate(date time.Time, language string) string {
@@ -1695,8 +1839,8 @@ func formatDateOnly(date time.Time, language string) string {
 	return date.Format("02.01.2006")
 }
 
-func kudosCountLabel(count int, _ string) string {
-	return strconv.Itoa(count) + " kudos"
+func kudosCountLabel(count int, language string) string {
+	return strconv.Itoa(count) + " " + languagePlural(language, "count.kudos", count)
 }
 
 func displayLocation() *time.Location {
@@ -1819,8 +1963,8 @@ func rosterLineError(line int, message string) string {
 	return "Строка " + strconv.Itoa(line) + ": " + message
 }
 
-func formatAddedMessage(count int) string {
-	return "Добавлено участников: " + strconv.Itoa(count)
+func formatAddedMessage(count int, language string) string {
+	return fmt.Sprintf(text(language, "common.roster_added"), count)
 }
 
 func languageFromAcceptLanguage(header string) string {

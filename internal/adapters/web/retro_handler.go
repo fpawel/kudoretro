@@ -255,10 +255,7 @@ type cardEditDraft struct {
 }
 
 func pageLanguage(r *http.Request) string {
-	if strings.TrimSpace(r.Header.Get("Accept-Language")) == "" {
-		return "ru"
-	}
-	return languageFromAcceptLanguage(r.Header.Get("Accept-Language"))
+	return requestLanguage(r)
 }
 
 func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
@@ -414,7 +411,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 	var retro domain.Retrospective
 	var err error
 	if len(sourceColumns) == 0 {
-		retro, err = h.retros.Create(r.Context(), sess.TeamID, title, facilitatorID)
+		retro, err = h.retros.CreateWithLanguage(r.Context(), sess.TeamID, title, facilitatorID, pageLanguage(r))
 	} else {
 		retro, err = h.retros.CreateWithColumns(r.Context(), sess.TeamID, title, facilitatorID, sourceColumns)
 	}
@@ -1791,7 +1788,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	}
 	if board.Retro.Phase == domain.PhaseResults {
 		data.SelectedTab = "results"
-		data.ResultsHighlights = buildResultsHighlights(board)
+		data.ResultsHighlights = buildResultsHighlightsLanguage(board, 10, data.Language)
 	}
 	if hasMember {
 		member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)

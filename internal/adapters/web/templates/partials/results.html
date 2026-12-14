@@ -23,7 +23,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
       </a>
     {{end}}
-    <button class="phase-icon-button secondary outline results-copy-action" type="button" data-results-copy data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.md" aria-label="Скопировать итоги" {{hintAttrs "copy-results"}}>
+    <button class="phase-icon-button secondary outline results-copy-action" type="button" data-results-copy data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.md" data-copied-text="{{text $.Language "results.copied"}}" data-copy-failed-text="{{text $.Language "results.copy_failed"}}" aria-label="Скопировать итоги" {{hintAttrs "copy-results"}}>
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" /></svg>
     </button>
     <small class="results-copy-feedback" id="results-copy-feedback" role="status" hidden></small>

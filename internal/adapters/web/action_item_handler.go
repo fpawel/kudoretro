@@ -83,7 +83,7 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := h.page.ExecuteTemplate(w, "team-action-items-list", data); err != nil {
+		if err := h.page[pageLanguage(r)].ExecuteTemplate(w, "team-action-items-list", data); err != nil {
 			internalError(w, r, "Failed to render team action item list", err)
 		}
 		return

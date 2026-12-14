@@ -18,14 +18,14 @@
       const response = await fetch(button.dataset.exportUrl, { credentials: "same-origin" });
       if (!response.ok) throw new Error(`Results export returned ${response.status}`);
       await navigator.clipboard.writeText(await response.text());
-      feedback.textContent = "Скопировано";
+      feedback.textContent = button.dataset.copiedText || "Copied";
       feedback.hidden = false;
       window.clearTimeout(clearFeedbackTimer);
       clearFeedbackTimer = window.setTimeout(() => {
         feedback.hidden = true;
       }, 2000);
     } catch (error) {
-      feedback.textContent = "Не удалось скопировать";
+      feedback.textContent = button.dataset.copyFailedText || "Could not copy";
       feedback.hidden = false;
       fallback.hidden = false;
       console.error("Failed to copy retrospective results", error);

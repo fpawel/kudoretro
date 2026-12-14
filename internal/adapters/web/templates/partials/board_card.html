@@ -31,7 +31,7 @@
       action="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
       hx-post="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
       hx-swap="none"
-      hx-confirm="{{entryDeleteConfirmation $card.Body}}"
+      hx-confirm="{{entryDeleteConfirmation $card.Body $data.Language}}"
     >
       <input type="hidden" name="csrf" value="{{$data.CSRF}}">
       <input type="hidden" name="entry_type" value="card">

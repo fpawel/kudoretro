@@ -99,7 +99,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (file.size > maxFileSize) {
       panel.hidden = true;
       actions.hidden = true;
-      const message = "Файл слишком большой";
+      const message = document.body.dataset.photoTooLarge || "The file is too large";
       showError(message);
       input.setCustomValidity(message);
       return;
@@ -111,7 +111,7 @@ document.addEventListener("DOMContentLoaded", () => {
       naturalHeight = image.naturalHeight;
       if (!naturalWidth || !naturalHeight) {
         actions.hidden = true;
-        showError("Не удалось прочитать изображение");
+        showError(document.body.dataset.imageReadError || "Could not read the image");
         return;
       }
       zoom = 1;
@@ -120,13 +120,13 @@ document.addEventListener("DOMContentLoaded", () => {
       panel.hidden = false;
       actions.hidden = false;
       reset.hidden = false;
-      save.textContent = "Сохранить";
+      save.textContent = document.body.dataset.saveLabel || "Save";
       updateCrop();
       stage.focus();
     };
     image.onerror = () => {
       actions.hidden = true;
-      showError("Не удалось прочитать изображение");
+      showError(document.body.dataset.imageReadError || "Could not read the image");
     };
     image.src = objectURL;
   });

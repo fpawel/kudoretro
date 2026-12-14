@@ -6,7 +6,7 @@
     {{template "member-avatar" (avatar $group.Avatar "md" "")}}
     <div>
       <h3>{{$group.Name}}</h3>
-      <span class="recipient-kudos-count" {{hintAttrs "kudos-messages"}}>{{kudosCount $group.Count "ru"}}</span>
+      <span class="recipient-kudos-count" {{hintAttrs "kudos-messages"}}>{{kudosCount $group.Count $data.Language}}</span>
       {{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $group.VoteCount 0)}}
         <span class="recipient-vote-total" aria-label="Голоса" {{hintAttrs "vote-count"}}>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -109,7 +109,7 @@
             action="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
             hx-post="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
             hx-swap="none"
-            hx-confirm="{{entryDeleteConfirmation $kudos.Message}}"
+            hx-confirm="{{entryDeleteConfirmation $kudos.Message  $data.Language}}"
           >
             <input type="hidden" name="csrf" value="{{$data.CSRF}}">
             <input type="hidden" name="entry_type" value="kudos">
