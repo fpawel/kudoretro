@@ -3556,7 +3556,10 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
     assert.equal(response.status(), 200, `${assetPath} should be served successfully`);
     responses.set(assetPath, response);
   }
-  assert.match(await responses.get("/static/favicon.svg").text(), /prefers-color-scheme:\s*dark/);
+  for (const assetPath of assetPaths) {
+    const localPath = path.join(root, "internal", "adapters", "web", assetPath.replace("/static/", "static/"));
+    assert.deepEqual(Buffer.from(await responses.get(assetPath).body()), await readFile(localPath), `${assetPath} should match the checked-in asset`);
+  }
   const manifest = await responses.get("/static/site.webmanifest").json();
   assert.deepEqual(manifest.icons.map(icon => icon.sizes).sort(), ["180x180", "32x32"]);
   await expect(loginPage.locator('link[rel="manifest"]')).toHaveAttribute("href", "/static/site.webmanifest");

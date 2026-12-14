@@ -1,4 +1,5 @@
 :root {
+  --brand-accent: var(--pico-primary);
   --retro-accent: #8a3ffc;
   --retro-accent-soft: #f1e8ff;
   --retro-primary-contrast: #fff;
@@ -109,7 +110,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  color: var(--pico-primary);
+  color: var(--brand-accent);
   font-size: 1.2rem;
   font-weight: 700;
   text-decoration: none;
@@ -120,7 +121,7 @@ body {
   width: 1.5em;
   height: 1.5em;
   flex: 0 0 auto;
-  color: var(--pico-primary);
+  color: var(--brand-accent);
 }
 
 .team-name {
