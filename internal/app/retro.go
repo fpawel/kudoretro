@@ -168,14 +168,18 @@ func NewRetroService(repository RetroRepository, teams memberSessionValidator, e
 }
 
 func (s RetroService) Create(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID) (domain.Retrospective, error) {
-	return s.create(ctx, teamID, title, facilitatorID, nil)
+	return s.create(ctx, teamID, title, facilitatorID, nil, "ru")
+}
+
+func (s RetroService) CreateWithLanguage(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID, language string) (domain.Retrospective, error) {
+	return s.create(ctx, teamID, title, facilitatorID, nil, language)
 }
 
 func (s RetroService) CreateWithColumns(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID, sourceColumns []domain.RetroColumn) (domain.Retrospective, error) {
-	return s.create(ctx, teamID, title, facilitatorID, sourceColumns)
+	return s.create(ctx, teamID, title, facilitatorID, sourceColumns, "ru")
 }
 
-func (s RetroService) create(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID, sourceColumns []domain.RetroColumn) (domain.Retrospective, error) {
+func (s RetroService) create(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID, sourceColumns []domain.RetroColumn, language string) (domain.Retrospective, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || utf8.RuneCountInString(title) > 160 {
 		return domain.Retrospective{}, fmt.Errorf("%w: title must contain between 1 and 160 characters", ErrInvalidRetro)
@@ -187,9 +191,13 @@ func (s RetroService) create(ctx context.Context, teamID domain.ID, title string
 	retro := domain.Retrospective{ID: domain.NewID(), TeamID: teamID, Title: title, Phase: domain.PhaseCollect, FacilitatorMemberID: facilitatorID, CreatedAt: now}
 	columns := sourceColumns
 	if len(columns) == 0 {
+		firstTitle, secondTitle := "Что прошло хорошо?", "Что можно улучшить?"
+		if language == "en" {
+			firstTitle, secondTitle = "What went well?", "What could be improved?"
+		}
 		columns = []domain.RetroColumn{
-			{Title: "Что прошло хорошо?", Kind: domain.ColumnRegular, Position: 0},
-			{Title: "Что можно улучшить?", Kind: domain.ColumnRegular, Position: 1},
+			{Title: firstTitle, Kind: domain.ColumnRegular, Position: 0},
+			{Title: secondTitle, Kind: domain.ColumnRegular, Position: 1},
 			{Title: "Kudos", Kind: domain.ColumnKudos, Position: 2},
 		}
 	}
