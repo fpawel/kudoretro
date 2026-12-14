@@ -160,16 +160,31 @@ func TestHintBearingPagesRender(t *testing.T) {
 func TestPrivacyPageExplainsServiceOperatorLimit(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
-	privacy := serve(t, h.handler, http.MethodGet, "/privacy", "", nil)
-	require.Equal(t, http.StatusOK, privacy.Code)
-	assert.Contains(t, privacy.Body.String(), "Оператор, который подменяет форму или код сервиса")
-	assert.Contains(t, privacy.Body.String(), "резервных копиях")
-	assert.Contains(t, privacy.Body.String(), `href="/login"`)
-	assert.Contains(t, privacy.Body.String(), `href="/login">← Назад</a>`)
-	assert.Contains(t, privacy.Body.String(), `class="privacy-nav-link"`)
-	assert.Contains(t, privacy.Body.String(), `href="/privacy"`)
-	assert.Contains(t, privacy.Body.String(), `aria-current="page"`)
-	assert.NotContains(t, privacy.Body.String(), `<footer`)
+	for _, testCase := range []struct {
+		cookies  []*http.Cookie
+		backHref string
+	}{
+		{backHref: "/login"},
+		{cookies: []*http.Cookie{loginPassword(t, h.handler, h.member.Email, h.memberPassword)}, backHref: "/retrospectives"},
+	} {
+		privacy := serve(t, h.handler, http.MethodGet, "/privacy", "", testCase.cookies)
+		require.Equal(t, http.StatusOK, privacy.Code)
+		body := privacy.Body.String()
+		assert.Contains(t, body, "Что защищает анонимность")
+		assert.Contains(t, body, "Чтение базы, резервных копий и логов задним числом не раскрывает авторов карточек и kudos")
+		assert.Contains(t, body, "после завершения раунда голоса и реакции остаются только в виде сумм")
+		assert.Contains(t, body, "ADR 0002")
+		assert.Contains(t, body, "root-доступом к серверу")
+		assert.Contains(t, body, "подменить приложение или JavaScript")
+		assert.Contains(t, body, "читать память процесса, перехватить пароль при входе и получить личный ключ")
+		assert.Contains(t, body, "Хэш или номер сборки, который показывает сервер, ничего не доказывает")
+		assert.Contains(t, body, "сервер должна держать сама команда")
+		assert.Contains(t, body, `href="`+testCase.backHref+`">← Назад</a>`)
+		assert.Contains(t, body, `class="privacy-nav-link"`)
+		assert.Contains(t, body, `href="/privacy"`)
+		assert.Contains(t, body, `aria-current="page"`)
+		assert.NotContains(t, body, `<footer`)
+	}
 	login := serve(t, h.handler, http.MethodGet, "/login", "", nil)
 	assert.Contains(t, login.Body.String(), `class="privacy-nav-link"`)
 	assert.NotContains(t, login.Body.String(), `<footer`)

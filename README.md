@@ -23,6 +23,8 @@ The project is in active development. The first release is not available yet.
 
 The SQLite database is stored in the `kudoretro-data` volume. The container runs as a non-root user.
 
+For anonymity from the server operator, the team should run the server itself. Anyone with root access to the host can replace the app or its JavaScript and capture passwords.
+
 ## Data and backups
 
 Run only one KudoRetro service instance for each database file. Keep the SQLite database on a local disk; NFS, SMB, and other network volumes are not supported. Do not copy `kudoretro.db` manually while the service is running. Use its backups instead.
