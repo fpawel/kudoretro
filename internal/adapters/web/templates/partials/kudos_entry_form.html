@@ -18,7 +18,7 @@
       rows="3"
       required
       minlength="1"
-      maxlength="500"
+      maxlength="{{formTextLimit "kudos"}}"
       placeholder="За что отметить человека"
       {{if not $data.KudosAvailable}}disabled{{end}}
     >{{$data.KudosDraft}}</textarea>

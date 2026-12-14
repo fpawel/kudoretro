@@ -54,7 +54,7 @@
                     <input type="hidden" name="csrf" value="{{$data.CSRF}}">
                     <input type="hidden" name="action_item_id" value="{{$item.ID}}">
                     <label class="visually-hidden" for="action-item-body-{{$item.ID}}">Текст договорённости</label>
-                    <textarea id="action-item-body-{{$item.ID}}" name="body" aria-label="Текст договорённости" placeholder="Договорённость" rows="2" maxlength="500" required hx-preserve="true">{{if $data.ActionItemDraft.Present}}{{$data.ActionItemDraft.Body}}{{else}}{{$item.Body}}{{end}}</textarea>
+                    <textarea id="action-item-body-{{$item.ID}}" name="body" aria-label="Текст договорённости" placeholder="Договорённость" rows="2" maxlength="{{formTextLimit "action-item"}}" required hx-preserve="true">{{if $data.ActionItemDraft.Present}}{{$data.ActionItemDraft.Body}}{{else}}{{$item.Body}}{{end}}</textarea>
                     {{if $data.ActionItemDraft.BodyError}}<small role="alert">{{$data.ActionItemDraft.BodyError}}</small>{{end}}
                     <div class="action-item-control-row">
                       <label class="visually-hidden" for="action-item-responsible-{{$item.ID}}">Ответственный</label>
@@ -121,7 +121,7 @@
           <form class="action-item-create-form column-entry action-item-compact-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-post="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-swap="none">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <label class="visually-hidden" for="action-item-new-body">Новая договорённость</label>
-            <textarea id="action-item-new-body" name="body" aria-label="Новая договорённость" placeholder="Новая договорённость" rows="2" maxlength="500" hx-preserve="true">{{if and .ActionItemDraft.Present (not .ActionItemDraftQuick) (not .EditActionItemID)}}{{.ActionItemDraft.Body}}{{end}}</textarea>
+            <textarea id="action-item-new-body" name="body" aria-label="Новая договорённость" placeholder="Новая договорённость" rows="2" maxlength="{{formTextLimit "action-item"}}" hx-preserve="true">{{if and .ActionItemDraft.Present (not .ActionItemDraftQuick) (not .EditActionItemID)}}{{.ActionItemDraft.Body}}{{end}}</textarea>
             {{if and .ActionItemDraft.Present (not .ActionItemDraftQuick) (not .EditActionItemID) .ActionItemDraft.BodyError}}<small role="alert">{{.ActionItemDraft.BodyError}}</small>{{end}}
             <div class="action-item-control-row">
               <label class="visually-hidden" for="action-item-new-responsible">Ответственный</label>

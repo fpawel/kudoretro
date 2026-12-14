@@ -234,6 +234,101 @@ func TestHandlerServesLandingAndSingleLoginPage(t *testing.T) {
 	}
 }
 
+func TestMissingFormFieldsReturnVisibleValidationErrors(t *testing.T) {
+	t.Parallel()
+	const expectedMessage = "Проверьте данные формы и попробуйте ещё раз."
+	h := newHarness(t, &fakeMailer{})
+	admin := loginAdmin(t, h.handler, h.adminPassword)
+	adminCSRF := csrfFrom(t, h.handler, admin)
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
+		"csrf": {adminCSRF}, "title": {"Form validation"}, "facilitator_member_id": {string(h.admin.ID)},
+	}.Encode(), []*http.Cookie{admin})
+	require.Equal(t, http.StatusSeeOther, created.Code, created.Body.String())
+	retroID := strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/")
+	var columnID string
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM retro_columns WHERE retro_id = ? AND kind = 'regular' LIMIT 1`, retroID).Scan(&columnID))
+	member, memberCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+
+	boardError := serve(t, h.handler, http.MethodPost, "/retrospectives/"+retroID+"/cards", url.Values{
+		"csrf": {memberCSRF}, "column_id": {columnID},
+	}.Encode(), []*http.Cookie{member})
+	require.Equal(t, http.StatusBadRequest, boardError.Code)
+	assert.Contains(t, boardError.Body.String(), expectedMessage)
+
+	popoverError := serve(t, h.handler, http.MethodPost, "/retrospectives/"+retroID+"/action-items", url.Values{
+		"csrf": {adminCSRF}, "source": {"quick"},
+	}.Encode(), []*http.Cookie{admin})
+	require.Equal(t, http.StatusBadRequest, popoverError.Code)
+	assert.Contains(t, popoverError.Body.String(), expectedMessage)
+
+	pageError := serve(t, h.handler, http.MethodPost, "/profile/email", url.Values{
+		"csrf": {memberCSRF}, "current_password": {h.memberPassword},
+	}.Encode(), []*http.Cookie{member})
+	require.Equal(t, http.StatusBadRequest, pageError.Code)
+	assert.Contains(t, pageError.Body.String(), expectedMessage)
+
+	var themeID string
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT id FROM retro_columns WHERE retro_id = ? AND kind = 'regular' LIMIT 1`, retroID).Scan(&themeID))
+	for _, test := range []struct {
+		path string
+		form url.Values
+	}{
+		{path: "/retrospectives", form: url.Values{"csrf": {adminCSRF}, "facilitator_member_id": {string(h.admin.ID)}}},
+		{path: "/retrospectives/" + retroID + "/facilitator", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/voting/start", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/votes/add", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/reactions/add", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/action-items", form: url.Values{"csrf": {adminCSRF}, "source": {"quick"}}},
+		{path: "/retrospectives/" + retroID + "/action-items/edit", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/action-items/update", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/action-items/delete", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/action-items/toggle", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/entries/delete", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/groups/" + themeID + "/title", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/group", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/cards", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/cards/edit", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/cards/update", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/cards/delete", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/kudos", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/kudos/edit", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/kudos/update", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/kudos/delete", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/admin/members", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/admin/members/" + string(h.member.ID) + "/name", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/admin/members/" + string(h.member.ID) + "/admin", form: url.Values{"csrf": {adminCSRF}}},
+	} {
+		response := serve(t, h.handler, http.MethodPost, test.path, test.form.Encode(), []*http.Cookie{admin})
+		assert.Equal(t, http.StatusBadRequest, response.Code, "%s: %s", test.path, response.Body.String())
+		assert.NotEmpty(t, strings.TrimSpace(response.Body.String()), test.path)
+	}
+
+	loginPage := serve(t, h.handler, http.MethodGet, "/login", "", nil)
+	loginError := serve(t, h.handler, http.MethodPost, "/login", url.Values{
+		"csrf": {csrfValueFrom(t, loginPage.Body.String())}, "password": {"unused"},
+	}.Encode(), []*http.Cookie{findCookie(t, loginPage)})
+	assert.Equal(t, http.StatusBadRequest, loginError.Code)
+	assert.Contains(t, loginError.Body.String(), expectedMessage)
+
+	activationPage := serve(t, h.handler, http.MethodGet, "/activate", "", nil)
+	activationError := serve(t, h.handler, http.MethodPost, "/activate", url.Values{
+		"csrf": {csrfValueFrom(t, activationPage.Body.String())}, "email": {h.member.Email},
+	}.Encode(), []*http.Cookie{findCookie(t, activationPage)})
+	assert.Equal(t, http.StatusBadRequest, activationError.Code)
+	assert.Contains(t, activationError.Body.String(), expectedMessage)
+
+	recoveryPage := serve(t, h.handler, http.MethodGet, "/password/recover", "", nil)
+	recoveryError := serve(t, h.handler, http.MethodPost, "/password/recover", url.Values{
+		"csrf": {csrfValueFrom(t, recoveryPage.Body.String())}, "email": {h.member.Email}, "code_step": {"true"},
+	}.Encode(), []*http.Cookie{findCookie(t, recoveryPage)})
+	assert.Equal(t, http.StatusBadRequest, recoveryError.Code)
+	assert.Contains(t, recoveryError.Body.String(), expectedMessage)
+
+	confirmError := serve(t, h.handler, http.MethodPost, "/profile/email/confirm", url.Values{}.Encode(), nil)
+	assert.Equal(t, http.StatusBadRequest, confirmError.Code)
+	assert.Contains(t, confirmError.Body.String(), expectedMessage)
+}
+
 func TestNewHandlerRequiresMailer(t *testing.T) {
 	t.Parallel()
 	assert.PanicsWithValue(t, "web: credential mailer is required", func() {

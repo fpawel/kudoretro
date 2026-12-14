@@ -1070,6 +1070,46 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
   await profilePage.waitForURL(/\/team(?:\?|$)/);
 };
 
+const sharedFormValidationScenario = async memberLogins => {
+  const retroInfo = execFileSync("sqlite3", [databasePath, `SELECT retrospectives.id || '|' || accounts.email
+    FROM retrospectives
+    JOIN team_members ON team_members.id = retrospectives.facilitator_member_id
+    JOIN accounts ON accounts.id = team_members.account_id
+    WHERE retrospectives.title = 'Спринт 5' LIMIT 1;`], { encoding: "utf8" }).trim();
+  const [retroID, email] = retroInfo.split("|");
+  const account = [...memberLogins.values()].find(value => value.email === email);
+  assert.ok(retroID && account, "the fixture should identify the discussion facilitator account");
+  const page = await loginDirect(account);
+  const commonMessage = "Проверьте данные формы и попробуйте ещё раз.";
+
+  await page.goto(`${baseURL}/retrospectives/${retroID}`);
+  await page.locator('#tab-action-items').click();
+  const completionForm = page.locator(".action-item-completion-form:visible").first();
+  await expect(completionForm).toBeVisible();
+  const completed = completionForm.locator('input[type="checkbox"]');
+  const originalCompleted = await completed.isChecked();
+  await completionForm.locator('input[name="action_item_id"]').evaluate(field => field.remove());
+  await completed.setChecked(!originalCompleted, { force: true });
+  await expect(completionForm.locator(".action-item-completion-error")).toHaveText(commonMessage);
+  assert.equal(await completed.isChecked(), originalCompleted, "a rejected status update should restore the previous checkbox state");
+
+  await page.locator("[data-action-item-quick-toggle]").click();
+  const quickForm = page.locator(".action-item-quick-form");
+  await quickForm.locator('textarea[name="body"]').evaluate(field => field.removeAttribute("name"));
+  await quickForm.evaluate(form => form.requestSubmit());
+  await expect(quickForm.locator("[data-form-error]")).toHaveText(commonMessage);
+
+  await page.goto(`${baseURL}/profile`);
+  const emailForm = page.locator('form[action="/profile/email"]');
+  await emailForm.locator('input[name="new_email"]').evaluate(field => {
+    field.removeAttribute("name");
+    field.removeAttribute("required");
+  });
+  await emailForm.locator('input[name="current_password"]').fill(account.password);
+  await emailForm.locator('button[type="submit"]').click();
+  await expect(page.locator("body")).toContainText(commonMessage);
+};
+
 const assertActionItemsHeaderDoesNotOverlap = async (page, label) => {
   const overlap = await page.evaluate(() => {
     const link = document.querySelector(".site-action-items-link");
@@ -3709,6 +3749,7 @@ try {
   await emptyDiscussionScenario(memberLogins.get(facilitatorName));
   await brandPageScreenshotsScenario(screenshotPage, adminSessions.promotedAdminPage);
   await emailChangeAndRosterNameScenario(memberLogins, adminSessions.promotedAdminPage, screenshotUser);
+  await sharedFormValidationScenario(memberLogins);
   for (const session of sessions) await session.context.tracing.stop();
   console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
   console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);

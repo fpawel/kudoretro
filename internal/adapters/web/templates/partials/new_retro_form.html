@@ -8,7 +8,7 @@
       id="title"
       name="title"
       required
-      maxlength="160"
+      maxlength="{{formTextLimit "retro-title"}}"
       value="{{.TitleDraft}}"
       {{if .TitleError}}aria-invalid="true" aria-describedby="retro-title-error"{{end}}
     >

@@ -29,7 +29,7 @@
           <form method="post" action="/admin/members/{{$member.ID}}/name" hx-post="/admin/members/{{$member.ID}}/name" hx-target="#roster-member-{{$member.ID}}" hx-swap="outerHTML" data-roster-name-form>
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <label class="visually-hidden" for="roster-name-{{$member.ID}}">Имя участника</label>
-            <input id="roster-name-{{$member.ID}}" name="display_name" value="{{$member.DisplayName}}" maxlength="100" autocomplete="off" data-roster-name-input>
+            <input id="roster-name-{{$member.ID}}" name="display_name" value="{{$member.DisplayName}}" maxlength="{{formTextLimit "member-name"}}" autocomplete="off" data-roster-name-input>
             <div class="roster-name-error" data-roster-name-error role="alert" hidden></div>
             <div class="roster-name-actions">
               <button class="owned-icon-button" type="submit" aria-label="Сохранить имя" {{hintAttrs "member-name-save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>

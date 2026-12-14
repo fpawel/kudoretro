@@ -248,9 +248,10 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		return nil, fmt.Errorf("initialize session cookie encryption: %w", err)
 	}
 	page, err := template.New("pages").Funcs(template.FuncMap{
-		"hintAttrs": hintAttrs,
-		"phase":     presentPhase,
-		"phaseStep": phaseStepClass,
+		"hintAttrs":     hintAttrs,
+		"formTextLimit": formTextLimit,
+		"phase":         presentPhase,
+		"phaseStep":     phaseStepClass,
 		"phaseStepLabel": func(phase domain.RetroPhase, language string) string {
 			if language == "en" {
 				switch phase {
@@ -458,24 +459,24 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/title", handler.updateGroupTitle)
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/cards/{card_id}/remove", handler.removeCardFromGroup)
 	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
-	return mux, nil
+	return validateFormSubmissions(mux), nil
 }
 
 func (h *Handler) landing(w http.ResponseWriter, r *http.Request) { h.participantLoginPage(w, r) }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		writeFormError(w, formErrorMessage)
 		return
 	}
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return
 	}
 	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Expires <= time.Now().Unix() || !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if err != nil || sess.Expires <= time.Now().Unix() || !validFormCSRF(r, sess.CSRF) {
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return
 	}
 	h.clearSessionCookie(w)
@@ -532,15 +533,15 @@ func (h *Handler) teamsPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) selectTeam(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		writeFormError(w, formErrorMessage)
 		return
 	}
 	sess, ok := h.accountSession(w, r)
 	if !ok {
 		return
 	}
-	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if !validFormCSRF(r, sess.CSRF) {
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return
 	}
 	account, err := h.passwordAuth.ValidateAccountSession(r.Context(), sess.AccountID, sess.AuthVersion)
@@ -575,7 +576,7 @@ func (h *Handler) selectTeam(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.NotFound(w, r)
+	writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
 }
 
 func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -621,8 +622,15 @@ func (h *Handler) requestProfileEmailChange(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	newEmail := strings.TrimSpace(r.FormValue("new_email"))
-	err := h.passwordAuth.RequestEmailChange(r.Context(), member.AccountID, newEmail, r.FormValue("current_password"), clientIP(r), h.baseURL)
+	newEmail, valid := requireFormTextAllowEmpty(w, r, "new_email", maxEmailRunes)
+	if !valid {
+		return
+	}
+	currentPassword, valid := requireFormValue(w, r, "current_password")
+	if !valid {
+		return
+	}
+	err := h.passwordAuth.RequestEmailChange(r.Context(), member.AccountID, newEmail, currentPassword, clientIP(r), h.baseURL)
 	if err != nil {
 		data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, NewEmail: newEmail, EmailError: emailChangeMessage(err)}
 		status := http.StatusBadRequest
@@ -659,7 +667,10 @@ func (h *Handler) confirmProfileEmailChange(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) postConfirmProfileEmailChange(w http.ResponseWriter, r *http.Request) {
-	token := r.FormValue("token")
+	token, valid := requireFormText(w, r, "token", maxEmailTokenRunes)
+	if !valid {
+		return
+	}
 	result, err := h.passwordAuth.ConfirmEmailChange(r.Context(), token)
 	if errors.Is(err, app.ErrEmailAlreadyInUse) || errors.Is(err, app.ErrEmailChangeLinkInvalid) {
 		data := emailChangeConfirmPageData{Token: token}
@@ -715,11 +726,11 @@ func (h *Handler) authorizeProfilePost(w http.ResponseWriter, r *http.Request) (
 		return session{}, app.Member{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		writeFormError(w, formErrorMessage)
 		return session{}, app.Member{}, false
 	}
-	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if !validFormCSRF(r, sess.CSRF) {
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return session{}, app.Member{}, false
 	}
 	return sess, member, true
@@ -731,11 +742,11 @@ func (h *Handler) authorizeAuthenticatedMemberPost(w http.ResponseWriter, r *htt
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		writeFormError(w, formErrorMessage)
 		return session{}, false
 	}
-	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if !validFormCSRF(r, sess.CSRF) {
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -773,7 +784,7 @@ func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *ses
 			return *member, true
 		}
 	}
-	http.NotFound(w, r)
+	writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
 	return app.Member{}, false
 }
 
@@ -786,7 +797,11 @@ func (h *Handler) updateMemberName(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, member.ID, r.FormValue("display_name")); err != nil {
+	displayName, valid := requireFormTextAllowEmpty(w, r, "display_name", maxMemberNameRunes)
+	if !valid {
+		return
+	}
+	if err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, member.ID, displayName); err != nil {
 		switch {
 		case errors.Is(err, app.ErrDisplayNameTaken):
 			http.Error(w, "Такое имя уже есть в команде", http.StatusConflict)
@@ -827,6 +842,10 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	memberLines, valid := requireFormTextAllowEmpty(w, r, "members", maxRosterFormRunes)
+	if !valid {
+		return
+	}
 	type memberRow struct {
 		lineNumber int
 		name       string
@@ -834,13 +853,13 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	var rows []memberRow
 	var messages []string
-	for lineNumber, line := range strings.Split(r.FormValue("members"), "\n") {
+	for lineNumber, line := range strings.Split(memberLines, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
 		name, email, err := parseRosterLine(line)
-		if err != nil || utf8.RuneCountInString(name) > 100 {
+		if err != nil || utf8.RuneCountInString(name) > maxMemberNameRunes {
 			messages = append(messages, rosterLineError(lineNumber+1, "укажите строку в формате Имя <email@example.com>"))
 			continue
 		}
@@ -892,7 +911,7 @@ func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
 	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, memberID)
 	if err != nil {
 		if errors.Is(err, app.ErrNotFound) {
-			http.NotFound(w, r)
+			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
 		} else {
 			internalError(w, r, "Failed to validate member before resending activation", err)
 		}
@@ -951,18 +970,16 @@ func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		return
 	}
-	adminValue := r.FormValue("is_admin")
-	if adminValue != "true" && adminValue != "false" {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+	isAdmin, valid := requireFormBool(w, r, "is_admin")
+	if !valid {
 		return
 	}
-	isAdmin := adminValue == "true"
 	if err := h.teams.SetMemberAdmin(r.Context(), sess.TeamID, memberID, isAdmin); err != nil {
 		switch {
 		case errors.Is(err, app.ErrLastActiveAdministrator):
 			h.renderAdminStatus(w, r, &sess, "В команде должен остаться хотя бы один администратор", http.StatusConflict)
 		case errors.Is(err, app.ErrNotFound):
-			http.NotFound(w, r)
+			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
 		default:
 			internalError(w, r, "Failed to update team member administrator status", err)
 		}
@@ -1008,7 +1025,7 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	http.NotFound(w, r)
+	writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
 }
 
 func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
@@ -1057,14 +1074,22 @@ func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		writeFormError(w, formErrorMessage)
 		return
 	}
 	loginSession, ok := h.loginFormSession(w, r)
 	if !ok {
 		return
 	}
-	account, err := h.passwordAuth.Authenticate(r.Context(), r.FormValue("email"), r.FormValue("password"), clientIP(r))
+	email, valid := requireFormText(w, r, "email", maxEmailRunes)
+	if !valid {
+		return
+	}
+	password, valid := requireFormValue(w, r, "password")
+	if !valid {
+		return
+	}
+	account, err := h.passwordAuth.Authenticate(r.Context(), email, password, clientIP(r))
 	if err != nil {
 		message, status := "Неверный email или пароль", http.StatusUnauthorized
 		if errors.Is(err, app.ErrRateLimited) {
@@ -1073,7 +1098,7 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 			internalError(w, r, "Failed to authenticate account", err)
 			return
 		}
-		h.renderLoginStatus(r.Context(), w, "ru", message, status, r.FormValue("email"), loginSession.CSRF)
+		h.renderLoginStatus(r.Context(), w, "ru", message, status, email, loginSession.CSRF)
 		return
 	}
 	if len(account.Memberships) == 1 {
@@ -1094,12 +1119,12 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) loginFormSession(w http.ResponseWriter, r *http.Request) (session, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return session{}, false
 	}
 	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Role != "login" || sess.Expires <= time.Now().Unix() || !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if err != nil || sess.Role != "login" || sess.Expires <= time.Now().Unix() || !validFormCSRF(r, sess.CSRF) {
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -1113,41 +1138,74 @@ func (h *Handler) activatePage(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) passwordRecovery(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		writeFormError(w, formErrorMessage)
 		return
 	}
 	if !h.validCredentialForm(w, r) {
 		return
 	}
-	id := strings.TrimSpace(r.FormValue("request"))
-	if id == "" && r.FormValue("code_step") != "true" {
-		if err := h.passwordAuth.RequestRecovery(r.Context(), r.FormValue("email"), clientIP(r), h.baseURL); err != nil {
+	rawID, valid := optionalFormValue(w, r, "request")
+	if !valid {
+		return
+	}
+	id := strings.TrimSpace(rawID)
+	email, valid := optionalFormText(w, r, "email", maxEmailRunes)
+	if !valid {
+		return
+	}
+	codeStep, valid := optionalFormBool(w, r, "code_step")
+	if !valid {
+		return
+	}
+	if id == "" && !codeStep {
+		if email == "" {
+			writeFormError(w, formErrorMessage)
+			return
+		}
+		if err := h.passwordAuth.RequestRecovery(r.Context(), email, clientIP(r), h.baseURL); err != nil {
 			slog.ErrorContext(r.Context(), "Failed to request password recovery", "reason", err)
 		}
 		h.renderCredentialPage(w, r, false, "", "Если аккаунт существует и активирован, код отправлен на его подтверждённый email.", http.StatusOK, true, credentialErrorNone)
 		return
 	}
-	h.redeemCredentialCode(w, r, app.CredentialRecovery, id, r.FormValue("email"))
+	if id == "" && email == "" {
+		writeFormError(w, formErrorMessage)
+		return
+	}
+	h.redeemCredentialCode(w, r, app.CredentialRecovery, id, email)
 }
 func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		writeFormError(w, formErrorMessage)
 		return
 	}
 	if !h.validCredentialForm(w, r) {
 		return
 	}
-	h.redeemCredentialCode(w, r, app.CredentialActivation, strings.TrimSpace(r.FormValue("request")), r.FormValue("email"))
+	rawID, valid := optionalFormValue(w, r, "request")
+	if !valid {
+		return
+	}
+	id := strings.TrimSpace(rawID)
+	email, valid := optionalFormText(w, r, "email", maxEmailRunes)
+	if !valid {
+		return
+	}
+	if id == "" && email == "" {
+		writeFormError(w, formErrorMessage)
+		return
+	}
+	h.redeemCredentialCode(w, r, app.CredentialActivation, id, email)
 }
 func (h *Handler) validCredentialForm(w http.ResponseWriter, r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return false
 	}
 	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Role != "credential" || sess.Expires <= time.Now().Unix() || !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if err != nil || sess.Role != "credential" || sess.Expires <= time.Now().Unix() || !validFormCSRF(r, sess.CSRF) {
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return false
 	}
 	return true
@@ -1158,7 +1216,7 @@ func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, a
 		internalError(w, r, "Failed to create session cookie", err)
 		return
 	}
-	data := credentialPageData{ID: id, CodeStep: codeStep, Message: message, Email: r.FormValue("email"), CSRF: csrf}
+	data := credentialPageData{ID: id, CodeStep: codeStep, Message: message, Email: formValue(r, "email"), CSRF: csrf}
 	switch errorField {
 	case credentialErrorNone:
 	case credentialErrorCode:
@@ -1180,8 +1238,19 @@ func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, a
 	h.renderStatus(r.Context(), w, name, data, status)
 }
 func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, purpose app.CredentialPurpose, id, email string) {
-	password := r.FormValue("password")
-	if password != r.FormValue("password_confirm") {
+	code, valid := requireFormText(w, r, "code", maxCredentialCodeRunes)
+	if !valid {
+		return
+	}
+	password, valid := requireFormValue(w, r, "password")
+	if !valid {
+		return
+	}
+	passwordConfirm, valid := requireFormValue(w, r, "password_confirm")
+	if !valid {
+		return
+	}
+	if password != passwordConfirm {
 		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, "Пароли не совпадают.", http.StatusBadRequest, purpose == app.CredentialRecovery, credentialErrorConfirmation)
 		return
 	}
@@ -1189,11 +1258,11 @@ func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, p
 	var err error
 	switch {
 	case id == "":
-		account, err = h.passwordAuth.RedeemByIdentity(r.Context(), email, clientIP(r), purpose, r.FormValue("code"), password)
+		account, err = h.passwordAuth.RedeemByIdentity(r.Context(), email, clientIP(r), purpose, code, password)
 	case purpose == app.CredentialActivation:
-		account, err = h.passwordAuth.Activate(r.Context(), id, r.FormValue("code"), password)
+		account, err = h.passwordAuth.Activate(r.Context(), id, code, password)
 	default:
-		account, err = h.passwordAuth.Recover(r.Context(), id, r.FormValue("code"), password)
+		account, err = h.passwordAuth.Recover(r.Context(), id, code, password)
 	}
 	if err != nil {
 		message := "Код неверный, просрочен или уже использован."
@@ -1242,11 +1311,11 @@ func (h *Handler) authorizeTeamManagerPost(w http.ResponseWriter, r *http.Reques
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form", http.StatusBadRequest)
+		writeFormError(w, formErrorMessage)
 		return session{}, false
 	}
-	if !hmac.Equal([]byte(sess.CSRF), []byte(r.FormValue("csrf"))) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+	if !validFormCSRF(r, sess.CSRF) {
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -1282,7 +1351,7 @@ func (h *Handler) authorizeTeamManager(w http.ResponseWriter, r *http.Request) (
 		return session{}, false
 	}
 	if !canManageTeam(&sess.Member) {
-		http.Error(w, "Forbidden", http.StatusForbidden)
+		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true

@@ -19,7 +19,7 @@
           aria-label="Текст карточки"
           aria-invalid="{{if $draft.Error}}true{{else}}false{{end}}"
           required
-          maxlength="2000"
+          maxlength="{{formTextLimit "card"}}"
         >{{if $draft.Present}}{{$draft.Body}}{{else}}{{$card.Body}}{{end}}</textarea>
         {{template "owned-entry-edit-actions" (printf "/retrospectives/%s#tab-%s" $data.Board.Retro.ID $card.ColumnID)}}
       </div>

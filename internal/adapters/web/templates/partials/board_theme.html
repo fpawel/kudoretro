@@ -56,7 +56,7 @@
           data-saved-title="{{$theme.Title}}"
           autocomplete="off"
           placeholder="Без названия"
-          maxlength="100"
+          maxlength="{{formTextLimit "group-title"}}"
           aria-label="Название группы"
           data-group-title
           data-theme-id="{{$theme.ID}}"
