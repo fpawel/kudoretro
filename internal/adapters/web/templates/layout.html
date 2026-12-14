@@ -1,3 +1,10 @@
+{{define "brand-mark"}}
+  <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+    <path d="M50.39,47.43 A24,24 0 1 0 10.25,42.14" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+    <path d="M15.74,53.92 L1.19,46.37 L19.31,37.92Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M32.00,20.00 L28.71,28.47 L19.64,28.98 L26.67,34.73 L24.36,43.52 L32.00,38.60 L39.64,43.52 L37.33,34.73 L44.36,28.98 L35.29,28.47Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+  </svg>
+{{end}}
 {{define "layout-start"}}
 <!doctype html>
 <html lang="{{.Language}}">
@@ -17,6 +24,10 @@
     </script>
     <link rel="stylesheet" href="/static/pico.min.css">
     <link rel="stylesheet" href="/static/app.css">
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png">
+    <link rel="manifest" href="/static/site.webmanifest">
     <script src="/static/theme.js" defer></script>
     <script src="/static/copy-link.js" defer></script>
     <script src="/static/hints.js" defer></script>
@@ -31,13 +42,13 @@
   <body{{if .Auth}} class="auth-page"{{else if .Document}} class="document-page"{{end}}>
     <header class="site-header">
       <nav class="container site-nav-bar" aria-label="Основная навигация">
-        {{if .PrivacyGuest}}
+        {{if or .PrivacyGuest .Auth}}
           <ul class="site-brand">
-            <li><a href="/login" class="brand">KudoRetro</a></li>
+            <li><a href="/login" class="brand">{{template "brand-mark" .}}<span>KudoRetro</span></a></li>
           </ul>
-        {{else if not .Auth}}
+        {{else}}
           <ul class="site-brand">
-            <li><a href="/retrospectives" class="brand" {{if and (eq .ActiveNav "retrospectives") (not .RetroTitle)}}aria-current="page"{{end}}>KudoRetro</a></li>
+            <li><a href="/retrospectives" class="brand" {{if and (eq .ActiveNav "retrospectives") (not .RetroTitle)}}aria-current="page"{{end}}>{{template "brand-mark" .}}<span>KudoRetro</span></a></li>
             {{if .TeamName}}
               <li class="site-team-name-item"><span class="team-name" title="{{.TeamName}}">{{.TeamName}}</span></li>
             {{end}}

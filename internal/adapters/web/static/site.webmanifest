@@ -1,0 +1,20 @@
+{
+  "name": "KudoRetro",
+  "short_name": "KudoRetro",
+  "start_url": "/retrospectives",
+  "display": "standalone",
+  "background_color": "#f3f4f6",
+  "theme_color": "#0172ad",
+  "icons": [
+    {
+      "src": "/static/favicon-32.png",
+      "sizes": "32x32",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}
