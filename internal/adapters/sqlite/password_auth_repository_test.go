@@ -48,6 +48,7 @@ type authTestMail struct {
 	link      string
 	code      string
 	purpose   app.CredentialPurpose
+	language  string
 }
 
 type authTestMailer struct {
@@ -57,16 +58,16 @@ type authTestMailer struct {
 
 func (*authTestMailer) Enabled() bool { return true }
 
-func (m *authTestMailer) EnqueueCredentialCode(_ context.Context, accountID domain.ID, email, link, code string, purpose app.CredentialPurpose) error {
+func (m *authTestMailer) EnqueueCredentialCode(_ context.Context, accountID domain.ID, email, link, code string, purpose app.CredentialPurpose, language string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.mails = append(m.mails, authTestMail{accountID: accountID, email: email, link: link, code: code, purpose: purpose})
+	m.mails = append(m.mails, authTestMail{accountID: accountID, email: email, link: link, code: code, purpose: purpose, language: language})
 	return nil
 }
-func (*authTestMailer) EnqueueEmailChange(context.Context, domain.ID, string, string) error {
+func (*authTestMailer) EnqueueEmailChange(context.Context, domain.ID, string, string, string) error {
 	return nil
 }
-func (*authTestMailer) EnqueueEmailChangedNotice(context.Context, domain.ID, string, string) error {
+func (*authTestMailer) EnqueueEmailChangedNotice(context.Context, domain.ID, string, string, string) error {
 	return nil
 }
 func (m *authTestMailer) last() authTestMail {

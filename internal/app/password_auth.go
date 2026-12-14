@@ -36,6 +36,7 @@ type PasswordAccount struct {
 	PasswordHash     string
 	EmailConfirmedAt string
 	AuthVersion      int64
+	Language         string
 	KeySalt          []byte
 	PersonalKey      PersonalKey
 	Memberships      []Member
@@ -78,6 +79,7 @@ type PasswordAuthRepository interface {
 	FindPasswordAccountByMembership(context.Context, domain.ID, domain.ID) (PasswordAccount, error)
 	FindActiveAccountMembership(context.Context, domain.ID, domain.ID, domain.ID) (Member, error)
 	ListActiveAccountMemberships(context.Context, domain.ID) ([]Member, error)
+	SetAccountLanguage(context.Context, domain.ID, string) error
 	CreateCredentialCode(context.Context, *CredentialCode) error
 	FindCredentialCode(context.Context, string, CredentialPurpose) (CredentialCode, error)
 	FindCredentialCodeByEmail(context.Context, string, CredentialPurpose) (CredentialCode, error)
@@ -91,24 +93,24 @@ type PasswordAuthRepository interface {
 
 type CredentialMailer interface {
 	Enabled() bool
-	EnqueueCredentialCode(context.Context, domain.ID, string, string, string, CredentialPurpose) error
-	EnqueueEmailChange(context.Context, domain.ID, string, string) error
-	EnqueueEmailChangedNotice(context.Context, domain.ID, string, string) error
+	EnqueueCredentialCode(context.Context, domain.ID, string, string, string, CredentialPurpose, string) error
+	EnqueueEmailChange(context.Context, domain.ID, string, string, string) error
+	EnqueueEmailChangedNotice(context.Context, domain.ID, string, string, string) error
 }
 
 type DisabledMailer struct{}
 
 func (DisabledMailer) Enabled() bool { return false }
 
-func (DisabledMailer) EnqueueCredentialCode(context.Context, domain.ID, string, string, string, CredentialPurpose) error {
+func (DisabledMailer) EnqueueCredentialCode(context.Context, domain.ID, string, string, string, CredentialPurpose, string) error {
 	return errEmailDeliveryDisabled
 }
 
-func (DisabledMailer) EnqueueEmailChange(context.Context, domain.ID, string, string) error {
+func (DisabledMailer) EnqueueEmailChange(context.Context, domain.ID, string, string, string) error {
 	return errEmailDeliveryDisabled
 }
 
-func (DisabledMailer) EnqueueEmailChangedNotice(context.Context, domain.ID, string, string) error {
+func (DisabledMailer) EnqueueEmailChangedNotice(context.Context, domain.ID, string, string, string) error {
 	return errEmailDeliveryDisabled
 }
 
@@ -204,6 +206,13 @@ func (s *PasswordAuthService) ActiveMemberships(ctx context.Context, accountID d
 	return memberships, nil
 }
 
+func (s *PasswordAuthService) SetLanguage(ctx context.Context, accountID domain.ID, language string) error {
+	if language != "ru" && language != "en" {
+		return ErrInvalidCredentials
+	}
+	return s.repository.SetAccountLanguage(ctx, accountID, language)
+}
+
 func (s *PasswordAuthService) CreateActivation(ctx context.Context, member *Member, baseURL string) error {
 	account, err := s.repository.FindPasswordAccountByMembership(ctx, member.TeamID, member.ID)
 	if err != nil {
@@ -212,11 +221,29 @@ func (s *PasswordAuthService) CreateActivation(ctx context.Context, member *Memb
 	if account.PasswordHash != "" || account.EmailConfirmedAt != "" {
 		return ErrPasswordAuthUnavailable
 	}
-	_, err = s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialActivation, false)
+	language := account.Language
+	if language == "" {
+		memberships, membershipErr := s.repository.ListActiveAccountMemberships(ctx, account.AccountID)
+		if membershipErr != nil {
+			return fmt.Errorf("load team language before activation: %w", membershipErr)
+		}
+		for index := range memberships {
+			membership := &memberships[index]
+			if membership.TeamID == member.TeamID {
+				language = membership.TeamLanguage
+				break
+			}
+		}
+	}
+	_, err = s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialActivation, false, language)
 	return err
 }
 
 func (s *PasswordAuthService) CreateFirstAdmin(ctx context.Context, teamName, displayName, email, baseURL string) (Team, Member, string, error) {
+	return s.CreateFirstAdminWithLanguage(ctx, teamName, displayName, email, baseURL, "ru")
+}
+
+func (s *PasswordAuthService) CreateFirstAdminWithLanguage(ctx context.Context, teamName, displayName, email, baseURL, language string) (Team, Member, string, error) {
 	teamName = strings.TrimSpace(teamName)
 	displayName = strings.TrimSpace(displayName)
 	email = NormalizeEmail(email)
@@ -230,14 +257,17 @@ func (s *PasswordAuthService) CreateFirstAdmin(ctx context.Context, teamName, di
 		return Team{}, Member{}, "", ErrInvalidEmail
 	}
 	now := s.now().UTC()
-	team := Team{ID: domain.NewID(), Name: teamName, CreatedAt: now}
+	if language != "ru" && language != "en" {
+		language = "ru"
+	}
+	team := Team{ID: domain.NewID(), Name: teamName, Language: language, CreatedAt: now}
 	member := Member{ID: domain.NewID(), TeamID: team.ID, AccountID: domain.NewID(), DisplayName: displayName, Email: email, IsAdmin: true}
 	account, err := s.repository.CreatePasswordAuthTeam(ctx, &team, &member)
 	if err != nil {
 		return Team{}, Member{}, "", fmt.Errorf("create team and first administrator: %w", err)
 	}
 	if account.PasswordHash == "" || account.EmailConfirmedAt == "" {
-		code, codeErr := s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialActivation, true)
+		code, codeErr := s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialActivation, true, language)
 		if codeErr != nil {
 			return team, member, "", fmt.Errorf("create first administrator activation code: %w", codeErr)
 		}
@@ -285,7 +315,11 @@ func (s *PasswordAuthService) RequestRecovery(ctx context.Context, email, ip, ba
 	if len(memberships) == 0 {
 		return nil
 	}
-	_, err = s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialRecovery, false)
+	language := account.Language
+	if language == "" && len(memberships) > 0 {
+		language = memberships[0].TeamLanguage
+	}
+	_, err = s.createCode(ctx, account.AccountID, account.Email, baseURL, CredentialRecovery, false, language)
 	return err
 }
 
@@ -331,7 +365,17 @@ func (s *PasswordAuthService) RequestEmailChange(ctx context.Context, accountID 
 		return fmt.Errorf("store email change request: %w", err)
 	}
 	link := strings.TrimRight(baseURL, "/") + "/profile/email/confirm?token=" + token
-	if err := s.mailer.EnqueueEmailChange(ctx, accountID, newEmail, link); err != nil {
+	language := account.Language
+	if language == "" {
+		memberships, membershipErr := s.repository.ListActiveAccountMemberships(ctx, accountID)
+		if membershipErr != nil {
+			return fmt.Errorf("load account language for email change: %w", membershipErr)
+		}
+		if len(memberships) > 0 {
+			language = memberships[0].TeamLanguage
+		}
+	}
+	if err := s.mailer.EnqueueEmailChange(ctx, accountID, newEmail, link, language); err != nil {
 		return fmt.Errorf("enqueue email change confirmation: %w", redactedRecipientError{err: err, recipient: newEmail})
 	}
 	return nil
@@ -345,7 +389,17 @@ func (s *PasswordAuthService) ConfirmEmailChange(ctx context.Context, token stri
 	if err != nil {
 		return EmailChangeResult{}, err
 	}
-	if err := s.mailer.EnqueueEmailChangedNotice(ctx, result.Account.AccountID, result.OldEmail, result.NewEmail); err != nil {
+	language := result.Account.Language
+	if language == "" {
+		memberships, membershipErr := s.repository.ListActiveAccountMemberships(ctx, result.Account.AccountID)
+		if membershipErr != nil {
+			return result, fmt.Errorf("load account language for email change notice: %w", membershipErr)
+		}
+		if len(memberships) > 0 {
+			language = memberships[0].TeamLanguage
+		}
+	}
+	if err := s.mailer.EnqueueEmailChangedNotice(ctx, result.Account.AccountID, result.OldEmail, result.NewEmail, language); err != nil {
 		return result, fmt.Errorf("enqueue old email change notice: %w", redactedRecipientError{err: err, recipient: result.OldEmail})
 	}
 	return result, nil
@@ -381,7 +435,7 @@ func maskEmail(email string) string {
 	return string(first) + "***@" + domainPart
 }
 
-func (s *PasswordAuthService) createCode(ctx context.Context, accountID domain.ID, recipient, baseURL string, purpose CredentialPurpose, allowNoMailer bool) (string, error) {
+func (s *PasswordAuthService) createCode(ctx context.Context, accountID domain.ID, recipient, baseURL string, purpose CredentialPurpose, allowNoMailer bool, language string) (string, error) {
 	if !s.mailer.Enabled() && !allowNoMailer {
 		return "", errEmailDeliveryDisabled
 	}
@@ -403,7 +457,10 @@ func (s *PasswordAuthService) createCode(ctx context.Context, accountID domain.I
 	}
 	path := map[CredentialPurpose]string{CredentialActivation: "activate", CredentialRecovery: "password/recover"}[purpose]
 	link := strings.TrimRight(baseURL, "/") + "/" + path + "?request=" + request.ID
-	if err := s.mailer.EnqueueCredentialCode(ctx, accountID, recipient, link, code, purpose); err != nil {
+	if language != "en" {
+		language = "ru"
+	}
+	if err := s.mailer.EnqueueCredentialCode(ctx, accountID, recipient, link, code, purpose, language); err != nil {
 		return "", fmt.Errorf("enqueue credential email: %w", redactedRecipientError{err: err, recipient: recipient})
 	}
 	return code, nil

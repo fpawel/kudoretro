@@ -1,6 +1,7 @@
 CREATE TABLE teams (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    language TEXT NOT NULL DEFAULT 'ru' CHECK (language IN ('ru', 'en')),
     created_at TEXT NOT NULL
 ) WITHOUT ROWID;
 
@@ -9,6 +10,7 @@ CREATE UNIQUE INDEX teams_name_unique ON teams (name);
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
+    language TEXT CHECK (language IS NULL OR language IN ('ru', 'en')),
     key_salt BLOB NOT NULL CHECK (length(key_salt) = 32),
     password_hash TEXT,
     email_confirmed_at TEXT,

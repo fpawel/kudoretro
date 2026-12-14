@@ -4,19 +4,19 @@ VALUES (sqlc.arg(id), sqlc.arg(email), sqlc.arg(key_salt), sqlc.arg(created_at))
 ON CONFLICT(email) DO NOTHING;
 
 -- name: FindAccountByEmail :one
-SELECT id, email, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+SELECT id, email, CAST(COALESCE(language, '') AS TEXT) AS language, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        auth_version, created_at
 FROM accounts WHERE email = sqlc.arg(email);
 
 -- name: FindAccountByID :one
-SELECT id, email, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+SELECT id, email, CAST(COALESCE(language, '') AS TEXT) AS language, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        auth_version, created_at
 FROM accounts WHERE id = sqlc.arg(id);
 
 -- name: FindPasswordAccountByMembership :one
-SELECT a.id AS account_id, a.email, a.key_salt, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
+SELECT a.id AS account_id, a.email, CAST(COALESCE(a.language, '') AS TEXT) AS language, a.key_salt, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        a.auth_version
 FROM team_members m
@@ -24,8 +24,9 @@ JOIN accounts a ON a.id = m.account_id
 WHERE m.team_id = sqlc.arg(team_id) AND m.id = sqlc.arg(member_id);
 
 -- name: FindActiveAccountMembership :one
-SELECT m.id, m.team_id, m.account_id, t.name AS team_name, m.display_name,
+SELECT m.id, m.team_id, m.account_id, t.name AS team_name, t.language AS team_language, m.display_name,
        m.is_admin, a.email, CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       CAST(COALESCE(a.language, '') AS TEXT) AS account_language,
        a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
        m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
        CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
@@ -37,8 +38,9 @@ WHERE m.account_id = sqlc.arg(account_id) AND m.team_id = sqlc.arg(team_id)
   AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL;
 
 -- name: ListActiveAccountMemberships :many
-SELECT m.id, m.team_id, m.account_id, t.name AS team_name, m.display_name,
+SELECT m.id, m.team_id, m.account_id, t.name AS team_name, t.language AS team_language, m.display_name,
        m.is_admin, a.email, CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       CAST(COALESCE(a.language, '') AS TEXT) AS account_language,
        a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
        m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
        CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
@@ -54,6 +56,9 @@ UPDATE accounts SET password_hash = sqlc.arg(password_hash),
     email_confirmed_at = sqlc.arg(confirmed_at), auth_version = auth_version + 1
 WHERE password_hash IS NULL
   AND id IN (SELECT account_id FROM team_members WHERE team_id = sqlc.arg(team_id) AND archived_at IS NULL);
+
+-- name: SetAccountLanguage :execrows
+UPDATE accounts SET language = CAST(sqlc.arg(language) AS TEXT) WHERE id = sqlc.arg(account_id);
 
 -- name: CreateCredentialCode :exec
 INSERT INTO credential_codes (id, account_id, purpose, code_hash, expires_at, attempts, created_at)

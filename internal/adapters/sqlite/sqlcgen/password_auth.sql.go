@@ -236,7 +236,7 @@ func (q *Queries) DeleteEmailChangeRequest(ctx context.Context, arg DeleteEmailC
 }
 
 const findAccountByEmail = `-- name: FindAccountByEmail :one
-SELECT id, email, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+SELECT id, email, CAST(COALESCE(language, '') AS TEXT) AS language, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        auth_version, created_at
 FROM accounts WHERE email = ?1
@@ -245,6 +245,7 @@ FROM accounts WHERE email = ?1
 type FindAccountByEmailRow struct {
 	ID               string
 	Email            string
+	Language         string
 	KeySalt          []byte
 	PasswordHash     string
 	EmailConfirmedAt string
@@ -258,6 +259,7 @@ func (q *Queries) FindAccountByEmail(ctx context.Context, email string) (FindAcc
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.Language,
 		&i.KeySalt,
 		&i.PasswordHash,
 		&i.EmailConfirmedAt,
@@ -268,7 +270,7 @@ func (q *Queries) FindAccountByEmail(ctx context.Context, email string) (FindAcc
 }
 
 const findAccountByID = `-- name: FindAccountByID :one
-SELECT id, email, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
+SELECT id, email, CAST(COALESCE(language, '') AS TEXT) AS language, key_salt, CAST(COALESCE(password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        auth_version, created_at
 FROM accounts WHERE id = ?1
@@ -277,6 +279,7 @@ FROM accounts WHERE id = ?1
 type FindAccountByIDRow struct {
 	ID               string
 	Email            string
+	Language         string
 	KeySalt          []byte
 	PasswordHash     string
 	EmailConfirmedAt string
@@ -290,6 +293,7 @@ func (q *Queries) FindAccountByID(ctx context.Context, id string) (FindAccountBy
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.Language,
 		&i.KeySalt,
 		&i.PasswordHash,
 		&i.EmailConfirmedAt,
@@ -300,8 +304,9 @@ func (q *Queries) FindAccountByID(ctx context.Context, id string) (FindAccountBy
 }
 
 const findActiveAccountMembership = `-- name: FindActiveAccountMembership :one
-SELECT m.id, m.team_id, m.account_id, t.name AS team_name, m.display_name,
+SELECT m.id, m.team_id, m.account_id, t.name AS team_name, t.language AS team_language, m.display_name,
        m.is_admin, a.email, CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       CAST(COALESCE(a.language, '') AS TEXT) AS account_language,
        a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
        m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
        CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
@@ -324,10 +329,12 @@ type FindActiveAccountMembershipRow struct {
 	TeamID           string
 	AccountID        string
 	TeamName         string
+	TeamLanguage     string
 	DisplayName      string
 	IsAdmin          int64
 	Email            string
 	EmailConfirmedAt string
+	AccountLanguage  string
 	AuthVersion      int64
 	AvatarColor      string
 	Position         int64
@@ -343,10 +350,12 @@ func (q *Queries) FindActiveAccountMembership(ctx context.Context, arg FindActiv
 		&i.TeamID,
 		&i.AccountID,
 		&i.TeamName,
+		&i.TeamLanguage,
 		&i.DisplayName,
 		&i.IsAdmin,
 		&i.Email,
 		&i.EmailConfirmedAt,
+		&i.AccountLanguage,
 		&i.AuthVersion,
 		&i.AvatarColor,
 		&i.Position,
@@ -450,7 +459,7 @@ func (q *Queries) FindEmailChangeRequestByToken(ctx context.Context, tokenHash s
 }
 
 const findPasswordAccountByMembership = `-- name: FindPasswordAccountByMembership :one
-SELECT a.id AS account_id, a.email, a.key_salt, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
+SELECT a.id AS account_id, a.email, CAST(COALESCE(a.language, '') AS TEXT) AS language, a.key_salt, CAST(COALESCE(a.password_hash, '') AS TEXT) AS password_hash,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        a.auth_version
 FROM team_members m
@@ -466,6 +475,7 @@ type FindPasswordAccountByMembershipParams struct {
 type FindPasswordAccountByMembershipRow struct {
 	AccountID        string
 	Email            string
+	Language         string
 	KeySalt          []byte
 	PasswordHash     string
 	EmailConfirmedAt string
@@ -478,6 +488,7 @@ func (q *Queries) FindPasswordAccountByMembership(ctx context.Context, arg FindP
 	err := row.Scan(
 		&i.AccountID,
 		&i.Email,
+		&i.Language,
 		&i.KeySalt,
 		&i.PasswordHash,
 		&i.EmailConfirmedAt,
@@ -505,8 +516,9 @@ func (q *Queries) IncrementCredentialCodeAttempts(ctx context.Context, arg Incre
 }
 
 const listActiveAccountMemberships = `-- name: ListActiveAccountMemberships :many
-SELECT m.id, m.team_id, m.account_id, t.name AS team_name, m.display_name,
+SELECT m.id, m.team_id, m.account_id, t.name AS team_name, t.language AS team_language, m.display_name,
        m.is_admin, a.email, CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
+       CAST(COALESCE(a.language, '') AS TEXT) AS account_language,
        a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
        m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
        CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
@@ -523,10 +535,12 @@ type ListActiveAccountMembershipsRow struct {
 	TeamID           string
 	AccountID        string
 	TeamName         string
+	TeamLanguage     string
 	DisplayName      string
 	IsAdmin          int64
 	Email            string
 	EmailConfirmedAt string
+	AccountLanguage  string
 	AuthVersion      int64
 	AvatarColor      string
 	Position         int64
@@ -548,10 +562,12 @@ func (q *Queries) ListActiveAccountMemberships(ctx context.Context, accountID st
 			&i.TeamID,
 			&i.AccountID,
 			&i.TeamName,
+			&i.TeamLanguage,
 			&i.DisplayName,
 			&i.IsAdmin,
 			&i.Email,
 			&i.EmailConfirmedAt,
+			&i.AccountLanguage,
 			&i.AuthVersion,
 			&i.AvatarColor,
 			&i.Position,
@@ -584,6 +600,23 @@ type ResetAccountPasswordParams struct {
 
 func (q *Queries) ResetAccountPassword(ctx context.Context, arg ResetAccountPasswordParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, resetAccountPassword, arg.PasswordHash, arg.KeySalt, arg.AccountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setAccountLanguage = `-- name: SetAccountLanguage :execrows
+UPDATE accounts SET language = CAST(?1 AS TEXT) WHERE id = ?2
+`
+
+type SetAccountLanguageParams struct {
+	Language  string
+	AccountID string
+}
+
+func (q *Queries) SetAccountLanguage(ctx context.Context, arg SetAccountLanguageParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setAccountLanguage, arg.Language, arg.AccountID)
 	if err != nil {
 		return 0, err
 	}

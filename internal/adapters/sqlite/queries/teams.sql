@@ -1,16 +1,16 @@
 -- name: CreateTeam :exec
-INSERT INTO teams (id, name, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(created_at));
+INSERT INTO teams (id, name, language, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(language), sqlc.arg(created_at));
 
 -- name: FindTeamByName :one
-SELECT id, name, created_at FROM teams WHERE name = sqlc.arg(name);
+SELECT id, name, language, created_at FROM teams WHERE name = sqlc.arg(name);
 
 -- name: FindTeamByID :one
-SELECT id, name, created_at FROM teams WHERE id = sqlc.arg(id);
+SELECT id, name, language, created_at FROM teams WHERE id = sqlc.arg(id);
 
 -- name: CreatePasswordAuthTeam :exec
-INSERT INTO teams (id, name, created_at)
-VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(created_at));
+INSERT INTO teams (id, name, language, created_at)
+VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(language), sqlc.arg(created_at));
 
 -- name: CreatePasswordAuthAdmin :exec
 INSERT INTO team_members (id, team_id, account_id, display_name, position, is_admin)
