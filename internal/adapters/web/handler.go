@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -38,6 +39,7 @@ var (
 
 const sessionCookieName = "kudoretro_session"
 const boardFlashCookieName = "kudoretro_board_flash"
+const languageCookieName = "kudoretro_language"
 const participantSessionLifetime = 8 * time.Hour
 const loginFormLifetime = 10 * time.Minute
 
@@ -56,6 +58,7 @@ type Handler struct {
 
 type session struct {
 	Role        string           `json:"r"`
+	Language    string           `json:"l,omitempty"`
 	AccountID   domain.ID        `json:"a,omitempty"`
 	TeamID      domain.ID        `json:"t"`
 	MemberID    domain.ID        `json:"m,omitempty"`
@@ -68,6 +71,7 @@ type session struct {
 }
 
 type adminPageData struct {
+	Language         string
 	TeamName         string
 	Members          []app.Member
 	ActiveMembers    []app.Member
@@ -75,12 +79,18 @@ type adminPageData struct {
 	CurrentMemberID  domain.ID
 	ActiveAdminCount int
 	CSRF             string
-	Messages         []string
+	Messages         []adminNotice
 	NewMember        bool
 	RosterDraft      string
 }
 
+type adminNotice struct {
+	Text    string
+	IsError bool
+}
+
 type archiveConfirmPageData struct {
+	Language          string
 	TeamName          string
 	Member            app.Member
 	FacilitatedRetros []app.RetrospectiveListItem
@@ -93,6 +103,7 @@ type profileNotice struct {
 }
 
 type profilePageData struct {
+	Language     string
 	TeamName     string
 	Member       app.Member
 	NameDraft    string
@@ -106,12 +117,14 @@ type profilePageData struct {
 }
 
 type emailChangeConfirmPageData struct {
+	Language    string
 	Token       string
 	MaskedEmail string
 	Message     string
 }
 
 type rosterRowData struct {
+	Language         string
 	Member           app.Member
 	CurrentMemberID  domain.ID
 	ActiveAdminCount int
@@ -128,6 +141,7 @@ type loginPageData struct {
 }
 
 type teamSelectionPageData struct {
+	Language        string
 	Email           string
 	Memberships     []app.Member
 	CurrentMemberID domain.ID
@@ -135,6 +149,7 @@ type teamSelectionPageData struct {
 }
 
 type privacyPageData struct {
+	Language   string
 	BackHref   string
 	TeamName   string
 	CSRF       string
@@ -143,6 +158,7 @@ type privacyPageData struct {
 }
 
 type credentialPageData struct {
+	Language      string
 	ID            string
 	Activation    bool
 	CodeStep      bool
@@ -219,13 +235,20 @@ type pageHeadingData struct {
 }
 
 type ownedCardTemplateData struct {
-	Data boardPageData
-	Card domain.Card
+	Language string
+	Data     boardPageData
+	Card     domain.Card
 }
 
 type ownedKudosTemplateData struct {
-	Data  boardPageData
-	Kudos domain.Kudos
+	Language string
+	Data     boardPageData
+	Kudos    domain.Kudos
+}
+
+type ownedEntryEditActionsData struct {
+	Language string
+	Href     string
 }
 
 type phasePresentation struct {
@@ -247,40 +270,27 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	if err != nil {
 		return nil, fmt.Errorf("initialize session cookie encryption: %w", err)
 	}
-	page, err := template.New("pages").Funcs(template.FuncMap{
+	functions := template.FuncMap{
+		"text":          text,
 		"hintAttrs":     hintAttrs,
 		"formTextLimit": formTextLimit,
 		"phase":         presentPhase,
 		"phaseStep":     phaseStepClass,
 		"phaseStepLabel": func(phase domain.RetroPhase, language string) string {
-			if language == "en" {
-				switch phase {
-				case domain.PhaseCollect:
-					return "Collecting"
-				case domain.PhaseGrouping:
-					return "Grouping"
-				case domain.RetroPhase("voting"):
-					return "Voting"
-				case domain.RetroPhase("discussion"):
-					return "Discussion"
-				case domain.RetroPhase("results"):
-					return "Results"
-				}
-			}
+			key := "common.phase_unknown"
 			switch phase {
 			case domain.PhaseCollect:
-				return "Сбор"
+				key = "common.phase_collect"
 			case domain.PhaseGrouping:
-				return "Группировка"
+				key = "common.phase_grouping"
 			case domain.RetroPhase("voting"):
-				return "Голосование"
+				key = "common.phase_voting"
 			case domain.RetroPhase("discussion"):
-				return "Обсуждение"
+				key = "common.phase_discussion"
 			case domain.RetroPhase("results"):
-				return "Итоги"
-			default:
-				return "Неизвестный этап"
+				key = "common.phase_results"
 			}
+			return text(language, key)
 		},
 		"heading": newPageHeading,
 		"headingCount": func(title, action, actionURL string, count int) pageHeadingData {
@@ -292,27 +302,30 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		"boardColumn": func(data boardPageData, column domain.RetroColumn) boardColumnTemplateData {
 			return boardColumnTemplateData{Data: data, Column: column}
 		},
+		"columnTitle": func(language string, column domain.RetroColumn) string {
+			return column.LocalizedTitle(language)
+		},
 		"tabKey": boardTabKey,
 		"isSelectedBoardColumn": func(data boardPageData, column domain.RetroColumn) bool {
 			return data.SelectedTab == boardTabKey(column)
 		},
 		"boardCount": boardColumnCount,
 		"add1":       func(value int) int { return value + 1 },
-		"actionItemToggle": func(item domain.ActionItem, canToggle bool, csrf, source string, retroID domain.ID, status string) actionItemToggleData {
-			return actionItemToggleData{Item: item, CanToggle: canToggle, CSRF: csrf, Source: source, RetroID: retroID, Status: status}
+		"actionItemToggle": func(locale string, item domain.ActionItem, canToggle bool, csrf, source string, retroID domain.ID, status string) actionItemToggleData {
+			return actionItemToggleData{Language: locale, Item: item, CanToggle: canToggle, CSRF: csrf, Source: source, RetroID: retroID, Status: status}
 		},
-		"entryDeleteConfirmation": func(text string) string {
-			runes := []rune(text)
+		"entryDeleteConfirmation": func(entryText, locale string) string {
+			runes := []rune(entryText)
 			if len(runes) > 60 {
-				text = string(runes[:60]) + "…"
+				entryText = string(runes[:60]) + "…"
 			}
-			return "Удалить запись «" + text + "»? Восстановить нельзя."
+			return fmt.Sprintf(text(locale, "entry.delete_confirm"), entryText)
 		},
 		"ownedCard": func(data boardPageData, card domain.Card) ownedCardTemplateData {
-			return ownedCardTemplateData{Data: data, Card: card}
+			return ownedCardTemplateData{Language: data.Language, Data: data, Card: card}
 		},
 		"ownedKudos": func(data boardPageData, kudos domain.Kudos) ownedKudosTemplateData {
-			return ownedKudosTemplateData{Data: data, Kudos: kudos}
+			return ownedKudosTemplateData{Language: data.Language, Data: data, Kudos: kudos}
 		},
 		"boardCard": func(data boardPageData, card domain.Card, themeID domain.ID) boardCardTemplateData {
 			return boardCardTemplateData{Data: data, Card: card, ThemeID: themeID, OwnVoteCount: data.OwnVotes[app.VoteEntry{Kind: app.VoteCard, ID: card.ID}], Remaining: data.VoteRemaining[card.ColumnID]}
@@ -335,6 +348,9 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		"voteBudgets": func() []int { return []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10} },
 		"recipientSelectData": func(data boardPageData, selected domain.ID, fieldID, fieldError string, allowSelectedNoted bool) recipientSelectTemplateData {
 			return recipientSelectTemplateData{Data: data, Selected: selected, FieldID: fieldID, Error: fieldError, AllowSelectedNoted: allowSelectedNoted}
+		},
+		"ownedEntryEditActions": func(locale, href string) ownedEntryEditActionsData {
+			return ownedEntryEditActionsData{Language: locale, Href: href}
 		},
 		"editRecipient": func(draft kudosEditDraft, current domain.ID) domain.ID {
 			if draft.Present {
@@ -361,8 +377,8 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		"avatar": func(member app.Member, size, alt string) avatarView {
 			return avatarTemplateData(&member, size, alt)
 		},
-		"rosterRow": func(member app.Member, currentMemberID domain.ID, activeAdminCount int, csrf string) rosterRowData {
-			return rosterRowData{Member: member, CurrentMemberID: currentMemberID, ActiveAdminCount: activeAdminCount, CSRF: csrf}
+		"rosterRow": func(locale string, member app.Member, currentMemberID domain.ID, activeAdminCount int, csrf string) rosterRowData {
+			return rosterRowData{Language: locale, Member: member, CurrentMemberID: currentMemberID, ActiveAdminCount: activeAdminCount, CSRF: csrf}
 		},
 		"cardsInColumn": func(cards []domain.Card, columnID domain.ID) []domain.Card {
 			var result []domain.Card
@@ -381,7 +397,8 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 			groupKudosByRecipient(items, groups)
 			return groups[items[0].ColumnID]
 		},
-	}).ParseFS(templateFiles, "templates/*.html", "templates/partials/*.html")
+	}
+	page, err := parsePageTemplate(functions)
 	if err != nil {
 		return nil, fmt.Errorf("parse web templates: %w", err)
 	}
@@ -397,6 +414,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFiles))))
 	mux.HandleFunc("GET /{$}", handler.landing)
 	mux.HandleFunc("POST /logout", handler.logout)
+	mux.HandleFunc("POST /language", handler.setLanguage)
 	mux.HandleFunc("GET /profile", handler.profilePage)
 	mux.HandleFunc("POST /profile/email", handler.requestProfileEmailChange)
 	mux.HandleFunc("GET /profile/email/confirm", handler.confirmProfileEmailChange)
@@ -459,24 +477,50 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/title", handler.updateGroupTitle)
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/cards/{card_id}/remove", handler.removeCardFromGroup)
 	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
-	return validateFormSubmissions(mux), nil
+	return handler.withRequestLanguage(validateFormSubmissions(mux)), nil
+}
+
+func parsePageTemplate(functions template.FuncMap) (*template.Template, error) {
+	functions["hintAttrs"] = hintAttrsLanguage
+	page := template.New("pages").Funcs(functions)
+	paths, err := fs.Glob(templateFiles, "templates/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("find page templates: %w", err)
+	}
+	partials, err := fs.Glob(templateFiles, "templates/partials/*.html")
+	if err != nil {
+		return nil, fmt.Errorf("find partial templates: %w", err)
+	}
+	paths = append(paths, partials...)
+	for _, name := range paths {
+		source, readErr := templateFiles.ReadFile(name)
+		if readErr != nil {
+			return nil, fmt.Errorf("read template %s: %w", name, readErr)
+		}
+		base := name[strings.LastIndex(name, "/")+1:]
+		_, parseErr := page.New(base).Parse(string(source))
+		if parseErr != nil {
+			return nil, fmt.Errorf("parse template %s: %w", name, parseErr)
+		}
+	}
+	return page, nil
 }
 
 func (h *Handler) landing(w http.ResponseWriter, r *http.Request) { h.participantLoginPage(w, r) }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	sess, err := h.verifySession(cookie.Value)
 	if err != nil || sess.Expires <= time.Now().Unix() || !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	h.clearSessionCookie(w)
@@ -533,7 +577,7 @@ func (h *Handler) teamsPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) selectTeam(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	sess, ok := h.accountSession(w, r)
@@ -541,7 +585,7 @@ func (h *Handler) selectTeam(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	account, err := h.passwordAuth.ValidateAccountSession(r.Context(), sess.AccountID, sess.AuthVersion)
@@ -576,7 +620,7 @@ func (h *Handler) selectTeam(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+	writeNotFound(w, r)
 }
 
 func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request) (session, bool) {
@@ -596,7 +640,11 @@ func (h *Handler) accountSession(w http.ResponseWriter, r *http.Request) (sessio
 
 func (h *Handler) setMemberSession(w http.ResponseWriter, r *http.Request, account *app.PasswordAccount, member *app.Member) error {
 	key := account.PersonalKey
-	return h.setSessionCookie(w, r, &session{Role: "participant", AccountID: account.AccountID, TeamID: member.TeamID, MemberID: member.ID, TeamName: member.TeamName, AuthVersion: account.AuthVersion, PersonalKey: &key, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
+	language := member.Language
+	if language == "" {
+		language = member.TeamLanguage
+	}
+	return h.setSessionCookie(w, r, &session{Role: "participant", Language: language, AccountID: account.AccountID, TeamID: member.TeamID, MemberID: member.ID, TeamName: member.TeamName, AuthVersion: account.AuthVersion, PersonalKey: &key, CSRF: randomCSRF(), Expires: time.Now().Add(participantSessionLifetime).Unix()})
 }
 
 func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
@@ -607,9 +655,9 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 	data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF}
 	switch r.URL.Query().Get("message") {
 	case "email-change-requested":
-		data.Messages = append(data.Messages, profileNotice{Text: "Проверьте новый адрес и перейдите по ссылке из письма."})
+		data.Messages = append(data.Messages, profileNotice{Text: text(pageLanguage(r), "status.email_change_sent")})
 	case "email-updated":
-		data.Messages = append(data.Messages, profileNotice{Text: "Email изменён. Войдите снова с новым адресом."})
+		data.Messages = append(data.Messages, profileNotice{Text: text(pageLanguage(r), "common.email_changed")})
 	}
 	if message := avatarMessage(r); message != "" {
 		data.Messages = append(data.Messages, profileNotice{Text: message})
@@ -632,7 +680,7 @@ func (h *Handler) requestProfileEmailChange(w http.ResponseWriter, r *http.Reque
 	}
 	err := h.passwordAuth.RequestEmailChange(r.Context(), member.AccountID, newEmail, currentPassword, clientIP(r), h.baseURL)
 	if err != nil {
-		data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, NewEmail: newEmail, EmailError: emailChangeMessage(err)}
+		data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, NewEmail: newEmail, EmailError: emailChangeMessage(err, pageLanguage(r))}
 		status := http.StatusBadRequest
 		if errors.Is(err, app.ErrRateLimited) {
 			status = http.StatusTooManyRequests
@@ -652,10 +700,10 @@ func (h *Handler) confirmProfileEmailChange(w http.ResponseWriter, r *http.Reque
 	switch {
 	case errors.Is(err, app.ErrEmailAlreadyInUse):
 		data.MaskedEmail = preview.MaskedEmail
-		data.Message = "Этот адрес уже используется. Запросите смену email ещё раз."
+		data.Message = text(pageLanguage(r), "error.email_change_in_use")
 		status = http.StatusConflict
 	case errors.Is(err, app.ErrEmailChangeLinkInvalid):
-		data.Message = "Ссылка недействительна или срок её действия истёк. Запросите смену email ещё раз."
+		data.Message = text(pageLanguage(r), "error.email_change_expired")
 		status = http.StatusBadRequest
 	case err != nil:
 		internalError(w, r, "Failed to preview account email change", err)
@@ -675,13 +723,13 @@ func (h *Handler) postConfirmProfileEmailChange(w http.ResponseWriter, r *http.R
 	if errors.Is(err, app.ErrEmailAlreadyInUse) || errors.Is(err, app.ErrEmailChangeLinkInvalid) {
 		data := emailChangeConfirmPageData{Token: token}
 		if errors.Is(err, app.ErrEmailAlreadyInUse) {
-			data.Message = "Этот адрес уже используется. Запросите смену email ещё раз."
+			data.Message = text(pageLanguage(r), "error.email_change_in_use")
 			preview, previewErr := h.passwordAuth.PreviewEmailChange(r.Context(), token)
 			if errors.Is(previewErr, app.ErrEmailAlreadyInUse) {
 				data.MaskedEmail = preview.MaskedEmail
 			}
 		} else {
-			data.Message = "Ссылка недействительна или срок её действия истёк. Запросите смену email ещё раз."
+			data.Message = text(pageLanguage(r), "error.email_change_expired")
 		}
 		status := http.StatusBadRequest
 		if errors.Is(err, app.ErrEmailAlreadyInUse) {
@@ -716,6 +764,7 @@ func (h *Handler) validateAccountSession(ctx context.Context, sess *session) err
 	}
 	sess.Role = "participant"
 	sess.Member = member
+	sess.Language = member.Language
 	sess.TeamName = member.TeamName
 	return nil
 }
@@ -726,11 +775,11 @@ func (h *Handler) authorizeProfilePost(w http.ResponseWriter, r *http.Request) (
 		return session{}, app.Member{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return session{}, app.Member{}, false
 	}
 	if !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, app.Member{}, false
 	}
 	return sess, member, true
@@ -742,11 +791,11 @@ func (h *Handler) authorizeAuthenticatedMemberPost(w http.ResponseWriter, r *htt
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return session{}, false
 	}
 	if !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -784,7 +833,7 @@ func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *ses
 			return *member, true
 		}
 	}
-	writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+	writeNotFound(w, r)
 	return app.Member{}, false
 }
 
@@ -804,11 +853,11 @@ func (h *Handler) updateMemberName(w http.ResponseWriter, r *http.Request) {
 	if err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, member.ID, displayName); err != nil {
 		switch {
 		case errors.Is(err, app.ErrDisplayNameTaken):
-			http.Error(w, "Такое имя уже есть в команде", http.StatusConflict)
+			http.Error(w, text(pageLanguage(r), "error.name_taken"), http.StatusConflict)
 		case errors.Is(err, app.ErrInvalidDisplayName):
-			http.Error(w, "Имя должно содержать от 1 до 100 символов", http.StatusBadRequest)
+			http.Error(w, text(pageLanguage(r), "error.name_length"), http.StatusBadRequest)
 		case errors.Is(err, app.ErrNotFound):
-			http.Error(w, "Участник не найден", http.StatusNotFound)
+			http.Error(w, text(pageLanguage(r), "error.member_missing"), http.StatusNotFound)
 		default:
 			internalError(w, r, "Failed to update team member name", err)
 		}
@@ -832,7 +881,7 @@ func (h *Handler) updateMemberName(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := h.page.ExecuteTemplate(w, "active-roster-row-response", rosterRowData{Member: member, CurrentMemberID: sess.MemberID, ActiveAdminCount: adminCount, CSRF: sess.CSRF}); err != nil {
+	if err := h.page.ExecuteTemplate(w, "active-roster-row-response", rosterRowData{Language: pageLanguage(r), Member: member, CurrentMemberID: sess.MemberID, ActiveAdminCount: adminCount, CSRF: sess.CSRF}); err != nil {
 		slog.ErrorContext(r.Context(), "Failed to render updated roster row", "reason", err)
 	}
 }
@@ -852,7 +901,7 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 		email      string
 	}
 	var rows []memberRow
-	var messages []string
+	var messages []adminNotice
 	for lineNumber, line := range strings.Split(memberLines, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -860,7 +909,7 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 		}
 		name, email, err := parseRosterLine(line)
 		if err != nil || utf8.RuneCountInString(name) > maxMemberNameRunes {
-			messages = append(messages, rosterLineError(lineNumber+1, "укажите строку в формате Имя <email@example.com>"))
+			messages = append(messages, adminNotice{Text: rosterLineError(pageLanguage(r), lineNumber+1, "error.roster_line"), IsError: true})
 			continue
 		}
 		rows = append(rows, memberRow{lineNumber: lineNumber + 1, name: name, email: email})
@@ -870,7 +919,7 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(rows) == 0 {
-		h.renderAdminStatusMessages(w, r, &sess, []string{"Введите хотя бы одного участника в формате Имя <email@example.com>"}, http.StatusBadRequest)
+		h.renderAdminStatusMessages(w, r, &sess, []adminNotice{{Text: text(pageLanguage(r), "error.members_empty"), IsError: true}}, http.StatusBadRequest)
 		return
 	}
 	added := 0
@@ -879,22 +928,22 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			switch {
 			case errors.Is(err, app.ErrDuplicateEmail):
-				messages = append(messages, rosterLineError(row.lineNumber, "email уже есть в ростере"))
+				messages = append(messages, adminNotice{Text: rosterLineError(pageLanguage(r), row.lineNumber, "error.roster_email_exists"), IsError: true})
 			case errors.Is(err, app.ErrDisplayNameTaken):
-				messages = append(messages, rosterLineError(row.lineNumber, "такое имя уже есть в команде"))
+				messages = append(messages, adminNotice{Text: rosterLineError(pageLanguage(r), row.lineNumber, "error.roster_name_exists"), IsError: true})
 			default:
-				messages = append(messages, rosterLineError(row.lineNumber, "проверьте имя и email"))
+				messages = append(messages, adminNotice{Text: rosterLineError(pageLanguage(r), row.lineNumber, "error.roster_name_email"), IsError: true})
 			}
 			continue
 		}
 		if err := h.passwordAuth.CreateActivation(r.Context(), &member, h.baseURL); err != nil && !errors.Is(err, app.ErrPasswordAuthUnavailable) {
 			slog.ErrorContext(r.Context(), "Failed to send member activation", "member_id", member.ID, "reason", err)
-			messages = append(messages, rosterLineError(row.lineNumber, "участник добавлен, но письмо активации не отправлено"))
+			messages = append(messages, adminNotice{Text: rosterLineError(pageLanguage(r), row.lineNumber, "status.member_added_no_email"), IsError: true})
 		}
 		added++
 	}
 	if added > 0 {
-		messages = append([]string{formatAddedMessage(added)}, messages...)
+		messages = append([]adminNotice{{Text: formatAddedMessage(added, pageLanguage(r))}}, messages...)
 	}
 	h.renderAdminStatusMessages(w, r, &sess, messages, http.StatusOK)
 }
@@ -911,26 +960,26 @@ func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
 	member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, memberID)
 	if err != nil {
 		if errors.Is(err, app.ErrNotFound) {
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 		} else {
 			internalError(w, r, "Failed to validate member before resending activation", err)
 		}
 		return
 	}
 	if member.EmailConfirmedAt != "" {
-		h.renderAdminStatus(w, r, &sess, "Аккаунт уже активирован", http.StatusConflict)
+		h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "common.account_already_active"), http.StatusConflict)
 		return
 	}
 	if !h.mailer.Enabled() {
-		h.renderAdminStatus(w, r, &sess, "Отправка почты не настроена", http.StatusServiceUnavailable)
+		h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "status.mail_disabled"), http.StatusServiceUnavailable)
 		return
 	}
 	if err := h.passwordAuth.CreateActivation(r.Context(), &member, h.baseURL); err != nil {
 		slog.ErrorContext(r.Context(), "Failed to send member activation", "member_id", member.ID, "reason", err)
-		h.renderAdminStatus(w, r, &sess, "Не удалось отправить письмо активации", http.StatusServiceUnavailable)
+		h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "status.activation_mail_failed"), http.StatusServiceUnavailable)
 		return
 	}
-	h.renderAdminStatus(w, r, &sess, "Письмо активации отправлено", http.StatusOK)
+	h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "status.activation_mail_sent"), http.StatusOK)
 }
 
 func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
@@ -943,22 +992,22 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if memberID == sess.MemberID {
-		h.renderAdminStatus(w, r, &sess, "Нельзя архивировать свою учётную запись", http.StatusConflict)
+		h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "common.archive_self"), http.StatusConflict)
 		return
 	}
 	if err := h.teams.ArchiveMember(r.Context(), sess.TeamID, memberID); err != nil {
 		switch {
 		case errors.Is(err, app.ErrLastActiveAdministrator):
-			h.renderAdminStatus(w, r, &sess, "В команде должен остаться хотя бы один администратор", http.StatusConflict)
+			h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "common.last_admin"), http.StatusConflict)
 		case errors.Is(err, app.ErrNotFound):
-			h.renderAdminStatus(w, r, &sess, "Не удалось архивировать участника", http.StatusNotFound)
+			h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "error.archive_failed"), http.StatusNotFound)
 		default:
 			internalError(w, r, "Failed to archive team member", err)
 		}
 		return
 	}
 	h.events.CloseMembership(sess.TeamID, memberID)
-	h.renderAdminStatus(w, r, &sess, "Участник архивирован", http.StatusOK)
+	h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "status.member_archived"), http.StatusOK)
 }
 
 func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
@@ -977,17 +1026,17 @@ func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
 	if err := h.teams.SetMemberAdmin(r.Context(), sess.TeamID, memberID, isAdmin); err != nil {
 		switch {
 		case errors.Is(err, app.ErrLastActiveAdministrator):
-			h.renderAdminStatus(w, r, &sess, "В команде должен остаться хотя бы один администратор", http.StatusConflict)
+			h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "common.last_admin"), http.StatusConflict)
 		case errors.Is(err, app.ErrNotFound):
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 		default:
 			internalError(w, r, "Failed to update team member administrator status", err)
 		}
 		return
 	}
-	message := "Права администратора сняты"
+	message := text(pageLanguage(r), "status.admin_removed")
 	if isAdmin {
-		message = "Права администратора выданы"
+		message = text(pageLanguage(r), "status.admin_granted")
 	}
 	h.renderAdminStatus(w, r, &sess, message, http.StatusOK)
 }
@@ -1025,7 +1074,7 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+	writeNotFound(w, r)
 }
 
 func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
@@ -1036,12 +1085,49 @@ func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
 	}
 	message := ""
 	if r.URL.Query().Get("message") == "email-updated" {
-		message = "Email изменён. Войдите снова с новым адресом."
+		message = text(pageLanguage(r), "common.email_changed")
 	}
-	data := loginData("ru", message)
+	data := loginData(pageLanguage(r), message)
 	data.CSRF = csrf
 	w.Header().Set("Cache-Control", "no-store")
 	h.render(r.Context(), w, "login.html", data)
+}
+
+func (h *Handler) setLanguage(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		writeFormError(w, r)
+		return
+	}
+	selected, ok := requireFormEnum(w, r, "language", string(languageRussian), string(languageEnglish))
+	if !ok {
+		return
+	}
+	if cookie, err := r.Cookie(sessionCookieName); err == nil {
+		if sess, verifyErr := h.verifySession(cookie.Value); verifyErr == nil && sess.AccountID != "" && (sess.Role == "participant" || sess.Role == "team-selection") {
+			if !validFormCSRF(r, sess.CSRF) {
+				http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
+				return
+			}
+			if err := h.passwordAuth.SetLanguage(r.Context(), sess.AccountID, selected); err != nil {
+				internalError(w, r, "Failed to save account language", err)
+				return
+			}
+			sess.Language = selected
+			if err := h.setSessionCookie(w, r, &sess); err != nil {
+				internalError(w, r, "Failed to update session language", err)
+				return
+			}
+		}
+	}
+	secure := h.secureCookie || r.TLS != nil
+	//nolint:gosec // Secure is enabled for HTTPS deployments; HTTP is supported for local development.
+	http.SetCookie(w, &http.Cookie{Name: languageCookieName, Value: selected, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: secure, MaxAge: 365 * 24 * 60 * 60})
+	location := "/"
+	if referrer, err := url.Parse(r.Header.Get("Referer")); err == nil && referrer.IsAbs() && referrer.Host == r.Host {
+		location = referrer.RequestURI()
+	}
+	//nolint:gosec // The destination is accepted only from an absolute same-host referrer.
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
 func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
@@ -1074,7 +1160,7 @@ func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	loginSession, ok := h.loginFormSession(w, r)
@@ -1091,14 +1177,14 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	account, err := h.passwordAuth.Authenticate(r.Context(), email, password, clientIP(r))
 	if err != nil {
-		message, status := "Неверный email или пароль", http.StatusUnauthorized
+		message, status := text(pageLanguage(r), "common.password_invalid"), http.StatusUnauthorized
 		if errors.Is(err, app.ErrRateLimited) {
-			message, status = "Слишком много попыток, попробуйте позже", http.StatusTooManyRequests
+			message, status = text(pageLanguage(r), "error.too_many_attempts_period"), http.StatusTooManyRequests
 		} else if !errors.Is(err, app.ErrInvalidCredentials) {
 			internalError(w, r, "Failed to authenticate account", err)
 			return
 		}
-		h.renderLoginStatus(r.Context(), w, "ru", message, status, email, loginSession.CSRF)
+		h.renderLoginStatus(r.Context(), w, pageLanguage(r), message, status, email, loginSession.CSRF)
 		return
 	}
 	if len(account.Memberships) == 1 {
@@ -1119,12 +1205,12 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) loginFormSession(w http.ResponseWriter, r *http.Request) (session, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	sess, err := h.verifySession(cookie.Value)
 	if err != nil || sess.Role != "login" || sess.Expires <= time.Now().Unix() || !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -1138,7 +1224,7 @@ func (h *Handler) activatePage(w http.ResponseWriter, r *http.Request) {
 }
 func (h *Handler) passwordRecovery(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	if !h.validCredentialForm(w, r) {
@@ -1159,24 +1245,24 @@ func (h *Handler) passwordRecovery(w http.ResponseWriter, r *http.Request) {
 	}
 	if id == "" && !codeStep {
 		if email == "" {
-			writeFormError(w, formErrorMessage)
+			writeFormError(w, r)
 			return
 		}
 		if err := h.passwordAuth.RequestRecovery(r.Context(), email, clientIP(r), h.baseURL); err != nil {
 			slog.ErrorContext(r.Context(), "Failed to request password recovery", "reason", err)
 		}
-		h.renderCredentialPage(w, r, false, "", "Если аккаунт существует и активирован, код отправлен на его подтверждённый email.", http.StatusOK, true, credentialErrorNone)
+		h.renderCredentialPage(w, r, false, "", text(pageLanguage(r), "status.recovery_generic"), http.StatusOK, true, credentialErrorNone)
 		return
 	}
 	if id == "" && email == "" {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	h.redeemCredentialCode(w, r, app.CredentialRecovery, id, email)
 }
 func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	if !h.validCredentialForm(w, r) {
@@ -1192,7 +1278,7 @@ func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == "" && email == "" {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	h.redeemCredentialCode(w, r, app.CredentialActivation, id, email)
@@ -1200,12 +1286,12 @@ func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) validCredentialForm(w http.ResponseWriter, r *http.Request) bool {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return false
 	}
 	sess, err := h.verifySession(cookie.Value)
 	if err != nil || sess.Role != "credential" || sess.Expires <= time.Now().Unix() || !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return false
 	}
 	return true
@@ -1251,7 +1337,7 @@ func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 	if password != passwordConfirm {
-		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, "Пароли не совпадают.", http.StatusBadRequest, purpose == app.CredentialRecovery, credentialErrorConfirmation)
+		h.renderCredentialPage(w, r, purpose == app.CredentialActivation, id, text(pageLanguage(r), "error.password_mismatch"), http.StatusBadRequest, purpose == app.CredentialRecovery, credentialErrorConfirmation)
 		return
 	}
 	var account app.PasswordAccount
@@ -1265,18 +1351,18 @@ func (h *Handler) redeemCredentialCode(w http.ResponseWriter, r *http.Request, p
 		account, err = h.passwordAuth.Recover(r.Context(), id, code, password)
 	}
 	if err != nil {
-		message := "Код неверный, просрочен или уже использован."
+		message := text(pageLanguage(r), "common.code_invalid")
 		status := http.StatusBadRequest
 		errorField := credentialErrorCode
 		switch {
 		case errors.Is(err, app.ErrPasswordTooShort):
-			message = "Пароль должен содержать не менее 12 символов."
+			message = text(pageLanguage(r), "error.password_minimum")
 			errorField = credentialErrorPassword
 		case errors.Is(err, app.ErrCommonPassword):
-			message = "Выберите пароль, которого нет в списке распространённых паролей."
+			message = text(pageLanguage(r), "error.password_common")
 			errorField = credentialErrorPassword
 		case errors.Is(err, app.ErrRateLimited):
-			message = "Слишком много попыток, попробуйте позже"
+			message = text(pageLanguage(r), "common.password_too_many_attempts")
 			status = http.StatusTooManyRequests
 		case !errors.Is(err, app.ErrCredentialCodeInvalid) && !errors.Is(err, app.ErrCredentialCodeExhausted):
 			internalError(w, r, "Failed to redeem account credential code", err)
@@ -1311,11 +1397,11 @@ func (h *Handler) authorizeTeamManagerPost(w http.ResponseWriter, r *http.Reques
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return session{}, false
 	}
 	if !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -1351,7 +1437,7 @@ func (h *Handler) authorizeTeamManager(w http.ResponseWriter, r *http.Request) (
 		return session{}, false
 	}
 	if !canManageTeam(&sess.Member) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -1380,10 +1466,10 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 }
 
 func (h *Handler) renderAdminStatus(w http.ResponseWriter, r *http.Request, sess *session, message string, status int) {
-	h.renderAdminStatusMessages(w, r, sess, []string{message}, status)
+	h.renderAdminStatusMessages(w, r, sess, []adminNotice{{Text: message, IsError: status >= http.StatusBadRequest}}, status)
 }
 
-func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Request, sess *session, messages []string, status int) {
+func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Request, sess *session, messages []adminNotice, status int) {
 	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
 	if err != nil {
 		internalError(w, r, "Failed to handle request", err)
@@ -1410,25 +1496,22 @@ func (h *Handler) renderLoginStatus(ctx context.Context, w http.ResponseWriter, 
 	h.renderStatus(ctx, w, "login.html", data, status)
 }
 func loginData(language, message string) loginPageData {
-	d := loginPageData{Language: language, Message: message, Title: "Вход"}
-	if language == "en" {
-		d.Title = "Sign in"
-	}
+	d := loginPageData{Language: language, Message: message, Title: text(language, "auth.sign_in_title")}
 	return d
 }
 
-func emailChangeMessage(err error) string {
+func emailChangeMessage(err error, locale string) string {
 	switch {
 	case errors.Is(err, app.ErrInvalidCredentials):
-		return "Текущий пароль неверен"
+		return text(locale, "common.password_wrong")
 	case errors.Is(err, app.ErrEmailAlreadyInUse):
-		return "Этот адрес уже используется"
+		return text(locale, "common.email_in_use")
 	case errors.Is(err, app.ErrInvalidEmail):
-		return "Введите корректный email"
+		return text(locale, "error.email_invalid")
 	case errors.Is(err, app.ErrRateLimited):
-		return "Слишком много попыток. Попробуйте позже."
+		return text(locale, "error.too_many_attempts_period")
 	default:
-		return "Не удалось отправить письмо. Попробуйте позже."
+		return text(locale, "error.email_send_failed")
 	}
 }
 
@@ -1442,7 +1525,7 @@ func (h *Handler) renderWithSession(ctx context.Context, w http.ResponseWriter, 
 
 func internalError(w http.ResponseWriter, r *http.Request, message string, err error) {
 	slog.ErrorContext(r.Context(), message, "path", r.URL.Path, "reason", err)
-	http.Error(w, "Internal server error", http.StatusInternalServerError)
+	http.Error(w, text(pageLanguage(r), "error.internal"), http.StatusInternalServerError)
 }
 
 func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name string, data any, status int) {
@@ -1451,19 +1534,25 @@ func (h *Handler) renderStatus(ctx context.Context, w http.ResponseWriter, name 
 
 func (h *Handler) renderStatusWithSession(ctx context.Context, w http.ResponseWriter, name string, data any, status int, sess *session) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	locale := requestLanguageFromContext(ctx)
 	if name == "retro_board_fragment.html" {
+		if board, ok := data.(*boardPageData); ok {
+			localized := *board
+			localized.Language = locale
+			data = localized
+		}
 		w.WriteHeader(status)
 		if err := h.page.ExecuteTemplate(w, name, data); err != nil {
 			slog.ErrorContext(ctx, "Failed to render HTML template", "template", name, "reason", err)
 		}
 		return
 	}
-	view := makePageView(name, data, status)
+	view := makePageView(name, data, status, locale)
 	if sess != nil && sess.AccountID != "" {
 		memberships, err := h.passwordAuth.ActiveMemberships(ctx, sess.AccountID)
 		if err != nil {
 			slog.ErrorContext(ctx, "Failed to load account memberships for page header", "reason", err)
-			http.Error(w, "Internal server error", http.StatusInternalServerError)
+			http.Error(w, text(locale, "error.internal"), http.StatusInternalServerError)
 			return
 		}
 		view.Memberships = memberships
@@ -1481,34 +1570,69 @@ func (h *Handler) renderStatusWithSession(ctx context.Context, w http.ResponseWr
 	}
 }
 
-func makePageView(name string, data any, status int) pageView {
+func makePageView(name string, data any, status int, locale string) pageView {
 	switch page := data.(type) {
 	case *adminPageData:
+		page.Language = locale
 		data = *page
+	case adminPageData:
+		page.Language = locale
+		data = page
 	case *retrospectivesPageData:
+		page.Language = locale
 		data = *page
+	case retrospectivesPageData:
+		page.Language = locale
+		data = page
 	case *boardPageData:
+		page.Language = locale
 		data = *page
+	case boardPageData:
+		page.Language = locale
+		data = page
 	case *archiveConfirmPageData:
+		page.Language = locale
 		data = *page
+	case archiveConfirmPageData:
+		page.Language = locale
+		data = page
 	case *profilePageData:
+		page.Language = locale
 		data = *page
+	case profilePageData:
+		page.Language = locale
+		data = page
+	case emailChangeConfirmPageData:
+		page.Language = locale
+		data = page
 	case *teamSelectionPageData:
+		page.Language = locale
 		data = *page
+	case teamSelectionPageData:
+		page.Language = locale
+		data = page
 	case *privacyPageData:
+		page.Language = locale
 		data = *page
+	case privacyPageData:
+		page.Language = locale
+		data = page
+	case credentialPageData:
+		page.Language = locale
+		data = page
 	case *teamActionItemsPageData:
+		page.Language = locale
 		data = *page
+	case teamActionItemsPageData:
+		page.Language = locale
+		data = page
 	}
-	view := pageView{Language: "ru", Title: "KudoRetro", Data: data}
-	addMessage := func(text string, isError bool) {
-		if text == "" {
+	view := pageView{Language: locale, Title: text(locale, "page.title_brand"), Data: data}
+	addMessage := func(messageText string, isError bool) {
+		if messageText == "" {
 			return
 		}
-		message := pageMessage{Text: text, Kind: "success", Role: "status"}
-		if strings.HasPrefix(text, "Вход по email отключён") {
-			message.Kind = "info"
-		}
+		message := pageMessage{Text: messageText, Kind: "success", Role: "status"}
 		if isError {
 			message.Kind, message.Role = "error", "alert"
 		}
@@ -1516,40 +1640,40 @@ func makePageView(name string, data any, status int) pageView {
 	}
 	switch page := data.(type) {
 	case adminPageData:
-		view.Title, view.TeamName = "Участники · KudoRetro", page.TeamName
+		view.Title, view.TeamName = text(locale, "page.title_members"), page.TeamName
 		view.CSRF = page.CSRF
 		view.WithHTMX = true
 		view.ActiveNav, view.HasSession, view.CanManageTeam = "members", true, true
 		if page.NewMember {
-			view.Title = "Добавить участников · KudoRetro"
+			view.Title = text(locale, "page.title_add_members")
 		}
 		for _, message := range page.Messages {
-			addMessage(message, strings.HasPrefix(message, "Строка "))
+			addMessage(message.Text, message.IsError)
 		}
 	case loginPageData:
-		view.Language, view.Title = page.Language, page.Title+" · KudoRetro"
+		view.Title = text(locale, "page.title_login")
 		view.Auth = true
 		addMessage(page.Message, false)
 	case retrospectivesPageData:
-		view.Title, view.TeamName, view.Language = "Ретроспективы · KudoRetro", page.TeamName, page.Language
+		view.Title, view.TeamName = text(locale, "page.retrospectives_title"), page.TeamName
 		view.CSRF = page.CSRF
 		view.CSRFMeta = page.CSRF
 		view.UserAvatar = page.UserAvatar
 		if !page.New {
 			view.ActiveNav = "retrospectives"
 		} else {
-			view.Title = "Новое ретро · KudoRetro"
+			view.Title = text(locale, "page.title_new_retro")
 		}
 		view.UserName = page.UserName
 		for _, message := range page.Messages {
 			addMessage(message, true)
 		}
 	case teamActionItemsPageData:
-		view.Title, view.TeamName, view.ActiveNav = "Договорённости · KudoRetro", page.TeamName, "action-items"
+		view.Title, view.TeamName, view.ActiveNav = text(locale, "page.title_action_items"), page.TeamName, "action-items"
 		view.CSRF = page.CSRF
 		view.WithHTMX = true
 	case boardPageData:
-		view.Title, view.CSRFMeta, view.WithHTMX, view.WithSSE, view.Language = page.Board.Retro.Title+" · KudoRetro", page.CSRF, true, true, page.Language
+		view.Title, view.CSRFMeta, view.WithHTMX, view.WithSSE = fmt.Sprintf(text(locale, "page.title_retro"), page.Board.Retro.Title), page.CSRF, true, true
 		view.CSRF, view.TeamName = page.CSRF, page.TeamName
 		view.RetroTitle = page.Board.Retro.Title
 		view.UserAvatar = page.UserAvatar
@@ -1558,10 +1682,10 @@ func makePageView(name string, data any, status int) pageView {
 			addMessage(message, true)
 		}
 	case archiveConfirmPageData:
-		view.Title, view.TeamName, view.CSRF = "Архивировать участника · KudoRetro", page.TeamName, page.CSRF
+		view.Title, view.TeamName, view.CSRF = text(locale, "page.title_archive"), page.TeamName, page.CSRF
 		view.ActiveNav, view.HasSession, view.CanManageTeam = "members", true, true
 	case profilePageData:
-		view.Title, view.TeamName, view.CSRF = "Профиль · KudoRetro", page.TeamName, page.CSRF
+		view.Title, view.TeamName, view.CSRF = text(locale, "page.title_profile"), page.TeamName, page.CSRF
 		view.CSRFMeta, view.WithHTMX = page.CSRF, true
 		view.UserName = page.Member.DisplayName
 		view.UserAvatar = page.Member
@@ -1569,19 +1693,17 @@ func makePageView(name string, data any, status int) pageView {
 			addMessage(message.Text, message.IsError)
 		}
 	case emailChangeConfirmPageData:
-		view.Title = "Подтверждение email · KudoRetro"
+		view.Title = text(locale, "page.title_email_confirm")
 	case teamSelectionPageData:
-		view.Title, view.Auth, view.CSRF = "Выберите команду · KudoRetro", true, page.CSRF
+		view.Title, view.Auth, view.CSRF = text(locale, "page.title_teams"), true, page.CSRF
 		view.Memberships, view.CurrentMemberID = page.Memberships, page.CurrentMemberID
+		view.HasSession = true
 	case privacyPageData:
-		view.Title, view.PrivacyPage = "О приватности · KudoRetro", true
+		view.Title, view.PrivacyPage = text(locale, "page.title_privacy"), true
 		view.Document = true
 		view.PrivacyGuest = page.BackHref == "/login"
 		view.TeamName, view.CSRF = page.TeamName, page.CSRF
 		view.UserName, view.UserAvatar = page.UserName, page.UserAvatar
-	}
-	if name == "archive_confirm.html" {
-		view.Language = "ru"
 	}
 	if name == "admin.html" && status >= http.StatusBadRequest {
 		for i := range view.Messages {
@@ -1592,35 +1714,19 @@ func makePageView(name string, data any, status int) pageView {
 }
 
 func presentPhase(phase domain.RetroPhase, language string) phasePresentation {
-	if language == "en" {
-		switch phase {
-		case domain.PhaseCollect:
-			return phasePresentation{Label: "Collecting", Class: "phase-badge--collect"}
-		case domain.PhaseGrouping:
-			return phasePresentation{Label: "Grouping", Class: "phase-badge--grouping"}
-		case domain.PhaseVoting:
-			return phasePresentation{Label: "Voting", Class: "phase-badge--voting"}
-		case domain.PhaseDiscussion:
-			return phasePresentation{Label: "Discussion", Class: "phase-badge--discussion"}
-		case domain.PhaseResults:
-			return phasePresentation{Label: "Results", Class: "phase-badge--results"}
-		default:
-			return phasePresentation{Label: "Unknown phase", Class: "phase-badge--unknown"}
-		}
-	}
 	switch phase {
 	case domain.PhaseCollect:
-		return phasePresentation{Label: "Сбор", Class: "phase-badge--collect"}
+		return phasePresentation{Label: text(language, "common.phase_collect"), Class: "phase-badge--collect"}
 	case domain.PhaseGrouping:
-		return phasePresentation{Label: "Группировка", Class: "phase-badge--grouping"}
+		return phasePresentation{Label: text(language, "common.phase_grouping"), Class: "phase-badge--grouping"}
 	case domain.PhaseVoting:
-		return phasePresentation{Label: "Голосование", Class: "phase-badge--voting"}
+		return phasePresentation{Label: text(language, "common.phase_voting"), Class: "phase-badge--voting"}
 	case domain.PhaseDiscussion:
-		return phasePresentation{Label: "Обсуждение", Class: "phase-badge--discussion"}
+		return phasePresentation{Label: text(language, "common.phase_discussion"), Class: "phase-badge--discussion"}
 	case domain.PhaseResults:
-		return phasePresentation{Label: "Итоги", Class: "phase-badge--results"}
+		return phasePresentation{Label: text(language, "common.phase_results"), Class: "phase-badge--results"}
 	default:
-		return phasePresentation{Label: "Неизвестный этап", Class: "phase-badge--unknown"}
+		return phasePresentation{Label: text(language, "common.phase_unknown"), Class: "phase-badge--unknown"}
 	}
 }
 
@@ -1646,37 +1752,11 @@ func phaseStepClass(current, step domain.RetroPhase) string {
 }
 
 func cardCountLabel(count int, language string) string {
-	word := "карточек"
-	if language == "en" {
-		word = "cards"
-		if count == 1 {
-			word = "card"
-		}
-	} else {
-		lastTwo, last := count%100, count%10
-		switch {
-		case lastTwo >= 11 && lastTwo <= 14:
-			word = "карточек"
-		case last == 1:
-			word = "карточка"
-		case last >= 2 && last <= 4:
-			word = "карточки"
-		}
-	}
-	return strconv.Itoa(count) + " " + word
+	return strconv.Itoa(count) + " " + languagePlural(language, "count.card", count)
 }
 
-func voteCountLabel(count int) string {
-	lastTwo, last := count%100, count%10
-	word := "голосов"
-	if lastTwo < 11 || lastTwo > 14 {
-		if last == 1 {
-			word = "голос"
-		} else if last >= 2 && last <= 4 {
-			word = "голоса"
-		}
-	}
-	return strconv.Itoa(count) + " " + word
+func voteCountLabel(count int, language string) string {
+	return strconv.Itoa(count) + " " + languagePlural(language, "count.vote", count)
 }
 
 func formatDate(date time.Time, language string) string {
@@ -1695,8 +1775,8 @@ func formatDateOnly(date time.Time, language string) string {
 	return date.Format("02.01.2006")
 }
 
-func kudosCountLabel(count int, _ string) string {
-	return strconv.Itoa(count) + " kudos"
+func kudosCountLabel(count int, language string) string {
+	return strconv.Itoa(count) + " " + languagePlural(language, "count.kudos", count)
 }
 
 func displayLocation() *time.Location {
@@ -1815,25 +1895,12 @@ func parseRosterLine(line string) (name, email string, err error) {
 	return name, email, nil
 }
 
-func rosterLineError(line int, message string) string {
-	return "Строка " + strconv.Itoa(line) + ": " + message
+func rosterLineError(locale string, line int, messageKey string) string {
+	return fmt.Sprintf(text(locale, "error.roster_line_number"), line, text(locale, messageKey))
 }
 
-func formatAddedMessage(count int) string {
-	return "Добавлено участников: " + strconv.Itoa(count)
-}
-
-func languageFromAcceptLanguage(header string) string {
-	for _, value := range strings.Split(header, ",") {
-		language := strings.ToLower(strings.TrimSpace(strings.SplitN(value, ";", 2)[0]))
-		if strings.HasPrefix(language, "ru") {
-			return "ru"
-		}
-		if strings.HasPrefix(language, "en") {
-			return "en"
-		}
-	}
-	return "en"
+func formatAddedMessage(count int, language string) string {
+	return fmt.Sprintf(text(language, "common.roster_added"), count)
 }
 
 func clientIP(r *http.Request) string {

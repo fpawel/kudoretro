@@ -4,12 +4,12 @@
   class="column-owned kudos-owned"
 >
   {{if $data.OwnKudos}}
-    <p class="private-note">Ваши kudos · видно только вам</p>
+    <p class="private-note">{{text $data.Language "kudos.own_visible"}}</p>
     {{range $data.OwnKudos}}
       {{template "owned-kudos-item" (ownedKudos $data .)}}
     {{end}}
   {{else}}
-    <p class="private-note">Ваши kudos · видно только вам: пока пусто</p>
+    <p class="private-note">{{text $data.Language "common.my_kudos_empty"}}</p>
   {{end}}
 </section>
 {{template "kudos-entry-form" .}}

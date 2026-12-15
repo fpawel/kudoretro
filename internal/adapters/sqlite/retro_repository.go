@@ -42,8 +42,10 @@ func (r RetroRepository) CreateRetrospective(ctx context.Context, retro *domain.
 	}
 	for _, column := range columns {
 		if err := q.InsertRetroColumn(ctx, sqlcgen.InsertRetroColumnParams{
-			ID: string(column.ID), RetroID: string(column.RetroID), Title: column.Title,
-			Kind: string(column.Kind), Position: int64(column.Position),
+			ID: string(column.ID), RetroID: string(retro.ID),
+			Title:    sql.NullString{String: column.Title, Valid: column.Title != ""},
+			TitleKey: sql.NullString{String: column.TitleKey, Valid: column.TitleKey != ""},
+			Kind:     string(column.Kind), Position: int64(column.Position),
 		}); err != nil {
 			return fmt.Errorf("insert retrospective column: %w", err)
 		}
@@ -96,7 +98,7 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 	}
 	for _, column := range columns {
 		board.Columns = append(board.Columns, domain.RetroColumn{
-			ID: domain.ID(column.ID), RetroID: domain.ID(column.RetroID), Title: column.Title,
+			ID: domain.ID(column.ID), Title: column.Title.String, TitleKey: column.TitleKey.String,
 			Kind: domain.ColumnKind(column.Kind), Position: int(column.Position),
 		})
 	}

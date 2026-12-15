@@ -1,6 +1,6 @@
 (() => {
   const previousStates = new WeakMap();
-  const genericError = "Не удалось сохранить. Обновите страницу и попробуйте ещё раз.";
+  const genericError = document.body.dataset.genericSaveError || "Could not save. Refresh the page and try again.";
 
   const completionForm = element => element?.closest?.(".action-item-completion-form");
   const failedResponse = xhr => !xhr || xhr.status < 200 || xhr.status >= 300;

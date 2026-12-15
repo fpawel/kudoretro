@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	hintTemplateCall = regexp.MustCompile(`\{\{\s*hintAttrs\s+"([^"]+)"`)
+	hintTemplateCall = regexp.MustCompile(`\{\{\s*hintAttrs(?:\s+[^"\n]+)?\s+"([^"]+)"`)
 )
 
 func TestHintDictionaryMatchesAndRendersTemplateReferences(t *testing.T) {
@@ -38,8 +38,8 @@ func TestHintDictionaryMatchesAndRendersTemplateReferences(t *testing.T) {
 		if !used[key] {
 			t.Errorf("hint %q is not used by an HTML template", key)
 		}
-		templateSource := fmt.Sprintf(`{{hintAttrs %q}}`, key)
-		parsedTemplate, parseErr := template.New("hint").Funcs(template.FuncMap{"hintAttrs": hintAttrs}).Parse(templateSource)
+		templateSource := fmt.Sprintf(`{{hintAttrs "ru" %q}}`, key)
+		parsedTemplate, parseErr := template.New("hint").Funcs(template.FuncMap{"hintAttrs": hintAttrsLanguage}).Parse(templateSource)
 		if parseErr != nil {
 			t.Fatalf("parse hint template %q: %v", key, parseErr)
 		}
@@ -57,7 +57,7 @@ func TestHintDictionaryMatchesAndRendersTemplateReferences(t *testing.T) {
 		}
 	}
 
-	parsed, err := template.New("unknown").Funcs(template.FuncMap{"hintAttrs": hintAttrs}).Parse(`{{hintAttrs "missing-hint"}}`)
+	parsed, err := template.New("unknown").Funcs(template.FuncMap{"hintAttrs": hintAttrsLanguage}).Parse(`{{hintAttrs "ru" "missing-hint"}}`)
 	if err != nil {
 		t.Fatal(err)
 	}

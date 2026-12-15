@@ -86,27 +86,31 @@ func isLocalSMTPHost(host string) bool {
 func (*Sender) Enabled() bool { return true }
 
 func (s *Sender) SendCredentialCode(ctx context.Context, recipient, link, code string, purpose app.CredentialPurpose) error {
-	message, err := credentialCodeMessage(s.from, recipient, link, code, purpose)
+	return s.sendCredentialCode(ctx, recipient, link, code, purpose, "ru")
+}
+
+func (s *Sender) sendCredentialCode(ctx context.Context, recipient, link, code string, purpose app.CredentialPurpose, language string) error {
+	message, err := credentialCodeMessage(s.from, recipient, link, code, purpose, language)
 	if err != nil {
 		return err
 	}
 	return s.sendMessage(ctx, recipient, message)
 }
 
-func (s *Sender) EnqueueCredentialCode(ctx context.Context, _ domain.ID, recipient, link, code string, purpose app.CredentialPurpose) error {
-	return s.SendCredentialCode(ctx, recipient, link, code, purpose)
+func (s *Sender) EnqueueCredentialCode(ctx context.Context, _ domain.ID, recipient, link, code string, purpose app.CredentialPurpose, language string) error {
+	return s.sendCredentialCode(ctx, recipient, link, code, purpose, language)
 }
 
-func (s *Sender) EnqueueEmailChange(ctx context.Context, _ domain.ID, newEmail, link string) error {
-	message, err := emailChangeMessage(s.from, newEmail, link)
+func (s *Sender) EnqueueEmailChange(ctx context.Context, _ domain.ID, newEmail, link, language string) error {
+	message, err := emailChangeMessage(s.from, newEmail, link, language)
 	if err != nil {
 		return err
 	}
 	return s.sendMessage(ctx, newEmail, message)
 }
 
-func (s *Sender) EnqueueEmailChangedNotice(ctx context.Context, _ domain.ID, oldEmail, newEmail string) error {
-	message, err := emailChangedNoticeMessage(s.from, oldEmail, newEmail)
+func (s *Sender) EnqueueEmailChangedNotice(ctx context.Context, _ domain.ID, oldEmail, newEmail, language string) error {
+	message, err := emailChangedNoticeMessage(s.from, oldEmail, newEmail, language)
 	if err != nil {
 		return err
 	}

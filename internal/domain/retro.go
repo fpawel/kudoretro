@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/fpawel/kudoretro/internal/i18n"
+)
 
 type RetroPhase string
 
@@ -30,10 +34,17 @@ type Retrospective struct {
 
 type RetroColumn struct {
 	ID       ID
-	RetroID  ID
 	Title    string
+	TitleKey string
 	Kind     ColumnKind
 	Position int
+}
+
+func (column RetroColumn) LocalizedTitle(language string) string {
+	if column.TitleKey != "" {
+		return i18n.Text(language, column.TitleKey)
+	}
+	return column.Title
 }
 
 type Card struct {

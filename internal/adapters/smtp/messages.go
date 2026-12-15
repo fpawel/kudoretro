@@ -1,39 +1,43 @@
 package smtp
 
 import (
+	"fmt"
 	"html"
 	"net/mail"
 	"strings"
 
 	"github.com/fpawel/kudoretro/internal/app"
+	"github.com/fpawel/kudoretro/internal/i18n"
 )
 
-func credentialCodeMessage(from mail.Address, recipient, link, code string, purpose app.CredentialPurpose) ([]byte, error) {
-	title := "Активируйте аккаунт KudoRetro"
-	intro := "Введите код, чтобы активировать аккаунт и задать пароль."
+func credentialCodeMessage(from mail.Address, recipient, link, code string, purpose app.CredentialPurpose, language string) ([]byte, error) {
+	titleKey, introKey := "email.activation.subject", "email.activation.intro"
 	if purpose == app.CredentialRecovery {
-		title = "Восстановление пароля KudoRetro"
-		intro = "Введите код, чтобы задать новый пароль."
+		titleKey, introKey = "email.recovery.subject", "email.recovery.intro"
 	}
-	body := intro + " Код действует 24 часа:\n\n" + code + "\n\n" + link + "\n\nЕсли вы не запрашивали это действие, проигнорируйте письмо."
-	htmlBody := `<p>` + html.EscapeString(intro) + `</p><p><strong>` + html.EscapeString(code) + `</strong></p><p><a href="` + html.EscapeString(link) + `">Продолжить</a></p><p>Если вы не запрашивали это действие, проигнорируйте письмо.</p>`
-	return emailMessage(from, recipient, title, body, htmlBody)
+	intro := i18n.Text(language, introKey)
+	expiry := i18n.Text(language, "email.credential.expiry")
+	ignore := i18n.Text(language, "email.credential.ignore")
+	continueText := i18n.Text(language, "email.continue")
+	body := intro + " " + expiry + "\n\n" + code + "\n\n" + link + "\n\n" + ignore
+	htmlBody := `<p>` + html.EscapeString(intro) + `</p><p>` + html.EscapeString(expiry) + `</p><p><strong>` + html.EscapeString(code) + `</strong></p><p><a href="` + html.EscapeString(link) + `">` + html.EscapeString(continueText) + `</a></p><p>` + html.EscapeString(ignore) + `</p>`
+	return emailMessage(from, recipient, i18n.Text(language, titleKey), body, htmlBody)
 }
 
-func emailChangeMessage(from mail.Address, recipient, link string) ([]byte, error) {
-	title := "Подтвердите новый email KudoRetro"
-	intro := "Чтобы сменить email, перейдите по ссылке. Она действует один час и может быть использована один раз."
-	body := intro + "\n\n" + link + "\n\nЕсли вы не запрашивали смену адреса, проигнорируйте письмо."
-	htmlBody := `<p>` + html.EscapeString(intro) + `</p><p><a href="` + html.EscapeString(link) + `">Подтвердить новый email</a></p><p>Если вы не запрашивали смену адреса, проигнорируйте письмо.</p>`
-	return emailMessage(from, recipient, title, body, htmlBody)
+func emailChangeMessage(from mail.Address, recipient, link, language string) ([]byte, error) {
+	intro := i18n.Text(language, "email.change.intro")
+	ignore := i18n.Text(language, "email.change.ignore")
+	confirm := i18n.Text(language, "email.change.confirm")
+	body := intro + "\n\n" + link + "\n\n" + ignore
+	htmlBody := `<p>` + html.EscapeString(intro) + `</p><p><a href="` + html.EscapeString(link) + `">` + html.EscapeString(confirm) + `</a></p><p>` + html.EscapeString(ignore) + `</p>`
+	return emailMessage(from, recipient, i18n.Text(language, "email.change.subject"), body, htmlBody)
 }
 
-func emailChangedNoticeMessage(from mail.Address, recipient, newEmail string) ([]byte, error) {
+func emailChangedNoticeMessage(from mail.Address, recipient, newEmail, language string) ([]byte, error) {
 	masked := maskEmail(newEmail)
-	title := "Email аккаунта KudoRetro изменён"
-	body := "Email вашего аккаунта KudoRetro изменён на " + masked + ". Если это были не вы, обратитесь к администратору сервиса."
-	htmlBody := `<p>Email вашего аккаунта KudoRetro изменён на <strong>` + html.EscapeString(masked) + `</strong>.</p><p>Если это были не вы, обратитесь к администратору сервиса.</p>`
-	return emailMessage(from, recipient, title, body, htmlBody)
+	body := fmt.Sprintf(i18n.Text(language, "email.changed.body"), masked)
+	htmlBody := `<p>` + html.EscapeString(i18n.Text(language, "email.changed.html_before")) + ` <strong>` + html.EscapeString(masked) + `</strong>.</p><p>` + html.EscapeString(i18n.Text(language, "email.changed.html_after")) + `</p>`
+	return emailMessage(from, recipient, i18n.Text(language, "email.changed.subject"), body, htmlBody)
 }
 
 func maskEmail(email string) string {

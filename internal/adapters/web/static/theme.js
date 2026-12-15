@@ -19,7 +19,7 @@
   const updateButton = () => {
     if (!button) return;
     const targetTheme = currentTheme() === "dark" ? "light" : "dark";
-    const label = targetTheme === "light" ? "Светлая тема" : "Тёмная тема";
+    const label = targetTheme === "light" ? (document.body.dataset.themeLight || "Light theme") : (document.body.dataset.themeDark || "Dark theme");
     button.setAttribute("aria-label", label);
     if (button.hasAttribute("data-hint-title")) button.removeAttribute("title");
     else button.title = label;

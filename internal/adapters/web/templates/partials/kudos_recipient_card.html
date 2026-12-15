@@ -6,9 +6,9 @@
     {{template "member-avatar" (avatar $group.Avatar "md" "")}}
     <div>
       <h3>{{$group.Name}}</h3>
-      <span class="recipient-kudos-count" {{hintAttrs "kudos-messages"}}>{{kudosCount $group.Count "ru"}}</span>
+      <span class="recipient-kudos-count" {{hintAttrs $.Data.Language "kudos-messages"}}>{{kudosCount $group.Count $data.Language}}</span>
       {{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $group.VoteCount 0)}}
-        <span class="recipient-vote-total" aria-label="Голоса" {{hintAttrs "vote-count"}}>
+        <span class="recipient-vote-total" aria-label="{{text $.Data.Language "board.vote_count"}}" {{hintAttrs $.Data.Language "vote-count"}}>
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />
           </svg>
@@ -36,9 +36,9 @@
         <div class="kudos-message-content{{if and $reactionMessage.Picker (not $reactionMessage.Pills)}} kudos-message-content--picker-only{{end}}{{if $data.CanModerateEntries}} kudos-message-content--moderatable{{end}}">
           <span class="kudos-message-text">{{$kudos.Message}}</span>
           {{- if $reactionMessage.Pills -}}
-            <div class="kudos-reactions" aria-label="Реакции">
+            <div class="kudos-reactions" aria-label="{{text $.Data.Language "board.reactions"}}">
           {{- else if $reactionMessage.Picker -}}
-            <span class="kudos-reactions kudos-reactions--inline" aria-label="Реакции"><span class="kudos-reaction-picker-anchor">
+            <span class="kudos-reactions kudos-reactions--inline" aria-label="{{text $.Data.Language "board.reactions"}}"><span class="kudos-reaction-picker-anchor">
           {{- end -}}
           {{- range $reactionMessage.Pills -}}
             {{$reaction := .}}
@@ -56,23 +56,23 @@
                   class="kudos-reaction-pill{{if .Own}} is-selected{{end}}"
                   type="submit"
                   aria-pressed="{{.Own}}"
-                  aria-label="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}{{if .ShowCount}}: {{.Count}}{{end}}"
-                  {{if $reaction.Own}}{{hintAttrs "reaction-remove"}}{{else}}{{hintAttrs "reaction-add"}}{{end}}
+                  aria-label="{{if .Own}}{{text $.Data.Language "board.remove_reaction"}}{{else}}{{text $.Data.Language "board.add_reaction"}}{{end}} {{.Emoji}}{{if .ShowCount}}: {{.Count}}{{end}}"
+                  {{if $reaction.Own}}{{hintAttrs $.Data.Language "reaction-remove"}}{{else}}{{hintAttrs $.Data.Language "reaction-add"}}{{end}}
                 >{{.Emoji}}{{if .ShowCount}} <span>{{.Count}}</span>{{end}}</button>
               </form>
             {{else}}
-              <span class="kudos-reaction-pill{{if .Own}} is-selected{{end}}" aria-label="{{.Emoji}}{{if .ShowCount}}: {{.Count}}{{end}}" {{hintAttrs "reaction-count"}}>{{$reaction.Emoji}}{{if $reaction.ShowCount}} {{$reaction.Count}}{{end}}</span>
+              <span class="kudos-reaction-pill{{if .Own}} is-selected{{end}}" aria-label="{{.Emoji}}{{if .ShowCount}}: {{.Count}}{{end}}" {{hintAttrs $.Data.Language "reaction-count"}}>{{$reaction.Emoji}}{{if $reaction.ShowCount}} {{$reaction.Count}}{{end}}</span>
             {{end}}
           {{- end -}}
           {{- if $reactionMessage.Picker -}}
             <details class="kudos-reaction-picker">
-              <summary aria-label="Добавить реакцию" {{hintAttrs "reaction-picker"}}>
+              <summary aria-label="{{text $.Data.Language "board.open_reaction_picker"}}" {{hintAttrs $.Data.Language "reaction-picker"}}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <circle cx="9" cy="9.5" r="6.25"></circle>
                   <path d="M6.8 8.3h.1m4.2 0h.1M6.8 11.6c1.1 1.2 3.3 1.2 4.4 0M18 13.5v7m-3.5-3.5h7"></path>
                 </svg>
               </summary>
-              <div class="kudos-reaction-picker-options" role="group" aria-label="Выбрать реакцию">
+              <div class="kudos-reaction-picker-options" role="group" aria-label="{{text $.Data.Language "board.pick_reaction"}}">
                 {{range $reactionMessage.Picker}}
                   {{$reaction := .}}
                   <form
@@ -88,8 +88,8 @@
                       class="kudos-reaction-option{{if .Own}} is-selected{{end}}"
                       type="submit"
                       aria-pressed="{{.Own}}"
-                      aria-label="{{if .Own}}Убрать реакцию{{else}}Поставить реакцию{{end}} {{.Emoji}}"
-                      {{if $reaction.Own}}{{hintAttrs "reaction-remove"}}{{else}}{{hintAttrs "reaction-add"}}{{end}}
+                      aria-label="{{if .Own}}{{text $.Data.Language "board.remove_reaction"}}{{else}}{{text $.Data.Language "board.add_reaction"}}{{end}} {{.Emoji}}"
+                      {{if $reaction.Own}}{{hintAttrs $.Data.Language "reaction-remove"}}{{else}}{{hintAttrs $.Data.Language "reaction-add"}}{{end}}
                     >{{.Emoji}}</button>
                   </form>
                 {{end}}
@@ -109,12 +109,12 @@
             action="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
             hx-post="/retrospectives/{{$data.Board.Retro.ID}}/entries/delete"
             hx-swap="none"
-            hx-confirm="{{entryDeleteConfirmation $kudos.Message}}"
+            hx-confirm="{{entryDeleteConfirmation $kudos.Message  $data.Language}}"
           >
             <input type="hidden" name="csrf" value="{{$data.CSRF}}">
             <input type="hidden" name="entry_type" value="kudos">
             <input type="hidden" name="entry_id" value="{{$kudos.ID}}">
-            <button class="owned-icon-button owned-delete" type="submit" aria-label="Удалить запись" title="Удалить запись">
+            <button class="owned-icon-button owned-delete" type="submit" aria-label="{{text $.Data.Language "entry.delete"}}" title="{{text $.Data.Language "entry.delete"}}">
               <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6" />
               </svg>

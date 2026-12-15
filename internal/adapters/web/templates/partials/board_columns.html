@@ -2,7 +2,7 @@
 <section
   class="board-tabs"
   id="board-columns"
-  aria-label="Колонки ретроспективы"
+  aria-label="{{text $.Language "board.columns"}}"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   {{if or .Board.Columns .ShowActionItemsTab}}
@@ -11,7 +11,7 @@
         class="board-tab-list"
         id="board-tab-list"
         role="tablist"
-        aria-label="Колонки ретроспективы"
+        aria-label="{{text $.Language "board.columns"}}"
       >
         {{template "results-tab" .}}
         {{range $index, $column := .Board.Columns}}
@@ -64,16 +64,16 @@
       <path d="M9 21h6m-5-4h4m-2-15a7 7 0 0 0-4 12.7c.5.4 1 1.1 1 1.8h6c0-.7.5-1.4 1-1.8A7 7 0 0 0 12 2Z" />
     </svg>
   {{end}}
-  <span>{{$column.Title}}</span>
+  <span>{{columnTitle $.Data.Language $column}}</span>
   {{if $data.CanVote}}
     {{if eq $column.Kind "kudos"}}
-      <small class="board-tab-vote-remaining" {{if eq $data.KudosVoteRemaining 0}}data-empty="true"{{end}} {{hintAttrs "vote-budget"}}>осталось {{$data.KudosVoteRemaining}}</small>
+      <small class="board-tab-vote-remaining" {{if eq $data.KudosVoteRemaining 0}}data-empty="true"{{end}} {{hintAttrs $.Data.Language "vote-budget"}}>{{text $.Data.Language "board.remaining"}} {{$data.KudosVoteRemaining}}</small>
     {{else}}
       {{$remaining := index $data.VoteRemaining $column.ID}}
-      <small class="board-tab-vote-remaining" {{if eq $remaining 0}}data-empty="true"{{end}} {{hintAttrs "vote-budget"}}>осталось {{$remaining}}</small>
+      <small class="board-tab-vote-remaining" {{if eq $remaining 0}}data-empty="true"{{end}} {{hintAttrs $.Data.Language "vote-budget"}}>{{text $.Data.Language "board.remaining"}} {{$remaining}}</small>
     {{end}}
   {{else}}
-    <span class="board-tab-count" {{if eq $count 0}}hidden{{end}} {{if eq $data.Board.Retro.Phase "collect"}}{{hintAttrs "collection-own-count" $count}}{{else}}{{hintAttrs "tab-count"}}{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
+    <span class="board-tab-count" {{if eq $count 0}}hidden{{end}} {{if eq $data.Board.Retro.Phase "collect"}}{{hintAttrs $.Data.Language "collection-own-count" $count}}{{else}}{{hintAttrs $.Data.Language "tab-count"}}{{end}}>{{if gt $count 0}}{{$count}}{{end}}</span>
   {{end}}
 </button>
 {{end}}

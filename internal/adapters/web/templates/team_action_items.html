@@ -1,6 +1,6 @@
 {{define "team_action_items.html"}}
   {{template "layout-start" .}}
-  <header class="roster-heading"><h1>Договорённости</h1></header>
+  <header class="roster-heading"><h1>{{text $.Language "nav.action_items"}}</h1></header>
   {{template "team-action-items-list" .Data}}
   <script src="/static/action-item-completion.js" defer></script>
   {{template "layout-end" .}}
@@ -21,11 +21,11 @@
               <li class="team-action-item{{if .Completed}} team-action-item--completed{{end}}">
                 <span class="team-action-item-number">{{.Number}}.</span>
                 <p class="team-action-item-body">{{.Body}}</p>
-                {{template "action-item-completion-control" (actionItemToggle . (index $.ActionItemToggleAllowed .ID) $.CSRF "team" .RetroID $.Status)}}
+                {{template "action-item-completion-control" (actionItemToggle $.Language . (index $.ActionItemToggleAllowed .ID) $.CSRF "team" .RetroID $.Status)}}
                 <div class="team-action-item-meta">
                   {{if .ResponsibleName}}
                     <span class="team-action-item-responsible{{if .ResponsibleArchived}} team-action-item-responsible--archived{{end}}">
-                      Ответственный:
+                      {{text $.Language "common.owner"}}:
                       {{if .ResponsibleMemberID}}{{template "member-avatar" (avatar (index $.Members .ResponsibleMemberID) "sm" "")}}{{end}}
                       <span>{{.ResponsibleName}}</span>
                     </span>
@@ -37,13 +37,13 @@
         </section>
       {{end}}
     {{else}}
-      <p class="team-action-items-empty">{{if eq .Status "open"}}Нет открытых договорённостей.{{else if eq .Status "done"}}Выполненных договорённостей пока нет.{{else}}У команды пока нет договорённостей.{{end}}</p>
+      <p class="team-action-items-empty">{{if eq .Status "open"}}{{text $.Language "action_items.empty_open"}}{{else if eq .Status "done"}}{{text $.Language "action_items.empty_done"}}{{else}}{{text $.Language "action_items.empty_all"}}{{end}}</p>
     {{end}}
   </section>
 {{end}}
 
 {{define "action-item-completion-control"}}
-  <form class="action-item-completion-form" method="post" action="/action-items/toggle" {{if .CanToggle}}{{hintAttrs "action-item-status"}}{{else}}{{hintAttrs "action-item-readonly"}}{{end}}
+  <form class="action-item-completion-form" method="post" action="/action-items/toggle" {{if .CanToggle}}{{hintAttrs $.Language "action-item-status"}}{{else}}{{hintAttrs $.Language "action-item-readonly"}}{{end}}
     hx-trigger="change"
     {{if eq .Source "team"}}hx-post="/action-items/toggle" hx-target="#team-action-items-list" hx-swap="outerHTML"{{else if eq .Source "board"}}hx-post="/action-items/toggle" hx-swap="none"{{end}}>
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -52,8 +52,8 @@
     <input type="hidden" name="retro_id" value="{{.RetroID}}">
     <input type="hidden" name="status" value="{{.Status}}">
     <input type="hidden" name="completed" value="false">
-    <input type="checkbox" name="completed" value="true" aria-label="{{if .Item.Completed}}Снять отметку «Выполнено»{{else}}Отметить выполненной{{end}}: {{.Item.Body}}" {{if .Item.Completed}}checked{{end}} {{if not .CanToggle}}disabled{{end}}>
+    <input type="checkbox" name="completed" value="true" aria-label="{{if .Item.Completed}}{{text $.Language "action_items.uncheck"}}{{else}}{{text $.Language "action_items.mark_done"}}{{end}}: {{.Item.Body}}" {{if .Item.Completed}}checked{{end}} {{if not .CanToggle}}disabled{{end}}>
     <small class="action-item-completion-error" role="alert" hidden></small>
-    <noscript><button class="action-item-no-script-submit" type="submit">Сохранить</button></noscript>
+    <noscript><button class="action-item-no-script-submit" type="submit">{{text $.Language "action_items.save"}}</button></noscript>
   </form>
 {{end}}

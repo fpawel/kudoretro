@@ -44,6 +44,10 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 
 	_, insertErr := db.ExecContext(ctx, `INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES (?, ?, ?, ?, ?)`, "duplicate-position", "retro-team-a", "Duplicate", "regular", 1)
 	require.Error(t, insertErr, "insert column at an occupied position")
+	_, insertErr = db.ExecContext(ctx, `INSERT INTO retro_columns (id, retro_id, title, title_key, kind, position) VALUES ('missing-column-title', 'retro-team-a', NULL, NULL, 'regular', 10)`)
+	require.Error(t, insertErr, "column must have either a title or a title key")
+	_, insertErr = db.ExecContext(ctx, `INSERT INTO retro_columns (id, retro_id, title, title_key, kind, position) VALUES ('two-column-titles', 'retro-team-a', 'Custom', 'column.went_well', 'regular', 11)`)
+	require.Error(t, insertErr, "column must not have both a title and a title key")
 
 	_, insertErr = db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`, "invalid-phase-retro", "team-a", "invalid", "unknown", "member-team-a", "2026-01-01T00:00:00Z")
 	require.Error(t, insertErr, "insert retrospective with an unsupported phase")

@@ -1341,6 +1341,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	englishRequest := httptest.NewRequestWithContext(context.Background(), http.MethodGet, boardPath, http.NoBody)
 	englishRequest.Header.Set("Accept-Language", "en")
 	englishRequest.AddCookie(participantCookie)
+	englishRequest.AddCookie(&http.Cookie{Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	englishResponse := httptest.NewRecorder()
 	h.handler.ServeHTTP(englishResponse, englishRequest)
 	assert.Contains(t, englishResponse.Body.String(), `lang="en"`)
@@ -1582,6 +1583,7 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.Len(t, createdBoard.Columns, len(previousBoard.Columns))
 	for index := range previousBoard.Columns {
 		assert.Equal(t, previousBoard.Columns[index].Title, createdBoard.Columns[index].Title)
+		assert.Equal(t, previousBoard.Columns[index].TitleKey, createdBoard.Columns[index].TitleKey)
 		assert.Equal(t, previousBoard.Columns[index].Kind, createdBoard.Columns[index].Kind)
 	}
 }

@@ -7,8 +7,8 @@ WHERE EXISTS (
 );
 
 -- name: InsertRetroColumn :exec
-INSERT INTO retro_columns (id, retro_id, title, kind, position)
-VALUES (sqlc.arg(id), sqlc.arg(retro_id), sqlc.arg(title), sqlc.arg(kind), sqlc.arg(position));
+INSERT INTO retro_columns (id, retro_id, title, title_key, kind, position)
+VALUES (sqlc.arg(id), sqlc.arg(retro_id), sqlc.narg(title), sqlc.narg(title_key), sqlc.arg(kind), sqlc.arg(position));
 
 -- name: ListRetrospectives :many
 SELECT r.id, r.team_id, r.title, r.phase, r.facilitator_member_id, r.created_at,
@@ -47,7 +47,7 @@ SELECT EXISTS (
 );
 
 -- name: ListRetroColumns :many
-SELECT id, retro_id, title, kind, position
+SELECT id, retro_id, title, title_key, kind, position
 FROM retro_columns WHERE retro_id = sqlc.arg(retro_id) ORDER BY position;
 
 -- name: TeamOwnsRetrospective :one

@@ -1,4 +1,5 @@
 (() => {
+  const genericError = document.body.dataset.requestError || "The request failed. Refresh the page and try again.";
   const alert = document.getElementById("form-error-message");
   if (!alert) return;
 
@@ -22,7 +23,7 @@
     const response = xhr.responseText.trim();
     const message = contentType.includes("text/plain") && response
       ? response
-      : "Не удалось выполнить запрос. Обновите страницу и попробуйте ещё раз.";
+      : genericError;
     const inline = event.detail.elt?.querySelector("[data-form-error]");
     if (inline) {
       inline.textContent = message;
@@ -37,11 +38,11 @@
   });
 
   document.body.addEventListener("htmx:sendError", () => {
-    alert.textContent = "Не удалось выполнить запрос. Обновите страницу и попробуйте ещё раз.";
+    alert.textContent = genericError;
     alert.hidden = false;
   });
   document.body.addEventListener("htmx:timeout", () => {
-    alert.textContent = "Не удалось выполнить запрос. Обновите страницу и попробуйте ещё раз.";
+    alert.textContent = genericError;
     alert.hidden = false;
   });
 })();

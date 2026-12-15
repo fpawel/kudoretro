@@ -1,5 +1,6 @@
+const uiText = document.body.dataset;
 const normalizeRecipientName = (value) =>
-  value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ё/gi, "е").toLocaleLowerCase("ru");
+  value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ё/gi, "е").toLocaleLowerCase(document.documentElement.lang || "en");
 
 const renderRecipientAvatar = (option) => {
   const avatar = document.createElement(option.dataset.avatarUrl ? "img" : "span");
@@ -48,7 +49,7 @@ const enhanceRecipientSelect = (select) => {
     const option = select.selectedOptions[0];
     selectedAvatar.replaceChildren();
     if (!option?.value) {
-      selectedName.textContent = "Выберите, кого отметить";
+      selectedName.textContent = (uiText.recipientPlaceholder || "Choose someone to recognize");
       selectedName.classList.add("recipient-placeholder");
       trigger.setAttribute("aria-valuetext", selectedName.textContent);
       trigger.removeAttribute("aria-activedescendant");
@@ -133,7 +134,7 @@ const enhanceRecipientSelect = (select) => {
     row.append(name);
     if (option.disabled) {
       const note = document.createElement("small");
-      note.textContent = "уже отмечен";
+      note.textContent = (uiText.recipientNoted || "already recognized");
       row.append(note);
     }
     listbox.append(row);
@@ -189,7 +190,7 @@ const enhanceRecipientSelect = (select) => {
   });
   select.addEventListener("invalid", (event) => {
     event.preventDefault();
-    showError("Выберите, кого отметить.");
+    showError(uiText.recipientRequired || "Choose someone to recognize.");
     trigger.focus({ preventScroll: true });
   });
   select.addEventListener("change", () => {

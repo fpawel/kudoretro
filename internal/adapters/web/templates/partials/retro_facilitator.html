@@ -4,7 +4,7 @@
   id="retro-facilitator"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  <span {{hintAttrs "facilitator"}}>Ведёт</span>
+  <span {{hintAttrs $.Language "facilitator"}}>{{text $.Language "current_retro.facilitator"}}</span>
   {{template "member-avatar" (avatar .Facilitator "sm" "")}}
   <span class="retro-facilitator-name" title="{{.FacilitatorName}}">{{.FacilitatorName}}</span>
   {{if .CanReassignFacilitator}}
@@ -12,8 +12,8 @@
       <button
         class="owned-icon-button facilitator-reassignment-toggle"
         type="button"
-        aria-label="Сменить ведущего"
-        {{hintAttrs "facilitator-change"}}
+        aria-label="{{text $.Language "facilitator.change"}}"
+        {{hintAttrs $.Language "facilitator-change"}}
         aria-expanded="false"
         aria-controls="facilitator-reassignment-popover"
         data-facilitator-reassignment-toggle
@@ -26,13 +26,13 @@
         <ul>
           {{range .ActionItemMembers}}
             <li>
-              <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/facilitator" hx-post="/retrospectives/{{$.Board.Retro.ID}}/facilitator" hx-swap="none" {{if and (eq $.UserID $.Board.Retro.FacilitatorMemberID) (ne .ID $.UserID)}}hx-confirm="Вы перестанете вести это ретро"{{end}}>
+              <form method="post" action="/retrospectives/{{$.Board.Retro.ID}}/facilitator" hx-post="/retrospectives/{{$.Board.Retro.ID}}/facilitator" hx-swap="none" {{if and (eq $.UserID $.Board.Retro.FacilitatorMemberID) (ne .ID $.UserID)}}hx-confirm="{{text $.Language "facilitator.confirm"}}"{{end}}>
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="facilitator_member_id" value="{{.ID}}">
                 <button class="facilitator-reassignment-choice" type="submit" {{if eq .ID $.Board.Retro.FacilitatorMemberID}}aria-current="true"{{end}}>
                   {{template "member-avatar" (avatar . "sm" "")}}
                   <span>{{.DisplayName}}</span>
-                  {{if eq .ID $.Board.Retro.FacilitatorMemberID}}<span class="facilitator-reassignment-current">Текущий ведущий</span>{{end}}
+                  {{if eq .ID $.Board.Retro.FacilitatorMemberID}}<span class="facilitator-reassignment-current">{{text $.Language "facilitator.current"}}</span>{{end}}
                 </button>
               </form>
             </li>
@@ -40,8 +40,8 @@
           {{if and .Facilitator.ArchivedAt (not (memberIsActive .ActionItemMembers .Facilitator.ID))}}
             <li class="facilitator-reassignment-archived">
               {{template "member-avatar" (avatar .Facilitator "sm" "")}}
-              <span>{{.FacilitatorName}} (в архиве)</span>
-              <span class="facilitator-reassignment-current">Текущий ведущий</span>
+              <span>{{.FacilitatorName}} ({{text $.Language "common.archived_status"}})</span>
+              <span class="facilitator-reassignment-current">{{text $.Language "facilitator.current"}}</span>
             </li>
           {{end}}
         </ul>

@@ -99,6 +99,27 @@ func TestRenderResultsMarkdownGolden(t *testing.T) {
 	require.Equal(t, string(want), renderResultsMarkdown(&data))
 }
 
+func TestRenderResultsMarkdownEnglish(t *testing.T) {
+	t.Parallel()
+	data := boardPageData{
+		Language: "en",
+		Board: domain.RetroBoard{
+			Retro:       domain.Retrospective{Title: "Sprint 12", CreatedAt: time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)},
+			Columns:     []domain.RetroColumn{{ID: "column", Title: "Went well?", Kind: domain.ColumnRegular}},
+			ActionItems: []domain.ActionItem{{Body: "Document the release", ResponsibleName: "Sam", Completed: true}},
+		},
+		FacilitatorName: "Alex",
+		ResultsKudos:    []kudosRecipientGroup{{Name: "Jordan", VoteCount: 2, Count: 1, Items: []domain.Kudos{{ID: "kudos", Message: "Thanks for the review"}}}},
+	}
+	markdown := renderResultsMarkdown(&data)
+	require.Contains(t, markdown, "# Sprint 12")
+	require.Contains(t, markdown, "## Went well?")
+	require.Contains(t, markdown, "## Sprint kudos")
+	require.Contains(t, markdown, "## Action items")
+	require.Contains(t, markdown, "[x] Document the release")
+	require.NotRegexp(t, `[А-Яа-яЁё]`, markdown)
+}
+
 func TestResultsHighlightsUseFirstCardAsUntitledThemeLabel(t *testing.T) {
 	t.Parallel()
 	positionFirst, positionSecond := 0, 1
@@ -135,7 +156,7 @@ func resultHighlightIDs(highlights []resultsHighlight) []domain.ID {
 
 func TestResultsExportContentDispositionUsesSafeRFC5987Filename(t *testing.T) {
 	t.Parallel()
-	got := resultsExportContentDisposition("Спринт/4: Итоги")
+	got := resultsExportContentDisposition("Спринт/4: Итоги", "ru")
 	require.Contains(t, got, "attachment; filename*=")
 	require.Contains(t, got, "%D0%A1%D0%BF%D1%80%D0%B8%D0%BD%D1%82-4-")
 	require.NotContains(t, got, "/")

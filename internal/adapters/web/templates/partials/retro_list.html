@@ -1,14 +1,14 @@
 {{define "retro-list"}}
 <section aria-labelledby="all-retros-title">
   <header class="retro-list-heading">
-    <h1 id="all-retros-title">Все ретро</h1>
+    <h1 id="all-retros-title">{{text $.Language "retros.all"}}</h1>
     {{if .CanManageTeam}}
       <a
         class="compact-icon-link retro-create-button secondary outline"
         role="button"
         href="/retrospectives/new"
-        aria-label="Создать ретро"
-        {{hintAttrs "retro-create"}}
+        aria-label="{{text $.Language "retros.create"}}"
+        {{hintAttrs $.Language "retro-create"}}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path
@@ -27,10 +27,10 @@
       <table class="retro-table">
         <thead>
           <tr>
-            <th scope="col">Название</th>
-            <th scope="col">Ведёт</th>
-            <th scope="col">Создано</th>
-            <th scope="col">Фаза</th>
+            <th scope="col">{{text $.Language "retros.title"}}</th>
+            <th scope="col">{{text $.Language "current_retro.facilitator"}}</th>
+            <th scope="col">{{text $.Language "retros.created"}}</th>
+            <th scope="col">{{text $.Language "retros.phase"}}</th>
           </tr>
         </thead>
         <tbody>
@@ -49,7 +49,7 @@
               <td>{{dateOnly .Retro.CreatedAt $.Language}}</td>
               <td>
                 {{with phase .Retro.Phase $.Language}}
-                  <span class="phase-badge {{.Class}}" {{hintAttrs "retro-phase"}}>{{.Label}}</span>
+                  <span class="phase-badge {{.Class}}" {{hintAttrs $.Language "retro-phase"}}>{{.Label}}</span>
                 {{end}}
               </td>
             </tr>
@@ -59,9 +59,9 @@
     </div>
   {{else}}
     <article class="empty-state">
-      <p>Ретро ещё нет.</p>
+      <p>{{text $.Language "retros.none"}}</p>
       {{if not .CanManageTeam}}
-        <span>Попросите администратора создать первое.</span>
+        <span>{{text $.Language "retros.ask_admin"}}</span>
       {{end}}
     </article>
   {{end}}

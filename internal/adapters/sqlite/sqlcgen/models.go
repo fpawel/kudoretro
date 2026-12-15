@@ -11,6 +11,7 @@ import (
 type Account struct {
 	ID               string
 	Email            string
+	Language         sql.NullString
 	KeySalt          []byte
 	PasswordHash     sql.NullString
 	EmailConfirmedAt sql.NullString
@@ -116,7 +117,8 @@ type MemberAvatar struct {
 type RetroColumn struct {
 	ID       string
 	RetroID  string
-	Title    string
+	Title    sql.NullString
+	TitleKey sql.NullString
 	Kind     string
 	Position int64
 }
@@ -140,6 +142,7 @@ type Retrospective struct {
 type Team struct {
 	ID        string
 	Name      string
+	Language  string
 	CreatedAt string
 }
 

@@ -4,7 +4,7 @@
 {{$id := .ID}}
 <form
   class="board-vote-controls{{if .Count}} is-selected{{end}}"
-  {{if .Count}}{{hintAttrs "vote-remove"}}{{else if .Remaining}}{{hintAttrs "vote-add"}}{{else}}{{hintAttrs "vote-disabled"}}{{end}}
+  {{if .Count}}{{hintAttrs $.Data.Language "vote-remove"}}{{else if .Remaining}}{{hintAttrs $.Data.Language "vote-add"}}{{else}}{{hintAttrs $.Data.Language "vote-disabled"}}{{end}}
   data-entry-kind="{{$kind}}"
   data-entry-id="{{$id}}"
   method="post"
@@ -17,7 +17,7 @@
   <input type="hidden" name="entry_id" value="{{$id}}">
   <button
     type="submit"
-    aria-label="{{if .Count}}Убрать голос{{else}}Нравится{{end}}"
+    aria-label="{{if .Count}}{{text $.Data.Language "votes.remove"}}{{else}}{{text $.Data.Language "votes.like"}}{{end}}"
     {{if and (not .Count) (not .Remaining)}}disabled{{end}}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

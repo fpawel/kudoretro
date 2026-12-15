@@ -13,7 +13,7 @@
   {{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}}
     {{template "vote-controls" (voteControls $data "theme" $theme.ID .OwnVoteCount .Remaining)}}
   {{else if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $voteCount 0)}}
-    <span class="board-vote-total" aria-label="Голоса" {{hintAttrs "vote-count"}}>
+    <span class="board-vote-total" aria-label="{{text $.Data.Language "board.vote_count"}}" {{hintAttrs $.Data.Language "vote-count"}}>
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />
       </svg>
@@ -28,8 +28,8 @@
         data-group-drag="theme"
         data-group-id="{{$theme.ID}}"
         data-column-id="{{$theme.ColumnID}}"
-        {{hintAttrs "group-drag"}}
-        aria-label="Перетащить группу"
+        {{hintAttrs $.Data.Language "group-drag"}}
+        aria-label="{{text $.Data.Language "board.group_drag"}}"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <circle cx="7" cy="6" r="1.5" />
@@ -55,17 +55,17 @@
           value="{{$theme.Title}}"
           data-saved-title="{{$theme.Title}}"
           autocomplete="off"
-          placeholder="Без названия"
+          placeholder="{{text $.Data.Language "board.untitled"}}"
           maxlength="{{formTextLimit "group-title"}}"
-          aria-label="Название группы"
+          aria-label="{{text $.Data.Language "board.group_title"}}"
           data-group-title
           data-theme-id="{{$theme.ID}}"
         >
         <button
           class="board-theme-title-save"
           type="submit"
-          aria-label="Сохранить название"
-          {{hintAttrs "group-title-save"}}
+          aria-label="{{text $.Data.Language "board.save_group_title"}}"
+          {{hintAttrs $.Data.Language "group-title-save"}}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="m5 12 4 4L19 6" />
@@ -75,7 +75,7 @@
     {{else if $theme.Title}}
       <span class="board-theme-title-readonly">{{$theme.Title}}</span>
     {{else}}
-      <span class="board-theme-title-readonly board-theme-title-readonly--untitled">Без названия</span>
+      <span class="board-theme-title-readonly board-theme-title-readonly--untitled">{{text $.Data.Language "board.untitled"}}</span>
     {{end}}
   </header>
   <div class="board-theme-cards">

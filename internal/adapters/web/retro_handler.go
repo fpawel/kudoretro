@@ -15,8 +15,6 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
-const personalKeyChangedMessage = "Пароль изменён во время голосования. Ваши голоса учтены, но доголосовать в этом раунде нельзя."
-
 type retrospectivesPageData struct {
 	TeamName         string
 	CanManageTeam    bool
@@ -153,6 +151,7 @@ type actionItemDraft struct {
 }
 
 type actionItemToggleData struct {
+	Language  string
 	Item      domain.ActionItem
 	CSRF      string
 	CanToggle bool
@@ -255,10 +254,7 @@ type cardEditDraft struct {
 }
 
 func pageLanguage(r *http.Request) string {
-	if strings.TrimSpace(r.Header.Get("Accept-Language")) == "" {
-		return "ru"
-	}
-	return languageFromAcceptLanguage(r.Header.Get("Accept-Language"))
+	return requestLanguage(r)
 }
 
 func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
@@ -314,12 +310,12 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 	data.TitleDraft = app.SuggestedRetroTitle(retroValues)
 	if !canManageTeam(&sess.Member) {
 		if afterID == "" {
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 			return
 		}
 		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, afterID)
 		if boardErr != nil || board.Retro.Phase == domain.PhaseCollect || board.Retro.FacilitatorMemberID != sess.MemberID {
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 			return
 		}
 		data.FacilitatorID = board.Retro.FacilitatorMemberID
@@ -345,7 +341,7 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, afterID)
 		if boardErr != nil {
 			if errors.Is(boardErr, app.ErrNotFound) {
-				writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+				writeNotFound(w, r)
 			} else {
 				internalError(w, r, "Failed to load source retrospective", boardErr)
 			}
@@ -386,7 +382,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, afterID)
 		if boardErr != nil {
 			if errors.Is(boardErr, app.ErrNotFound) {
-				writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+				writeNotFound(w, r)
 			} else {
 				internalError(w, r, "Failed to load source retrospective", boardErr)
 			}
@@ -395,7 +391,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		sourceColumns = board.Columns
 		if !canManageTeam(&sess.Member) {
 			if board.Retro.Phase == domain.PhaseCollect || board.Retro.FacilitatorMemberID != sess.MemberID {
-				writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+				writeNotFound(w, r)
 				return
 			}
 			facilitatorID = board.Retro.FacilitatorMemberID
@@ -408,7 +404,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if afterID == "" {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	var retro domain.Retrospective
@@ -421,10 +417,10 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		titleError, facilitatorError := "", ""
 		switch {
-		case strings.Contains(err.Error(), "title must contain"):
-			titleError = "Название должно содержать от 1 до 160 символов"
-		case strings.Contains(err.Error(), "facilitator must be an active team member"):
-			facilitatorError = "Выберите активного ведущего"
+		case errors.Is(err, app.ErrInvalidRetroTitle):
+			titleError = text(pageLanguage(r), "error.title_length")
+		case errors.Is(err, app.ErrFacilitatorUnavailable):
+			facilitatorError = text(pageLanguage(r), "error.facilitator_required")
 		default:
 			internalError(w, r, "Failed to create retrospective", err)
 			return
@@ -460,7 +456,7 @@ func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if err != nil {
@@ -468,11 +464,11 @@ func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canFacilitate(&sess.Member, &board.Retro) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	if err := h.retros.Reveal(r.Context(), sess.TeamID, retroID); err != nil {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if !refreshAfterHTMX(w, r) {
@@ -488,7 +484,7 @@ func (h *Handler) startVoting(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if err != nil {
@@ -496,7 +492,7 @@ func (h *Handler) startVoting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canFacilitate(&sess.Member, &board.Retro) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	budget, valid := parseFormInt(w, r, "budget")
@@ -519,7 +515,7 @@ func (h *Handler) finishVoting(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if err != nil {
@@ -527,7 +523,7 @@ func (h *Handler) finishVoting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canFacilitate(&sess.Member, &board.Retro) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	if err := h.retros.FinishVoting(r.Context(), sess.TeamID, retroID); err != nil {
@@ -541,7 +537,7 @@ func (h *Handler) loadActionItemBoard(w http.ResponseWriter, r *http.Request, se
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return domain.RetroBoard{}, false
 	}
 	if err != nil {
@@ -549,7 +545,7 @@ func (h *Handler) loadActionItemBoard(w http.ResponseWriter, r *http.Request, se
 		return domain.RetroBoard{}, false
 	}
 	if !canFacilitate(&sess.Member, &board.Retro) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return domain.RetroBoard{}, false
 	}
 	return board, true
@@ -606,11 +602,11 @@ func (h *Handler) openActionItemEdit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if selected == nil {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if board.Retro.Phase != domain.PhaseDiscussion {
-		http.Error(w, "Discussion has already finished", http.StatusConflict)
+		http.Error(w, text(pageLanguage(r), "error.discussion_finished"), http.StatusConflict)
 		return
 	}
 	data, err := h.boardData(r, &sess, &board, nil)
@@ -639,7 +635,7 @@ func (h *Handler) updateActionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !boardHasActionItem(&board, itemID) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	body, valid := requireFormTextAllowEmpty(w, r, "body", maxActionItemRunes)
@@ -672,7 +668,7 @@ func (h *Handler) deleteActionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !boardHasActionItem(&board, itemID) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if err := h.retros.DeleteActionItem(r.Context(), sess.TeamID, retroID, itemID); err != nil {
@@ -699,7 +695,7 @@ func (h *Handler) deleteModeratedEntry(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if err != nil {
@@ -707,7 +703,7 @@ func (h *Handler) deleteModeratedEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canFacilitate(&sess.Member, &board.Retro) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	kindValue, valid := requireFormEnum(w, r, "entry_type", string(app.ModeratedCard), string(app.ModeratedKudos))
@@ -720,15 +716,15 @@ func (h *Handler) deleteModeratedEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if kind != app.ModeratedCard && kind != app.ModeratedKudos {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	if err := h.retros.DeleteModeratedEntry(r.Context(), sess.TeamID, retroID, entryID, kind); err != nil {
 		switch {
 		case errors.Is(err, app.ErrModeratedEntryNotFound):
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 		case errors.Is(err, app.ErrModeratedEntryUnavailable):
-			h.renderModeratedEntryMessage(w, r, &sess, retroID, "Удаление записей доступно после раскрытия карточек.", http.StatusConflict)
+			h.renderModeratedEntryMessage(w, r, &sess, retroID, text(pageLanguage(r), "error.reveal_required"), http.StatusConflict)
 		default:
 			internalError(w, r, "Failed to delete moderated retrospective entry", err)
 		}
@@ -747,7 +743,7 @@ func (h *Handler) reassignFacilitator(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if err != nil {
@@ -755,7 +751,7 @@ func (h *Handler) reassignFacilitator(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canFacilitate(&sess.Member, &board.Retro) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	newFacilitatorID, valid := requireFormID(w, r, "facilitator_member_id")
@@ -766,11 +762,11 @@ func (h *Handler) reassignFacilitator(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, app.ErrNotFound):
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 		case errors.Is(err, app.ErrRetroResults):
-			h.renderFacilitatorReassignmentError(w, r, &sess, retroID, "В итогах нельзя сменить ведущего.", http.StatusConflict)
+			h.renderFacilitatorReassignmentError(w, r, &sess, retroID, text(pageLanguage(r), "error.retro_results"), http.StatusConflict)
 		case errors.Is(err, app.ErrFacilitatorUnavailable):
-			h.renderFacilitatorReassignmentError(w, r, &sess, retroID, "Выберите активного участника команды.", http.StatusBadRequest)
+			h.renderFacilitatorReassignmentError(w, r, &sess, retroID, text(pageLanguage(r), "error.active_member_required"), http.StatusBadRequest)
 		default:
 			internalError(w, r, "Failed to reassign retrospective facilitator", err)
 		}
@@ -791,7 +787,7 @@ func (h *Handler) renderFacilitatorReassignmentError(w http.ResponseWriter, r *h
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if err != nil {
 		if errors.Is(err, app.ErrNotFound) {
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 			return
 		}
 		internalError(w, r, "Failed to refresh board after facilitator reassignment was rejected", err)
@@ -816,7 +812,7 @@ func (h *Handler) renderModeratedEntryMessage(w http.ResponseWriter, r *http.Req
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if err != nil {
 		if errors.Is(err, app.ErrNotFound) {
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 			return
 		}
 		internalError(w, r, "Failed to refresh board after moderation deletion", err)
@@ -839,11 +835,11 @@ func (h *Handler) renderModeratedEntryMessage(w http.ResponseWriter, r *http.Req
 
 func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request, sess *session, retroID, itemID domain.ID, body string, responsibleID domain.ID, quickAdd bool, cause error) {
 	if errors.Is(cause, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if errors.Is(cause, app.ErrActionItemNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if !errors.Is(cause, app.ErrInvalidActionItem) &&
@@ -868,15 +864,15 @@ func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request
 	data.ActionItemDraftQuick = quickAdd
 	switch {
 	case errors.Is(cause, app.ErrInvalidActionItem):
-		data.ActionItemDraft.BodyError = "Введите текст длиной не больше 500 символов."
+		data.ActionItemDraft.BodyError = text(pageLanguage(r), "error.action_item_text")
 	case errors.Is(cause, app.ErrActionItemLimitReached):
-		data.ActionItemDraft.BodyError = "Можно записать не больше 30 договорённостей"
+		data.ActionItemDraft.BodyError = text(pageLanguage(r), "error.action_item_limit")
 	case errors.Is(cause, app.ErrActionItemResponsibleUnavailable):
-		data.ActionItemDraft.ResponsibleError = "Этого участника нет в команде, выберите другого"
+		data.ActionItemDraft.ResponsibleError = text(pageLanguage(r), "error.action_item_owner")
 	case errors.Is(cause, app.ErrActionItemNotFound):
-		data.ActionItemError = "Договорённость больше недоступна. Доска обновлена."
+		data.ActionItemError = text(pageLanguage(r), "error.action_item_unavailable")
 	case errors.Is(cause, app.ErrActionItemDiscussionUnavailable):
-		data.ActionItemError = "Обсуждение уже завершено. Доска доступна только для чтения."
+		data.ActionItemError = text(pageLanguage(r), "error.discussion_finished")
 	}
 	status := http.StatusBadRequest
 	if errors.Is(cause, app.ErrActionItemLimitReached) || errors.Is(cause, app.ErrActionItemDiscussionUnavailable) {
@@ -902,9 +898,9 @@ func (h *Handler) finishDiscussion(w http.ResponseWriter, r *http.Request) {
 	if err := h.retros.FinishDiscussion(r.Context(), sess.TeamID, retroID); err != nil {
 		switch {
 		case errors.Is(err, app.ErrDiscussionUnavailable):
-			http.Error(w, "Discussion has already finished", http.StatusConflict)
+			http.Error(w, text(pageLanguage(r), "error.discussion_finished"), http.StatusConflict)
 		case errors.Is(err, app.ErrNotFound):
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 		default:
 			internalError(w, r, "Failed to finish retrospective discussion", err)
 		}
@@ -972,14 +968,14 @@ func (h *Handler) changeKudosReaction(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) kudosReactionMutationError(w http.ResponseWriter, r *http.Request, sess *session, retroID, kudosID domain.ID, cause error) {
 	if errors.Is(cause, app.ErrInvalidKudosReaction) {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	if errors.Is(cause, app.ErrKudosReactionUnavailable) {
 		board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 		if err != nil {
 			if errors.Is(err, app.ErrNotFound) {
-				writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+				writeNotFound(w, r)
 				return
 			}
 			internalError(w, r, "Failed to check kudos reaction target", err)
@@ -991,11 +987,11 @@ func (h *Handler) kudosReactionMutationError(w http.ResponseWriter, r *http.Requ
 				if h.refreshAfterDeleteError(w, r, retroID, status, messageKey) {
 					return
 				}
-				http.Error(w, "Reaction is unavailable", status)
+				http.Error(w, text(pageLanguage(r), "error.reaction_unavailable"), status)
 				return
 			}
 		}
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	internalError(w, r, "Failed to update kudos reaction", cause)
@@ -1021,15 +1017,15 @@ func (h *Handler) authorizeVotingPost(w http.ResponseWriter, r *http.Request) (s
 		return session{}, false
 	}
 	if sess.MemberID == "" {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return session{}, false
 	}
 	if !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -1045,7 +1041,7 @@ func (h *Handler) votingMutationError(w http.ResponseWriter, r *http.Request, re
 	case errors.Is(cause, app.ErrVoteBudgetExceeded):
 		status, key = http.StatusConflict, "vote-budget"
 	case errors.Is(cause, app.ErrInvalidVoteBudget):
-		http.Error(w, "Лимит голосов должен быть от 1 до 10.", http.StatusBadRequest)
+		http.Error(w, text(pageLanguage(r), "error.vote_budget"), http.StatusBadRequest)
 		return
 	case errors.Is(cause, app.ErrNotFound), errors.Is(cause, app.ErrVotingUnavailable):
 	default:
@@ -1071,7 +1067,7 @@ func (h *Handler) retroBoard(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if err != nil {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	votingKeyChanged, err := h.recordVotingBoardOpen(r, &sess, &board)
@@ -1101,7 +1097,7 @@ func (h *Handler) addRetroCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.retros.AuthorizeTeam(r.Context(), sess.TeamID, retroID); err != nil {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	body, valid := requireFormTextAllowEmpty(w, r, "body", maxCardTextRunes)
@@ -1140,7 +1136,7 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 	if rawRecipientID == "" {
 		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, retroID)
 		if boardErr != nil {
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 			return
 		}
 		data, dataErr := h.boardData(r, &sess, &board, nil)
@@ -1149,7 +1145,7 @@ func (h *Handler) addRetroKudos(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data.KudosDraft = message
-		data.KudosRecipientError = "Выберите, кого отметить."
+		data.KudosRecipientError = text(pageLanguage(r), "kudos.choose_recipient")
 		selectKudosTab(&data)
 		h.renderStatusWithSession(r.Context(), w, "retro_board.html", data, http.StatusBadRequest, &sess)
 		return
@@ -1176,16 +1172,16 @@ func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess 
 	switch {
 	case errors.Is(cause, app.ErrCreationRate):
 		status = http.StatusTooManyRequests
-		message = "Подождите 2 секунды перед следующей карточкой или kudos."
+		message = text(pageLanguage(r), "error.kudos_rate_limit")
 	case errors.Is(cause, app.ErrEntryLimit):
-		message = "Лимит записей для этой колонки исчерпан. Удалите одну из своих записей, чтобы добавить новую."
+		message = text(pageLanguage(r), "error.card_limit")
 	case errors.Is(cause, app.ErrRetroCapacity):
-		message = "В ретро достигнут общий лимит записей."
+		message = text(pageLanguage(r), "error.retro_entry_limit")
 	case errors.Is(cause, app.ErrKudosRecipientAlreadyNoted):
-		message = "Вы уже отправили kudos этому участнику в этом ретро."
+		message = text(pageLanguage(r), "error.kudos_duplicate")
 	case errors.Is(cause, app.ErrEmptyText):
 		status = http.StatusBadRequest
-		message = "Пустой текст нельзя сохранить."
+		message = text(pageLanguage(r), "error.kudos_empty")
 	default:
 		return false
 	}
@@ -1203,7 +1199,7 @@ func (h *Handler) renderQuotaError(w http.ResponseWriter, r *http.Request, sess 
 	data.CardDraft, data.CardDraftColumn = cardDraft, cardColumn
 	data.KudosDraft, data.KudosRecipient = kudosDraft, kudosRecipient
 	if errors.Is(cause, app.ErrKudosRecipientAlreadyNoted) {
-		data.KudosRecipientError = "Вы уже отметили этого участника другим kudos."
+		data.KudosRecipientError = text(pageLanguage(r), "error.kudos_duplicate_other")
 	}
 	if cardColumn != "" {
 		selectBoardTabByColumnID(&data, cardColumn)
@@ -1263,21 +1259,21 @@ func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retr
 	})
 	switch cookie.Value {
 	case "entry-not-found":
-		return "Не удалось удалить запись: она уже недоступна."
+		return text(pageLanguage(r), "error.entry_unavailable")
 	case "entry-conflict":
-		return "Не удалось удалить запись из-за конфликта. Обновите доску и попробуйте снова."
+		return text(pageLanguage(r), "error.entry_conflict")
 	case "vote-budget":
-		return "Лимит голосов исчерпан."
+		return text(pageLanguage(r), "error.vote_limit")
 	case "vote-invalid-budget":
-		return "Лимит голосов должен быть от 1 до 10."
+		return text(pageLanguage(r), "error.vote_budget")
 	case "vote-unavailable":
-		return "Голосование уже недоступно. Доска обновлена."
+		return text(pageLanguage(r), "error.vote_unavailable")
 	case "voting-board-not-opened":
-		return "Обновите страницу доски"
+		return text(pageLanguage(r), "error.refresh_board")
 	case "personal-key-changed":
-		return personalKeyChangedMessage
+		return text(pageLanguage(r), "common.password_changed_message")
 	case "reaction-unavailable":
-		return "Эту реакцию нельзя поставить на этом сообщении или этапе. Доска обновлена."
+		return text(pageLanguage(r), "error.reaction_unavailable")
 	default:
 		return ""
 	}
@@ -1317,11 +1313,11 @@ func selectKudosTab(data *boardPageData) {
 
 func entryCreationError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if errors.Is(err, app.ErrInvalidCard) || errors.Is(err, app.ErrInvalidKudos) || errors.Is(err, app.ErrInvalidRetro) || errors.Is(err, app.ErrEmptyText) {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	internalError(w, r, "Failed to create retrospective entry", err)
@@ -1329,11 +1325,11 @@ func entryCreationError(w http.ResponseWriter, r *http.Request, err error) {
 
 func entryMutationError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if errors.Is(err, app.ErrInvalidCard) || errors.Is(err, app.ErrInvalidKudos) || errors.Is(err, app.ErrInvalidRetro) || errors.Is(err, app.ErrEmptyText) {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return
 	}
 	internalError(w, r, "Failed to update or delete retrospective entry", err)
@@ -1368,7 +1364,7 @@ func (h *Handler) ownedKudosColumn(r *http.Request, sess *session, retroID, kudo
 
 func ownedEntryLookupError(w http.ResponseWriter, r *http.Request, message string, err error) {
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	internalError(w, r, message, err)
@@ -1483,10 +1479,10 @@ func renderKudosEditConflict(h *Handler, w http.ResponseWriter, r *http.Request,
 		internalError(w, r, "Failed to render board after duplicate kudos", err)
 		return
 	}
-	data.Messages = []string{"Вы уже отправили kudos этому участнику в этом ретро."}
+	data.Messages = []string{text(pageLanguage(r), "error.kudos_duplicate")}
 	data.KudosEditDrafts[kudosID] = kudosEditDraft{
 		Present: true, RecipientID: recipientID, Message: message,
-		RecipientError: "Вы уже отметили этого участника другим kudos.",
+		RecipientError: text(pageLanguage(r), "error.kudos_duplicate_other"),
 	}
 	data.EditEntryID = kudosID
 	selectKudosTab(&data)
@@ -1554,7 +1550,7 @@ func (h *Handler) editRetroCard(w http.ResponseWriter, r *http.Request) {
 	redirectAfterHTMX(w, r, boardMutationLocation(retroID, string(columnID)))
 }
 
-func renderEmptyEntryError(h *Handler, w http.ResponseWriter, r *http.Request, sess *session, retroID, cardID, kudosID, columnID, recipientID domain.ID, text string) {
+func renderEmptyEntryError(h *Handler, w http.ResponseWriter, r *http.Request, sess *session, retroID, cardID, kudosID, columnID, recipientID domain.ID, bodyText string) {
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if err != nil {
 		internalError(w, r, "Failed to reload board after empty entry", err)
@@ -1566,12 +1562,12 @@ func renderEmptyEntryError(h *Handler, w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	if cardID != "" {
-		data.CardEditDrafts[cardID] = cardEditDraft{Present: true, Body: text, Error: "Пустой текст нельзя сохранить."}
+		data.CardEditDrafts[cardID] = cardEditDraft{Present: true, Body: bodyText, Error: text(pageLanguage(r), "error.kudos_empty")}
 		data.EditEntryID = cardID
 		selectBoardTabByColumnID(&data, columnID)
 	}
 	if kudosID != "" {
-		data.KudosEditDrafts[kudosID] = kudosEditDraft{Present: true, RecipientID: recipientID, Message: text, MessageError: "Пустой текст нельзя сохранить."}
+		data.KudosEditDrafts[kudosID] = kudosEditDraft{Present: true, RecipientID: recipientID, Message: bodyText, MessageError: text(pageLanguage(r), "error.kudos_empty")}
 		data.EditEntryID = kudosID
 		selectKudosTab(&data)
 	}
@@ -1615,7 +1611,7 @@ func (h *Handler) groupRetroEntries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess.MemberID == "" {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
@@ -1651,7 +1647,7 @@ func (h *Handler) removeCardFromGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess.MemberID == "" {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
@@ -1676,7 +1672,7 @@ func (h *Handler) updateGroupTitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess.MemberID == "" {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
@@ -1698,11 +1694,11 @@ func (h *Handler) updateGroupTitle(w http.ResponseWriter, r *http.Request) {
 func groupingMutationError(w http.ResponseWriter, r *http.Request, message string, err error) {
 	switch {
 	case errors.Is(err, app.ErrNotFound):
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 	case errors.Is(err, app.ErrGroupingUnavailable):
-		http.Error(w, "Grouping is not available", http.StatusConflict)
+		http.Error(w, text(pageLanguage(r), "error.grouping_unavailable"), http.StatusConflict)
 	case errors.Is(err, app.ErrInvalidGrouping), errors.Is(err, app.ErrInvalidGroupTitle):
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 	default:
 		internalError(w, r, message, err)
 	}
@@ -1733,7 +1729,7 @@ func (h *Handler) boardFragment(w http.ResponseWriter, r *http.Request) {
 	id := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, id)
 	if err != nil {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	votingKeyChanged, err := h.recordVotingBoardOpen(r, &sess, &board)
@@ -1759,7 +1755,7 @@ func (h *Handler) exportRetroResults(w http.ResponseWriter, r *http.Request) {
 	retroID := domain.ID(r.PathValue("id"))
 	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
 	if errors.Is(err, app.ErrNotFound) {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	if err != nil {
@@ -1767,7 +1763,7 @@ func (h *Handler) exportRetroResults(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if board.Retro.Phase != domain.PhaseResults {
-		writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+		writeNotFound(w, r)
 		return
 	}
 	data, err := h.boardData(r, &sess, &board, nil)
@@ -1777,7 +1773,7 @@ func (h *Handler) exportRetroResults(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	w.Header().Set("Content-Disposition", resultsExportContentDisposition(board.Retro.Title))
+	w.Header().Set("Content-Disposition", resultsExportContentDisposition(board.Retro.Title, pageLanguage(r)))
 	if _, err := w.Write([]byte(renderResultsMarkdown(&data))); err != nil {
 		slog.ErrorContext(r.Context(), "Failed to write retrospective results export", "reason", err)
 	}
@@ -1791,7 +1787,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 	}
 	if board.Retro.Phase == domain.PhaseResults {
 		data.SelectedTab = "results"
-		data.ResultsHighlights = buildResultsHighlights(board)
+		data.ResultsHighlights = buildResultsHighlightsLanguage(board, 10, data.Language)
 	}
 	if hasMember {
 		member, err := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
@@ -1810,7 +1806,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 				}
 			}
 			if data.VotingKeyChanged {
-				data.Messages = append(data.Messages, personalKeyChangedMessage)
+				data.Messages = append(data.Messages, text(pageLanguage(r), "common.password_changed_message"))
 			}
 		}
 	}
@@ -1858,7 +1854,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 	}
 	for _, column := range board.Columns {
-		data.ColumnTitles[column.ID] = column.Title
+		data.ColumnTitles[column.ID] = column.LocalizedTitle(data.Language)
 	}
 	if board.Retro.Phase == domain.PhaseCollect {
 		data.CollectionProgress, err = h.retros.CollectionProgress(r.Context(), board.Retro.ID)
@@ -2149,11 +2145,11 @@ func (h *Handler) authorizeBoardPost(w http.ResponseWriter, r *http.Request) (se
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return session{}, false
 	}
 	if !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -2181,7 +2177,7 @@ func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (sessio
 		return session{}, false
 	}
 	if sess.MemberID == "" {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	retroID, valid := requirePathID(w, r, "id")
@@ -2190,7 +2186,7 @@ func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (sessio
 	}
 	if err := h.retros.AuthorizeTeam(r.Context(), sess.TeamID, retroID); err != nil {
 		if errors.Is(err, app.ErrNotFound) {
-			writeNotFound(w, "Не найдено. Обновите страницу и попробуйте ещё раз.")
+			writeNotFound(w, r)
 		} else {
 			internalError(w, r, "Failed to authorize retrospective", err)
 		}
@@ -2205,15 +2201,15 @@ func (h *Handler) authorizeMemberPost(w http.ResponseWriter, r *http.Request) (s
 		return session{}, false
 	}
 	if sess.MemberID == "" {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return session{}, false
 	}
 	if !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true
@@ -2222,29 +2218,29 @@ func (h *Handler) authorizeMemberPost(w http.ResponseWriter, r *http.Request) (s
 func (h *Handler) authorizeSSE(w http.ResponseWriter, r *http.Request) ([]string, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		http.Error(w, text(pageLanguage(r), "error.unauthorized"), http.StatusUnauthorized)
 		return nil, false
 	}
 	sess, err := h.verifySession(cookie.Value)
 	if err != nil || sess.Expires <= time.Now().Unix() || sess.AccountID == "" {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		http.Error(w, text(pageLanguage(r), "error.unauthorized"), http.StatusUnauthorized)
 		return nil, false
 	}
 	if sess.Role == "team-selection" {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		http.Error(w, text(pageLanguage(r), "error.unauthorized"), http.StatusUnauthorized)
 		return nil, false
 	}
 	if err := h.validateAccountSession(r.Context(), &sess); err != nil {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		http.Error(w, text(pageLanguage(r), "error.unauthorized"), http.StatusUnauthorized)
 		return nil, false
 	}
 	if sess.MemberID == "" {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		http.Error(w, text(pageLanguage(r), "error.unauthorized"), http.StatusUnauthorized)
 		return nil, false
 	}
 	retroID := domain.ID(r.PathValue("id"))
 	if err := h.retros.AuthorizeTeam(r.Context(), sess.TeamID, retroID); err != nil {
-		http.Error(w, "Not found", http.StatusNotFound)
+		writeNotFound(w, r)
 		return nil, false
 	}
 	return []string{sse.Topic(retroID), sse.MemberTopic(sess.TeamID, sess.MemberID)}, true

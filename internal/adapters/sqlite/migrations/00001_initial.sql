@@ -2,6 +2,7 @@
 CREATE TABLE teams (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    language TEXT NOT NULL DEFAULT 'ru' CHECK (language IN ('ru', 'en')),
     created_at TEXT NOT NULL
 ) WITHOUT ROWID;
 
@@ -10,6 +11,7 @@ CREATE UNIQUE INDEX teams_name_unique ON teams (name);
 CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
+    language TEXT CHECK (language IS NULL OR language IN ('ru', 'en')),
     key_salt BLOB NOT NULL CHECK (length(key_salt) = 32),
     password_hash TEXT,
     email_confirmed_at TEXT,
@@ -94,9 +96,11 @@ CREATE TABLE retro_member_keys (
 CREATE TABLE retro_columns (
     id TEXT PRIMARY KEY,
     retro_id TEXT NOT NULL,
-    title TEXT NOT NULL,
+    title TEXT,
+    title_key TEXT,
     kind TEXT NOT NULL CHECK (kind IN ('regular', 'kudos')),
     position INTEGER NOT NULL,
+    CHECK ((title IS NULL) <> (title_key IS NULL)),
     UNIQUE (retro_id, id),
     UNIQUE (retro_id, position),
     FOREIGN KEY (retro_id) REFERENCES retrospectives (id)

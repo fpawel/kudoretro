@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	formErrorMessage       = "Проверьте данные формы и попробуйте ещё раз."
 	maxRetroTitleRunes     = 160
 	maxCardTextRunes       = 2000
 	maxKudosTextRunes      = 500
@@ -90,27 +89,27 @@ func validFormCSRF(r *http.Request, expected string) bool {
 func rejectRepeatedFormFields(w http.ResponseWriter, r *http.Request) bool {
 	if r.PostForm == nil {
 		if err := r.ParseForm(); err != nil {
-			writeFormError(w, formErrorMessage)
+			writeFormError(w, r)
 			return false
 		}
 	}
 	for name, values := range r.PostForm {
 		if name == "completed" {
 			if _, valid := checkboxBoolValue(values); !valid {
-				writeFormError(w, formErrorMessage)
+				writeFormError(w, r)
 				return false
 			}
 			continue
 		}
 		if len(values) > 1 {
-			writeFormError(w, formErrorMessage)
+			writeFormError(w, r)
 			return false
 		}
 	}
 	if r.MultipartForm != nil {
 		for _, files := range r.MultipartForm.File {
 			if len(files) > 1 {
-				writeFormError(w, formErrorMessage)
+				writeFormError(w, r)
 				return false
 			}
 		}
@@ -125,7 +124,7 @@ func validateFormSubmissions(next http.Handler) http.Handler {
 			return
 		}
 		if contentType := r.Header.Get("Content-Type"); r.ContentLength > 0 && !strings.HasPrefix(contentType, "application/x-www-form-urlencoded") {
-			writeFormError(w, formErrorMessage)
+			writeFormError(w, r)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxFormRequestBodySize)
@@ -136,21 +135,18 @@ func validateFormSubmissions(next http.Handler) http.Handler {
 	})
 }
 
-func writeFormError(w http.ResponseWriter, message string) {
-	http.Error(w, message, http.StatusBadRequest)
+func writeFormError(w http.ResponseWriter, r *http.Request) {
+	http.Error(w, text(pageLanguage(r), "error.form"), http.StatusBadRequest)
 }
 
-func writeNotFound(w http.ResponseWriter, message string) {
-	if strings.TrimSpace(message) == "" {
-		message = "Не найдено. Обновите страницу и попробуйте ещё раз."
-	}
-	http.Error(w, message, http.StatusNotFound)
+func writeNotFound(w http.ResponseWriter, r *http.Request) {
+	http.Error(w, text(pageLanguage(r), "error.not_found"), http.StatusNotFound)
 }
 
 func requireFormValue(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
 	value, present, valid := exactPostFormValue(r, name)
 	if !valid || !present {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return "", false
 	}
 	return value, true
@@ -159,7 +155,7 @@ func requireFormValue(w http.ResponseWriter, r *http.Request, name string) (stri
 func optionalFormValue(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
 	value, present, valid := exactPostFormValue(r, name)
 	if !valid {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return "", false
 	}
 	if !present {
@@ -175,7 +171,7 @@ func requireFormText(w http.ResponseWriter, r *http.Request, name string, maxRun
 	}
 	value = strings.TrimSpace(value)
 	if value == "" || !utf8.ValidString(value) || utf8.RuneCountInString(value) > maxRunes {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return "", false
 	}
 	return value, true
@@ -188,7 +184,7 @@ func requireFormTextAllowEmpty(w http.ResponseWriter, r *http.Request, name stri
 	}
 	value = strings.TrimSpace(value)
 	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > maxRunes {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return "", false
 	}
 	return value, true
@@ -201,7 +197,7 @@ func optionalFormText(w http.ResponseWriter, r *http.Request, name string, maxRu
 	}
 	value = strings.TrimSpace(value)
 	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > maxRunes {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return "", false
 	}
 	return value, true
@@ -211,7 +207,7 @@ func requireFormID(w http.ResponseWriter, r *http.Request, name string) (domain.
 	value, valid := requireFormValue(w, r, name)
 	if !valid || !validDomainID(value) {
 		if valid {
-			writeFormError(w, formErrorMessage)
+			writeFormError(w, r)
 		}
 		return "", false
 	}
@@ -227,7 +223,7 @@ func requireOptionalFormID(w http.ResponseWriter, r *http.Request, name string) 
 		return "", true
 	}
 	if !validDomainID(value) {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return "", false
 	}
 	return domain.ID(value), true
@@ -238,7 +234,7 @@ func requireFormEnum(w http.ResponseWriter, r *http.Request, name string, allowe
 	if !valid {
 		return "", false
 	}
-	return validateFormEnum(w, value, allowed...)
+	return validateFormEnum(w, r, value, allowed...)
 }
 
 func validFormEnum(value string, allowed ...string) bool {
@@ -255,16 +251,16 @@ func optionalFormEnum(w http.ResponseWriter, r *http.Request, name string, allow
 	if !valid || value == "" {
 		return value, valid
 	}
-	return validateFormEnum(w, value, allowed...)
+	return validateFormEnum(w, r, value, allowed...)
 }
 
-func validateFormEnum(w http.ResponseWriter, value string, allowed ...string) (string, bool) {
+func validateFormEnum(w http.ResponseWriter, r *http.Request, value string, allowed ...string) (string, bool) {
 	for _, option := range allowed {
 		if value == option {
 			return value, true
 		}
 	}
-	writeFormError(w, formErrorMessage)
+	writeFormError(w, r)
 	return "", false
 }
 
@@ -282,7 +278,7 @@ func optionalFormBool(w http.ResponseWriter, r *http.Request, name string) (resu
 		return false, valid
 	}
 	if value != "true" && value != "false" {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return false, false
 	}
 	return value == "true", true
@@ -309,18 +305,18 @@ func checkboxBoolValue(values []string) (result, valid bool) {
 func requireCheckboxBool(w http.ResponseWriter, r *http.Request, name string) (result, valid bool) {
 	if r.PostForm == nil {
 		if err := r.ParseForm(); err != nil {
-			writeFormError(w, formErrorMessage)
+			writeFormError(w, r)
 			return false, false
 		}
 	}
 	values, exists := r.PostForm[name]
 	if !exists {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return false, false
 	}
 	value, valid := checkboxBoolValue(values)
 	if !valid {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return false, false
 	}
 	return value, true
@@ -330,9 +326,9 @@ func requirePathID(w http.ResponseWriter, r *http.Request, name string) (domain.
 	value := r.PathValue(name)
 	if !validDomainID(value) {
 		if r.Method == http.MethodPost {
-			writeFormError(w, formErrorMessage)
+			writeFormError(w, r)
 		} else {
-			writeNotFound(w, "Не найдено.")
+			writeNotFound(w, r)
 		}
 		return "", false
 	}
@@ -346,7 +342,7 @@ func parseFormInt(w http.ResponseWriter, r *http.Request, name string) (int, boo
 	}
 	parsed, err := strconv.Atoi(value)
 	if err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return 0, false
 	}
 	return parsed, true

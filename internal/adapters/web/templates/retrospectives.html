@@ -1,7 +1,7 @@
 {{define "retrospectives.html"}}
   {{template "layout-start" .}}
   {{if .Data.New}}
-    {{template "page-heading" (heading "Новое ретро" "" "")}}
+    {{template "page-heading" (heading (text $.Language "board.new_retro_title") "" "")}}
     {{template "new-retro-form" .Data}}
   {{else}}
     {{template "current-retro" .Data}}

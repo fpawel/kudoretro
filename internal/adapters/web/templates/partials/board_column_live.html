@@ -10,7 +10,7 @@
   {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   {{if eq $data.Board.Retro.Phase "collect"}}
-    {{if eq $count 0}}<p class="board-closed">Пока ничего нет</p>{{end}}
+    {{if eq $count 0}}<p class="board-closed">{{text $.Data.Language "board.empty"}}</p>{{end}}
   {{else if eq $column.Kind "regular"}}
     {{range index $data.ColumnItems $column.ID}}
       {{if .IsTheme}}
@@ -19,7 +19,7 @@
         {{template "board-card" (boardCard $data .Card "")}}
       {{end}}
     {{else}}
-      <p>В эту колонку ничего не написали</p>
+      <p>{{text $.Data.Language "board.empty_column"}}</p>
     {{end}}
   {{else}}
     {{if index $data.KudosGroups $column.ID}}
@@ -29,7 +29,7 @@
         {{end}}
       </div>
     {{else}}
-      <p>Kudos в этом ретро никто не отправил</p>
+      <p>{{text $.Data.Language "common.empty_kudos_in_retro"}}</p>
     {{end}}
   {{end}}
 </div>

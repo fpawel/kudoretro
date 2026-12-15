@@ -1,17 +1,17 @@
 {{define "email_change_confirm.html"}}
   {{template "layout-start" .}}
   <section class="email-change-confirm privacy-page">
-    <h1>Подтверждение нового email</h1>
-    {{if .Data.MaskedEmail}}<p>Новый адрес: <strong>{{.Data.MaskedEmail}}</strong></p>{{end}}
+    <h1>{{text $.Language "common.email_confirm_title"}}</h1>
+    {{if .Data.MaskedEmail}}<p>{{text $.Language "common.new_address"}} <strong>{{.Data.MaskedEmail}}</strong></p>{{end}}
     {{if .Data.Message}}
       <p class="field-error" role="alert">{{.Data.Message}}</p>
     {{else}}
       <form method="post" action="/profile/email/confirm">
         <input type="hidden" name="token" value="{{.Data.Token}}">
-        <button class="primary" type="submit">Подтвердить</button>
+        <button class="primary" type="submit">{{text $.Language "common.confirm"}}</button>
       </form>
     {{end}}
-    <a href="/login">Вернуться ко входу</a>
+    <a href="/login">{{text $.Language "auth.back_to_sign_in"}}</a>
   </section>
   {{template "layout-end" .}}
 {{end}}

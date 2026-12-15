@@ -26,6 +26,7 @@ const passwordIterations = 600_000
 type Team struct {
 	ID        domain.ID
 	Name      string
+	Language  string
 	CreatedAt time.Time
 }
 
@@ -109,6 +110,8 @@ type Member struct {
 	AvatarUpdatedAt  *time.Time
 	IsAdmin          bool
 	AuthVersion      int64
+	Language         string
+	TeamLanguage     string
 }
 
 type TeamRepository interface {
@@ -131,11 +134,18 @@ func NewTeamService(repository TeamRepository) TeamService {
 }
 
 func (s TeamService) CreateTeam(ctx context.Context, name string) (Team, error) {
+	return s.CreateTeamWithLanguage(ctx, name, "ru")
+}
+
+func (s TeamService) CreateTeamWithLanguage(ctx context.Context, name, language string) (Team, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 100 {
 		return Team{}, errInvalidTeamName
 	}
-	team := Team{ID: domain.NewID(), Name: name, CreatedAt: time.Now().UTC()}
+	if language != "ru" && language != "en" {
+		language = "ru"
+	}
+	team := Team{ID: domain.NewID(), Name: name, Language: language, CreatedAt: time.Now().UTC()}
 	if err := s.repository.CreateTeam(ctx, &team); err != nil {
 		return Team{}, fmt.Errorf("create team: %w", err)
 	}

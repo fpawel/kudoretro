@@ -135,14 +135,15 @@ func (q *Queries) GetVotingMemberKeyCheck(ctx context.Context, arg GetVotingMemb
 }
 
 const insertRetroColumn = `-- name: InsertRetroColumn :exec
-INSERT INTO retro_columns (id, retro_id, title, kind, position)
-VALUES (?1, ?2, ?3, ?4, ?5)
+INSERT INTO retro_columns (id, retro_id, title, title_key, kind, position)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 `
 
 type InsertRetroColumnParams struct {
 	ID       string
 	RetroID  string
-	Title    string
+	Title    sql.NullString
+	TitleKey sql.NullString
 	Kind     string
 	Position int64
 }
@@ -152,6 +153,7 @@ func (q *Queries) InsertRetroColumn(ctx context.Context, arg InsertRetroColumnPa
 		arg.ID,
 		arg.RetroID,
 		arg.Title,
+		arg.TitleKey,
 		arg.Kind,
 		arg.Position,
 	)
@@ -228,7 +230,7 @@ func (q *Queries) IsActiveTeamMember(ctx context.Context, arg IsActiveTeamMember
 }
 
 const listRetroColumns = `-- name: ListRetroColumns :many
-SELECT id, retro_id, title, kind, position
+SELECT id, retro_id, title, title_key, kind, position
 FROM retro_columns WHERE retro_id = ?1 ORDER BY position
 `
 
@@ -245,6 +247,7 @@ func (q *Queries) ListRetroColumns(ctx context.Context, retroID string) ([]Retro
 			&i.ID,
 			&i.RetroID,
 			&i.Title,
+			&i.TitleKey,
 			&i.Kind,
 			&i.Position,
 		); err != nil {

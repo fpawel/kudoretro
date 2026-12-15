@@ -28,7 +28,10 @@ const facilitatorTransferColumnIDs = [randomUUID(), randomUUID(), randomUUID()];
 const facilitatorTransferCardIDs = [randomUUID(), randomUUID()];
 const retroListFixtures = { collect: randomUUID(), voting: randomUUID(), results: randomUUID() };
 let application;
+let languageApplication;
 let browser;
+let binaryPath;
+let applicationEnv;
 let mailpitID = "";
 let mailpitHTTPPort = 0;
 let mailpitSMTPPort = 0;
@@ -947,7 +950,18 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   await page.locator("#email").fill(email);
   await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Войти" }).click();
-  await page.waitForURL(/\/team(?:\?|$)/);
+  await page.waitForURL(/\/(?:team|teams)(?:\?|$)/);
+  if (new URL(page.url()).pathname === "/teams") {
+    const escapedTitle = retroTitle.replaceAll("'", "''");
+    const teamName = execFileSync("sqlite3", [databasePath, `SELECT teams.name FROM retrospectives JOIN teams ON teams.id=retrospectives.team_id WHERE retrospectives.title='${escapedTitle}' LIMIT 1;`], { encoding: "utf8" }).trim();
+    assert.ok(teamName, `the fixture should identify the team for ${retroTitle}`);
+    const teamSelect = page.locator("main #member-id");
+    const option = teamSelect.locator("option").filter({ hasText: teamName }).first();
+    await expect(option).toHaveCount(1);
+    await teamSelect.selectOption(await option.getAttribute("value"));
+    await page.locator("main form[action='/teams/select']").evaluate(form => form.requestSubmit());
+    await expect(page.locator(".site-header .team-name")).toContainText(teamName);
+  }
   await page.goto(`${baseURL}/retrospectives`);
   await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, "retrospectives list");
@@ -3285,6 +3299,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const delegatedRetroID = new URL(admin.url()).pathname.split("/").at(-1);
 
   await admin.goto(`${baseURL}/admin/members`);
+  admin.removeAllListeners("dialog");
   admin.once("dialog", dialog => dialog.accept());
   await admin.locator(".roster-table tbody tr").filter({ hasText: adminName })
     .getByRole("button", { name: "Снять права администратора" }).click();
@@ -3303,7 +3318,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const demotedProfile = await staleAdminSession.goto(`${baseURL}/profile`);
   assert.equal(demotedProfile.status(), 200, "a demoted administrator remains a regular team participant");
   await staleAdminSession.close();
-  return { adminName, promotedAdminPage: participant };
+  return { adminName, adminPage: admin, participantPage: participant, promotedAdminPage: participant };
 };
 
 const verifyRetroList = async page => {
@@ -3664,6 +3679,264 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
   await loginPage.context().close();
 };
 
+const switchLanguageAndReload = async (page, language) => {
+  if (await page.locator("html").getAttribute("lang") !== language) {
+    await page.locator(".language-toggle-segment:not(.is-current)").click();
+  }
+  await expect(page.locator("html")).toHaveAttribute("lang", language);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", language);
+};
+
+const assertLanguageToggle = async (page, language, label) => {
+  const currentCode = language === "ru" ? "RU" : "EN";
+  const otherCode = language === "ru" ? "EN" : "RU";
+  const selected = page.locator(".language-toggle-segment.is-current");
+  const other = page.locator(".language-toggle-segment:not(.is-current)");
+  await expect(selected).toHaveText(currentCode);
+  await expect(selected).toHaveAttribute("aria-current", "true");
+  await expect(selected).not.toHaveRole("button");
+  await expect(other).toHaveText(otherCode);
+  await expect(other).toHaveRole("button");
+  await expect(page.locator(".language-toggle-form")).not.toHaveAttribute("title");
+  const contrast = await page.locator(".language-toggle-segment").evaluateAll(segments => {
+    const rgb = value => {
+      const parts = value.match(/[\d.]+/g)?.map(Number) ?? [];
+      return parts.slice(0, 3);
+    };
+    const luminance = color => {
+      const [red, green, blue] = rgb(color).map(channel => {
+        const normalized = channel / 255;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const headerColor = getComputedStyle(document.querySelector(".site-header")).backgroundColor;
+    return segments.map(segment => {
+      const style = getComputedStyle(segment);
+      const background = style.backgroundColor.endsWith(", 0)") ? headerColor : style.backgroundColor;
+      const first = luminance(style.color);
+      const second = luminance(background);
+      return { text: segment.textContent.trim(), ratio: (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05) };
+    });
+  });
+  for (const segment of contrast) {
+    assert.ok(segment.ratio >= 4.5, `${label}: ${segment.text} contrast is ${segment.ratio.toFixed(2)}:1`);
+  }
+};
+
+const assertNoCyrillicInEnglishPage = async (page, label) => {
+  const matches = await page.locator("html").evaluate(element => {
+    const values = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const value = walker.currentNode.textContent?.trim() ?? "";
+      if (/[А-Яа-яЁё]/.test(value)) values.push(value);
+    }
+    for (const node of element.querySelectorAll("*")) {
+      for (const attribute of node.attributes) {
+        if (!["title", "aria-label", "placeholder", "hx-confirm"].includes(attribute.name) && !attribute.name.startsWith("data-hint-")) continue;
+        const value = attribute.value.trim();
+        if (/[А-Яа-яЁё]/.test(value)) values.push(`${attribute.name}=${value}`);
+      }
+    }
+    return values;
+  });
+  assert.deepEqual(matches, [], `${label} should contain no Russian UI text or fixture data: ${matches.join(" | ")}`);
+};
+
+const languageSwitchScenario = async () => {
+  const englishTeam = "English Locale E2E";
+  const previousBaseURL = baseURL;
+  const englishDatabase = path.join(temporaryDirectory, "english-ui-e2e.db");
+  const englishPort = await availablePort();
+  const englishBaseURL = `http://127.0.0.1:${englishPort}`;
+  const englishEnv = {
+    ...applicationEnv,
+    BASE_URL: englishBaseURL,
+    BACKUP_DIR: path.join(temporaryDirectory, "english-backups"),
+    COOKIE_SECRET: "english-ui-e2e-secret-with-at-least-32-bytes",
+    DATABASE_PATH: englishDatabase,
+    HTTP_ADDR: `127.0.0.1:${englishPort}`,
+  };
+  const englishSeed = execFileSync(binaryPath, ["team", "seed-demo", "--name", englishTeam, "--members", "3", "--language", "en"], { cwd: root, env: englishEnv, encoding: "utf8" });
+  assert.match(englishSeed, /Anna Smith\tmember01@kudoretro\.test/);
+  const englishMemberNames = execFileSync("sqlite3", [englishDatabase, `SELECT group_concat(display_name, '|') FROM team_members WHERE team_id=(SELECT id FROM teams WHERE name='${englishTeam}');`], { encoding: "utf8" }).trim();
+  assert.doesNotMatch(englishMemberNames, /[А-Яа-яЁё]/, "English demo fixture members should use Latin names");
+  languageApplication = spawn(binaryPath, [], { cwd: root, env: englishEnv, stdio: ["ignore", "pipe", "pipe"] });
+  languageApplication.stdout.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });
+  languageApplication.stderr.setEncoding("utf8").on("data", chunk => { applicationOutput += chunk; });
+  await expect.poll(async () => fetch(`${englishBaseURL}/login`).then(response => response.status).catch(() => 0), { timeout: 20000, intervals: [20, 50, 100, 250] }).toBe(200);
+  baseURL = englishBaseURL;
+  const englishAccounts = new Map([...englishSeed.matchAll(/^(.+)\t(member\d+@kudoretro\.test)\t(.+)$/gm)].map(([, name, email, password]) => [name.trim(), { email: email.trim(), password: password.trim() }]));
+  const loginEnglishAccount = async account => {
+    const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1024, height: 900 } });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: baseURL });
+    context.setDefaultTimeout(10000);
+    context.setDefaultNavigationTimeout(15000);
+    await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+    const page = await context.newPage();
+    sessions.push({ context, page });
+    await page.goto(`${baseURL}/login`);
+    await page.locator("#email").fill(account.email);
+    await page.locator("#password").fill(account.password);
+    await page.locator('form[action="/login"] button[type="submit"]').click();
+    await page.waitForURL(/\/team(?:\?|$)/);
+    assert.equal(await page.locator("html").getAttribute("lang"), "en", "team language should be the default until the account chooses a language");
+    return page;
+  };
+  const facilitator = await loginEnglishAccount(englishAccounts.get("Anna Smith"));
+  const participant = await loginEnglishAccount(englishAccounts.get("Ivan Petrov"));
+  await switchLanguageAndReload(facilitator, "ru");
+  await facilitator.context().clearCookies({ name: "kudoretro_language" });
+  await facilitator.goto(`${baseURL}/privacy`);
+  await expect(facilitator.locator("html")).toHaveAttribute("lang", "ru");
+  await switchLanguageAndReload(participant, "en");
+
+  const retros = execFileSync("sqlite3", [englishDatabase, `SELECT title || '|' || id || '|' || phase
+    FROM retrospectives WHERE team_id=(SELECT id FROM teams WHERE name='${englishTeam}') ORDER BY title;`], { encoding: "utf8" }).trim().split("\n").map(line => {
+    const [title, id, phase] = line.split("|");
+    return { title, id, phase, url: `${baseURL}/retrospectives/${id}` };
+  });
+  assert.equal(retros.length, 5, "English demo seed should create five retrospectives");
+  const current = retros.find(retro => retro.title === "Sprint 3");
+  assert.equal(current?.phase, "collect", "English demo should include a collection board for the live language check");
+  const liveRetro = retros.find(retro => retro.title === "Sprint 4");
+  const englishBoardFor = async phase => {
+    const retro = retros.find(item => item.phase === phase);
+    if (retro) return retro;
+    return current;
+  };
+  await mkdir(artifacts, { recursive: true });
+  const themes = ["light", "dark"];
+  const widths = [1024, 1400];
+  for (const theme of themes) {
+    await facilitator.emulateMedia({ colorScheme: theme });
+    await facilitator.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of widths) {
+      await facilitator.setViewportSize({ width, height: 900 });
+      await facilitator.goto(`${baseURL}/retrospectives`);
+      for (const language of ["en", "ru"]) {
+        await switchLanguageAndReload(facilitator, language);
+        await assertLanguageToggle(facilitator, language, `language toggle ${language} ${width}px ${theme}`);
+        await mkdir(artifacts, { recursive: true });
+        await facilitator.locator(".site-header").screenshot({ path: path.join(artifacts, `language-toggle-${language}-${width}-${theme}.png`) });
+        if (language === "en") {
+          await facilitator.locator(".language-toggle-segment:not(.is-current)").click();
+          await expect(facilitator.locator("html")).toHaveAttribute("lang", "ru");
+          await assertLanguageToggle(facilitator, "ru", `language toggle click to ru ${width}px ${theme}`);
+        }
+      }
+      await facilitator.locator(".language-toggle-segment:not(.is-current)").click();
+      await expect(facilitator.locator("html")).toHaveAttribute("lang", "en");
+      await assertLanguageToggle(facilitator, "en", `language toggle click to en ${width}px ${theme}`);
+      for (const route of ["/retrospectives", "/retrospectives/new", "/action-items", "/profile", "/privacy", "/admin/members"]) {
+        const response = await facilitator.goto(`${baseURL}${route}`);
+        assert.equal(response?.status(), 200, `${route} should render in English`);
+        await switchLanguageAndReload(facilitator, "en");
+        await expect(facilitator.locator("html")).toHaveAttribute("lang", "en");
+        await assertNoCyrillicInEnglishPage(facilitator, `${route} ${width}px ${theme}`);
+        await switchLanguageAndReload(facilitator, "ru");
+        await switchLanguageAndReload(facilitator, "en");
+        await assertNoHorizontalOverflow(facilitator, `${route} ${width}px ${theme} English`);
+        if (width === 1024) await facilitator.screenshot({ path: path.join(artifacts, `english-${route.slice(1).replaceAll("/", "-")}-${theme}.png`), fullPage: true });
+      }
+      for (const phase of ["collect", "grouping", "voting", "results"]) {
+        const retro = await englishBoardFor(phase);
+        await facilitator.goto(retro.url);
+        await switchLanguageAndReload(facilitator, "en");
+        await switchLanguageAndReload(facilitator, "ru");
+        await switchLanguageAndReload(facilitator, "en");
+        await expect(facilitator.locator("#retro-phase-live")).toHaveAttribute("data-phase", retro.phase);
+        await assertNoCyrillicInEnglishPage(facilitator, `${retro.phase} board ${width}px ${theme}`);
+        await assertNoHorizontalOverflow(facilitator, `English ${retro.phase} board ${width}px ${theme}`);
+        if (width === 1024) await facilitator.screenshot({ path: path.join(artifacts, `english-board-${retro.phase}-${theme}.png`), fullPage: true });
+      }
+    }
+  }
+
+  await facilitator.goto(liveRetro.url);
+  await participant.goto(liveRetro.url);
+  await switchLanguageAndReload(facilitator, "ru");
+  await switchLanguageAndReload(participant, "en");
+  await expect(facilitator.locator("#board-tab-list")).toContainText("Что прошло хорошо?");
+  await expect(participant.locator("#board-tab-list")).toContainText("What went well?");
+  await expect(facilitator.locator("#board-tab-list")).toContainText("Что можно улучшить?");
+  await expect(participant.locator("#board-tab-list")).toContainText("What could be improved?");
+  facilitator.removeAllListeners("dialog");
+  await facilitator.once("dialog", dialog => dialog.accept());
+  await facilitator.getByRole("button", { name: "Завершить голосование" }).click();
+  await expect(facilitator.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await expect(participant.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await facilitator.locator("#tab-action-items").click();
+  await participant.locator("#tab-action-items").click();
+  const liveActionItem = `English live update ${Date.now()}`;
+  await facilitator.locator("[data-action-item-quick-toggle]").click();
+  const quickForm = facilitator.locator(".action-item-quick-form");
+  await quickForm.locator('textarea[name="body"]').fill(liveActionItem);
+  await quickForm.locator('button[type="submit"]').click();
+  await expect(participant.locator(".retro-action-item-list").filter({ hasText: liveActionItem })).toBeVisible({ timeout: 20000 });
+  await assertNoCyrillicInEnglishPage(participant, "English participant board after live update");
+  assert.match(await facilitator.locator("html").evaluate(element => element.innerHTML), /[А-Яа-яЁё]/, "Russian facilitator should receive the same update in Russian");
+
+  await facilitator.setViewportSize({ width: 1024, height: 900 });
+  await facilitator.emulateMedia({ colorScheme: "light" });
+  await facilitator.evaluate(() => {
+    localStorage.setItem("kudoretro-theme", "light");
+    document.documentElement.dataset.theme = "light";
+  });
+  await facilitator.goto(current.url);
+  await switchLanguageAndReload(facilitator, "en");
+  await expect(facilitator.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+  facilitator.once("dialog", dialog => dialog.accept());
+  await facilitator.getByRole("button", { name: "Reveal cards" }).click();
+  await expect(facilitator.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping", { timeout: 20000 });
+  await facilitator.screenshot({ path: path.join(artifacts, "english-board-grouping-live-demo.png"), fullPage: true });
+  await facilitator.locator("#voting-budget").selectOption("3");
+  facilitator.removeAllListeners("dialog");
+  facilitator.once("dialog", dialog => dialog.accept());
+  await facilitator.getByRole("button", { name: "Start voting" }).click();
+  await expect(facilitator.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  await facilitator.screenshot({ path: path.join(artifacts, "english-board-voting-live-demo.png"), fullPage: true });
+  facilitator.once("dialog", dialog => dialog.accept());
+  await facilitator.getByRole("button", { name: "Finish voting" }).click();
+  await expect(facilitator.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await facilitator.screenshot({ path: path.join(artifacts, "english-board-discussion-live-demo.png"), fullPage: true });
+  facilitator.once("dialog", dialog => dialog.accept());
+  await facilitator.getByRole("button", { name: "Finish discussion" }).click();
+  await expect(facilitator.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  await facilitator.screenshot({ path: path.join(artifacts, "english-board-results-live-demo.png"), fullPage: true });
+
+  const guestContext = await browser.newContext({ locale: "en-US", viewport: { width: 1024, height: 900 } });
+  guestContext.setDefaultTimeout(10000);
+  const guest = await guestContext.newPage();
+  sessions.push({ context: guestContext, page: guest });
+  for (const route of ["/login", "/activate", "/password/recover", "/privacy"]) {
+    for (const theme of themes) {
+      await guest.emulateMedia({ colorScheme: theme });
+      for (const width of widths) {
+        await guest.setViewportSize({ width, height: 900 });
+        const response = await guest.goto(`${baseURL}${route}`);
+        assert.equal(response?.status(), 200, `${route} should render for a guest`);
+        await guest.evaluate(selectedTheme => {
+          localStorage.setItem("kudoretro-theme", selectedTheme);
+          document.documentElement.dataset.theme = selectedTheme;
+        }, theme);
+        await switchLanguageAndReload(guest, "en");
+        await expect(guest.locator("html")).toHaveAttribute("lang", "en");
+        await assertNoCyrillicInEnglishPage(guest, `${route} guest ${width}px ${theme}`);
+        if (width === 1024) await guest.screenshot({ path: path.join(artifacts, `english-guest-${route.slice(1).replaceAll("/", "-")}-${theme}.png`), fullPage: true });
+        await switchLanguageAndReload(guest, "ru");
+        await expect(guest.locator("html")).toHaveAttribute("lang", "ru");
+      }
+    }
+  }
+  baseURL = previousBaseURL;
+};
+
 try {
   mailpitID = runDocker(["run", "-d", "--name", `kudoretro-voting-mailpit-${process.pid}`, "-p", "127.0.0.1::1025", "-p", "127.0.0.1::8025", "axllent/mailpit"]);
   mailpitSMTPPort = dockerPort(1025);
@@ -3684,7 +3957,8 @@ try {
     SMTP_USER: "",
     SMTP_PASSWORD: "",
   };
-  const binaryPath = path.join(temporaryDirectory, "kudoretro");
+  applicationEnv = env;
+  binaryPath = path.join(temporaryDirectory, "kudoretro");
   execFileSync("/usr/local/go/bin/go", ["build", "-o", binaryPath, "./cmd/kudoretro"], { cwd: root, env, stdio: "inherit" });
   const seedOutput = execFileSync(binaryPath, ["team", "seed-demo", "--name", "Voting E2E", "--members", "10"], { cwd: root, env, encoding: "utf8" });
   const facilitatorName = "Анна Смирнова";
@@ -3757,11 +4031,13 @@ try {
   await brandPageScreenshotsScenario(screenshotPage, adminSessions.promotedAdminPage);
   await emailChangeAndRosterNameScenario(memberLogins, adminSessions.promotedAdminPage, screenshotUser);
   await sharedFormValidationScenario(memberLogins);
+  await languageSwitchScenario();
   for (const session of sessions) await session.context.tracing.stop();
   console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
   console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);
   console.log("Brand screenshots: e2e/artifacts/brand-{board-{collect,grouping,voting,discussion,results},retrospectives,action-items,roster,profile,login}-{1024,1400}-{light,dark}.png");
   console.log("Email/name screenshots: e2e/artifacts/roster-name-popover-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-change-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-confirm-{1024,1400}-{light,dark}.png");
+  console.log("English screenshots: e2e/artifacts/english-*.png");
 } catch (error) {
   await mkdir(artifacts, { recursive: true });
   for (const [index, session] of sessions.entries()) {
@@ -3775,6 +4051,10 @@ try {
   if (application && application.exitCode === null) {
     application.kill("SIGTERM");
     await new Promise(resolve => application.once("exit", resolve));
+  }
+  if (languageApplication && languageApplication.exitCode === null) {
+    languageApplication.kill("SIGTERM");
+    await new Promise(resolve => languageApplication.once("exit", resolve));
   }
   if (mailpitID) {
     try { runDocker(["rm", "-f", mailpitID]); } catch { /* Mailpit may be unavailable when Docker stops. */ }

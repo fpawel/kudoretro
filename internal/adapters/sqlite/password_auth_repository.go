@@ -50,7 +50,7 @@ func (r TeamRepository) CreatePasswordAuthTeam(ctx context.Context, team *app.Te
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcgen.New(tx)
-	err = q.CreatePasswordAuthTeam(ctx, sqlcgen.CreatePasswordAuthTeamParams{ID: string(team.ID), Name: team.Name, CreatedAt: formatTime(team.CreatedAt)})
+	err = q.CreatePasswordAuthTeam(ctx, sqlcgen.CreatePasswordAuthTeamParams{ID: string(team.ID), Name: team.Name, Language: team.Language, CreatedAt: formatTime(team.CreatedAt)})
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("insert team: %w", err)
 	}
@@ -73,7 +73,7 @@ func (r TeamRepository) CreatePasswordAuthTeam(ctx context.Context, team *app.Te
 	if err := tx.Commit(); err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("commit team creation: %w", err)
 	}
-	return mapPasswordAccount(accountRow.ID, accountRow.Email, accountRow.KeySalt, accountRow.PasswordHash, accountRow.EmailConfirmedAt, accountRow.AuthVersion), nil
+	return mapPasswordAccount(accountRow.ID, accountRow.Email, accountRow.Language, accountRow.KeySalt, accountRow.PasswordHash, accountRow.EmailConfirmedAt, accountRow.AuthVersion), nil
 }
 
 func (r TeamRepository) FindPasswordAccountByEmail(ctx context.Context, email string) (app.PasswordAccount, error) {
@@ -84,7 +84,7 @@ func (r TeamRepository) FindPasswordAccountByEmail(ctx context.Context, email st
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("query account by email: %w", err)
 	}
-	return mapPasswordAccount(row.ID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
+	return mapPasswordAccount(row.ID, row.Email, row.Language, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
 }
 
 func (r TeamRepository) FindPasswordAccountByID(ctx context.Context, accountID domain.ID) (app.PasswordAccount, error) {
@@ -95,7 +95,7 @@ func (r TeamRepository) FindPasswordAccountByID(ctx context.Context, accountID d
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("query account by ID: %w", err)
 	}
-	return mapPasswordAccount(row.ID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
+	return mapPasswordAccount(row.ID, row.Email, row.Language, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
 }
 
 func (r TeamRepository) FindPasswordAccountByMembership(ctx context.Context, teamID, memberID domain.ID) (app.PasswordAccount, error) {
@@ -106,7 +106,7 @@ func (r TeamRepository) FindPasswordAccountByMembership(ctx context.Context, tea
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("query account by membership: %w", err)
 	}
-	return mapPasswordAccount(row.AccountID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
+	return mapPasswordAccount(row.AccountID, row.Email, row.Language, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), nil
 }
 
 func (r TeamRepository) FindActiveAccountMembership(ctx context.Context, accountID, teamID, memberID domain.ID) (app.Member, error) {
@@ -117,7 +117,7 @@ func (r TeamRepository) FindActiveAccountMembership(ctx context.Context, account
 	if err != nil {
 		return app.Member{}, fmt.Errorf("query active account membership: %w", err)
 	}
-	return mapAccountMembership(row.ID, row.TeamID, row.AccountID, row.TeamName, row.DisplayName, row.IsAdmin, row.Email, row.EmailConfirmedAt, row.AuthVersion, row.AvatarColor, row.Position, sql.NullString{}, row.AvatarUpdatedAt)
+	return mapAccountMembership(row.ID, row.TeamID, row.AccountID, row.TeamName, row.TeamLanguage, row.DisplayName, row.IsAdmin, row.Email, row.EmailConfirmedAt, row.AccountLanguage, row.AuthVersion, row.AvatarColor, row.Position, sql.NullString{}, row.AvatarUpdatedAt)
 }
 
 func (r TeamRepository) ListActiveAccountMemberships(ctx context.Context, accountID domain.ID) ([]app.Member, error) {
@@ -128,7 +128,7 @@ func (r TeamRepository) ListActiveAccountMemberships(ctx context.Context, accoun
 	members := make([]app.Member, 0, len(rows))
 	for i := range rows {
 		row := rows[i]
-		member, mapErr := mapAccountMembership(row.ID, row.TeamID, row.AccountID, row.TeamName, row.DisplayName, row.IsAdmin, row.Email, row.EmailConfirmedAt, row.AuthVersion, row.AvatarColor, row.Position, sql.NullString{}, row.AvatarUpdatedAt)
+		member, mapErr := mapAccountMembership(row.ID, row.TeamID, row.AccountID, row.TeamName, row.TeamLanguage, row.DisplayName, row.IsAdmin, row.Email, row.EmailConfirmedAt, row.AccountLanguage, row.AuthVersion, row.AvatarColor, row.Position, sql.NullString{}, row.AvatarUpdatedAt)
 		if mapErr != nil {
 			return nil, mapErr
 		}
@@ -137,12 +137,16 @@ func (r TeamRepository) ListActiveAccountMemberships(ctx context.Context, accoun
 	return members, nil
 }
 
-func mapPasswordAccount(id, email string, keySalt []byte, passwordHash, confirmed string, version int64) app.PasswordAccount {
-	return app.PasswordAccount{AccountID: domain.ID(id), Email: email, KeySalt: keySalt, PasswordHash: passwordHash, EmailConfirmedAt: confirmed, AuthVersion: version}
+func mapPasswordAccount(id, email, language string, keySalt []byte, passwordHash, confirmed string, version int64) app.PasswordAccount {
+	return app.PasswordAccount{AccountID: domain.ID(id), Email: email, Language: language, KeySalt: keySalt, PasswordHash: passwordHash, EmailConfirmedAt: confirmed, AuthVersion: version}
 }
 
-func mapAccountMembership(id, teamID, accountID, teamName, displayName string, admin int64, email, confirmed string, version int64, color string, position int64, archivedAt sql.NullString, avatarUpdatedAt string) (app.Member, error) {
-	member := app.Member{ID: domain.ID(id), TeamID: domain.ID(teamID), AccountID: domain.ID(accountID), TeamName: teamName, DisplayName: displayName, Email: email, EmailConfirmedAt: confirmed, IsAdmin: admin != 0, AuthVersion: version, AvatarColor: color, Position: int(position)}
+func mapAccountMembership(id, teamID, accountID, teamName, teamLanguage, displayName string, admin int64, email, confirmed, accountLanguage string, version int64, color string, position int64, archivedAt sql.NullString, avatarUpdatedAt string) (app.Member, error) {
+	language := accountLanguage
+	if language == "" {
+		language = teamLanguage
+	}
+	member := app.Member{ID: domain.ID(id), TeamID: domain.ID(teamID), AccountID: domain.ID(accountID), TeamName: teamName, DisplayName: displayName, Email: email, EmailConfirmedAt: confirmed, IsAdmin: admin != 0, AuthVersion: version, Language: language, TeamLanguage: teamLanguage, AvatarColor: color, Position: int(position)}
 	if archivedAt.Valid && archivedAt.String != "" {
 		parsed, err := parseTime(archivedAt.String)
 		if err != nil {
@@ -262,7 +266,7 @@ func (r TeamRepository) RedeemCredentialCode(ctx context.Context, id string, pur
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("commit credential redemption: %w", err)
 	}
-	account := mapPasswordAccount(row.ID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion)
+	account := mapPasswordAccount(row.ID, row.Email, row.Language, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion)
 	account.Memberships, err = r.ListActiveAccountMemberships(ctx, account.AccountID)
 	if err != nil {
 		return app.PasswordAccount{}, fmt.Errorf("list memberships after credential redemption: %w", err)
@@ -368,5 +372,13 @@ func (r TeamRepository) CompleteEmailChange(ctx context.Context, tokenHash strin
 	if err := tx.Commit(); err != nil {
 		return app.EmailChangeResult{}, fmt.Errorf("commit email change: %w", err)
 	}
-	return app.EmailChangeResult{Account: mapPasswordAccount(row.ID, row.Email, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), OldEmail: request.OldEmail, NewEmail: request.NewEmail}, nil
+	return app.EmailChangeResult{Account: mapPasswordAccount(row.ID, row.Email, row.Language, row.KeySalt, row.PasswordHash, row.EmailConfirmedAt, row.AuthVersion), OldEmail: request.OldEmail, NewEmail: request.NewEmail}, nil
+}
+
+func (r TeamRepository) SetAccountLanguage(ctx context.Context, accountID domain.ID, language string) error {
+	rows, err := sqlcgen.New(r.db).SetAccountLanguage(ctx, sqlcgen.SetAccountLanguageParams{Language: language, AccountID: string(accountID)})
+	if err != nil {
+		return fmt.Errorf("update account language: %w", err)
+	}
+	return requireAffectedRow(rows, nil)
 }

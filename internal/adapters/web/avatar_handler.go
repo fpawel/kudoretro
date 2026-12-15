@@ -22,10 +22,10 @@ func (h *Handler) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if parseErr != nil {
-		message := "Не удалось прочитать изображение"
+		message := text(pageLanguage(r), "error.avatar_unreadable")
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(parseErr, &maxBytesErr) {
-			message = "Файл слишком большой"
+			message = text(pageLanguage(r), "error.image_dimensions")
 		}
 		h.renderAvatarError(w, r, &sess, &member, message)
 		return
@@ -34,28 +34,28 @@ func (h *Handler) uploadAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return
 	}
 	crop, err := parseAvatarCrop(r)
 	if err != nil {
-		h.renderAvatarError(w, r, &sess, &member, avatarErrorMessage(err))
+		h.renderAvatarError(w, r, &sess, &member, avatarErrorMessage(err, pageLanguage(r)))
 		return
 	}
 	file, _, err := r.FormFile("avatar")
 	if err != nil {
-		h.renderAvatarError(w, r, &sess, &member, "Не удалось прочитать изображение")
+		h.renderAvatarError(w, r, &sess, &member, text(pageLanguage(r), "error.avatar_unreadable"))
 		return
 	}
 	defer func() { _ = file.Close() }()
 	if err := h.avatars.Upload(r.Context(), sess.TeamID, sess.MemberID, file, crop); err != nil {
-		message := avatarErrorMessage(err)
+		message := avatarErrorMessage(err, pageLanguage(r))
 		if message != "" {
 			h.renderAvatarError(w, r, &sess, &member, message)
 			return
 		}
 		if errors.Is(err, app.ErrNotFound) {
-			http.NotFound(w, r)
+			writeNotFound(w, r)
 			return
 		}
 		internalError(w, r, "Failed to save member avatar", err)
@@ -69,16 +69,16 @@ func (h *Handler) renderAvatarError(w http.ResponseWriter, r *http.Request, sess
 	h.renderStatusWithSession(r.Context(), w, "profile.html", data, http.StatusBadRequest, sess)
 }
 
-func avatarErrorMessage(err error) string {
+func avatarErrorMessage(err error, locale string) string {
 	switch {
 	case errors.Is(err, app.ErrAvatarUnsupportedFormat):
-		return "Этот формат не поддерживается, выберите JPEG, PNG или WebP"
+		return text(locale, "error.image_format")
 	case errors.Is(err, app.ErrAvatarTooLarge):
-		return "Изображение слишком большое по разрешению"
+		return text(locale, "error.image_dimensions")
 	case errors.Is(err, app.ErrAvatarUnreadable):
-		return "Не удалось прочитать изображение"
+		return text(locale, "error.avatar_unreadable")
 	case errors.Is(err, app.ErrAvatarCropInvalid):
-		return "Не удалось применить выбранную область"
+		return text(locale, "common.crop_failed")
 	default:
 		return ""
 	}
@@ -122,31 +122,31 @@ func (h *Handler) deleteOwnAvatar(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) avatarImage(w http.ResponseWriter, r *http.Request) {
 	file := r.PathValue("file")
 	if !strings.HasSuffix(file, ".jpg") {
-		http.NotFound(w, r)
+		writeNotFound(w, r)
 		return
 	}
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.NotFound(w, r)
+		writeNotFound(w, r)
 		return
 	}
 	sess, err := h.verifySession(cookie.Value)
 	if err != nil || sess.Expires <= time.Now().Unix() {
-		http.NotFound(w, r)
+		writeNotFound(w, r)
 		return
 	}
 	if h.validateAccountSession(r.Context(), &sess) != nil || sess.MemberID == "" {
-		http.NotFound(w, r)
+		writeNotFound(w, r)
 		return
 	}
 	avatar, err := h.avatars.Get(r.Context(), sess.TeamID, domain.ID(strings.TrimSuffix(file, ".jpg")))
 	if err != nil {
-		http.NotFound(w, r)
+		writeNotFound(w, r)
 		return
 	}
 	version, err := strconv.ParseInt(r.URL.Query().Get("v"), 10, 64)
 	if err != nil || version != avatar.UpdatedAt.Unix() {
-		http.NotFound(w, r)
+		writeNotFound(w, r)
 		return
 	}
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
@@ -160,9 +160,9 @@ func (h *Handler) avatarImage(w http.ResponseWriter, r *http.Request) {
 func avatarMessage(r *http.Request) string {
 	switch strings.TrimSpace(r.URL.Query().Get("message")) {
 	case "avatar-updated":
-		return "Фото обновлено"
+		return text(pageLanguage(r), "status.photo_updated")
 	case "avatar-deleted":
-		return "Фото удалено"
+		return text(pageLanguage(r), "common.photo_deleted")
 	default:
 		return ""
 	}

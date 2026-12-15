@@ -1,21 +1,21 @@
 {{define "teams.html"}}
   {{template "layout-start" .}}
   <article class="login-card">
-    <h1>Выберите команду</h1>
-    <p class="service-note">Вы вошли как {{.Data.Email}}.</p>
+    <h1>{{text $.Language "auth.choose_team"}}</h1>
+    <p class="service-note">{{text $.Language "auth.signed_in_as"}} {{.Data.Email}}.</p>
     <form method="post" action="/teams/select">
       <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-      <label for="member-id">Команда</label>
+      <label for="member-id">{{text $.Language "common.team"}}</label>
       <select id="member-id" name="member_id" required>
         {{range .Data.Memberships}}
-          <option value="{{.ID}}" {{if eq .ID $.Data.CurrentMemberID}}selected{{end}}>{{.TeamName}} · {{.DisplayName}}{{if .IsAdmin}} (Администратор){{end}}</option>
+          <option value="{{.ID}}" {{if eq .ID $.Data.CurrentMemberID}}selected{{end}}>{{.TeamName}} · {{.DisplayName}}{{if .IsAdmin}} {{text $.Language "common.membership_admin"}}{{end}}</option>
         {{end}}
       </select>
-      <div class="form-actions"><button class="primary" type="submit">Открыть команду</button></div>
+      <div class="form-actions"><button class="primary" type="submit">{{text $.Language "auth.open_team"}}</button></div>
     </form>
     <form method="post" action="/logout">
       <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-      <button class="auth-switch" type="submit">Выйти</button>
+      <button class="auth-switch" type="submit">{{text $.Language "nav.logout"}}</button>
     </form>
   </article>
   {{template "layout-end" .}}

@@ -32,56 +32,78 @@ func (q *Queries) CreatePasswordAuthAdmin(ctx context.Context, arg CreatePasswor
 }
 
 const createPasswordAuthTeam = `-- name: CreatePasswordAuthTeam :exec
-INSERT INTO teams (id, name, created_at)
-VALUES (?1, ?2, ?3)
+INSERT INTO teams (id, name, language, created_at)
+VALUES (?1, ?2, ?3, ?4)
 `
 
 type CreatePasswordAuthTeamParams struct {
 	ID        string
 	Name      string
+	Language  string
 	CreatedAt string
 }
 
 func (q *Queries) CreatePasswordAuthTeam(ctx context.Context, arg CreatePasswordAuthTeamParams) error {
-	_, err := q.db.ExecContext(ctx, createPasswordAuthTeam, arg.ID, arg.Name, arg.CreatedAt)
+	_, err := q.db.ExecContext(ctx, createPasswordAuthTeam,
+		arg.ID,
+		arg.Name,
+		arg.Language,
+		arg.CreatedAt,
+	)
 	return err
 }
 
 const createTeam = `-- name: CreateTeam :exec
-INSERT INTO teams (id, name, created_at)
-VALUES (?1, ?2, ?3)
+INSERT INTO teams (id, name, language, created_at)
+VALUES (?1, ?2, ?3, ?4)
 `
 
 type CreateTeamParams struct {
 	ID        string
 	Name      string
+	Language  string
 	CreatedAt string
 }
 
 func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) error {
-	_, err := q.db.ExecContext(ctx, createTeam, arg.ID, arg.Name, arg.CreatedAt)
+	_, err := q.db.ExecContext(ctx, createTeam,
+		arg.ID,
+		arg.Name,
+		arg.Language,
+		arg.CreatedAt,
+	)
 	return err
 }
 
 const findTeamByID = `-- name: FindTeamByID :one
-SELECT id, name, created_at FROM teams WHERE id = ?1
+SELECT id, name, language, created_at FROM teams WHERE id = ?1
 `
 
 func (q *Queries) FindTeamByID(ctx context.Context, id string) (Team, error) {
 	row := q.db.QueryRowContext(ctx, findTeamByID, id)
 	var i Team
-	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Language,
+		&i.CreatedAt,
+	)
 	return i, err
 }
 
 const findTeamByName = `-- name: FindTeamByName :one
-SELECT id, name, created_at FROM teams WHERE name = ?1
+SELECT id, name, language, created_at FROM teams WHERE name = ?1
 `
 
 func (q *Queries) FindTeamByName(ctx context.Context, name string) (Team, error) {
 	row := q.db.QueryRowContext(ctx, findTeamByName, name)
 	var i Team
-	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Language,
+		&i.CreatedAt,
+	)
 	return i, err
 }
 

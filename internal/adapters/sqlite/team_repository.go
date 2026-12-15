@@ -28,7 +28,7 @@ func NewTeamRepository(db *sql.DB) TeamRepository {
 }
 
 func (r TeamRepository) CreateTeam(ctx context.Context, team *app.Team) error {
-	err := sqlcgen.New(r.db).CreateTeam(ctx, sqlcgen.CreateTeamParams{ID: string(team.ID), Name: team.Name, CreatedAt: formatTime(team.CreatedAt)})
+	err := sqlcgen.New(r.db).CreateTeam(ctx, sqlcgen.CreateTeamParams{ID: string(team.ID), Name: team.Name, Language: team.Language, CreatedAt: formatTime(team.CreatedAt)})
 	if err != nil {
 		return fmt.Errorf("insert team: %w", err)
 	}
@@ -43,7 +43,7 @@ func (r TeamRepository) FindTeamByName(ctx context.Context, name string) (app.Te
 	if err != nil {
 		return app.Team{}, fmt.Errorf("query team: %w", err)
 	}
-	return mapTeam(row.ID, row.Name, row.CreatedAt)
+	return mapTeam(row.ID, row.Name, row.Language, row.CreatedAt)
 }
 
 func (r TeamRepository) FindTeamByID(ctx context.Context, id domain.ID) (app.Team, error) {
@@ -54,7 +54,7 @@ func (r TeamRepository) FindTeamByID(ctx context.Context, id domain.ID) (app.Tea
 	if err != nil {
 		return app.Team{}, fmt.Errorf("query team by ID: %w", err)
 	}
-	return mapTeam(row.ID, row.Name, row.CreatedAt)
+	return mapTeam(row.ID, row.Name, row.Language, row.CreatedAt)
 }
 
 func (r TeamRepository) ListMembers(ctx context.Context, teamID domain.ID) ([]app.Member, error) {
@@ -225,12 +225,12 @@ func (r TeamRepository) FindActiveMember(ctx context.Context, teamID, memberID d
 		row.Position, sql.NullString{}, row.IsAdmin, row.AvatarUpdatedAt)
 }
 
-func mapTeam(id, name, createdAt string) (app.Team, error) {
+func mapTeam(id, name, language, createdAt string) (app.Team, error) {
 	parsed, err := parseTime(createdAt)
 	if err != nil {
 		return app.Team{}, fmt.Errorf("parse team creation time: %w", err)
 	}
-	return app.Team{ID: domain.ID(id), Name: name, CreatedAt: parsed}, nil
+	return app.Team{ID: domain.ID(id), Name: name, Language: language, CreatedAt: parsed}, nil
 }
 
 func mapMember(id, teamID, accountID, displayName, email, emailConfirmedAt, color string, position int64, archivedAt sql.NullString, isAdmin int64, avatarUpdatedAt string) (app.Member, error) {

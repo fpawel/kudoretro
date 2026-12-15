@@ -8,8 +8,8 @@ import (
 )
 
 type controlHint struct {
-	Title string
-	Text  string
+	TitleKey string
+	TextKey  string
 }
 
 var (
@@ -19,67 +19,72 @@ var (
 
 	// Названия и пояснения собраны здесь, чтобы их можно было переводить вместе.
 	controlHints = map[string]controlHint{
-		"privacy":               {"О приватности", "Как устроена анонимность в ретро."},
-		"members":               {"Участники", "Открыть управление составом команды."},
-		"action-items":          {"Договорённости", "Посмотреть открытые и выполненные договорённости команды."},
-		"theme":                 {"Переключить тему", "Изменить светлое или тёмное оформление."},
-		"retro-create":          {"Создать ретро", "Открыть форму нового ретро."},
-		"phase-steps":           {"Этапы ретро", "Показывают текущий этап и уже пройденные этапы."},
-		"facilitator":           {"Ведёт", "Участник, который проводит это ретро."},
-		"facilitator-change":    {"Сменить ведущего", "Выбрать другого активного участника."},
-		"collection-progress":   {"Ход сбора", "Сколько участников уже добавили записи."},
-		"voting-progress":       {"Ход голосования", "Сколько участников завершили голосование."},
-		"discussion-progress":   {"Договорённости", "Сколько пунктов уже записано в этом ретро."},
-		"grouping-progress":     {"Группировка", "Переместите карточки в темы перед голосованием."},
-		"voting-not-done":       {"Кто ещё не закончил", "Показать участников, которые ещё голосуют."},
-		"previous-action-items": {"Открытые договорённости", "Посмотреть незакрытые пункты из прошлых ретро."},
-		"new-retro":             {"Новое ретро", "Создать следующее ретро с тем же ведущим и колонками."},
-		"copy-results":          {"Скопировать итоги", "Поместить итоги в буфер обмена в формате Markdown."},
-		"download-results":      {"Скачать .md", "Сохранить итоги файлом Markdown."},
-		"add-action-item":       {"Добавить договорённость", "Сохранить новый пункт для команды."},
-		"add-member":            {"Добавить участников", "Открыть форму добавления в команду."},
-		"member-name-edit":      {"Изменить имя", "Открыть поле имени в строке участника."},
-		"member-name-save":      {"Сохранить имя", "Применить новое имя участника."},
-		"member-name-cancel":    {"Отменить изменение имени", "Закрыть поле без сохранения."},
-		"member-archive":        {"Архивировать участника", "Убрать участника из активного состава."},
-		"admin-toggle":          {"Права администратора", "Изменить права управления командой."},
-		"card-delete":           {"Удалить запись", "Удалить эту карточку или сообщение без возможности восстановления."},
-		"entry-edit":            {"Изменить запись", "Открыть текст записи для правки."},
-		"entry-delete":          {"Удалить запись", "Удалить свою запись без возможности восстановления."},
-		"reaction-picker":       {"Добавить реакцию", "Выбрать реакцию к сообщению kudos."},
-		"vote-count":            {"Голоса в голосовании", "Число голосов, полученных записью."},
-		"kudos-count":           {"Сообщения kudos", "Сколько сообщений адресовано этому участнику."},
-		"vote-add":              {"Нравится", "Потратить один голос на эту запись."},
-		"vote-remove":           {"Убрать голос", "Вернуть голос в свой бюджет."},
-		"vote-disabled":         {"Голоса закончились", "Чтобы проголосовать здесь, сначала снимите другой голос."},
-		"step-collect":          {"Сбор", "Участники пишут карточки и kudos, каждый видит только свои."},
-		"step-grouping":         {"Группировка", "Ведущий и участники объединяют карточки в темы."},
-		"step-voting":           {"Голосование", "Участники распределяют голоса между карточками и темами."},
-		"step-discussion":       {"Обсуждение", "Команда обсуждает результаты и записывает договорённости."},
-		"step-results":          {"Итоги", "Команда видит результаты и договорённости ретро."},
-		"save":                  {"Сохранить", "Записать изменения."},
-		"cancel":                {"Отмена", "Вернуться без сохранения изменений."},
-		"last-admin":            {"Последний администратор", "Сначала назначьте другого администратора, затем снимайте права."},
-		"archive-self":          {"Архивирование недоступно", "Нельзя архивировать свою учётную запись."},
-		"reaction-count":        {"Реакции", "Число реакций этого типа у сообщения."},
-		"avatar-delete":         {"Удалить фото", "Убрать текущий аватар профиля."},
-		"group-drag":            {"Перетащить группу", "Переместить тему в другую колонку."},
-		"group-title-save":      {"Сохранить название", "Применить новое название темы."},
-		"retro-phase":           {"Фаза ретро", "Показывает, на каком этапе находится это ретро."},
-		"admin-badge":           {"Администратор", "Участник может управлять командой и вести ретро."},
-		"tab-count":             {"Записей в колонке", "Число ваших записей в сборе или общее число после раскрытия."},
-		"collection-own-count":  {"Ваших записей: %d", "Число ваших карточек и kudos в этой колонке."},
-		"vote-budget":           {"Осталось голосов", "Сколько голосов можно потратить в этой колонке."},
-		"kudos-messages":        {"Сообщения kudos", "Сколько сообщений адресовано этому участнику."},
-		"reaction-add":          {"Поставить реакцию", "Добавить выбранную реакцию к сообщению."},
-		"reaction-remove":       {"Снять реакцию", "Убрать свою реакцию с сообщения."},
-		"action-item-status":    {"Статус договорённости", "Отметить пункт выполненным или снова открыть его."},
-		"action-item-readonly":  {"Статус недоступен", "Менять его может администратор, ответственный или ведущий ретро."},
-		"collection-counts":     {"Записи в ретро", "Общее число карточек и сообщений kudos в этом сборе."},
+		"privacy":               {"nav.privacy", "hint.privacy"},
+		"members":               {"nav.members", "hint.members"},
+		"action-items":          {"nav.action_items", "hint.action_items"},
+		"theme":                 {"nav.theme", "hint.theme"},
+		"language":              {"nav.language", "hint.language"},
+		"retro-create":          {"retros.create", "hint.retro_create"},
+		"phase-steps":           {"phase.steps", "hint.phase_steps"},
+		"facilitator":           {"facilitator.label", "hint.facilitator"},
+		"facilitator-change":    {"facilitator.change", "hint.facilitator_change"},
+		"collection-progress":   {"hint.collection_title", "hint.collection_progress"},
+		"voting-progress":       {"hint.voting_progress_title", "hint.voting_progress"},
+		"discussion-progress":   {"action_items.title", "hint.discussion_progress"},
+		"grouping-progress":     {"hint.phase_grouping", "hint.grouping_progress"},
+		"voting-not-done":       {"hint.voting_not_done_title", "hint.voting_not_done"},
+		"previous-action-items": {"phase.open_items", "hint.previous_action_items"},
+		"new-retro":             {"board.new_retro_title", "hint.new_retro"},
+		"copy-results":          {"results.copy", "hint.copy_results"},
+		"download-results":      {"results.download", "hint.download_results"},
+		"add-action-item":       {"action_items.add", "hint.add_action_item"},
+		"add-member":            {"member.add_title", "hint.add_member"},
+		"member-name-edit":      {"roster.edit_name", "hint.member_name_edit"},
+		"member-name-save":      {"roster.save_name", "hint.member_name_save"},
+		"member-name-cancel":    {"roster.cancel_name", "hint.member_name_cancel"},
+		"member-archive":        {"roster.archive", "hint.member_archive"},
+		"admin-toggle":          {"hint.admin_title", "hint.admin_toggle"},
+		"card-delete":           {"entry.delete", "hint.card_delete"},
+		"entry-edit":            {"entry.edit_card", "hint.entry_edit"},
+		"entry-delete":          {"entry.delete", "hint.entry_delete"},
+		"reaction-picker":       {"board.add_reaction", "hint.reaction_picker"},
+		"vote-count":            {"results.vote_total", "hint.vote_count"},
+		"kudos-count":           {"results.kudos_total", "hint.kudos_count"},
+		"vote-add":              {"votes.like", "hint.vote_add"},
+		"vote-remove":           {"votes.remove", "hint.vote_remove"},
+		"vote-disabled":         {"hint.vote_disabled_title", "hint.vote_disabled"},
+		"step-collect":          {"common.phase_collect", "hint.step_collect"},
+		"step-grouping":         {"common.phase_grouping", "hint.step_grouping"},
+		"step-voting":           {"common.phase_voting", "hint.step_voting"},
+		"step-discussion":       {"common.phase_discussion", "hint.step_discussion"},
+		"step-results":          {"common.phase_results", "hint.step_results"},
+		"save":                  {"action_items.save", "hint.save"},
+		"cancel":                {"common.cancel", "hint.cancel"},
+		"last-admin":            {"hint.last_admin_title", "hint.last_admin"},
+		"archive-self":          {"hint.readonly_archive_title", "hint.archive_self"},
+		"reaction-count":        {"board.reactions", "hint.reaction_count"},
+		"avatar-delete":         {"profile.delete_photo", "hint.avatar_delete"},
+		"group-drag":            {"board.group_drag", "hint.group_drag"},
+		"group-title-save":      {"board.save_group_title", "hint.group_title_save"},
+		"retro-phase":           {"hint.retro_phase_title", "hint.retro_phase"},
+		"admin-badge":           {"common.admin", "hint.admin_badge"},
+		"tab-count":             {"hint.roster_count", "hint.tab_count"},
+		"collection-own-count":  {"hint.own_count_title", "hint.collection_own_count"},
+		"vote-budget":           {"hint.vote_remaining_title", "hint.vote_budget"},
+		"kudos-messages":        {"results.kudos_total", "hint.kudos_count"},
+		"reaction-add":          {"board.add_reaction", "hint.reaction_add"},
+		"reaction-remove":       {"board.remove_reaction", "hint.reaction_remove"},
+		"action-item-status":    {"action_items.done", "hint.action_item_status"},
+		"action-item-readonly":  {"hint.action_item_readonly_title", "hint.action_item_readonly"},
+		"collection-counts":     {"hint.collection_counts_title", "hint.collection_counts"},
 	}
 )
 
 func hintAttrs(key string, arguments ...any) (template.HTMLAttr, error) {
+	return hintAttrsLanguage(string(languageRussian), key, arguments...)
+}
+
+func hintAttrsLanguage(language, key string, arguments ...any) (template.HTMLAttr, error) {
 	value, ok := controlHints[key]
 	if !ok {
 		return "", fmt.Errorf("%w: %q", errUnknownControlHint, key)
@@ -87,7 +92,7 @@ func hintAttrs(key string, arguments ...any) (template.HTMLAttr, error) {
 	if len(arguments) > 1 {
 		return "", fmt.Errorf("%w: %q", errTooManyControlHintArgs, key)
 	}
-	title := value.Title
+	title := text(language, value.TitleKey)
 	if len(arguments) == 1 {
 		switch argument := arguments[0].(type) {
 		case int:
@@ -97,5 +102,5 @@ func hintAttrs(key string, arguments ...any) (template.HTMLAttr, error) {
 		}
 	}
 	// #nosec G203 -- оба значения экранированы до сборки атрибутов.
-	return template.HTMLAttr(`data-hint-key="` + html.EscapeString(key) + `" data-hint-title="` + html.EscapeString(title) + `" data-hint-text="` + html.EscapeString(value.Text) + `"`), nil
+	return template.HTMLAttr(`data-hint-key="` + html.EscapeString(key) + `" data-hint-title="` + html.EscapeString(title) + `" data-hint-text="` + html.EscapeString(text(language, value.TextKey)) + `"`), nil
 }
