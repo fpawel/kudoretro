@@ -3689,9 +3689,22 @@ const switchLanguageAndReload = async (page, language) => {
 };
 
 const assertNoCyrillicInEnglishPage = async (page, label) => {
-  const matches = await page.locator("html").evaluate(element => [...element.querySelectorAll("*")]
-    .filter(node => node.children.length === 0 && /[А-Яа-яЁё]/.test(node.textContent ?? ""))
-    .map(node => (node.textContent ?? "").trim()).filter(Boolean));
+  const matches = await page.locator("html").evaluate(element => {
+    const values = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const value = walker.currentNode.textContent?.trim() ?? "";
+      if (/[А-Яа-яЁё]/.test(value)) values.push(value);
+    }
+    for (const node of element.querySelectorAll("*")) {
+      for (const attribute of node.attributes) {
+        if (!["title", "aria-label", "placeholder", "hx-confirm"].includes(attribute.name) && !attribute.name.startsWith("data-hint-")) continue;
+        const value = attribute.value.trim();
+        if (/[А-Яа-яЁё]/.test(value)) values.push(`${attribute.name}=${value}`);
+      }
+    }
+    return values;
+  });
   assert.deepEqual(matches, [], `${label} should contain no Russian UI text or fixture data: ${matches.join(" | ")}`);
 };
 

@@ -55,7 +55,7 @@ func buildResultsHighlightsLanguage(board *domain.RetroBoard, limit int, languag
 		displayTitle := theme.Title
 		firstAdditionalCard := 0
 		if displayTitle == "" {
-			displayTitle = localizedLabel(language, "Тема", "Theme")
+			displayTitle = text(language, "common.theme_fallback")
 			if len(cards) > 0 {
 				displayTitle = cards[0].Body
 				firstAdditionalCard = 1
@@ -140,8 +140,8 @@ func renderResultsMarkdown(data *boardPageData) string {
 	lang := data.Language
 	var output strings.Builder
 	fmt.Fprintf(&output, "# %s\n\n", markdownText(data.Board.Retro.Title, " "))
-	fmt.Fprintf(&output, "%s: %s\n\n", localizedLabel(lang, "Дата", "Date"), formatDateOnly(data.Board.Retro.CreatedAt, lang))
-	fmt.Fprintf(&output, "%s: %s\n\n", localizedLabel(lang, "Ведущий", "Facilitator"), markdownText(data.FacilitatorName, " "))
+	fmt.Fprintf(&output, "%s: %s\n\n", text(lang, "common.date_label"), formatDateOnly(data.Board.Retro.CreatedAt, lang))
+	fmt.Fprintf(&output, "%s: %s\n\n", text(lang, "common.facilitator"), markdownText(data.FacilitatorName, " "))
 
 	grouped := make(map[domain.ID]bool)
 	for _, theme := range data.Board.Themes {
@@ -166,12 +166,12 @@ func renderResultsMarkdown(data *boardPageData) string {
 		for _, theme := range themes {
 			themeTitle := theme.Title
 			if themeTitle == "" {
-				themeTitle = localizedLabel(lang, "Тема", "Theme")
+				themeTitle = text(lang, "common.theme_fallback")
 			}
 			if votes := resultVoteCount(theme.VoteCount); votes > 0 {
-				fmt.Fprintf(&output, "- **%s, %s:** %s (%s)\n", voteCountLabel(votes, lang), localizedLabel(lang, "группа", "group"), markdownText(themeTitle, "\\\n  "), cardCountLabel(len(theme.Cards), lang))
+				fmt.Fprintf(&output, "- **%s, %s:** %s (%s)\n", voteCountLabel(votes, lang), text(lang, "common.group_label"), markdownText(themeTitle, "\\\n  "), cardCountLabel(len(theme.Cards), lang))
 			} else {
-				fmt.Fprintf(&output, "- **%s:** %s (%s)\n", localizedLabel(lang, "Группа", "Group"), markdownText(themeTitle, "\\\n  "), cardCountLabel(len(theme.Cards), lang))
+				fmt.Fprintf(&output, "- **%s:** %s (%s)\n", text(lang, "results.group_label"), markdownText(themeTitle, "\\\n  "), cardCountLabel(len(theme.Cards), lang))
 			}
 			cards := append([]domain.Card(nil), theme.Cards...)
 			sort.Slice(cards, func(left, right int) bool {
@@ -196,7 +196,7 @@ func renderResultsMarkdown(data *boardPageData) string {
 		output.WriteByte('\n')
 	}
 
-	fmt.Fprintf(&output, "## %s\n\n", localizedLabel(lang, "Kudos спринта", "Sprint kudos"))
+	fmt.Fprintf(&output, "## %s\n\n", text(lang, "results.sprint_kudos"))
 	for groupIndex := range data.ResultsKudos {
 		group := &data.ResultsKudos[groupIndex]
 		fmt.Fprintf(&output, "- **%s** (%s, %s)\n", markdownText(group.Name, " "), voteCountLabel(group.VoteCount, lang), kudosCountLabel(group.Count, lang))
@@ -204,7 +204,7 @@ func renderResultsMarkdown(data *boardPageData) string {
 			item := &group.Items[itemIndex]
 			fmt.Fprintf(&output, "  - %s", markdownText(item.Message, "\\\n    "))
 			if reactions := data.KudosReactions[item.ID].Pills; len(reactions) > 0 {
-				fmt.Fprintf(&output, " (%s: ", localizedLabel(lang, "реакции", "reactions"))
+				fmt.Fprintf(&output, " (%s: ", text(lang, "common.reactions_label"))
 				for index, reaction := range reactions {
 					if index > 0 {
 						output.WriteString(", ")
@@ -217,11 +217,11 @@ func renderResultsMarkdown(data *boardPageData) string {
 		}
 	}
 	if len(data.ResultsKudos) == 0 {
-		output.WriteString(localizedLabel(lang, "Пока нет kudos.\n", "No kudos yet.\n"))
+		fmt.Fprintf(&output, "%s\n", text(lang, "results.empty_kudos"))
 	}
-	fmt.Fprintf(&output, "\n## %s\n\n", localizedLabel(lang, "Договорённости", "Action items"))
+	fmt.Fprintf(&output, "\n## %s\n\n", text(lang, "action_items.title"))
 	if len(data.Board.ActionItems) == 0 {
-		output.WriteString(localizedLabel(lang, "Пока нет договорённостей.\n", "No action items yet.\n"))
+		fmt.Fprintf(&output, "%s\n", text(lang, "results.empty_action_items"))
 	} else {
 		for index := range data.Board.ActionItems {
 			item := &data.Board.ActionItems[index]
@@ -231,7 +231,7 @@ func renderResultsMarkdown(data *boardPageData) string {
 			}
 			fmt.Fprintf(&output, "%d. %s %s", index+1, state, markdownText(item.Body, "\\\n   "))
 			if item.ResponsibleName != "" {
-				fmt.Fprintf(&output, "\n   %s: %s", localizedLabel(lang, "Ответственный", "Owner"), markdownText(item.ResponsibleName, "   "))
+				fmt.Fprintf(&output, "\n   %s: %s", text(lang, "common.owner"), markdownText(item.ResponsibleName, "   "))
 			}
 			output.WriteByte('\n')
 		}
@@ -306,14 +306,7 @@ func writeMarkdownCard(output *strings.Builder, card *domain.Card, indent, langu
 	fmt.Fprintf(output, "%s- %s\n", indent, markdownText(card.Body, "\\\n"+indent+"  "))
 }
 
-func localizedLabel(language, russian, english string) string {
-	if language == "en" {
-		return english
-	}
-	return russian
-}
-
-func resultsExportContentDisposition(title string) string {
+func resultsExportContentDisposition(title, locale string) string {
 	var filename strings.Builder
 	for _, char := range title {
 		if unicode.IsControl(char) || strings.ContainsRune("/\\:", char) {
@@ -324,7 +317,7 @@ func resultsExportContentDisposition(title string) string {
 	}
 	name := strings.Trim(filename.String(), " .")
 	if name == "" {
-		name = "Итоги ретро"
+		name = text(locale, "page.title_results")
 	}
 	return "attachment; filename*=UTF-8''" + rfc5987Escape(name+".md")
 }

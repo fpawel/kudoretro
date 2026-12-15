@@ -1341,6 +1341,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	englishRequest := httptest.NewRequestWithContext(context.Background(), http.MethodGet, boardPath, http.NoBody)
 	englishRequest.Header.Set("Accept-Language", "en")
 	englishRequest.AddCookie(participantCookie)
+	englishRequest.AddCookie(&http.Cookie{Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	englishResponse := httptest.NewRecorder()
 	h.handler.ServeHTTP(englishResponse, englishRequest)
 	assert.Contains(t, englishResponse.Body.String(), `lang="en"`)

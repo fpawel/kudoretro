@@ -3,7 +3,7 @@
   <form id="new-retro-form" method="post" action="/retrospectives">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{if .AfterID}}<input type="hidden" name="after" value="{{.AfterID}}">{{end}}
-    <label for="title">Название</label>
+    <label for="title">{{text $.Language "retros.title"}}</label>
     <input
       id="title"
       name="title"
@@ -14,7 +14,7 @@
     >
     {{if .AfterColumns}}
       <fieldset class="retro-copy-columns">
-        <legend>Колонки из прошлого ретро</legend>
+        <legend>{{text $.Language "retro.columns_previous"}}</legend>
         <ol>
           {{range .AfterColumns}}
             <li>{{.Title}}</li>
@@ -26,11 +26,11 @@
       <small id="retro-title-error" class="field-error">{{.TitleError}}</small>
     {{end}}
     {{if not .CanManageTeam}}
-      <label>Ведущий</label>
+      <label>{{text $.Language "common.facilitator"}}</label>
       <input value="{{.FacilitatorName}}" disabled>
       <input type="hidden" name="facilitator_member_id" value="{{.FacilitatorID}}">
     {{else}}
-      <label for="facilitator">Ведущий</label>
+      <label for="facilitator">{{text $.Language "common.facilitator"}}</label>
       <select
         id="facilitator"
         name="facilitator_member_id"
@@ -48,8 +48,8 @@
       {{end}}
     {{end}}
     <div class="form-actions">
-      <button class="primary" type="submit">Создать</button>
-      <a class="secondary outline" role="button" href="/retrospectives">Отмена</a>
+      <button class="primary" type="submit">{{text $.Language "common.create"}}</button>
+      <a class="secondary outline" role="button" href="/retrospectives">{{text $.Language "common.cancel"}}</a>
     </div>
   </form>
 </article>

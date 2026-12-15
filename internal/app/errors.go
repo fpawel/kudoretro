@@ -8,6 +8,7 @@ var (
 	ErrLastActiveAdministrator          = errors.New("team must keep an active administrator")
 	ErrRateLimited                      = errors.New("login request rate limited")
 	ErrInvalidRetro                     = errors.New("invalid retrospective")
+	ErrInvalidRetroTitle                = errors.New("retrospective title must contain between 1 and 160 characters")
 	ErrTeamAlreadyExists                = errors.New("team already exists")
 	ErrInvalidDemoMemberCount           = errors.New("demo member count must be between 1 and 50")
 	ErrBaseURLRequired                  = errors.New("base URL is required")

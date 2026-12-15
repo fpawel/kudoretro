@@ -4,14 +4,14 @@
 {{if or $data.KudosAvailable $data.KudosDraft}}
   <form
     class="column-entry"
-    aria-label="Отправить kudos"
+    aria-label="{{text $data.Language "kudos.send"}}"
     method="post"
     action="/retrospectives/{{$data.Board.Retro.ID}}/kudos"
   >
     <input type="hidden" name="csrf" value="{{$data.CSRF}}">
     <input type="hidden" name="column_id" value="{{$column.ID}}">
     {{template "kudos-recipient-select" (recipientSelectData $data $data.KudosRecipient "kudos-entry" $data.KudosRecipientError false)}}
-    <label for="kudos-message">За что</label>
+    <label for="kudos-message">{{text $data.Language "kudos.reason"}}</label>
     <textarea
       id="kudos-message"
       name="message"
@@ -19,26 +19,26 @@
       required
       minlength="1"
       maxlength="{{formTextLimit "kudos"}}"
-      placeholder="За что отметить человека"
+      placeholder="{{text $data.Language "kudos.reason_help"}}"
       {{if not $data.KudosAvailable}}disabled{{end}}
     >{{$data.KudosDraft}}</textarea>
     <button
       class="owned-icon-button"
       type="submit"
-      aria-label="Отправить kudos"
-      title="Отправить kudos"
+      aria-label="{{text $data.Language "kudos.send"}}"
+      title="{{text $data.Language "kudos.send"}}"
       {{if not $data.KudosAvailable}}disabled{{end}}
     >
       <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
     </button>
-    <small class="service-note">Можно ещё {{$data.KudosRemaining}}</small>
+    <small class="service-note">{{text $data.Language "cards.more"}} {{$data.KudosRemaining}}</small>
   </form>
 {{else}}
   <p
     id="kudos-entry"
     class="limit-note"
     tabindex="-1"
-    aria-label="Лимит kudos исчерпан"
-  >Лимит kudos исчерпан</p>
+    aria-label="{{text $data.Language "kudos.limit"}}"
+  >{{text $data.Language "kudos.limit"}}</p>
 {{end}}
 {{end}}

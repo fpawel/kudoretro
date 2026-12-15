@@ -1,10 +1,5 @@
 package i18n
 
-import (
-	"sort"
-	"strings"
-)
-
 type Entry struct {
 	Key          string
 	Russian      string
@@ -62,14 +57,12 @@ var (
 		{Key: "profile.current_password", Russian: "Текущий пароль", English: "Current password"},
 		{Key: "profile.send_confirmation", Russian: "Отправить ссылку подтверждения", English: "Send confirmation link"},
 		{Key: "profile.email_change_help", Russian: "Новый адрес начнёт действовать после подтверждения по ссылке. Старый адрес останется для входа до этого момента.", English: "The new address takes effect after you confirm the link. You can keep signing in with the old address until then."},
-		{Key: "page.back", Russian: "Назад", English: "Back"},
 		{Key: "privacy.boundaries", Russian: "Границы анонимности", English: "Limits of anonymity"},
 		{Key: "privacy.before_reveal", Russian: "До раскрытия участники и администратор команды не видят, кто написал карточку или kudos. Во время голосования каждый видит только свои голоса. После завершения все видят итоги, но не то, кто за что голосовал. Получатели kudos и состав команды видны; ведущий и администратор также видят, кто закончил голосование.", English: "Before entries are revealed, participants and team admins cannot see who wrote a card or sent kudos. During voting, each person sees only their own votes. After voting, everyone can see the results but not who voted for what. The team roster and kudos recipients are visible; facilitators and admins can also see who has finished voting."},
 		{Key: "privacy.password_reset", Russian: "Если вы сбросили пароль, свои прежние карточки и kudos до раскрытия вы уже не сможете изменить или удалить, а свои голоса не сможете снять. Писать новые записи можно как обычно. Если пароль сброшен во время голосования, уже поданные голоса учитываются, но доголосовать в этом раунде нельзя.", English: "After a password reset, you cannot edit or delete your earlier cards and kudos before reveal, or remove your votes. You can still add new entries. If you reset your password during voting, your submitted votes still count, but you cannot cast more votes in that round."},
 		{Key: "privacy.retrospective_data", Russian: "Чтение базы, резервных копий и логов задним числом не раскрывает авторов карточек и kudos: после завершения раунда голоса и реакции остаются только в виде сумм. Подробнее это описано в", English: "Reading the database, backups, and logs later does not reveal who wrote cards or sent kudos. After a round, only vote and reaction totals remain. See"},
 		{Key: "privacy.active_operator", Russian: "Но анонимность не защищает от человека с root-доступом к серверу: он может подменить приложение или JavaScript, читать память процесса, перехватить пароль при входе и получить личный ключ. Хэш или номер сборки, который показывает сервер, ничего не доказывает, потому что подменённый сервер может показать любое значение. Поэтому сервер должна держать сама команда.", English: "Anonymity does not protect against someone with root access to the server. They can replace the app or its JavaScript, read process memory, intercept passwords at sign-in, and get the personal key. A hash or build number shown by the server proves nothing because a modified server can show any value. The team should run the server itself."},
 		{Key: "action_items.title", Russian: "Договорённости", English: "Action items"},
-		{Key: "action_items.responsible", Russian: "Ответственный:", English: "Owner:"},
 		{Key: "action_items.empty_open", Russian: "Нет открытых договорённостей.", English: "There are no open action items."},
 		{Key: "action_items.empty_done", Russian: "Выполненных договорённостей пока нет.", English: "There are no completed action items yet."},
 		{Key: "action_items.empty_all", Russian: "У команды пока нет договорённостей.", English: "The team has no action items yet."},
@@ -82,7 +75,6 @@ var (
 		{Key: "action_items.short", Russian: "Договорённость", English: "Action item"},
 		{Key: "action_items.no_owner", Russian: "Без ответственного", English: "No owner"},
 		{Key: "action_items.archived_owner", Russian: "Участник не в активном составе", English: "Member is not active"},
-		{Key: "action_items.archived", Russian: "в архиве)", English: "archived)"},
 		{Key: "action_items.done", Russian: "Выполнено", English: "Done"},
 		{Key: "action_items.open", Russian: "Открыта", English: "Open"},
 		{Key: "action_items.empty_board", Russian: "Пока нет договорённостей", English: "No action items yet"},
@@ -116,7 +108,6 @@ var (
 		{Key: "board.remaining", Russian: "осталось", English: "left"},
 		{Key: "board.empty", Russian: "Пока ничего нет", English: "Nothing here yet"},
 		{Key: "board.empty_column", Russian: "В эту колонку ничего не написали", English: "No one added anything to this column"},
-		{Key: "board.empty_kudos", Russian: "в этом ретро никто не отправил", English: "no one sent kudos in this retrospective"},
 		{Key: "board.new_retro_title", Russian: "Новое ретро", English: "New retrospective"},
 		{Key: "board.vote_count", Russian: "Голоса", English: "Votes"},
 		{Key: "board.reactions", Russian: "Реакции", English: "Reactions"},
@@ -137,10 +128,8 @@ var (
 		{Key: "roster.revoke_admin", Russian: "Снять права администратора", English: "Remove admin rights"},
 		{Key: "roster.make_admin", Russian: "Сделать администратором", English: "Make admin"},
 		{Key: "roster.archive", Russian: "Архивировать", English: "Archive"},
-		{Key: "roster.active_title", Russian: "Активные участники (", English: "Active members ("},
 		{Key: "roster.no_active", Russian: "Нет активных участников", English: "No active members"},
 		{Key: "roster.no_members", Russian: "Участников ещё нет", English: "No members yet"},
-		{Key: "roster.archive_title", Russian: "Архив (", English: "Archived ("},
 		{Key: "roster.account_archived", Russian: "Учётная запись архивирована", English: "Account archived"},
 		{Key: "retros.all", Russian: "Все ретро", English: "All retrospectives"},
 		{Key: "retros.create", Russian: "Создать ретро", English: "Create retrospective"},
@@ -164,27 +153,22 @@ var (
 		{Key: "results.copy", Russian: "Скопировать итоги", English: "Copy results"},
 		{Key: "results.download", Russian: "Скачать .md", English: "Download .md"},
 		{Key: "results.highlights", Russian: "Главные темы", English: "Highlights"},
-		{Key: "results.votes", Russian: "Голосов:", English: "Votes:"},
 		{Key: "results.empty_highlights", Russian: "Нет карточек и тем с голосами.", English: "There are no cards or themes with votes."},
 		{Key: "results.sprint_kudos", Russian: "Kudos спринта", English: "Sprint kudos"},
 		{Key: "results.vote_total", Russian: "Голоса в голосовании:", English: "Votes cast:"},
 		{Key: "results.kudos_total", Russian: "Сообщений kudos:", English: "Kudos messages:"},
 		{Key: "results.empty_kudos", Russian: "Пока нет kudos.", English: "No kudos yet."},
 		{Key: "results.empty_action_items", Russian: "Пока нет договорённостей.", English: "No action items yet."},
-		{Key: "phase.collect_progress", Russian: "Написали", English: "Contributed"},
 		{Key: "phase.collect_aria", Russian: "Написали участников", English: "Contributors"},
 		{Key: "phase.cards", Russian: "Карточек", English: "Cards"},
 		{Key: "phase.grouping_hint", Russian: "Перетаскивайте карточки, чтобы объединить их", English: "Drag cards together to group them"},
-		{Key: "phase.voting_progress", Russian: "Закончили", English: "Finished"},
 		{Key: "phase.voting_aria", Russian: "Закончили голосование", English: "Finished voting"},
-		{Key: "phase.not_done", Russian: "Кто ещё не закончил (", English: "Still voting ("},
 		{Key: "phase.open_items", Russian: "Открытых договорённостей:", English: "Open action items:"},
 		{Key: "phase.reveal_confirm", Russian: "Завершить сбор и раскрыть карточки?", English: "End collection and reveal the cards?"},
 		{Key: "phase.reveal", Russian: "Раскрыть карточки", English: "Reveal cards"},
 		{Key: "phase.start_voting_confirm", Russian: "Начать голосование?", English: "Start voting?"},
 		{Key: "phase.votes_per_column", Russian: "Голосов на колонку", English: "Votes per column"},
 		{Key: "phase.start_voting", Russian: "Начать голосование", English: "Start voting"},
-		{Key: "phase.done", Russian: "Вы закончили", English: "You are done"},
 		{Key: "phase.return_voting", Russian: "Вернуться к голосованию", English: "Return to voting"},
 		{Key: "phase.return", Russian: "Вернуться", English: "Return"},
 		{Key: "phase.i_am_done", Russian: "Я закончил", English: "I'm done"},
@@ -213,8 +197,6 @@ var (
 		{Key: "common.team", Russian: "Команда", English: "Team"},
 		{Key: "common.admin", Russian: "Администратор", English: "Administrator"},
 		{Key: "common.membership_admin", Russian: "(Администратор)", English: "(Administrator)"},
-		{Key: "common.email_changed", Russian: "Email изменён. Войдите снова с новым адресом.", English: "Email changed. Sign in again with your new address."},
-		{Key: "common.noted", Russian: "(уже отмечен)", English: "(already recognized)"},
 		{Key: "common.private_only", Russian: "Видно только вам", English: "Only you can see this"},
 		{Key: "common.private_empty", Russian: "Видно только вам: пока пусто", English: "Only you can see this: nothing here yet"},
 		{Key: "common.my_kudos_empty", Russian: "Ваши kudos · видно только вам: пока пусто", English: "Your kudos · only you can see these: nothing here yet"},
@@ -226,7 +208,6 @@ var (
 		{Key: "common.phase_results", Russian: "Итоги", English: "Results"},
 		{Key: "common.kudos_text", Russian: "Текст kudos", English: "Kudos text"},
 		{Key: "common.remove_group", Russian: "Убрать из группы", English: "Remove from group"},
-		{Key: "common.email_invalid", Russian: "Ссылка недействительна", English: "This link is invalid"},
 		{Key: "common.file_too_large", Russian: "Файл слишком большой", English: "The file is too large"},
 		{Key: "common.crop_failed", Russian: "Не удалось применить выбранную область", English: "Could not apply the selected crop area"},
 		{Key: "common.email_in_use", Russian: "Этот адрес уже используется", English: "This email address is already in use"},
@@ -286,7 +267,6 @@ var (
 		{Key: "common.last_admin", Russian: "В команде должен остаться хотя бы один администратор", English: "The team must have at least one administrator"},
 		{Key: "common.code_invalid", Russian: "Код неверный, просрочен или уже использован.", English: "The code is invalid, expired, or already used."},
 		{Key: "common.account_already_active", Russian: "Аккаунт уже активирован", English: "The account is already active"},
-		{Key: "common.password_too_many_attempts", Russian: "Слишком много попыток, попробуйте позже", English: "Too many attempts. Try again later."},
 		{Key: "common.photo_deleted", Russian: "Фото удалено", English: "Photo deleted"},
 		{Key: "common.roster_added", Russian: "Добавлено участников: %d", English: "Members added: %d"},
 		{Key: "common.language_ru", Russian: "Переключить язык на русский", English: "Switch language to Russian"},
@@ -298,7 +278,6 @@ var (
 		{Key: "common.add_card_button", Russian: "+ Добавить карточку", English: "+ Add a card"},
 		{Key: "common.voting_done_label", Russian: "✓ Вы закончили", English: "✓ You are done"},
 		{Key: "common.demo_member_example", Russian: "Анна Иванова &lt;anna@example.com&gt;", English: "Anna Ivanova &lt;anna@example.com&gt;"},
-		{Key: "common.group_action_unknown", Russian: "Группа", English: "Group"},
 		{Key: "page.retrospectives_title", Russian: "Ретроспективы · KudoRetro", English: "Retrospectives · KudoRetro"},
 		{Key: "hint.retro_phase", Russian: "Показывает, на каком этапе находится это ретро.", English: "Shows the current stage of this retrospective."},
 		{Key: "hint.phase_steps", Russian: "Показывают текущий этап и уже пройденные этапы.", English: "Shows the current and completed stages."},
@@ -312,19 +291,10 @@ var (
 		{Key: "hint.readonly_archive_title", Russian: "Архивирование недоступно", English: "Archiving unavailable"},
 		{Key: "hint.last_admin_title", Russian: "Последний администратор", English: "Last administrator"},
 		{Key: "hint.phase_grouping", Russian: "Группировка", English: "Grouping"},
-		{Key: "roster.confirm_make_prefix", Russian: "Назначить ", English: "Make "},
-		{Key: "roster.confirm_make_suffix", Russian: " администратором?", English: " an administrator?"},
-		{Key: "roster.confirm_remove_prefix", Russian: "Снять права администратора у ", English: "Remove admin rights from "},
-		{Key: "roster.confirm_remove_suffix", Russian: "?", English: "?"},
 		{Key: "action_items.filter", Russian: "Фильтр договорённостей", English: "Filter action items"},
 		{Key: "action_items.open_plural", Russian: "Открытые", English: "Open"},
 		{Key: "action_items.done_plural", Russian: "Выполненные", English: "Completed"},
 		{Key: "action_items.all_short", Russian: "Все", English: "All"},
-		{Key: "common.admin_rights", Russian: "Права администратора", English: "Administrator rights"},
-		{Key: "common.retro_word", Russian: "ретро", English: "retrospective"},
-		{Key: "common.retro_word_title", Russian: "Ретро", English: "Retrospective"},
-		{Key: "common.of", Russian: " из ", English: " of "},
-		{Key: "hint.roster_archive_member", Russian: "Архивировать участника", English: "Archive member"},
 		{Key: "hint.roster_count", Russian: "Записей в колонке", English: "Entries in column"},
 		{Key: "hint.own_count_title", Russian: "Ваших записей: %d", English: "Your entries: %d"},
 		{Key: "hint.collection_counts_title", Russian: "Записи в ретро", English: "Retrospective entries"},
@@ -347,7 +317,6 @@ var (
 		{Key: "js.image_read_error", Russian: "Не удалось прочитать изображение", English: "Could not read the image"},
 		{Key: "hint.reaction_add", Russian: "Добавить свою реакцию к сообщению.", English: "Add your reaction to this message."},
 		{Key: "hint.reaction_remove", Russian: "Убрать свою реакцию с сообщения.", English: "Remove your reaction from this message."},
-		{Key: "error.retro_not_found", Russian: "Не найдено.", English: "Not found."},
 		{Key: "error.email_invalid", Russian: "Введите корректный email", English: "Enter a valid email address"},
 		{Key: "error.title_length", Russian: "Название должно содержать от 1 до 160 символов", English: "The title must be between 1 and 160 characters"},
 		{Key: "error.facilitator_required", Russian: "Выберите активного ведущего", English: "Choose an active facilitator"},
@@ -377,7 +346,6 @@ var (
 		{Key: "status.mail_disabled", Russian: "Отправка почты не настроена", English: "Email delivery is not configured"},
 		{Key: "status.activation_mail_failed", Russian: "Не удалось отправить письмо активации", English: "Could not send the activation email"},
 		{Key: "status.activation_mail_sent", Russian: "Письмо активации отправлено", English: "Activation email sent"},
-		{Key: "status.email_change_sent", Russian: "Проверьте новый адрес и перейдите по ссылке из письма.", English: "Check your new address and follow the link in the email."},
 		{Key: "error.email_change_in_use", Russian: "Этот адрес уже используется. Запросите смену email ещё раз.", English: "This address is already in use. Request the email change again."},
 		{Key: "error.email_change_expired", Russian: "Ссылка недействительна или срок её действия истёк. Запросите смену email ещё раз.", English: "This link is invalid or has expired. Request the email change again."},
 		{Key: "error.password_mismatch", Russian: "Пароли не совпадают.", English: "Passwords do not match."},
@@ -389,20 +357,13 @@ var (
 		{Key: "error.image_dimensions", Russian: "Изображение слишком большое по разрешению", English: "The image dimensions are too large"},
 		{Key: "error.image_format", Russian: "Этот формат не поддерживается, выберите JPEG, PNG или WebP", English: "This format is not supported. Choose JPEG, PNG, or WebP."},
 		{Key: "status.photo_updated", Russian: "Фото обновлено", English: "Photo updated"},
-		{Key: "error.kudos_duplicate", Russian: "Вы уже отправили kudos этому участнику в этом ретро.", English: "You have already sent kudos to this member in this retrospective."},
 		{Key: "error.kudos_duplicate_other", Russian: "Вы уже отметили этого участника другим kudos.", English: "You have already recognized this member with another kudos message."},
 		{Key: "error.kudos_empty", Russian: "Пустой текст нельзя сохранить.", English: "The text cannot be empty."},
-		{Key: "error.kudos_rate_limit", Russian: "Подождите 2 секунды перед следующей карточкой или kudos.", English: "Wait 2 seconds before adding another card or kudos."},
-		{Key: "error.card_limit", Russian: "Лимит записей для этой колонки исчерпан. Удалите одну из своих записей, чтобы добавить новую.", English: "The column limit is reached. Delete one of your entries before adding another."},
-		{Key: "error.retro_entry_limit", Russian: "В ретро достигнут общий лимит записей.", English: "The retrospective has reached its entry limit."},
 		{Key: "error.members_empty", Russian: "Введите хотя бы одного участника в формате Имя <email@example.com>", English: "Enter at least one member as Name <email@example.com>"},
 		{Key: "error.roster_line", Russian: "укажите строку в формате Имя <email@example.com>", English: "use the format Name <email@example.com>"},
-		{Key: "error.roster_email_exists", Russian: "email уже есть в ростере", English: "email is already on the roster"},
-		{Key: "error.roster_name_exists", Russian: "такое имя уже есть в команде", English: "that name is already used by a team member"},
-		{Key: "error.roster_name_email", Russian: "проверьте имя и email", English: "check the name and email"},
-		{Key: "status.member_added_no_email", Russian: "участник добавлен, но письмо активации не отправлено", English: "member added, but the activation email was not sent"},
-		{Key: "status.login_email_disabled", Russian: "Вход по email отключён", English: "Email sign-in is disabled"},
 		{Key: "page.title_members", Russian: "Участники · KudoRetro", English: "Members · KudoRetro"},
+		{Key: "page.title_login", Russian: "Вход · KudoRetro", English: "Sign in · KudoRetro"},
+		{Key: "page.title_brand", Russian: "KudoRetro", English: "KudoRetro"},
 		{Key: "page.title_add_members", Russian: "Добавить участников · KudoRetro", English: "Add members · KudoRetro"},
 		{Key: "page.title_new_retro", Russian: "Новое ретро · KudoRetro", English: "New retrospective · KudoRetro"},
 		{Key: "page.title_action_items", Russian: "Договорённости · KudoRetro", English: "Action items · KudoRetro"},
@@ -415,9 +376,22 @@ var (
 		{Key: "common.facilitator", Russian: "Ведущий", English: "Facilitator"},
 		{Key: "common.reactions_label", Russian: "реакции", English: "reactions"},
 		{Key: "common.group_label", Russian: "группа", English: "group"},
+		{Key: "results.group_label", Russian: "Группа", English: "Group"},
 		{Key: "common.date_label", Russian: "Дата", English: "Date"},
 		{Key: "common.theme_fallback", Russian: "Тема", English: "Theme"},
-		{Key: "common.line_number", Russian: "Строка ", English: "Line "},
+		{Key: "common.archived_status", Russian: "в архиве", English: "archived"},
+		{Key: "retro.columns_previous", Russian: "Колонки прошлого ретро", English: "Columns from the previous retrospective"},
+		{Key: "phase.collect_progress_count", Russian: "Написали %d из %d", English: "Contributed %d of %d"},
+		{Key: "phase.voting_progress_count", Russian: "Закончили %d из %d", English: "Finished %d of %d"},
+		{Key: "phase.open_items_count", Russian: "Открытых договорённостей: %d", English: "Open action items: %d"},
+		{Key: "results.votes_count", Russian: "Голосов: %d", English: "Votes: %d"},
+		{Key: "roster.active_count", Russian: "Активные участники (%d)", English: "Active members (%d)"},
+		{Key: "roster.archive_count", Russian: "Архив (%d)", English: "Archived (%d)"},
+		{Key: "roster.admin_revoke_confirm", Russian: "Снять права администратора у %s?", English: "Remove administrator rights from %s?"},
+		{Key: "roster.admin_grant_confirm", Russian: "Назначить %s администратором?", English: "Make %s an administrator?"},
+		{Key: "entry.delete_confirm", Russian: "Удалить запись «%s»? Восстановить нельзя.", English: "Delete entry “%s”? This cannot be undone."},
+		{Key: "error.roster_line_number", Russian: "Строка %d: %s", English: "Line %d: %s"},
+		{Key: "page.title_retro", Russian: "%s · KudoRetro", English: "%s · KudoRetro"},
 		{Key: "count.card", Russian: "карточка", English: "card", RussianFew: "карточки", RussianMany: "карточек", EnglishOther: "cards"},
 		{Key: "count.vote", Russian: "голос", English: "vote", RussianFew: "голоса", RussianMany: "голосов", EnglishOther: "votes"},
 		{Key: "count.kudos", Russian: "kudos", English: "kudos", RussianFew: "kudos", RussianMany: "kudos", EnglishOther: "kudos"},
@@ -438,12 +412,20 @@ var (
 		{Key: "email.changed.html_before", Russian: "Email вашего аккаунта KudoRetro изменён на", English: "Your KudoRetro account email was changed to"},
 		{Key: "email.changed.html_after", Russian: "Если это были не вы, обратитесь к администратору сервиса.", English: "If you did not make this change, contact the service administrator."},
 		{Key: "common.create", Russian: "Создать", English: "Create"},
+		{Key: "column.went_well", Russian: "Что прошло хорошо?", English: "What went well?"},
+		{Key: "column.improve", Russian: "Что можно улучшить?", English: "What could be improved?"},
+		{Key: "error.avatar_unreadable", Russian: "Не удалось прочитать изображение", English: "Could not read the image"},
+		{Key: "error.retro_results", Russian: "В итогах нельзя сменить ведущего.", English: "The facilitator cannot be changed after the retrospective ends."},
+		{Key: "error.card_limit", Russian: "Лимит записей для этой колонки исчерпан. Удалите одну из своих записей, чтобы добавить новую.", English: "The column limit is reached. Delete one of your entries before adding another."},
+		{Key: "error.kudos_duplicate", Russian: "Вы уже отправили kudos этому участнику в этом ретро.", English: "You have already sent kudos to this member in this retrospective."},
+		{Key: "error.kudos_rate_limit", Russian: "Подождите 2 секунды перед следующей карточкой или kudos.", English: "Wait 2 seconds before adding another card or kudos."},
+		{Key: "error.retro_entry_limit", Russian: "В ретро достигнут общий лимит записей.", English: "The retrospective has reached its entry limit."},
+		{Key: "status.email_change_sent", Russian: "Проверьте новый адрес и перейдите по ссылке из письма.", English: "Check your new address and follow the link in the email."},
+		{Key: "common.email_changed", Russian: "Email изменён. Войдите снова с новым адресом.", English: "Email changed. Sign in again with your new address."},
+		{Key: "common.password_too_many_attempts", Russian: "Слишком много попыток, попробуйте позже", English: "Too many attempts, try again later"},
 		{Key: "error.internal", Russian: "Внутренняя ошибка сервера", English: "Internal server error"},
 		{Key: "error.unauthorized", Russian: "Требуется войти в аккаунт", English: "Unauthorized"},
-		{Key: "error.discussion_finished_plain", Russian: "Обсуждение уже завершено", English: "Discussion has already finished"},
 		{Key: "error.grouping_unavailable", Russian: "Группировка недоступна", English: "Grouping is not available"},
-		{Key: "error.not_found_plain", Russian: "Не найдено", English: "Not found"},
-		{Key: "error.reaction_unavailable_plain", Russian: "Реакция недоступна", English: "Reaction is unavailable"},
 	}
 	catalogByKey = func() map[string]Entry {
 		entries := make(map[string]Entry, len(Catalog))
@@ -488,50 +470,4 @@ func Plural(language, key string, count int) string {
 	default:
 		return entry.RussianMany
 	}
-}
-
-func TranslateTemplate(source, language string) string {
-	if language != string(languageEnglish) {
-		return source
-	}
-	entries := append([]Entry(nil), Catalog...)
-	sort.Slice(entries, func(i, j int) bool { return len(entries[i].Russian) > len(entries[j].Russian) })
-	replacerPairs := make([]string, 0, len(entries)*2)
-	for _, entry := range entries {
-		if entry.Russian == "" || entry.Russian == entry.English {
-			continue
-		}
-		replacerPairs = append(replacerPairs, entry.Russian, entry.English)
-	}
-	replacer := strings.NewReplacer(replacerPairs...)
-	var output strings.Builder
-	for source != "" {
-		start := strings.Index(source, "{{")
-		if start < 0 {
-			output.WriteString(replacer.Replace(source))
-			break
-		}
-		output.WriteString(replacer.Replace(source[:start]))
-		source = source[start:]
-		end := strings.Index(source, "}}")
-		if end < 0 {
-			output.WriteString(source)
-			break
-		}
-		output.WriteString(source[:end+2])
-		source = source[end+2:]
-	}
-	return output.String()
-}
-
-func TranslatePhrase(language, value string) string {
-	if language != string(languageEnglish) {
-		return value
-	}
-	for _, entry := range Catalog {
-		if entry.Russian == value {
-			return entry.English
-		}
-	}
-	return TranslateTemplate(value, language)
 }

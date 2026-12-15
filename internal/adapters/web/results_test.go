@@ -156,7 +156,7 @@ func resultHighlightIDs(highlights []resultsHighlight) []domain.ID {
 
 func TestResultsExportContentDispositionUsesSafeRFC5987Filename(t *testing.T) {
 	t.Parallel()
-	got := resultsExportContentDisposition("Спринт/4: Итоги")
+	got := resultsExportContentDisposition("Спринт/4: Итоги", "ru")
 	require.Contains(t, got, "attachment; filename*=")
 	require.Contains(t, got, "%D0%A1%D0%BF%D1%80%D0%B8%D0%BD%D1%82-4-")
 	require.NotContains(t, got, "/")

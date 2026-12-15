@@ -1,7 +1,7 @@
 {{define "member-roster"}}
 <section aria-labelledby="active-roster-title">
   <header class="roster-heading">
-    <h1 id="active-roster-title">Активные участники ({{len .ActiveMembers}})</h1>
+    <h1 id="active-roster-title">{{printf (text $.Language "roster.active_count") (len .ActiveMembers)}}</h1>
     {{template "member-add-action" .}}
   </header>
   {{if .ActiveMembers}}
@@ -9,23 +9,23 @@
   {{else}}
     <article class="empty-state">
       {{if .ArchivedMembers}}
-        <p>Нет активных участников</p>
+        <p>{{text $.Language "roster.no_active"}}</p>
       {{else}}
-        <p>Участников ещё нет</p>
+        <p>{{text $.Language "roster.no_members"}}</p>
       {{end}}
     </article>
   {{end}}
 </section>
 {{if .ArchivedMembers}}
   <details class="archive-list">
-    <summary>Архив ({{len .ArchivedMembers}})</summary>
+    <summary>{{printf (text $.Language "roster.archive_count") (len .ArchivedMembers)}}</summary>
     <div class="roster-table-wrap">
       <table class="roster-table">
         <thead>
           <tr>
-            <th scope="col">Имя</th>
+            <th scope="col">{{text $.Language "profile.name"}}</th>
             <th scope="col">Email</th>
-            <th scope="col">Действия</th>
+            <th scope="col">{{text $.Language "roster.actions"}}</th>
           </tr>
         </thead>
         <tbody>
@@ -33,7 +33,7 @@
             <tr>
               <th scope="row">{{.DisplayName}}</th>
               <td>—</td>
-              <td>Учётная запись архивирована</td>
+              <td>{{text $.Language "roster.account_archived"}}</td>
             </tr>
           {{end}}
         </tbody>

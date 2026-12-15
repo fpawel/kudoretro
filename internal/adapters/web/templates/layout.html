@@ -42,7 +42,7 @@
   </head>
   <body{{if .Auth}} class="auth-page"{{else if .Document}} class="document-page"{{end}} data-generic-save-error="{{text .Language "error.reload"}}" data-member-save-error="{{text .Language "common.member_save_failed"}}" data-request-error="{{text .Language "js.request_error"}}" data-recipient-required="{{text .Language "js.recipient_required"}}" data-recipient-placeholder="{{text .Language "js.recipient_placeholder"}}" data-recipient-noted="{{text .Language "js.recipient_already_noted"}}" data-copy-shortcut="{{text .Language "js.copy_shortcut"}}" data-copied-text="{{text .Language "results.copied"}}" data-theme-light="{{text .Language "js.theme_light"}}" data-theme-dark="{{text .Language "js.theme_dark"}}" data-image-read-error="{{text .Language "js.image_read_error"}}" data-photo-too-large="{{text .Language "common.file_too_large"}}" data-save-label="{{text .Language "action_items.save"}}">
     <header class="site-header">
-      <nav class="container site-nav-bar" aria-label="Основная навигация">
+      <nav class="container site-nav-bar" aria-label="{{text $.Language "nav.main"}}">
         {{if or .PrivacyGuest .Auth}}
           <ul class="site-brand">
             <li><a href="/login" class="brand">{{template "brand-mark" .}}<span>KudoRetro</span></a></li>
@@ -65,7 +65,7 @@
           {{if gt (len .Memberships) 1}}
             <li>
               <details class="team-switcher">
-                <summary>Команды</summary>
+                <summary>{{text $.Language "nav.teams"}}</summary>
                 <div class="team-switcher-list">
                   {{range .Memberships}}
                     {{if ne .ID $.CurrentMemberID}}
@@ -86,8 +86,8 @@
                 class="site-header-icon-link"
                 href="/admin/members"
                 {{if eq .ActiveNav "members"}}aria-current="page"{{end}}
-                aria-label="Участники"
-                {{hintAttrs "members"}}
+                aria-label="{{text $.Language "nav.members"}}"
+                {{hintAttrs $.Language "members"}}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
@@ -99,7 +99,7 @@
           {{end}}
           {{if .HasSession}}
             <li>
-              <a class="site-header-icon-link site-action-items-link" href="/action-items" {{if eq .ActiveNav "action-items"}}aria-current="page"{{end}} aria-label="Договорённости" {{hintAttrs "action-items"}}>
+              <a class="site-header-icon-link site-action-items-link" href="/action-items" {{if eq .ActiveNav "action-items"}}aria-current="page"{{end}} aria-label="{{text $.Language "nav.action_items"}}" {{hintAttrs $.Language "action-items"}}>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                   <path d="M9 6h12M9 12h12M9 18h12" />
                   <path d="m3 6 1 1 2-2m-3 7 1 1 2-2m-3 7 1 1 2-2" />
@@ -111,8 +111,8 @@
             <a
               class="privacy-nav-link"
               href="/privacy"
-              aria-label="О приватности"
-              {{hintAttrs "privacy"}}
+              aria-label="{{text $.Language "nav.privacy"}}"
+              {{hintAttrs $.Language "privacy"}}
               {{if .PrivacyPage}}aria-current="page"{{end}}
             >
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -138,8 +138,8 @@
               class="theme-toggle"
               type="button"
               data-theme-toggle
-              aria-label="Переключить тему"
-              {{hintAttrs "theme"}}
+              aria-label="{{text $.Language "nav.theme"}}"
+              {{hintAttrs $.Language "theme"}}
             >
               <svg
                 class="theme-icon theme-icon--sun"
@@ -168,7 +168,7 @@
             <li>
               <form method="post" action="/logout">
                 <input type="hidden" name="csrf" value="{{.CSRF}}">
-                <button class="nav-logout-link" type="submit">Выйти</button>
+                <button class="nav-logout-link" type="submit">{{text $.Language "nav.logout"}}</button>
               </form>
             </li>
           {{end}}
@@ -177,7 +177,7 @@
     </header>
     <div id="form-error-message" class="form-error-message" role="alert" hidden></div>
     {{if .Messages}}
-      <section class="container page-messages" aria-label="Уведомления">
+      <section class="container page-messages" aria-label="{{text $.Language "nav.notifications"}}">
         {{range .Messages}}
           <article class="feedback feedback--{{.Kind}}" role="{{.Role}}">
             {{.Text}}

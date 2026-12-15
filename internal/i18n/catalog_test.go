@@ -43,7 +43,7 @@ func TestCatalogHasBothLanguagesAndNoUnusedKeys(t *testing.T) {
 		require.NotEmpty(t, entry.English, entry.Key)
 		require.False(t, seen[entry.Key], "duplicate catalog key %q", entry.Key)
 		seen[entry.Key] = true
-		if !strings.Contains(used, entry.Russian) && !strings.Contains(used, entry.English) && !strings.Contains(used, `"`+entry.Key+`"`) {
+		if !strings.Contains(used, `"`+entry.Key+`"`) {
 			unused = append(unused, entry.Key)
 		}
 	}

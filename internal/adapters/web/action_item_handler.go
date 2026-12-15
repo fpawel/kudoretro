@@ -46,7 +46,7 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := h.retros.TeamActionItem(r.Context(), sess.TeamID, itemID)
 	if errors.Is(err, app.ErrActionItemNotFound) {
-		http.Error(w, "Договорённость уже удалена.", http.StatusNotFound)
+		http.Error(w, text(pageLanguage(r), "error.action_item_deleted"), http.StatusNotFound)
 		return
 	}
 	if err != nil {
@@ -59,12 +59,12 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !canToggleActionItemStatus(&sess.Member, &item, retros) {
-		http.Error(w, "У вас нет прав менять эту договорённость.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.action_item_permission"), http.StatusForbidden)
 		return
 	}
 	if err := h.retros.SetActionItemCompleted(r.Context(), sess.TeamID, itemID, completed); err != nil {
 		if errors.Is(err, app.ErrActionItemNotFound) {
-			http.Error(w, "Договорённость уже удалена.", http.StatusNotFound)
+			http.Error(w, text(pageLanguage(r), "error.action_item_deleted"), http.StatusNotFound)
 			return
 		}
 		internalError(w, r, "Failed to change action item completion", err)
@@ -83,7 +83,7 @@ func (h *Handler) toggleTeamActionItem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := h.page[pageLanguage(r)].ExecuteTemplate(w, "team-action-items-list", data); err != nil {
+		if err := h.page.ExecuteTemplate(w, "team-action-items-list", data); err != nil {
 			internalError(w, r, "Failed to render team action item list", err)
 		}
 		return
@@ -136,11 +136,11 @@ func (h *Handler) teamActionItemsData(r *http.Request, sess *session, status str
 		ActionItemToggleAllowed: make(map[domain.ID]bool, len(items)),
 	}
 	data.FilterTabs = linkTabListData{
-		Label: "Фильтр договорённостей",
+		Label: text(data.Language, "action_items.filter"),
 		Tabs: []linkTabData{
-			{Label: "Открытые", Href: "/action-items?status=open", Count: openCount, Current: status == "open"},
-			{Label: "Выполненные", Href: "/action-items?status=done", Count: doneCount, Current: status == "done"},
-			{Label: "Все", Href: "/action-items?status=all", Count: len(allItems), Current: status == "all"},
+			{Label: text(data.Language, "action_items.open_plural"), Href: "/action-items?status=open", Count: openCount, Current: status == "open"},
+			{Label: text(data.Language, "action_items.done_plural"), Href: "/action-items?status=done", Count: doneCount, Current: status == "done"},
+			{Label: text(data.Language, "action_items.all_short"), Href: "/action-items?status=all", Count: len(allItems), Current: status == "all"},
 		},
 	}
 	groupIndexes := make(map[domain.ID]int)
@@ -171,11 +171,11 @@ func (h *Handler) authorizeActionItemTogglePost(w http.ResponseWriter, r *http.R
 		return session{}, false
 	}
 	if err := r.ParseForm(); err != nil {
-		writeFormError(w, formErrorMessage)
+		writeFormError(w, r)
 		return session{}, false
 	}
 	if !validFormCSRF(r, sess.CSRF) {
-		http.Error(w, "Недостаточно прав для этого действия.", http.StatusForbidden)
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
 	return sess, true

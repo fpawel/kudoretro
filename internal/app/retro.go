@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fpawel/kudoretro/internal/domain"
+	"github.com/fpawel/kudoretro/internal/i18n"
 )
 
 type CollectionProgress struct {
@@ -182,19 +183,16 @@ func (s RetroService) CreateWithColumns(ctx context.Context, teamID domain.ID, t
 func (s RetroService) create(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID, sourceColumns []domain.RetroColumn, language string) (domain.Retrospective, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || utf8.RuneCountInString(title) > 160 {
-		return domain.Retrospective{}, fmt.Errorf("%w: title must contain between 1 and 160 characters", ErrInvalidRetro)
+		return domain.Retrospective{}, fmt.Errorf("%w: %w", ErrInvalidRetro, ErrInvalidRetroTitle)
 	}
 	if _, err := s.teams.ValidateMemberSession(ctx, teamID, facilitatorID); err != nil {
-		return domain.Retrospective{}, fmt.Errorf("%w: facilitator must be an active team member", ErrInvalidRetro)
+		return domain.Retrospective{}, fmt.Errorf("%w: %w", ErrInvalidRetro, ErrFacilitatorUnavailable)
 	}
 	now := time.Now().UTC()
 	retro := domain.Retrospective{ID: domain.NewID(), TeamID: teamID, Title: title, Phase: domain.PhaseCollect, FacilitatorMemberID: facilitatorID, CreatedAt: now}
 	columns := sourceColumns
 	if len(columns) == 0 {
-		firstTitle, secondTitle := "Что прошло хорошо?", "Что можно улучшить?"
-		if language == "en" {
-			firstTitle, secondTitle = "What went well?", "What could be improved?"
-		}
+		firstTitle, secondTitle := i18n.Text(language, "column.went_well"), i18n.Text(language, "column.improve")
 		columns = []domain.RetroColumn{
 			{Title: firstTitle, Kind: domain.ColumnRegular, Position: 0},
 			{Title: secondTitle, Kind: domain.ColumnRegular, Position: 1},
