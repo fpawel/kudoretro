@@ -16,6 +16,7 @@ var (
 	Catalog = []Entry{
 		{Key: "nav.main", Russian: "Основная навигация", English: "Main navigation"},
 		{Key: "nav.teams", Russian: "Команды", English: "Teams"},
+		{Key: "hint.team_switcher", Russian: "Переключиться на другую команду.", English: "Switch to another team."},
 		{Key: "nav.members", Russian: "Участники", English: "Members"},
 		{Key: "nav.action_items", Russian: "Договорённости", English: "Action items"},
 		{Key: "nav.privacy", Russian: "О приватности", English: "Privacy"},

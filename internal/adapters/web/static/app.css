@@ -1,11 +1,11 @@
 :root {
   --brand-accent: var(--pico-primary);
-  --language-toggle-color: #59636e;
-  --language-toggle-border: #c5ccd5;
-  --language-toggle-hover: #0172ad;
-  --language-toggle-hover-background: rgb(1 114 173 / 10%);
-  --language-toggle-current-background: #0172ad;
-  --language-toggle-current-color: #fff;
+  --language-toggle-color: var(--pico-color);
+  --language-toggle-border: var(--pico-muted-border-color);
+  --language-toggle-hover: var(--brand-accent);
+  --language-toggle-hover-background: color-mix(in srgb, var(--brand-accent) 12%, transparent);
+  --language-toggle-current-background: var(--brand-accent);
+  --language-toggle-current-color: var(--pico-primary-inverse);
   --retro-accent: #8a3ffc;
   --retro-accent-soft: #f1e8ff;
   --retro-primary-contrast: #fff;
@@ -42,11 +42,8 @@
   --pico-card-background-color: #1e232c;
   --pico-card-sectioning-background-color: #252b35;
   --retro-accent: #d0a6ff;
-  --language-toggle-color: #cbd5e1;
-  --language-toggle-border: #596273;
-  --language-toggle-hover: #7dd3fc;
-  --language-toggle-hover-background: rgb(125 211 252 / 16%);
   --retro-primary-contrast: #13161e;
+  --language-toggle-current-color: var(--retro-primary-contrast);
   --retro-like: #ff7593;
   --retro-vote-badge-background: #374151;
   --retro-vote-badge-color: #e5e7eb;
@@ -72,11 +69,8 @@
     --pico-card-background-color: #1e232c;
     --pico-card-sectioning-background-color: #252b35;
     --retro-accent: #d0a6ff;
-    --language-toggle-color: #cbd5e1;
-    --language-toggle-border: #596273;
-    --language-toggle-hover: #7dd3fc;
-    --language-toggle-hover-background: rgb(125 211 252 / 16%);
     --retro-primary-contrast: #13161e;
+    --language-toggle-current-color: var(--retro-primary-contrast);
     --retro-like: #ff7593;
     --retro-vote-badge-background: #374151;
     --retro-vote-badge-color: #e5e7eb;
@@ -1846,6 +1840,8 @@ img.member-avatar {
 }
 
 .site-nav-bar > ul > li {
+  display: flex;
+  align-items: center;
   padding-block: 0;
 }
 
@@ -1919,23 +1915,58 @@ img.member-avatar {
 
 .team-switcher {
   position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0;
 }
 
 .team-switcher > summary {
+  box-sizing: border-box;
+  display: grid;
+  width: 2rem;
+  min-width: 2rem;
+  height: 2rem;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  color: var(--pico-muted-color);
   cursor: pointer;
   list-style: none;
-  white-space: nowrap;
+}
+
+.team-switcher > summary:hover,
+.team-switcher > summary:focus-visible,
+.team-switcher[open] > summary {
+  color: var(--brand-accent);
+}
+
+.team-switcher > summary svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .team-switcher > summary::-webkit-details-marker {
   display: none;
 }
 
+.team-switcher > summary::after,
+.team-switcher > summary::marker {
+  display: none;
+  content: none;
+}
+
 .team-switcher-list {
   position: absolute;
   z-index: 20;
   top: calc(100% + 0.35rem);
-  right: 0;
+  left: 0;
   display: grid;
   min-width: max-content;
   max-width: 32rem;
@@ -1945,6 +1976,18 @@ img.member-avatar {
   border-radius: var(--pico-border-radius);
   background: var(--pico-dropdown-background-color);
   box-shadow: var(--pico-dropdown-box-shadow);
+}
+
+.team-switcher-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: calc(var(--pico-border-radius) * 0.75);
+  color: var(--brand-accent);
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .team-switcher-list form {
@@ -2254,6 +2297,7 @@ button.nav-logout-link:hover {
 }
 
 .language-toggle-form {
+  box-sizing: border-box;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -2264,6 +2308,14 @@ button.nav-logout-link:hover {
   border: 1px solid var(--language-toggle-border);
   border-radius: var(--pico-border-radius);
   background: transparent;
+}
+
+.site-header .site-user-nav > li > .language-toggle-form,
+.site-header .site-user-nav .theme-toggle {
+  box-sizing: border-box;
+  height: 2.1rem;
+  min-height: 2.1rem;
+  padding: 0;
 }
 
 .language-toggle-segment {

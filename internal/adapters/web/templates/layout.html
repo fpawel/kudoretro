@@ -50,6 +50,34 @@
         {{else}}
           <ul class="site-brand">
             <li><a href="/retrospectives" class="brand" {{if and (eq .ActiveNav "retrospectives") (not .RetroTitle)}}aria-current="page"{{end}}>{{template "brand-mark" .}}<span>KudoRetro</span></a></li>
+            {{if gt (len .Memberships) 1}}
+              <li>
+                <details class="team-switcher">
+                  <summary aria-label="{{text $.Language "nav.teams"}}" {{hintAttrs $.Language "team-switcher"}}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                      <path d="M8 6h13M8 12h13M8 18h13" />
+                      <path d="M3 6h.01M3 12h.01M3 18h.01" />
+                    </svg>
+                  </summary>
+                  <div class="team-switcher-list">
+                    {{range .Memberships}}
+                      {{if eq .ID $.CurrentMemberID}}
+                        <div class="team-switcher-current" aria-current="true">
+                          <span>{{.TeamName}} · {{.DisplayName}}</span>
+                          <span aria-hidden="true">✓</span>
+                        </div>
+                      {{else}}
+                        <form method="post" action="/teams/select">
+                          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                          <input type="hidden" name="member_id" value="{{.ID}}">
+                          <button type="submit">{{.TeamName}} · {{.DisplayName}}</button>
+                        </form>
+                      {{end}}
+                    {{end}}
+                  </div>
+                </details>
+              </li>
+            {{end}}
             {{if .TeamName}}
               <li class="site-team-name-item"><span class="team-name" title="{{.TeamName}}">{{.TeamName}}</span></li>
             {{end}}
@@ -62,24 +90,6 @@
           </ul>
         {{end}}
         <ul class="site-user-nav{{if .Auth}} site-user-nav--auth{{end}}">
-          {{if gt (len .Memberships) 1}}
-            <li>
-              <details class="team-switcher">
-                <summary>{{text $.Language "nav.teams"}}</summary>
-                <div class="team-switcher-list">
-                  {{range .Memberships}}
-                    {{if ne .ID $.CurrentMemberID}}
-                      <form method="post" action="/teams/select">
-                        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                        <input type="hidden" name="member_id" value="{{.ID}}">
-                        <button type="submit">{{.TeamName}} · {{.DisplayName}}</button>
-                      </form>
-                    {{end}}
-                  {{end}}
-                </div>
-              </details>
-            </li>
-          {{end}}
           {{if .CanManageTeam}}
             <li>
               <a

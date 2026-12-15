@@ -936,6 +936,35 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
+const assertHeaderItemsShareCenterline = async (page, label) => {
+  const items = await page.locator(".site-header").evaluate(header => {
+    const selectors = [
+      ".site-brand .brand",
+      ".site-team-name-item .team-name",
+      ".team-switcher > summary",
+      ".site-retro-title",
+      ".site-user-nav .site-header-icon-link",
+      ".site-user-nav .privacy-nav-link",
+      ".language-toggle-form",
+      ".theme-toggle",
+      ".site-user-identity",
+    ];
+    return selectors.flatMap(selector => [...header.querySelectorAll(selector)]
+      .filter(element => element.getClientRects().length)
+      .map(element => {
+        const rect = element.getBoundingClientRect();
+        return { selector, center: rect.top + rect.height / 2, height: rect.height };
+      }));
+  });
+  assert.ok(items.length >= 6, `${label}: expected the main header controls, got ${JSON.stringify(items)}`);
+  const centers = items.map(item => item.center);
+  const spread = Math.max(...centers) - Math.min(...centers);
+  assert.ok(spread <= 2, `${label}: header elements must share a centerline within 2px: ${JSON.stringify(items)}`);
+  const languageHeight = items.find(item => item.selector === ".language-toggle-form")?.height;
+  const neighboringButtonHeight = items.find(item => item.selector === ".theme-toggle")?.height;
+  assert.ok(Math.abs(languageHeight - neighboringButtonHeight) <= 1, `${label}: language switch height ${languageHeight}px differs from theme button ${neighboringButtonHeight}px`);
+};
+
 const login = async (account, retroTitle = "Спринт 1", expectedPhase = "grouping", role = "participant") => {
   const email = typeof account === "string" ? account : account.email;
   const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
@@ -1103,7 +1132,8 @@ const sharedFormValidationScenario = async memberLogins => {
   const completed = completionForm.locator('input[type="checkbox"]');
   const originalCompleted = await completed.isChecked();
   await completionForm.locator('input[name="action_item_id"]').evaluate(field => field.remove());
-  await completed.setChecked(!originalCompleted, { force: true });
+  // Ошибка ответа возвращает прежнее состояние чекбокса сразу после change.
+  await completed.click({ force: true });
   await expect(completionForm.locator(".action-item-completion-error")).toHaveText(commonMessage);
   assert.equal(await completed.isChecked(), originalCompleted, "a rejected status update should restore the previous checkbox state");
 
@@ -1609,7 +1639,7 @@ const assertHintLifecycle = async (page, hintedTarget, tabTarget, label) => {
 };
 
 const assertIconButtonGeometry = async (page, label) => {
-  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .group-card-actions button, .phase-open-action-items-toggle")]
+  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .team-switcher > summary, .group-card-actions button, .phase-open-action-items-toggle")]
     .filter(button => button.getClientRects().length > 0 && button.querySelector(":scope > svg"))
     .flatMap(button => {
       const svg = button.querySelector(":scope > svg");
@@ -3761,6 +3791,9 @@ const languageSwitchScenario = async () => {
   };
   const englishSeed = execFileSync(binaryPath, ["team", "seed-demo", "--name", englishTeam, "--members", "3", "--language", "en"], { cwd: root, env: englishEnv, encoding: "utf8" });
   assert.match(englishSeed, /Anna Smith\tmember01@kudoretro\.test/);
+  execFileSync(binaryPath, ["team", "seed-demo", "--name", "English Locale Secondary E2E", "--members", "3", "--language", "en"], { cwd: root, env: englishEnv, encoding: "utf8" });
+  const teamMembershipCount = execFileSync("sqlite3", [englishDatabase, `SELECT count(*) FROM team_members member JOIN accounts account ON account.id=member.account_id WHERE account.email='member01@kudoretro.test' AND member.archived_at IS NULL;`], { encoding: "utf8" }).trim();
+  assert.equal(teamMembershipCount, "2", "header switcher fixture should have two active memberships");
   const englishMemberNames = execFileSync("sqlite3", [englishDatabase, `SELECT group_concat(display_name, '|') FROM team_members WHERE team_id=(SELECT id FROM teams WHERE name='${englishTeam}');`], { encoding: "utf8" }).trim();
   assert.doesNotMatch(englishMemberNames, /[А-Яа-яЁё]/, "English demo fixture members should use Latin names");
   languageApplication = spawn(binaryPath, [], { cwd: root, env: englishEnv, stdio: ["ignore", "pipe", "pipe"] });
@@ -3781,7 +3814,14 @@ const languageSwitchScenario = async () => {
     await page.locator("#email").fill(account.email);
     await page.locator("#password").fill(account.password);
     await page.locator('form[action="/login"] button[type="submit"]').click();
-    await page.waitForURL(/\/team(?:\?|$)/);
+    await expect(page).toHaveURL(/\/teams(?:\?|$)|\/team(?:\?|$)/);
+    if (new URL(page.url()).pathname === "/teams") {
+      const teamForm = page.locator('form[action="/teams/select"]').first();
+      const option = teamForm.locator("select[name='member_id'] option").filter({ hasText: englishTeam }).first();
+      await teamForm.locator("select[name='member_id']").selectOption(await option.getAttribute("value"));
+      await teamForm.locator("button[type='submit']").click();
+    }
+    await page.waitForURL(/\/(?:team|retrospectives)(?:\?|$)/);
     assert.equal(await page.locator("html").getAttribute("lang"), "en", "team language should be the default until the account chooses a language");
     return page;
   };
@@ -3843,6 +3883,60 @@ const languageSwitchScenario = async () => {
         await switchLanguageAndReload(facilitator, "en");
         await assertNoHorizontalOverflow(facilitator, `${route} ${width}px ${theme} English`);
         if (width === 1024) await facilitator.screenshot({ path: path.join(artifacts, `english-${route.slice(1).replaceAll("/", "-")}-${theme}.png`), fullPage: true });
+      }
+      for (const [headerRoute, screenshotName] of [["/retrospectives", "retrospectives"], [liveRetro.url, "board"], ["/action-items", "action-items"]]) {
+        await facilitator.goto(headerRoute.startsWith("http") ? headerRoute : `${baseURL}${headerRoute}`);
+        for (const language of ["en", "ru"]) {
+          await switchLanguageAndReload(facilitator, language);
+          await assertHeaderItemsShareCenterline(facilitator, `${screenshotName} ${language} ${width}px ${theme}`);
+          const switcher = facilitator.locator(".team-switcher");
+          await expect(switcher).toBeVisible();
+          await switcher.locator("summary").click();
+          await expect(switcher.locator(".team-switcher-list [aria-current='true']")).toContainText(englishTeam);
+          await expect(switcher.locator(".team-switcher-list form")).toHaveCount(1);
+          await facilitator.locator(".site-header").screenshot({ path: path.join(artifacts, `header-${screenshotName}-${language}-${width}-${theme}.png`) });
+          await switcher.locator("summary").click();
+        }
+      }
+      if (width === 1024 && theme === "light") {
+        const actionItemID = execFileSync("sqlite3", [englishDatabase, `SELECT item.id FROM action_items item JOIN retrospectives retro ON retro.id=item.retro_id WHERE retro.team_id=(SELECT id FROM teams WHERE name='${englishTeam}') ORDER BY retro.title DESC, item.id LIMIT 1;`], { encoding: "utf8" }).trim();
+        assert.ok(actionItemID, "English demo fixture should include an action item");
+        const itemCompleted = () => execFileSync("sqlite3", [englishDatabase, `SELECT completed FROM action_items WHERE id='${actionItemID}';`], { encoding: "utf8" }).trim();
+        await facilitator.goto(`${baseURL}/action-items?status=open`);
+        await switchLanguageAndReload(facilitator, "en");
+        const listCheckbox = facilitator.locator(`.team-action-item-list input[name='action_item_id'][value='${actionItemID}']`).locator("xpath=..//input[@type='checkbox']");
+        await expect(listCheckbox).toBeVisible();
+        await listCheckbox.click();
+        await expect.poll(itemCompleted).toBe("1");
+        await facilitator.goto(`${baseURL}/action-items?status=done`);
+        const completedListCheckbox = facilitator.locator(`.team-action-item-list input[name='action_item_id'][value='${actionItemID}']`).locator("xpath=..//input[@type='checkbox']");
+        await expect(completedListCheckbox).toBeChecked();
+        await completedListCheckbox.click();
+        await expect.poll(itemCompleted).toBe("0");
+
+        const editableRetro = retros.find(retro => retro.title === "Sprint 5");
+        assert.ok(editableRetro, "English demo fixture should include its results retro");
+        execFileSync("sqlite3", [englishDatabase, `UPDATE retrospectives SET phase='discussion' WHERE id='${editableRetro.id}';`], { encoding: "utf8" });
+        await facilitator.goto(`${baseURL}/retrospectives/${editableRetro.id}#tab-action-items`);
+        await switchLanguageAndReload(facilitator, "en");
+        await facilitator.locator("#tab-action-items").click();
+        const editableItem = facilitator.locator(`.retro-action-item-list input[name='action_item_id'][value='${actionItemID}']`).locator("xpath=ancestor::li");
+        await expect(editableItem).toBeVisible();
+        await editableItem.locator('form[action*="/action-items/edit"] button').click();
+        const saveButton = editableItem.getByRole("button", { name: "Save" });
+        await expect(saveButton).toBeVisible();
+        const body = editableItem.locator("textarea[name='body']");
+        const originalBody = await body.inputValue();
+        const editedBody = `${originalBody} updated`;
+        await body.fill(editedBody);
+        await saveButton.click();
+        await expect(facilitator.locator(".retro-action-item-body").filter({ hasText: editedBody })).toBeVisible();
+        const boardCheckbox = () => facilitator.locator(`.retro-action-item-list input[name='action_item_id'][value='${actionItemID}']`).locator("xpath=..//input[@type='checkbox']");
+        await boardCheckbox().click();
+        await expect.poll(itemCompleted).toBe("1");
+        await boardCheckbox().click();
+        await expect.poll(itemCompleted).toBe("0");
+        execFileSync("sqlite3", [englishDatabase, `UPDATE retrospectives SET phase='results' WHERE id='${editableRetro.id}';`], { encoding: "utf8" });
       }
       for (const phase of ["collect", "grouping", "voting", "results"]) {
         const retro = await englishBoardFor(phase);
