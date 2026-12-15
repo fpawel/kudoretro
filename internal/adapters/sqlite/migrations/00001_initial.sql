@@ -96,9 +96,11 @@ CREATE TABLE retro_member_keys (
 CREATE TABLE retro_columns (
     id TEXT PRIMARY KEY,
     retro_id TEXT NOT NULL,
-    title TEXT NOT NULL,
+    title TEXT,
+    title_key TEXT,
     kind TEXT NOT NULL CHECK (kind IN ('regular', 'kudos')),
     position INTEGER NOT NULL,
+    CHECK ((title IS NULL) <> (title_key IS NULL)),
     UNIQUE (retro_id, id),
     UNIQUE (retro_id, position),
     FOREIGN KEY (retro_id) REFERENCES retrospectives (id)

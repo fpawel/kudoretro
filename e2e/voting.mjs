@@ -3862,6 +3862,10 @@ const languageSwitchScenario = async () => {
   await participant.goto(liveRetro.url);
   await switchLanguageAndReload(facilitator, "ru");
   await switchLanguageAndReload(participant, "en");
+  await expect(facilitator.locator("#board-tab-list")).toContainText("Что прошло хорошо?");
+  await expect(participant.locator("#board-tab-list")).toContainText("What went well?");
+  await expect(facilitator.locator("#board-tab-list")).toContainText("Что можно улучшить?");
+  await expect(participant.locator("#board-tab-list")).toContainText("What could be improved?");
   facilitator.removeAllListeners("dialog");
   await facilitator.once("dialog", dialog => dialog.accept());
   await facilitator.getByRole("button", { name: "Завершить голосование" }).click();

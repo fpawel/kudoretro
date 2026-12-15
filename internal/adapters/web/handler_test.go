@@ -240,8 +240,6 @@ func TestEnglishGuestPagesUseSelectedLanguage(t *testing.T) {
 		retro, err := h.retros.Create(ctx, h.team.ID, fmt.Sprintf("Release retrospective %d", index+1), h.admin.ID)
 		require.NoError(t, err)
 		retroIDs = append(retroIDs, retro.ID)
-		_, err = h.db.ExecContext(ctx, `UPDATE retro_columns SET title = CASE position WHEN 0 THEN 'Went well?' WHEN 1 THEN 'Could improve?' ELSE title END WHERE retro_id = ?`, retro.ID)
-		require.NoError(t, err)
 		if phase != "collect" {
 			require.NoError(t, h.retros.Reveal(ctx, h.team.ID, retro.ID))
 		}
@@ -315,7 +313,7 @@ func TestEnglishInterfacePreservesRussianRetroAndEntryTitles(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	ctx := context.Background()
-	retro, err := h.retros.CreateWithLanguage(ctx, h.team.ID, "Договорённости Q4", h.admin.ID, "en")
+	retro, err := h.retros.Create(ctx, h.team.ID, "Договорённости Q4", h.admin.ID)
 	require.NoError(t, err)
 	board, err := h.retros.Board(ctx, h.team.ID, retro.ID)
 	require.NoError(t, err)
@@ -334,6 +332,8 @@ func TestEnglishInterfacePreservesRussianRetroAndEntryTitles(t *testing.T) {
 	require.Equal(t, http.StatusOK, boardPage.Code, boardPage.Body.String())
 	assert.Contains(t, boardPage.Body.String(), `<title>Договорённости Q4 · KudoRetro</title>`)
 	assert.Contains(t, boardPage.Body.String(), "Договорённости Q4")
+	assert.Contains(t, boardPage.Body.String(), "What went well?")
+	assert.Contains(t, boardPage.Body.String(), "What could be improved?")
 	created := serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/cards", url.Values{
 		"csrf": {csrfValueFrom(t, boardPage.Body.String())}, "column_id": {string(columnID)}, "body": {"Новое ретро"},
 	}.Encode(), cookies)
@@ -353,10 +353,77 @@ func TestEnglishInterfacePreservesRussianRetroAndEntryTitles(t *testing.T) {
 	require.Equal(t, http.StatusOK, resultsBoard.Code, resultsBoard.Body.String())
 	assert.Contains(t, resultsBoard.Body.String(), "Договорённости Q4")
 	assert.Contains(t, resultsBoard.Body.String(), "Новое ретро")
+	assert.Contains(t, resultsBoard.Body.String(), "What went well?")
 	export := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID)+"/export.md", "", cookies)
 	require.Equal(t, http.StatusOK, export.Code, export.Body.String())
 	assert.Contains(t, export.Body.String(), "Договорённости Q4")
 	assert.Contains(t, export.Body.String(), "Новое ретро")
+	assert.Contains(t, export.Body.String(), "## What went well?")
+	russianCookies := []*http.Cookie{memberCookie, {Name: "kudoretro_language", Value: "ru", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}}
+	russianBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", russianCookies)
+	require.Equal(t, http.StatusOK, russianBoard.Code)
+	assert.Contains(t, russianBoard.Body.String(), "Что прошло хорошо?")
+	assert.Contains(t, russianBoard.Body.String(), "Что можно улучшить?")
+	russianExport := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID)+"/export.md", "", russianCookies)
+	require.Equal(t, http.StatusOK, russianExport.Code)
+	assert.Contains(t, russianExport.Body.String(), "## Что прошло хорошо?")
+}
+
+func TestStandardRetroColumnsFollowViewingLanguageAndCopyKeys(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	ctx := context.Background()
+	memberCookie := loginAdmin(t, h.handler, h.adminPassword)
+	englishCookie := &http.Cookie{Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}
+	cookies := []*http.Cookie{memberCookie, englishCookie}
+	newPage := serve(t, h.handler, http.MethodGet, "/retrospectives/new", "", cookies)
+	require.Equal(t, http.StatusOK, newPage.Code)
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
+		"csrf":                  {csrfValueFrom(t, newPage.Body.String())},
+		"title":                 {"Locale columns"},
+		"facilitator_member_id": {string(h.admin.ID)},
+	}.Encode(), cookies)
+	require.Equal(t, http.StatusSeeOther, created.Code, created.Body.String())
+	retroID := domain.ID(strings.TrimPrefix(created.Header().Get("Location"), "/retrospectives/"))
+	board, err := h.retros.Board(ctx, h.team.ID, retroID)
+	require.NoError(t, err)
+	require.Len(t, board.Columns, 3)
+	for index, key := range []string{"column.went_well", "column.improve", "column.kudos"} {
+		assert.Equal(t, key, board.Columns[index].TitleKey)
+		assert.Empty(t, board.Columns[index].Title)
+	}
+	englishBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retroID), "", cookies)
+	require.Equal(t, http.StatusOK, englishBoard.Code)
+	assert.Contains(t, englishBoard.Body.String(), "What went well?")
+	assert.Contains(t, englishBoard.Body.String(), "What could be improved?")
+	russianCookies := []*http.Cookie{memberCookie, {Name: "kudoretro_language", Value: "ru", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}}
+	russianBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retroID), "", russianCookies)
+	require.Equal(t, http.StatusOK, russianBoard.Code)
+	assert.Contains(t, russianBoard.Body.String(), "Что прошло хорошо?")
+	assert.Contains(t, russianBoard.Body.String(), "Что можно улучшить?")
+	copiedRetro, err := h.retros.CreateWithColumns(ctx, h.team.ID, "Copied columns", h.admin.ID, board.Columns)
+	require.NoError(t, err)
+	copiedBoard, err := h.retros.Board(ctx, h.team.ID, copiedRetro.ID)
+	require.NoError(t, err)
+	require.Len(t, copiedBoard.Columns, len(board.Columns))
+	for index := range board.Columns {
+		assert.Equal(t, board.Columns[index].TitleKey, copiedBoard.Columns[index].TitleKey)
+		assert.Equal(t, board.Columns[index].Title, copiedBoard.Columns[index].Title)
+	}
+	for _, transition := range []func() error{
+		func() error { return h.retros.Reveal(ctx, h.team.ID, retroID) },
+		func() error { return h.retros.StartVoting(ctx, h.team.ID, retroID, 3) },
+		func() error { return h.retros.FinishVoting(ctx, h.team.ID, retroID) },
+		func() error { return h.retros.FinishDiscussion(ctx, h.team.ID, retroID) },
+	} {
+		require.NoError(t, transition())
+	}
+	englishExport := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retroID)+"/export.md", "", cookies)
+	require.Equal(t, http.StatusOK, englishExport.Code)
+	assert.Contains(t, englishExport.Body.String(), "## What went well?")
+	russianExport := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retroID)+"/export.md", "", russianCookies)
+	require.Equal(t, http.StatusOK, russianExport.Code)
+	assert.Contains(t, russianExport.Body.String(), "## Что прошло хорошо?")
 }
 
 func TestCredentialEmailUsesAccountLanguageThenTeamLanguage(t *testing.T) {

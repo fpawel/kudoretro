@@ -17,7 +17,7 @@
         <legend>{{text $.Language "retro.columns_previous"}}</legend>
         <ol>
           {{range .AfterColumns}}
-            <li>{{.Title}}</li>
+            <li>{{columnTitle $.Language .}}</li>
           {{end}}
         </ol>
       </fieldset>

@@ -64,7 +64,7 @@
       <path d="M9 21h6m-5-4h4m-2-15a7 7 0 0 0-4 12.7c.5.4 1 1.1 1 1.8h6c0-.7.5-1.4 1-1.8A7 7 0 0 0 12 2Z" />
     </svg>
   {{end}}
-  <span>{{$column.Title}}</span>
+  <span>{{columnTitle $.Data.Language $column}}</span>
   {{if $data.CanVote}}
     {{if eq $column.Kind "kudos"}}
       <small class="board-tab-vote-remaining" {{if eq $data.KudosVoteRemaining 0}}data-empty="true"{{end}} {{hintAttrs $.Data.Language "vote-budget"}}>{{text $.Data.Language "board.remaining"}} {{$data.KudosVoteRemaining}}</small>

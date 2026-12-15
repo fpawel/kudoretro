@@ -410,7 +410,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 	var retro domain.Retrospective
 	var err error
 	if len(sourceColumns) == 0 {
-		retro, err = h.retros.CreateWithLanguage(r.Context(), sess.TeamID, title, facilitatorID, pageLanguage(r))
+		retro, err = h.retros.Create(r.Context(), sess.TeamID, title, facilitatorID)
 	} else {
 		retro, err = h.retros.CreateWithColumns(r.Context(), sess.TeamID, title, facilitatorID, sourceColumns)
 	}
@@ -1854,7 +1854,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 	}
 	for _, column := range board.Columns {
-		data.ColumnTitles[column.ID] = column.Title
+		data.ColumnTitles[column.ID] = column.LocalizedTitle(data.Language)
 	}
 	if board.Retro.Phase == domain.PhaseCollect {
 		data.CollectionProgress, err = h.retros.CollectionProgress(r.Context(), board.Retro.ID)

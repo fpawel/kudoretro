@@ -222,8 +222,13 @@ func TestEnglishDemoTeamUsesEnglishSeedContent(t *testing.T) {
 	require.NotEmpty(t, discussionID)
 	board, err := retros.Board(context.Background(), result.Team.ID, discussionID)
 	require.NoError(t, err)
+	require.Len(t, board.Columns, 3)
+	for index, key := range []string{"column.went_well", "column.improve", "column.kudos"} {
+		assert.Equal(t, key, board.Columns[index].TitleKey)
+	}
 	for _, column := range board.Columns {
-		assert.NotRegexp(t, `[А-Яа-яЁё]`, column.Title)
+		assert.Empty(t, column.Title)
+		assert.NotRegexp(t, `[А-Яа-яЁё]`, column.LocalizedTitle("en"))
 	}
 	for _, card := range board.Cards {
 		assert.NotRegexp(t, `[А-Яа-яЁё]`, card.Body)

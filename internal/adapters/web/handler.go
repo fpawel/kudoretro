@@ -302,6 +302,9 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		"boardColumn": func(data boardPageData, column domain.RetroColumn) boardColumnTemplateData {
 			return boardColumnTemplateData{Data: data, Column: column}
 		},
+		"columnTitle": func(language string, column domain.RetroColumn) string {
+			return column.LocalizedTitle(language)
+		},
 		"tabKey": boardTabKey,
 		"isSelectedBoardColumn": func(data boardPageData, column domain.RetroColumn) bool {
 			return data.SelectedTab == boardTabKey(column)

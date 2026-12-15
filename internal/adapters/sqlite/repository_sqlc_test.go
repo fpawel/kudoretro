@@ -153,8 +153,8 @@ func TestRepositoryTransactionsCompleteWithinFiveSecondContext(t *testing.T) {
 			ID: retroID, TeamID: "team", Title: "Retro", Phase: domain.PhaseCollect,
 			FacilitatorMemberID: "facilitator", CreatedAt: now,
 		}, []domain.RetroColumn{
-			{ID: cardColumnID, RetroID: retroID, Title: "Cards", Kind: domain.ColumnRegular, Position: 0},
-			{ID: kudosColumnID, RetroID: retroID, Title: "Kudos", Kind: domain.ColumnKudos, Position: 1},
+			{ID: cardColumnID, Title: "Cards", Kind: domain.ColumnRegular, Position: 0},
+			{ID: kudosColumnID, Title: "Kudos", Kind: domain.ColumnKudos, Position: 1},
 		})
 	})
 	withTimeout("create card", func(ctx context.Context) error {
@@ -232,7 +232,7 @@ func TestIncrementQuotaRejectsTheFirstEntryBeyondTheLimit(t *testing.T) {
 		ID: retroID, TeamID: "team", Title: "Retro", Phase: domain.PhaseCollect,
 		FacilitatorMemberID: "member", CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 	}, []domain.RetroColumn{{
-		ID: columnID, RetroID: retroID, Title: "What went well", Kind: domain.ColumnRegular,
+		ID: columnID, Title: "What went well", Kind: domain.ColumnRegular,
 	}}), "create retrospective fixture")
 
 	for index := 1; index <= app.MaxCardsPerMemberPerColumn; index++ {
@@ -411,9 +411,9 @@ func newGroupingRepositoryFixture(t *testing.T) groupingRepositoryFixture {
 	}
 	retroID := domain.ID("retro")
 	columns := []domain.RetroColumn{
-		{ID: "regular-a", RetroID: retroID, Title: "Column A", Kind: domain.ColumnRegular},
-		{ID: "regular-b", RetroID: retroID, Title: "Column B", Kind: domain.ColumnRegular, Position: 1},
-		{ID: "kudos-column", RetroID: retroID, Title: "Kudos", Kind: domain.ColumnKudos, Position: 2},
+		{ID: "regular-a", Title: "Column A", Kind: domain.ColumnRegular},
+		{ID: "regular-b", Title: "Column B", Kind: domain.ColumnRegular, Position: 1},
+		{ID: "kudos-column", Title: "Kudos", Kind: domain.ColumnKudos, Position: 2},
 	}
 	repository := NewRetroRepository(db)
 	require.NoError(t, repository.CreateRetrospective(ctx, &domain.Retrospective{

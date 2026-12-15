@@ -31,14 +31,11 @@ func (r *demoTestRetros) Create(_ context.Context, teamID domain.ID, title strin
 	r.retrospectives = append(r.retrospectives, retro)
 	return retro, nil
 }
-func (r *demoTestRetros) CreateWithLanguage(ctx context.Context, teamID domain.ID, title string, facilitatorID domain.ID, _ string) (domain.Retrospective, error) {
-	return r.Create(ctx, teamID, title, facilitatorID)
-}
 func (*demoTestRetros) Board(_ context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
 	return domain.RetroBoard{Retro: domain.Retrospective{ID: retroID, TeamID: teamID}, Columns: []domain.RetroColumn{
-		{ID: domain.NewID(), RetroID: retroID, Kind: domain.ColumnRegular},
-		{ID: domain.NewID(), RetroID: retroID, Kind: domain.ColumnRegular},
-		{ID: domain.NewID(), RetroID: retroID, Kind: domain.ColumnKudos},
+		{ID: domain.NewID(), Kind: domain.ColumnRegular},
+		{ID: domain.NewID(), Kind: domain.ColumnRegular},
+		{ID: domain.NewID(), Kind: domain.ColumnKudos},
 	}}, nil
 }
 func (r *demoTestRetros) AddCard(_ context.Context, _ PersonalKey, _, retroID, columnID domain.ID, body string) (domain.Card, error) {

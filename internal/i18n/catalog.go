@@ -418,6 +418,7 @@ var (
 		{Key: "common.create", Russian: "Создать", English: "Create"},
 		{Key: "column.went_well", Russian: "Что прошло хорошо?", English: "What went well?"},
 		{Key: "column.improve", Russian: "Что можно улучшить?", English: "What could be improved?"},
+		{Key: "column.kudos", Russian: "Kudos", English: "Kudos"},
 		{Key: "error.avatar_unreadable", Russian: "Не удалось прочитать изображение", English: "Could not read the image"},
 		{Key: "error.retro_results", Russian: "В итогах нельзя сменить ведущего.", English: "The facilitator cannot be changed after the retrospective ends."},
 		{Key: "error.card_limit", Russian: "Лимит записей для этой колонки исчерпан. Удалите одну из своих записей, чтобы добавить новую.", English: "The column limit is reached. Delete one of your entries before adding another."},

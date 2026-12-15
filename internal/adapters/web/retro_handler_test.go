@@ -1583,6 +1583,7 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.Len(t, createdBoard.Columns, len(previousBoard.Columns))
 	for index := range previousBoard.Columns {
 		assert.Equal(t, previousBoard.Columns[index].Title, createdBoard.Columns[index].Title)
+		assert.Equal(t, previousBoard.Columns[index].TitleKey, createdBoard.Columns[index].TitleKey)
 		assert.Equal(t, previousBoard.Columns[index].Kind, createdBoard.Columns[index].Kind)
 	}
 }

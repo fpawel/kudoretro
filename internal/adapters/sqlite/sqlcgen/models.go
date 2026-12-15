@@ -117,7 +117,8 @@ type MemberAvatar struct {
 type RetroColumn struct {
 	ID       string
 	RetroID  string
-	Title    string
+	Title    sql.NullString
+	TitleKey sql.NullString
 	Kind     string
 	Position int64
 }

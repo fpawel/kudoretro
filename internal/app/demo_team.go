@@ -121,7 +121,6 @@ type DemoAvatarUploader interface {
 
 type DemoRetroService interface {
 	Create(context.Context, domain.ID, string, domain.ID) (domain.Retrospective, error)
-	CreateWithLanguage(context.Context, domain.ID, string, domain.ID, string) (domain.Retrospective, error)
 	Board(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
 	AddCard(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, string) (domain.Card, error)
 	AddKudos(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, string) (domain.Kudos, error)
@@ -295,7 +294,7 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 	}
 	for index, title := range titles {
 		facilitator := members[index%len(members)]
-		retro, err := s.retros.CreateWithLanguage(ctx, teamID, title, facilitator.ID, language)
+		retro, err := s.retros.Create(ctx, teamID, title, facilitator.ID)
 		if err != nil {
 			return fmt.Errorf("create %s: %w", title, err)
 		}
