@@ -122,14 +122,16 @@
             </a>
           </li>
           <li>
-            <form class="language-toggle-form" method="post" action="/language">
+            <form class="language-toggle-form" method="post" action="/language" aria-label="{{text .Language "nav.language"}}" {{hintAttrs .Language "language"}}>
               {{if .HasSession}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
               {{if eq .Language "ru"}}
                 <input type="hidden" name="language" value="en">
-                <button class="language-toggle" type="submit" aria-label="{{text .Language "common.language_en"}}" title="{{text .Language "common.language_en"}}">EN</button>
+                <span class="language-toggle-segment is-current" lang="ru" aria-current="true" aria-label="{{text .Language "language.name_ru"}}">RU</span>
+                <button class="language-toggle-segment" type="submit" aria-label="{{text .Language "common.language_en"}}">EN</button>
               {{else}}
                 <input type="hidden" name="language" value="ru">
-                <button class="language-toggle" type="submit" aria-label="{{text .Language "common.language_ru"}}" title="{{text .Language "common.language_ru"}}">RU</button>
+                <button class="language-toggle-segment" type="submit" aria-label="{{text .Language "common.language_ru"}}">RU</button>
+                <span class="language-toggle-segment is-current" lang="en" aria-current="true" aria-label="{{text .Language "language.name_en"}}">EN</span>
               {{end}}
             </form>
           </li>

@@ -23,6 +23,7 @@ var (
 		"members":               {"nav.members", "hint.members"},
 		"action-items":          {"nav.action_items", "hint.action_items"},
 		"theme":                 {"nav.theme", "hint.theme"},
+		"language":              {"nav.language", "hint.language"},
 		"retro-create":          {"retros.create", "hint.retro_create"},
 		"phase-steps":           {"phase.steps", "hint.phase_steps"},
 		"facilitator":           {"facilitator.label", "hint.facilitator"},

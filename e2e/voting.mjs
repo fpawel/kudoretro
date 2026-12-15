@@ -3681,11 +3681,48 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
 
 const switchLanguageAndReload = async (page, language) => {
   if (await page.locator("html").getAttribute("lang") !== language) {
-    await page.locator(".language-toggle").click();
+    await page.locator(".language-toggle-segment:not(.is-current)").click();
   }
   await expect(page.locator("html")).toHaveAttribute("lang", language);
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", language);
+};
+
+const assertLanguageToggle = async (page, language, label) => {
+  const currentCode = language === "ru" ? "RU" : "EN";
+  const otherCode = language === "ru" ? "EN" : "RU";
+  const selected = page.locator(".language-toggle-segment.is-current");
+  const other = page.locator(".language-toggle-segment:not(.is-current)");
+  await expect(selected).toHaveText(currentCode);
+  await expect(selected).toHaveAttribute("aria-current", "true");
+  await expect(selected).not.toHaveRole("button");
+  await expect(other).toHaveText(otherCode);
+  await expect(other).toHaveRole("button");
+  await expect(page.locator(".language-toggle-form")).not.toHaveAttribute("title");
+  const contrast = await page.locator(".language-toggle-segment").evaluateAll(segments => {
+    const rgb = value => {
+      const parts = value.match(/[\d.]+/g)?.map(Number) ?? [];
+      return parts.slice(0, 3);
+    };
+    const luminance = color => {
+      const [red, green, blue] = rgb(color).map(channel => {
+        const normalized = channel / 255;
+        return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const headerColor = getComputedStyle(document.querySelector(".site-header")).backgroundColor;
+    return segments.map(segment => {
+      const style = getComputedStyle(segment);
+      const background = style.backgroundColor.endsWith(", 0)") ? headerColor : style.backgroundColor;
+      const first = luminance(style.color);
+      const second = luminance(background);
+      return { text: segment.textContent.trim(), ratio: (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05) };
+    });
+  });
+  for (const segment of contrast) {
+    assert.ok(segment.ratio >= 4.5, `${label}: ${segment.text} contrast is ${segment.ratio.toFixed(2)}:1`);
+  }
 };
 
 const assertNoCyrillicInEnglishPage = async (page, label) => {
@@ -3781,6 +3818,21 @@ const languageSwitchScenario = async () => {
     }, theme);
     for (const width of widths) {
       await facilitator.setViewportSize({ width, height: 900 });
+      await facilitator.goto(`${baseURL}/retrospectives`);
+      for (const language of ["en", "ru"]) {
+        await switchLanguageAndReload(facilitator, language);
+        await assertLanguageToggle(facilitator, language, `language toggle ${language} ${width}px ${theme}`);
+        await mkdir(artifacts, { recursive: true });
+        await facilitator.locator(".site-header").screenshot({ path: path.join(artifacts, `language-toggle-${language}-${width}-${theme}.png`) });
+        if (language === "en") {
+          await facilitator.locator(".language-toggle-segment:not(.is-current)").click();
+          await expect(facilitator.locator("html")).toHaveAttribute("lang", "ru");
+          await assertLanguageToggle(facilitator, "ru", `language toggle click to ru ${width}px ${theme}`);
+        }
+      }
+      await facilitator.locator(".language-toggle-segment:not(.is-current)").click();
+      await expect(facilitator.locator("html")).toHaveAttribute("lang", "en");
+      await assertLanguageToggle(facilitator, "en", `language toggle click to en ${width}px ${theme}`);
       for (const route of ["/retrospectives", "/retrospectives/new", "/action-items", "/profile", "/privacy", "/admin/members"]) {
         const response = await facilitator.goto(`${baseURL}${route}`);
         assert.equal(response?.status(), 200, `${route} should render in English`);

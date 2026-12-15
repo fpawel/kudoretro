@@ -1,5 +1,11 @@
 :root {
   --brand-accent: var(--pico-primary);
+  --language-toggle-color: #59636e;
+  --language-toggle-border: #c5ccd5;
+  --language-toggle-hover: #0172ad;
+  --language-toggle-hover-background: rgb(1 114 173 / 10%);
+  --language-toggle-current-background: #0172ad;
+  --language-toggle-current-color: #fff;
   --retro-accent: #8a3ffc;
   --retro-accent-soft: #f1e8ff;
   --retro-primary-contrast: #fff;
@@ -36,6 +42,10 @@
   --pico-card-background-color: #1e232c;
   --pico-card-sectioning-background-color: #252b35;
   --retro-accent: #d0a6ff;
+  --language-toggle-color: #cbd5e1;
+  --language-toggle-border: #596273;
+  --language-toggle-hover: #7dd3fc;
+  --language-toggle-hover-background: rgb(125 211 252 / 16%);
   --retro-primary-contrast: #13161e;
   --retro-like: #ff7593;
   --retro-vote-badge-background: #374151;
@@ -62,6 +72,10 @@
     --pico-card-background-color: #1e232c;
     --pico-card-sectioning-background-color: #252b35;
     --retro-accent: #d0a6ff;
+    --language-toggle-color: #cbd5e1;
+    --language-toggle-border: #596273;
+    --language-toggle-hover: #7dd3fc;
+    --language-toggle-hover-background: rgb(125 211 252 / 16%);
     --retro-primary-contrast: #13161e;
     --retro-like: #ff7593;
     --retro-vote-badge-background: #374151;
@@ -2240,23 +2254,57 @@ button.nav-logout-link:hover {
 }
 
 .language-toggle-form {
-  margin: 0;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
   width: auto;
-}
-
-.language-toggle {
-  width: auto;
-  min-width: 2rem;
-  height: 2rem;
+  height: 2.5rem;
   margin: 0;
-  padding: 0 0.35rem;
-  border: 1px solid var(--pico-muted-border-color);
+  overflow: hidden;
+  border: 1px solid var(--language-toggle-border);
   border-radius: var(--pico-border-radius);
   background: transparent;
-  color: var(--pico-color);
+}
+
+.language-toggle-segment {
+  appearance: none;
+  box-sizing: border-box;
+  display: grid;
+  flex: 0 0 2rem;
+  width: 2rem;
+  min-width: 2rem;
+  height: 100%;
+  min-height: 0;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--language-toggle-color);
   font-size: 0.75rem;
   font-weight: 700;
   line-height: 1;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.language-toggle-segment:hover,
+.language-toggle-segment:focus-visible {
+  background: var(--language-toggle-hover-background);
+  color: var(--language-toggle-hover);
+}
+
+.language-toggle-segment.is-current {
+  background: var(--language-toggle-current-background);
+  color: var(--language-toggle-current-color);
+  cursor: default;
+}
+
+.language-toggle-segment:focus-visible {
+  outline: 2px solid var(--language-toggle-hover);
+  outline-offset: -3px;
 }
 
 .privacy-nav-link {
