@@ -21,6 +21,7 @@ import (
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/config"
 	"github.com/fpawel/kudoretro/internal/domain"
+	"github.com/fpawel/kudoretro/internal/tlsserver"
 	"github.com/fpawel/lifecycle"
 )
 
@@ -206,32 +207,61 @@ func run() error {
 		return fmt.Errorf("create HTTP handler: %w", err)
 	}
 
-	server := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-	stopHTTPServer := func(shutdownCtx context.Context) error {
-		if shutdownErr := server.Shutdown(shutdownCtx); shutdownErr != nil {
-			return fmt.Errorf("shut down HTTP server: %w", shutdownErr)
-		}
-		return nil
-	}
 	group := lifecycle.NewGroup(10 * time.Second)
 	group.RegisterComponent(backupWorker)
 	group.RegisterComponent(events)
-	group.RegisterComponent(lifecycle.NewComponent("http_server", func(componentCtx context.Context) error {
-		slog.InfoContext(componentCtx, "HTTP server started", "addr", cfg.HTTPAddr)
-		serveErr := server.ListenAndServe()
-		if errors.Is(serveErr, http.ErrServerClosed) {
-			return nil
+	if cfg.TLSMode() == "http" {
+		server := newHTTPServer(cfg.HTTPAddr, handler)
+		group.RegisterComponent(httpComponent("http_server", "HTTP", server))
+		slog.InfoContext(ctx, "Server configured", "mode", "http", "http_addr", cfg.HTTPAddr)
+	} else {
+		setup, setupErr := tlsserver.New(&cfg)
+		if setupErr != nil {
+			return fmt.Errorf("configure TLS: %w", setupErr)
 		}
-		return fmt.Errorf("serve HTTP: %w", serveErr)
-	}, stopHTTPServer))
+		if setup.Reloader != nil {
+			go setup.Reloader.Run(ctx)
+		}
+		httpsServer := newHTTPServer(cfg.HTTPSAddr, tlsserver.ApplicationHandler(handler))
+		httpsServer.TLSConfig = setup.TLSConfig
+		httpServer := newHTTPServer(cfg.HTTPAddr, setup.HTTPHandler)
+		group.RegisterComponent(httpComponent("https_server", "HTTPS", httpsServer))
+		group.RegisterComponent(httpComponent("http_redirect_server", "HTTP redirect", httpServer))
+		if cfg.TLSMode() == "autocert" {
+			slog.InfoContext(ctx, "Server configured", "mode", "autocert", "http_addr", cfg.HTTPAddr, "https_addr", cfg.HTTPSAddr, "domains", cfg.TLSDomains)
+		} else {
+			slog.InfoContext(ctx, "Server configured", "mode", "files", "http_addr", cfg.HTTPAddr, "https_addr", cfg.HTTPSAddr, "certificate", cfg.TLSCertFile)
+		}
+	}
 	if groupErr := group.Run(ctx); errors.Is(groupErr, lifecycle.ErrInterrupted) {
 		return nil
 	} else if groupErr != nil {
 		return fmt.Errorf("run application components: %w", groupErr)
 	}
 	return nil
+}
+
+func newHTTPServer(address string, handler http.Handler) *http.Server {
+	return &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+}
+
+func httpComponent(name, label string, server *http.Server) lifecycle.Component {
+	return lifecycle.NewComponent(name, func(ctx context.Context) error {
+		slog.InfoContext(ctx, label+" server started", "addr", server.Addr)
+		var serveErr error
+		if server.TLSConfig != nil {
+			serveErr = server.ListenAndServeTLS("", "")
+		} else {
+			serveErr = server.ListenAndServe()
+		}
+		if errors.Is(serveErr, http.ErrServerClosed) {
+			return nil
+		}
+		return fmt.Errorf("serve %s: %w", strings.ToLower(label), serveErr)
+	}, func(ctx context.Context) error {
+		if err := server.Shutdown(ctx); err != nil {
+			return fmt.Errorf("shut down %s server: %w", strings.ToLower(label), err)
+		}
+		return nil
+	})
 }

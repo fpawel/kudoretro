@@ -21,3 +21,4 @@ e2e-voting:
 	npm --prefix e2e ci --no-audit --no-fund
 	cd e2e && npx playwright install chromium
 	node e2e/voting.mjs
+	E2E_TLS_INSECURE=1 node e2e/tls.mjs

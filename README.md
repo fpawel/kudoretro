@@ -19,9 +19,11 @@ The project is in active development. The first release is not available yet.
    docker compose up --build
    ```
 
-4. Open <http://localhost:8080>.
+4. Open <http://localhost>.
 
 The SQLite database is stored in the `kudoretro-data` volume. The container runs as a non-root user.
+
+For HTTPS, choose one TLS setup from the [deployment guide](docs/deployment.md). Docker publishes ports 80 and 443 to the service's unprivileged ports 8080 and 8443.
 
 For anonymity from the server operator, the team should run the server itself. Anyone with root access to the host can replace the app or its JavaScript and capture passwords.
 
@@ -65,7 +67,7 @@ Open Mailpit at <http://localhost:8025> to inspect test messages. Unencrypted SM
 
 ## Browser checks
 
-Install Node.js and Chromium once with `cd e2e && npm ci && npx playwright install chromium`, then run `make e2e-auth` or `make e2e-voting`. Each target uses a temporary SQLite database. `e2e-auth` also starts an isolated Mailpit container and checks activation, password sign-in without SMTP, recovery, session revocation, and permissions. `e2e-voting` seeds password test accounts and uses a separate browser context for each participant. Failures save Playwright traces in `e2e/artifacts/`. These checks are manual and are not part of `go test` or the regular build.
+Install Node.js and Chromium once with `cd e2e && npm ci && npx playwright install chromium`, then run `make e2e-auth` or `make e2e-voting`. Each target uses a temporary SQLite database. `e2e-auth` also starts an isolated Mailpit container and checks activation, password sign-in without SMTP, recovery, session revocation, and permissions. `e2e-voting` seeds password test accounts and uses a separate browser context for each participant. It also starts a local self-signed TLS server and allows Chromium to ignore that test certificate for the sign-in check. Failures save Playwright traces in `e2e/artifacts/`. These checks are manual and are not part of `go test` or the regular build.
 
 For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro team create --name "Example Team" --admin-name "Alex Example" --admin-email "admin@example.com"`; the same environment is used by the server.
 
@@ -74,6 +76,11 @@ For a local binary, set `DATABASE_PATH` to a writable file and run `kudoretro te
 | Variable | Default | Description |
 | --- | --- | --- |
 | `HTTP_ADDR` | `:8080` | HTTP listen address |
+| `HTTPS_ADDR` | `:8443` | HTTPS listen address when TLS is enabled |
+| `TLS_DOMAIN` | Empty | Comma-separated hostnames for automatic Let's Encrypt certificates |
+| `TLS_CERT_FILE` | Empty | Certificate file for custom TLS; configure with `TLS_KEY_FILE` |
+| `TLS_KEY_FILE` | Empty | Private key file paired with `TLS_CERT_FILE` |
+| `ACME_EMAIL` | Empty | Optional contact address for Let's Encrypt |
 | `TZ` | `UTC` | Time zone used to display retrospective creation dates; for example `Europe/Moscow` |
 | `DATABASE_PATH` | `/data/kudoretro.db` | SQLite database file |
 | `BACKUP_DIR` | `/data/backups` | Directory for daily SQLite backups |
