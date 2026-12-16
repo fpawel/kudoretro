@@ -770,7 +770,9 @@ const assertRetroHeaderLayout = async page => {
     const leaderNameBox = leaderName.getBoundingClientRect();
     const user = document.querySelector(".site-user-name").getBoundingClientRect();
     const brandLink = document.querySelector(".site-brand .brand").getBoundingClientRect();
-    const teamName = document.querySelector(".site-brand .team-name").getBoundingClientRect();
+    const teamNameElement = document.querySelector(".site-brand .team-name");
+    const teamName = teamNameElement.getBoundingClientRect();
+    const teamTrigger = (document.querySelector(".team-switcher > summary") ?? teamNameElement).getBoundingClientRect();
     const retroSeparator = document.querySelector(".site-retro-title-separator").getBoundingClientRect();
     const logout = document.querySelector(".nav-logout-link").getBoundingClientRect();
     return {
@@ -805,9 +807,9 @@ const assertRetroHeaderLayout = async page => {
       userRight: user.right,
       logoutRight: logout.right,
       brandLinkRight: brandLink.right,
-      teamNameLeft: teamName.left,
+      teamNameLeft: teamTrigger.left,
       teamNameWidth: teamName.width,
-      teamNameRight: teamName.right,
+      teamNameRight: teamTrigger.right,
       separatorLeft: retroSeparator.left,
       viewportWidth: window.innerWidth,
       boardHeadingHasTitle: document.querySelector(".board-heading h1") !== null,
@@ -937,10 +939,12 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
 };
 
 const assertHeaderItemsShareCenterline = async (page, label) => {
-  const headerGeometry = await page.locator(".site-header").evaluate(header => {
-    const selectors = [
+  const geometry = await page.locator(".site-header").evaluate(header => {
+    const visible = selector => [...header.querySelectorAll(selector)].filter(element => element.getClientRects().length);
+    const centerSelectors = [
       ".site-brand .brand > span",
-      ".team-switcher > summary, .site-team-name-item > .team-name",
+      ".team-switcher > summary .team-name, .site-team-name-item > .team-name",
+      ".team-switcher > summary svg",
       ".site-retro-title-separator",
       ".site-retro-title",
       ".site-user-nav .site-header-icon-link svg",
@@ -951,23 +955,60 @@ const assertHeaderItemsShareCenterline = async (page, label) => {
       ".site-user-name",
       ".nav-logout-link",
     ];
-    return selectors.flatMap(selector => [...header.querySelectorAll(selector)]
-      .filter(element => element.getClientRects().length)
-      .map(element => {
-        const rect = element.getBoundingClientRect();
-        return { selector, center: rect.top + rect.height / 2, left: rect.left, right: rect.right };
-      }));
+    const gapSelectors = [
+      ".site-brand .brand > span",
+      ".team-switcher > summary, .site-team-name-item > .team-name",
+      ".site-retro-title-separator",
+      ".site-retro-title",
+      ".site-user-nav .site-header-icon-link svg",
+      ".site-user-nav .privacy-nav-link svg",
+      ".language-toggle-form",
+      ".site-user-nav .theme-toggle svg",
+      ".site-user-identity",
+      ".nav-logout-link",
+    ];
+    const boxes = selectors => selectors.flatMap(selector => visible(selector).map(element => {
+      const rect = element.getBoundingClientRect();
+      return { selector, top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, width: rect.width, center: rect.top + rect.height / 2 };
+    }));
+    const teamText = header.querySelector(".team-switcher > summary .team-name");
+    const chevron = header.querySelector(".team-switcher > summary svg");
+    const languageForm = header.querySelector(".language-toggle-form");
+    const languageStyle = languageForm ? getComputedStyle(languageForm) : null;
+    const teamTextRect = teamText?.getBoundingClientRect();
+    const chevronRect = chevron?.getBoundingClientRect();
+    return {
+      centers: boxes(centerSelectors),
+      gaps: boxes(gapSelectors).sort((left, right) => left.left - right.left),
+      teamChevronGap: teamTextRect && chevronRect ? chevronRect.left - teamTextRect.right : null,
+      languageSegmentWidths: visible(".language-toggle-segment").map(element => element.getBoundingClientRect().width),
+      languageBorder: languageStyle ? { width: languageStyle.borderTopWidth, style: languageStyle.borderTopStyle, color: languageStyle.borderTopColor } : null,
+      userIdentityGaps: (() => {
+        const avatar = header.querySelector(".site-user-identity .member-avatar")?.getBoundingClientRect();
+        const name = header.querySelector(".site-user-name")?.getBoundingClientRect();
+        const logout = header.querySelector(".nav-logout-link")?.getBoundingClientRect();
+        return { avatarToName: avatar && name ? name.left - avatar.right : null, nameToLogout: name && logout ? logout.left - name.right : null };
+      })(),
+    };
   });
-  const items = headerGeometry;
-  assert.ok(items.length >= 6, `${label}: expected the main header controls, got ${JSON.stringify(items)}`);
-  const centers = items.map(item => item.center);
-  const spread = Math.max(...centers) - Math.min(...centers);
-  assert.ok(spread <= 2, `${label}: header elements must share a centerline within 2px: ${JSON.stringify(items)}`);
-  const horizontalItems = [...items].sort((left, right) => left.left - right.left);
-  for (let index = 1; index < horizontalItems.length; index++) {
-    const previous = horizontalItems[index - 1];
-    const current = horizontalItems[index];
-    assert.ok(previous.right <= current.left + 0.5, `${label}: visible header elements overlap: ${JSON.stringify([previous, current])}`);
+  const centers = geometry.centers.map(item => item.center);
+  assert.ok(centers.length >= 6, `${label}: expected the main header controls, got ${JSON.stringify(geometry.centers)}`);
+  assert.ok(Math.max(...centers) - Math.min(...centers) <= 2, `${label}: visible header elements must share a centerline within 2px: ${JSON.stringify(geometry.centers)}`);
+  const visibleItems = [...geometry.centers].sort((left, right) => left.left - right.left);
+  for (let index = 1; index < visibleItems.length; index++) {
+    assert.ok(visibleItems[index - 1].right <= visibleItems[index].left + 0.5, `${label}: visible header elements overlap: ${JSON.stringify([visibleItems[index - 1], visibleItems[index]])}`);
+  }
+  for (let index = 1; index < geometry.gaps.length; index++) {
+    const gap = geometry.gaps[index].left - geometry.gaps[index - 1].right;
+    assert.ok(gap >= 8, `${label}: adjacent header elements need at least 8px spacing: ${JSON.stringify({ previous: geometry.gaps[index - 1], current: geometry.gaps[index], gap })}`);
+  }
+  assert.ok(geometry.teamChevronGap !== null && geometry.teamChevronGap >= 0 && geometry.teamChevronGap <= 8, `${label}: chevron should follow the team name within 8px: ${geometry.teamChevronGap}`);
+  assert.ok(geometry.languageSegmentWidths.length === 2 && geometry.languageSegmentWidths.every(width => width >= 28), `${label}: language segments should be at least 28px wide: ${JSON.stringify(geometry.languageSegmentWidths)}`);
+  assert.equal(geometry.languageBorder?.width, "1px", `${label}: language switch should keep its frame`);
+  assert.equal(geometry.languageBorder?.style, "solid", `${label}: language switch frame should be solid`);
+  assert.ok(geometry.languageBorder?.color && geometry.languageBorder.color !== "rgba(0, 0, 0, 0)", `${label}: language switch frame should be visible`);
+  for (const [name, gap] of Object.entries(geometry.userIdentityGaps)) {
+    assert.ok(gap === null || gap >= 8, `${label}: ${name} spacing should be at least 8px: ${gap}`);
   }
 };
 
@@ -3914,9 +3955,11 @@ const languageSwitchScenario = async () => {
           await assertHeaderItemsShareCenterline(facilitator, `${screenshotName} ${language} ${width}px ${theme}`);
           const switcher = facilitator.locator(".team-switcher");
           await expect(switcher).toBeVisible();
+          await facilitator.locator(".site-header").screenshot({ path: path.join(artifacts, `header-${screenshotName}-${language}-${width}-${theme}.png`) });
           await switcher.locator("summary").click();
           await expect(switcher.locator(".team-switcher-list [aria-current='true']")).toContainText(englishTeam);
           await expect(switcher.locator(".team-switcher-list form")).toHaveCount(1);
+          await assertHeaderItemsShareCenterline(facilitator, `${screenshotName} open switcher ${language} ${width}px ${theme}`);
           const switcherGeometry = await switcher.evaluate(details => {
             const summary = details.querySelector("summary").getBoundingClientRect();
             const popover = details.querySelector(".team-switcher-list").getBoundingClientRect();
@@ -3924,7 +3967,6 @@ const languageSwitchScenario = async () => {
           });
           assert.ok(Math.abs(switcherGeometry.popoverLeft - switcherGeometry.summaryLeft) <= 1, "team popover should align with the team name");
           assert.ok(switcherGeometry.popoverTop >= switcherGeometry.summaryBottom, "team popover should open below the team name");
-          await facilitator.locator(".site-header").screenshot({ path: path.join(artifacts, `header-${screenshotName}-${language}-${width}-${theme}.png`) });
           if (screenshotName === "board") {
             const popup = await switcher.locator(".team-switcher-list").boundingBox();
             const viewport = facilitator.viewportSize();

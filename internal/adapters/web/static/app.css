@@ -114,6 +114,10 @@ body {
   margin-block: 0;
 }
 
+.site-header .site-nav-bar.container {
+  width: min(100% - 2rem, 1600px);
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -161,7 +165,7 @@ body {
 }
 
 .site-brand > .site-team-name-item {
-  flex: 0 1 12rem;
+  flex: 0 1 auto;
   min-width: 5rem;
 }
 
@@ -1839,6 +1843,10 @@ img.member-avatar {
   list-style: none;
 }
 
+.site-nav-bar > ul.site-brand {
+  gap: 0.6rem;
+}
+
 .site-nav-bar > ul > li {
   display: flex;
   align-items: center;
@@ -1879,7 +1887,7 @@ img.member-avatar {
 }
 
 .site-nav-bar > ul.site-user-nav {
-  gap: 0.1rem;
+  gap: 8px;
 }
 
 .site-user-nav {
@@ -1895,7 +1903,7 @@ img.member-avatar {
 .site-user-nav > li.site-user-identity {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.5rem;
   max-width: 10rem;
 }
 
@@ -1915,16 +1923,19 @@ img.member-avatar {
 
 .team-switcher {
   position: relative;
-  display: block;
-  width: 100%;
+  display: inline-flex;
+  width: auto;
+  max-width: 100%;
   min-width: 0;
+  align-items: center;
   margin: 0;
 }
 
 .team-switcher > summary {
   box-sizing: border-box;
-  display: flex;
-  width: 100%;
+  display: inline-flex;
+  width: auto;
+  max-width: 100%;
   min-width: 0;
   align-items: center;
   gap: 0.25rem;
@@ -1939,20 +1950,23 @@ img.member-avatar {
   white-space: nowrap;
 }
 
-.team-switcher > summary:hover,
-.team-switcher > summary:focus-visible,
 .team-switcher[open] > summary {
+  margin: 0;
+}
+
+.team-switcher > summary:hover,
+.team-switcher > summary:focus-visible {
   color: var(--brand-accent);
 }
 
 .team-switcher > summary .team-name {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   width: auto;
+  min-width: 0;
 }
 
 .team-switcher > summary:hover .team-name,
-.team-switcher > summary:focus-visible .team-name,
-.team-switcher[open] > summary .team-name {
+.team-switcher > summary:focus-visible .team-name {
   color: var(--brand-accent);
 }
 
@@ -2337,9 +2351,9 @@ button.nav-logout-link:hover {
   appearance: none;
   box-sizing: border-box;
   display: grid;
-  flex: 0 0 1.25rem;
-  width: 1.25rem;
-  min-width: 1.25rem;
+  flex: 0 0 2rem;
+  width: 2rem;
+  min-width: 2rem;
   height: 100%;
   min-height: 0;
   place-items: center;
@@ -4418,4 +4432,29 @@ button.nav-logout-link:hover {
   background: var(--pico-card-background-color);
   color: var(--pico-color);
   box-shadow: var(--pico-box-shadow);
+}
+
+@media (min-width: 1024px) and (max-width: 1100px) {
+  .site-header .site-brand:has(.site-retro-title) > li:first-child .brand {
+    font-size: 1rem;
+  }
+
+  .site-header .site-brand:has(.site-retro-title) > .site-team-name-item:has(.team-switcher) {
+    flex: 0 0 5.25rem;
+    min-width: 5.25rem;
+    max-width: 5.25rem;
+  }
+
+  .site-header .site-brand:has(.site-retro-title) .team-switcher,
+  .site-header .site-brand:has(.site-retro-title) .team-switcher > summary {
+    max-width: 5.25rem;
+  }
+
+  .site-header .site-brand:has(.site-retro-title) .team-switcher .team-name {
+    max-width: 4.25rem;
+  }
+
+  .site-header .site-brand:has(.site-retro-title) + .site-user-nav .site-user-name {
+    max-width: 4.4rem;
+  }
 }
