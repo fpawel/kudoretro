@@ -87,7 +87,7 @@ try {
   await expect(results.getByText("Sprint kudos")).toBeVisible();
   await expect(results.getByText("Share release notes before launch")).toBeVisible();
   await page.addStyleTag({ content: `
-    .site-header, .retro-phase-steps, #retro-board-action, .board-tabs { display: none !important; }
+    .retro-phase-steps, #retro-board-action, .board-tabs { display: none !important; }
     main.container { width: 900px; max-width: 900px; margin: 0 auto; padding: 12px; }
     #panel-results.retro-results { display: grid !important; grid-template-columns: 1.4fr 1fr 1fr; align-items: start; gap: 14px; }
     #panel-results .retro-results-section h2 { font-size: 22px; }
@@ -96,7 +96,12 @@ try {
     #panel-results .retro-results-highlights small { grid-column: 3; }
     #panel-results .retro-results-kudos > li, #panel-results .retro-action-item-list > li { padding: 8px; }
   ` });
-  await page.locator("#panel-results").screenshot({ path: boardImagePath, animations: "disabled" });
+  const boardClip = await page.evaluate(() => {
+    const header = document.querySelector(".site-header").getBoundingClientRect();
+    const resultsPanel = document.querySelector("#panel-results").getBoundingClientRect();
+    return { x: 40, y: Math.floor(header.top), width: 1320, height: Math.ceil(resultsPanel.bottom - header.top) };
+  });
+  await page.screenshot({ path: boardImagePath, clip: boardClip, animations: "disabled" });
   await context.close();
 
   const logo = await readFile(path.join(directory, "A.svg"), "utf8");
