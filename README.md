@@ -27,6 +27,8 @@ For HTTPS, choose one TLS setup from the [deployment guide](docs/deployment.md).
 
 For anonymity from the server operator, the team should run the server itself. Anyone with root access to the host can replace the app or its JavaScript and capture passwords.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and pull request guidance, and [SECURITY.md](SECURITY.md) to report a vulnerability. Community participation follows the [Contributor Covenant](CODE_OF_CONDUCT.md).
+
 ## Data and backups
 
 Run only one KudoRetro service instance for each database file. Keep the SQLite database on a local disk; NFS, SMB, and other network volumes are not supported. Do not copy `kudoretro.db` manually while the service is running. Use its backups instead.
