@@ -250,7 +250,7 @@ func insertVotingFixture(t *testing.T, db *sql.DB, phase string) {
 	_, err := db.ExecContext(ctx, "INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', ?)", formatTime(time.Now()))
 	require.NoError(t, err)
 	insertMemberFixture(ctx, t, db, "member", "team", "Member", "member@example.com", 0, nil)
-	_, err = db.ExecContext(ctx, "INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at) VALUES ('retro', 'team', 'Retro', ?, CASE WHEN ?='voting' THEN 3 ELSE NULL END, 'member', ?)", phase, phase, formatTime(time.Now()))
+	_, err = db.ExecContext(ctx, "INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at) VALUES ('retro', 'team', 'Retro', ?, CASE WHEN ? IN ('voting', 'discussion', 'results') THEN 3 ELSE NULL END, 'member', ?)", phase, phase, formatTime(time.Now()))
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, "INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES ('regular', 'retro', 'Regular', 'regular', 0), ('regular-other', 'retro', 'Other', 'regular', 1), ('kudos', 'retro', 'Kudos', 'kudos', 2)")
 	require.NoError(t, err)

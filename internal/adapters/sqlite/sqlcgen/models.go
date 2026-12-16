@@ -139,6 +139,10 @@ type Retrospective struct {
 	CreatedAt           string
 }
 
+type SchemaRelease struct {
+	Version string
+}
+
 type Team struct {
 	ID        string
 	Name      string

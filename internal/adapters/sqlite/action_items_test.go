@@ -71,8 +71,8 @@ func TestActionItemsAndDiscussionCompletion(t *testing.T) {
 	assert.Equal(t, "Archived Owner", board.ActionItems[1].ResponsibleName)
 	require.ErrorIs(t, repository.FinishDiscussion(ctx, "team", "retro"), app.ErrDiscussionUnavailable)
 
-	_, err = db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
-		VALUES ('retro-empty', 'team', 'Empty', 'discussion', 'member', '2026-01-01T00:00:00Z')`)
+	_, err = db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at)
+		VALUES ('retro-empty', 'team', 'Empty', 'discussion', 3, 'member', '2026-01-01T00:00:00Z')`)
 	require.NoError(t, err)
 	require.NoError(t, repository.FinishDiscussion(ctx, "team", "retro-empty"), "a discussion with no action items can finish")
 }
@@ -110,9 +110,9 @@ func TestTeamActionItemsOrderFilterAndCompletion(t *testing.T) {
 	require.NoError(t, Migrate(ctx, db))
 	insertVotingFixture(t, db, "discussion")
 	_, err = db.ExecContext(ctx, `UPDATE retrospectives SET created_at='2025-01-01T00:00:00Z' WHERE id='retro';
-		INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
-		VALUES ('retro-new', 'team', 'New retro', 'results', 'member', '2030-01-01T00:00:00Z'),
-		       ('retro-old', 'team', 'Old retro', 'results', 'member', '2020-01-01T00:00:00Z');`)
+		INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at)
+		VALUES ('retro-new', 'team', 'New retro', 'results', 3, 'member', '2030-01-01T00:00:00Z'),
+		       ('retro-old', 'team', 'Old retro', 'results', 3, 'member', '2020-01-01T00:00:00Z');`)
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at) VALUES
 		('new-second', 'team', 'retro-new', 'New second', NULL, 0, '2030-01-02T00:00:00Z'),

@@ -36,7 +36,7 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 		for _, column := range []struct {
 			id, kind string
 			position int
-		}{{regularColumnID, "regular", 0}, {kudosColumnID, "kudos", 1}} {
+		}{{regularColumnID, "regular", 0}, {kudosColumnID, "kudos", 1}, {"regular-other-" + teamID, "regular", 2}} {
 			_, err = db.ExecContext(ctx, `INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES (?, ?, ?, ?, ?)`, column.id, retroID, column.id, column.kind, column.position)
 			require.NoError(t, err, "insert column")
 		}
@@ -51,6 +51,8 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 
 	_, insertErr = db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`, "invalid-phase-retro", "team-a", "invalid", "unknown", "member-team-a", "2026-01-01T00:00:00Z")
 	require.Error(t, insertErr, "insert retrospective with an unsupported phase")
+	_, insertErr = db.ExecContext(ctx, `INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`, "invalid-budget-retro", "team-a", "invalid", "collect", 3, "member-team-a", "2026-01-01T00:00:00Z")
+	require.Error(t, insertErr, "collection and grouping retros must not have a voting budget")
 
 	insertMemberFixture(ctx, t, db, "archived-member", "team-a", "Archived", "", 2, "2026-01-01T00:00:00Z")
 
@@ -64,6 +66,8 @@ func TestMigrateEnforcesRetroScopedReferencesAndVoteTargets(t *testing.T) {
 	require.NoError(t, err, "insert card")
 	_, err = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, card_id) VALUES (?, ?, ?, ?)`, "retro-team-a", "anonymous-key", "regular-team-a", "card-a")
 	require.NoError(t, err, "insert vote")
+	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, card_id) VALUES (?, ?, ?, ?)`, "retro-team-a", "other-anonymous-key", "regular-other-team-a", "card-a")
+	require.Error(t, insertErr, "a vote must reference the same column as its card")
 	_, insertErr = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, card_id) VALUES (?, ?, ?, ?)`, "retro-team-a", "anonymous-key", "regular-team-a", "card-a")
 	require.Error(t, insertErr, "duplicate vote for the same card")
 	columns, err := db.QueryContext(ctx, `PRAGMA table_info(votes)`)
@@ -119,4 +123,20 @@ func TestMigrateDoesNotCreateSequentialIDColumns(t *testing.T) {
 	assert.NotContains(t, strings.ToLower(votesSQL), "created_at")
 	assert.Contains(t, strings.ToLower(votesSQL), "voter_key")
 	assert.NotContains(t, strings.ToLower(votesSQL), "member_id")
+}
+
+func TestMigrateRejectsDatabaseWithoutReleaseMarker(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, filepath.Join(t.TempDir(), "pre-release.db"))
+	require.NoError(t, err, "open test database")
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, Migrate(ctx, db), "initialize database")
+	_, err = db.ExecContext(ctx, `DROP TABLE schema_release`)
+	require.NoError(t, err, "remove release marker to simulate a pre-release database")
+
+	err = Migrate(ctx, db)
+	require.ErrorIs(t, err, ErrPreReleaseDatabase)
+	assert.Contains(t, err.Error(), "база создана тестовой сборкой до v0.1.0")
+	assert.Contains(t, err.Error(), "данные не переносятся")
 }

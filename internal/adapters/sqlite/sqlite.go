@@ -22,6 +22,7 @@ var (
 	//go:embed migrations/*.sql schema/schema.sql
 	embeddedFiles           embed.FS
 	ErrIntegrityCheckFailed = errors.New("SQLite integrity check failed")
+	ErrPreReleaseDatabase   = errors.New("database was created by a pre-v0.1.0 test build; recreate it, data cannot be migrated")
 )
 
 // Open открывает SQLite с WAL, внешними ключами и ограничением на соединения.
@@ -106,15 +107,40 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("inspect SQLite database: %w", err)
 	}
+	if !pristine {
+		if err := verifySchemaRelease(ctx, db); err != nil {
+			return err
+		}
+	}
 	if pristine {
 		if err := initializeFromSchema(ctx, db, provider); err != nil {
 			return fmt.Errorf("initialize SQLite schema: %w", err)
 		}
-		return nil
+	} else if _, err := provider.Up(ctx); err != nil {
+		return fmt.Errorf("apply SQLite migrations: %w", err)
 	}
 
-	if _, err := provider.Up(ctx); err != nil {
-		return fmt.Errorf("apply SQLite migrations: %w", err)
+	if err := verifySchemaRelease(ctx, db); err != nil {
+		return err
+	}
+	return nil
+}
+
+func verifySchemaRelease(ctx context.Context, db *sql.DB) error {
+	var hasReleaseTable bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_release')`).Scan(&hasReleaseTable); err != nil {
+		return fmt.Errorf("check database schema release marker: %w", err)
+	}
+	if !hasReleaseTable {
+		return fmt.Errorf("%w: база создана тестовой сборкой до v0.1.0, её нужно пересоздать, данные не переносятся", ErrPreReleaseDatabase)
+	}
+	var rowCount int
+	var version string
+	if err := db.QueryRowContext(ctx, `SELECT count(*), COALESCE(max(version), '') FROM schema_release`).Scan(&rowCount, &version); err != nil {
+		return fmt.Errorf("read database schema release marker: %w", err)
+	}
+	if rowCount != 1 || version != "v0.1.0" {
+		return fmt.Errorf("%w: база создана тестовой сборкой до v0.1.0, её нужно пересоздать, данные не переносятся", ErrPreReleaseDatabase)
 	}
 	return nil
 }

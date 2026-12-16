@@ -294,7 +294,7 @@ func TestFacilitatorReassignmentRefreshesPermissionsAndRejectsParticipants(t *te
 	archiveWarning := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(carol.ID)+"/archive/confirm", "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, archiveWarning.Code)
 	assert.Contains(t, archiveWarning.Body.String(), "Facilitator transfer")
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results' WHERE id = ?`, retro.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, retro.ID)
 	require.NoError(t, err)
 	resultsTransfer := url.Values{"csrf": {carolCSRF}, "facilitator_member_id": {string(bob.ID)}}
 	resultsResponse := serveWithHeaders(t, h.handler, http.MethodPost, path+"/facilitator", resultsTransfer.Encode(), []*http.Cookie{carolCookie}, http.Header{"HX-Request": {"true"}})
@@ -311,7 +311,7 @@ func TestArchiveConfirmationListsOnlyNonResultsRetrosLedByMember(t *testing.T) {
 	require.NoError(t, err)
 	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'grouping' WHERE id = ?`, groupingRetro.ID)
 	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results' WHERE id = ?`, resultsRetro.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, resultsRetro.ID)
 	require.NoError(t, err)
 	adminCookie, _ := participantSession(t, &h, h.team.ID, h.admin.ID)
 	response := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/archive/confirm", "", []*http.Cookie{adminCookie})
@@ -381,9 +381,9 @@ func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
 	require.NoError(t, err)
 	collect, err := h.retros.Create(context.Background(), h.team.ID, "Collect retro", h.admin.ID)
 	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'voting', created_at = ? WHERE id = ?`, "2025-01-01T10:00:00.000000000Z", older.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'voting', votes_per_column = 3, created_at = ? WHERE id = ?`, "2025-01-01T10:00:00.000000000Z", older.ID)
 	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', created_at = ? WHERE id = ?`, "2025-01-02T10:00:00.000000000Z", newest.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3, created_at = ? WHERE id = ?`, "2025-01-02T10:00:00.000000000Z", newest.ID)
 	require.NoError(t, err)
 	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET created_at = ? WHERE id = ?`, "2025-01-03T10:00:00.000000000Z", collect.ID)
 	require.NoError(t, err)
@@ -402,14 +402,14 @@ func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
 	assert.Contains(t, body, "Collect retro")
 	assert.Contains(t, body, `href="/retrospectives/`+string(collect.ID)+`?focus=kudos#tab-kudos"`)
 
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results' WHERE id = ?`, collect.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, collect.ID)
 	require.NoError(t, err)
 	page = serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Body.String(), "Older voting", "the newest retro outside results is current")
 	assert.NotContains(t, page.Body.String(), "Отправить kudos", "kudos action only appears while collecting")
 
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results' WHERE id = ?`, older.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, older.ID)
 	require.NoError(t, err)
 	page = serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, page.Code)
@@ -423,7 +423,7 @@ func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 	require.NoError(t, err)
 	retro, err := h.retros.Create(context.Background(), h.team.ID, "Action items", h.member.ID)
 	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'discussion' WHERE id = ?`, retro.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'discussion', votes_per_column = 3 WHERE id = ?`, retro.ID)
 	require.NoError(t, err)
 	facilitatorCookie, facilitatorCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
 	bobCookie, bobCSRF := participantSession(t, &h, h.team.ID, bob.ID)
@@ -519,7 +519,7 @@ func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 
 	emptyRetro, err := h.retros.Create(context.Background(), h.team.ID, "Empty discussion", h.member.ID)
 	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'discussion' WHERE id = ?`, emptyRetro.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'discussion', votes_per_column = 3 WHERE id = ?`, emptyRetro.ID)
 	require.NoError(t, err)
 	emptyFinish := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(emptyRetro.ID)+"/discussion/finish", finish.Encode(), []*http.Cookie{facilitatorCookie}, hxHeaders)
 	assert.Equal(t, http.StatusNoContent, emptyFinish.Code, "discussion can finish without any action items")
@@ -539,7 +539,7 @@ func TestActionItemCompletionPermissionsAndTeamPage(t *testing.T) {
 
 	sourceRetro, err := h.retros.Create(context.Background(), h.team.ID, "Previous retro", sourceFacilitator.ID)
 	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='discussion', created_at='2025-01-01T00:00:00Z' WHERE id=?`, sourceRetro.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='discussion', votes_per_column=3, created_at='2025-01-01T00:00:00Z' WHERE id=?`, sourceRetro.ID)
 	require.NoError(t, err)
 	item, err := h.retros.AddActionItem(context.Background(), h.team.ID, sourceRetro.ID, "Keep the release checklist", owner.ID)
 	require.NoError(t, err)
@@ -547,7 +547,7 @@ func TestActionItemCompletionPermissionsAndTeamPage(t *testing.T) {
 
 	currentRetro, err := h.retros.Create(context.Background(), h.team.ID, "Current retro", currentFacilitator.ID)
 	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='grouping' WHERE id=?`, currentRetro.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='grouping', votes_per_column=NULL WHERE id=?`, currentRetro.ID)
 	require.NoError(t, err)
 
 	adminCookie, adminCSRF := participantSession(t, &h, h.team.ID, h.admin.ID)
@@ -642,7 +642,7 @@ func TestResultsTabAndMarkdownExportAreAvailableOnlyAfterDiscussion(t *testing.T
 	beforeResults := serve(t, h.handler, http.MethodGet, path+"/export.md", "", []*http.Cookie{participantCookie})
 	assert.Equal(t, http.StatusNotFound, beforeResults.Code)
 
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='results' WHERE id=?`, retro.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='results', votes_per_column=3 WHERE id=?`, retro.ID)
 	require.NoError(t, err)
 
 	facilitatorBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{adminCookie})
@@ -1672,7 +1672,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	assert.NotContains(t, readOnlyBoard.Body.String(), `data-group-drop=`, "participant outside grouping should not receive grouping targets")
 	assert.NotContains(t, readOnlyBoard.Body.String(), `data-group-drag=`, "participant outside grouping should not receive grouping drag handles")
 	assert.NotContains(t, readOnlyBoard.Body.String(), `data-group-title`, "participant outside grouping should not receive group title forms")
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='grouping' WHERE id=?`, retroID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='grouping', votes_per_column=NULL WHERE id=?`, retroID)
 	require.NoError(t, err, "restore fixture grouping phase")
 
 	otherTeam := createTeam(t, h.teams, "Other Grouping Team")
@@ -2233,13 +2233,13 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 	if _, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET created_at='2026-02-01T00:00:00Z' WHERE id=?`, newer); err != nil {
 		require.NoError(t, err)
 	}
-	if _, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='voting' WHERE id=?`, newer); err != nil {
+	if _, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='voting', votes_per_column=3 WHERE id=?`, newer); err != nil {
 		require.NoError(t, err)
 	}
 	page := serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
 	require.Contains(t, page.Body.String(), "href=\"/retrospectives/"+newer+"\"", "latest non-results retro should be current even while voting")
 	require.NotContains(t, page.Body.String(), "Отправить kudos", "kudos action is only shown during collection")
-	if _, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='results' WHERE id=?`, newer); err != nil {
+	if _, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='results', votes_per_column=3 WHERE id=?`, newer); err != nil {
 		require.NoError(t, err)
 	}
 	page = serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
