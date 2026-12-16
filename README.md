@@ -33,6 +33,8 @@ The service creates a backup at startup when no backup exists or the newest back
 
 To restore a backup, stop the service, replace `kudoretro.db` with the selected backup, remove the database's `-wal` and `-shm` files, then start the service.
 
+Read [the database upgrade guide](docs/database-upgrades.md) before changing versions. Pre-release databases must be recreated before `v0.1.0`; upgrades after that release run migrations automatically.
+
 ## First setup
 
 Create a team from the CLI. The first administrator is created as a roster member and receives a one-time activation code. If SMTP is configured, the code is emailed; it is also printed once by the command so the first account can be activated without SMTP:
@@ -43,11 +45,11 @@ docker compose run --rm kudoretro team create --name "Example Team" --admin-name
 
 Open `/activate`, enter the email and activation code, and choose a password. Activation codes expire after 24 hours. Participants added by an administrator receive an activation code if their account is not activated yet. Sign in at `/login` with email and password. If the account belongs to several teams, choose a team after sign-in or switch teams from the header. Password sign-in does not require SMTP. Recovery codes are sent only to the account's confirmed email; without SMTP, ask the administrator to archive the membership and add a replacement account if the mailbox is unavailable.
 
-Passwords must be at least 12 characters and must not be among the built-in list of common passwords. Administrators can change member names, but email addresses cannot be changed. If an address is wrong or no longer available, archive the membership and add a new one. Administrators cannot set or view another person's password or retrieve their activation code.
+Passwords must be at least 12 characters and must not be among the built-in list of common passwords. Members change their own email in the profile after confirming the new address. Administrators can change member names but cannot change another person's email, set their password, or retrieve their activation code. If a member loses access to the old email and forgets their password, archive the membership and add them again with a new email. See the [administrator guide](docs/admin-guide.md).
 
 For a local walkthrough, run `make demo-team NAME="Demo Team" MEMBERS=10`. It creates a separate demo team with sample retrospectives and prints test account names, emails, and passwords. Use a separate browser profile or private window for each account.
 
-Participants can upload or remove a profile photo from **Profile**. Name and email are read-only to the account owner; administrators manage member names from the roster.
+Participants can upload or remove a profile photo from **Profile**. Members can request an email change there; the new address takes effect after confirmation. Administrators manage member names from the roster.
 
 Create a retrospective from <http://localhost:8080/retrospectives/new> and choose a facilitator from the active roster. The administrator and participants open <http://localhost:8080/retrospectives> to find the current board and retro history. During collection, everyone sees only card counts; card text stays hidden until an administrator ends collection. The reveal order is saved and shared across clients. Board changes are sent over SSE.
 

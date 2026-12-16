@@ -1,4 +1,4 @@
-.PHONY: demo-team sqlc sqlc-check e2e-auth e2e-voting
+.PHONY: demo-team sqlc sqlc-check schema-check e2e-auth e2e-voting
 
 demo-team:
 	docker compose exec kudoretro /usr/local/bin/kudoretro team seed-demo --name "$(or $(NAME),Demo Team)" --members "$(or $(MEMBERS),10)"
@@ -6,7 +6,10 @@ demo-team:
 sqlc:
 	go tool -modfile=tools/go.mod sqlc generate
 
-sqlc-check:
+schema-check:
+	go test ./internal/adapters/sqlite -run '^TestConsolidatedSchemaMatchesMigrationChain$$'
+
+sqlc-check: schema-check
 	go tool -modfile=tools/go.mod sqlc diff
 
 e2e-auth:

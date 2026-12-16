@@ -3419,15 +3419,15 @@ const verifyRetroList = async page => {
   await expect(page.locator(".current-retro h2")).toHaveText("E2E list voting");
   await expect(page.locator(".current-retro")).not.toContainText("Отправить kudos");
 
-  await execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase = 'collect' WHERE id = '${retroListFixtures.voting}';`]);
+  await execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase = 'collect', votes_per_column = NULL WHERE id = '${retroListFixtures.voting}';`]);
   await page.reload();
   await expect(page.locator(".current-retro h2")).toHaveText("E2E list voting");
   await expect(page.locator(".current-retro")).toContainText("Отправить kudos");
 
-  await execFileSync("sqlite3", [databasePath, "UPDATE retrospectives SET phase = 'results';"]);
+  await execFileSync("sqlite3", [databasePath, "UPDATE retrospectives SET phase = 'results', votes_per_column = 1;"]);
   await page.reload();
   await expect(page.locator(".current-retro")).toHaveCount(0);
-  const restore = retroListOriginalPhases.map(([id, phase]) => `UPDATE retrospectives SET phase = '${phase}' WHERE id = '${id}';`).join("\n");
+  const restore = retroListOriginalPhases.map(([id, phase]) => `UPDATE retrospectives SET phase = '${phase}', votes_per_column = ${phase === "collect" || phase === "grouping" ? "NULL" : "1"} WHERE id = '${id}';`).join("\n");
   await execFileSync("sqlite3", [databasePath, restore]);
   await page.reload();
   await expect(page.locator(".current-retro h2")).toHaveText("E2E list voting");
@@ -4007,7 +4007,7 @@ const languageSwitchScenario = async () => {
 
         const editableRetro = retros.find(retro => retro.title === "Sprint 5");
         assert.ok(editableRetro, "English demo fixture should include its results retro");
-        execFileSync("sqlite3", [englishDatabase, `UPDATE retrospectives SET phase='discussion' WHERE id='${editableRetro.id}';`], { encoding: "utf8" });
+        execFileSync("sqlite3", [englishDatabase, `UPDATE retrospectives SET phase='discussion', votes_per_column=1 WHERE id='${editableRetro.id}';`], { encoding: "utf8" });
         await facilitator.goto(`${baseURL}/retrospectives/${editableRetro.id}#tab-action-items`);
         await switchLanguageAndReload(facilitator, "en");
         await facilitator.locator("#tab-action-items").click();
@@ -4027,7 +4027,7 @@ const languageSwitchScenario = async () => {
         await expect.poll(itemCompleted).toBe("1");
         await boardCheckbox().click();
         await expect.poll(itemCompleted).toBe("0");
-        execFileSync("sqlite3", [englishDatabase, `UPDATE retrospectives SET phase='results' WHERE id='${editableRetro.id}';`], { encoding: "utf8" });
+        execFileSync("sqlite3", [englishDatabase, `UPDATE retrospectives SET phase='results', votes_per_column=1 WHERE id='${editableRetro.id}';`], { encoding: "utf8" });
       }
       for (const phase of ["collect", "grouping", "voting", "results"]) {
         const retro = await englishBoardFor(phase);
@@ -4149,11 +4149,11 @@ try {
   const facilitatorName = "Анна Смирнова";
   const memberLogins = new Map([...seedOutput.matchAll(/^(.+)\t(member\d+@kudoretro\.test)\t(.+)$/gm)].map(([, name, email, password]) => [name.trim(), { email: email.trim(), password: password.trim() }]));
   assert.equal(memberLogins.size, 10, "seed-demo should create ten password accounts");
-  execFileSync("sqlite3", [databasePath, `INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
-    SELECT '${emptyDiscussionID}', team_id, 'E2E Empty Discussion', 'discussion', id, '2026-01-01T00:00:00Z'
+  execFileSync("sqlite3", [databasePath, `INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at)
+    SELECT '${emptyDiscussionID}', team_id, 'E2E Empty Discussion', 'discussion', 1, id, '2026-01-01T00:00:00Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
-    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
-    SELECT '${teamActionItemsFixture.previousRetroID}', team_id, 'E2E Previous Actions', 'results', id, '2026-02-01T00:00:00Z'
+    INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at)
+    SELECT '${teamActionItemsFixture.previousRetroID}', team_id, 'E2E Previous Actions', 'results', 1, id, '2026-02-01T00:00:00Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member03@kudoretro.test') AND archived_at IS NULL;
     INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
     SELECT '${teamActionItemsFixture.currentRetroID}', team_id, 'E2E Next Actions', 'grouping', id, '2026-03-01T00:00:00Z'
@@ -4177,11 +4177,11 @@ try {
     INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
     SELECT '${retroListFixtures.collect}', team_id, 'E2E list collect', 'collect', id, '2030-01-01T10:00:00.000000000Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
-    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
-    SELECT '${retroListFixtures.voting}', team_id, 'E2E list voting', 'voting', id, '2030-01-01T11:00:00.000000000Z'
+    INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at)
+    SELECT '${retroListFixtures.voting}', team_id, 'E2E list voting', 'voting', 1, id, '2030-01-01T11:00:00.000000000Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
-    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
-    SELECT '${retroListFixtures.results}', team_id, 'E2E list results', 'results', id, '2030-01-01T12:00:00.000000000Z'
+    INSERT INTO retrospectives (id, team_id, title, phase, votes_per_column, facilitator_member_id, created_at)
+    SELECT '${retroListFixtures.results}', team_id, 'E2E list results', 'results', 1, id, '2030-01-01T12:00:00.000000000Z'
     FROM team_members WHERE account_id = (SELECT id FROM accounts WHERE email = 'member01@kudoretro.test') AND archived_at IS NULL;
     UPDATE retrospectives SET votes_per_column = 1 WHERE id = '${retroListFixtures.voting}';`]);
   execFileSync("sqlite3", [databasePath, `INSERT INTO kudos (id, team_id, retro_id, column_id, recipient_member_id, message, position)

@@ -35,7 +35,7 @@ func TestKudosReactionsArePrivateIdempotentAndPhaseBound(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = change("member", "kudos-a", app.KudosReactionClap, "reaction-a", true)
 	require.ErrorIs(t, err, app.ErrKudosReactionUnavailable, "grouping must reject reactions")
-	_, err = db.ExecContext(ctx, "UPDATE retrospectives SET phase='results' WHERE id='retro'")
+	_, err = db.ExecContext(ctx, "UPDATE retrospectives SET phase='results', votes_per_column=3 WHERE id='retro'")
 	require.NoError(t, err)
 	_, _, err = change("member", "kudos-a", app.KudosReactionClap, "reaction-a", true)
 	require.ErrorIs(t, err, app.ErrKudosReactionUnavailable, "results must reject reactions")
