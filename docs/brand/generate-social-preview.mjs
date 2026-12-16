@@ -46,20 +46,7 @@ try {
   execFileSync(go, ["build", "-o", binaryPath, "./cmd/kudoretro"], { cwd: root, env, stdio: "inherit" });
   const seed = execFileSync(binaryPath, ["team", "seed-demo", "--name", "Orbit", "--members", "10", "--language", "en"], { cwd: root, env, encoding: "utf8" });
   const [adminName, email, password] = seed.trim().split("\n")[0].split("\t");
-  const [teamID, retroID, responsibleMemberID] = execFileSync("sqlite3", ["-separator", "|", databasePath, `
-    SELECT team.id, retro.id, responsible.id
-    FROM teams team
-    JOIN retrospectives retro ON retro.team_id = team.id AND retro.title = 'Sprint 5'
-    JOIN accounts account ON account.email = 'member02@kudoretro.test'
-    JOIN team_members responsible ON responsible.account_id = account.id AND responsible.team_id = team.id AND responsible.archived_at IS NULL
-    WHERE team.name = 'Orbit';
-  `], { cwd: root, encoding: "utf8" }).trim().split("|");
-  assert.ok(teamID && retroID && responsibleMemberID, "English demo seed must include a short team, Sprint 5, and an active owner");
-  const actionItemID = "b1d795f3-ffcf-4f12-8741-8ae9ef73b19f";
-  execFileSync("sqlite3", [databasePath, `
-    INSERT INTO action_items (id, team_id, retro_id, body, responsible_member_id, completed, created_at)
-    VALUES ('${actionItemID}', '${teamID}', '${retroID}', 'Share release notes before launch', '${responsibleMemberID}', 0, '2026-01-01T00:00:00Z');
-  `], { cwd: root, stdio: "ignore" });
+  assert.ok(adminName && email && password, "English demo seed must return login credentials");
 
   application = spawn(binaryPath, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
   application.stdout.setEncoding("utf8").on("data", chunk => { output += chunk; });
@@ -82,11 +69,17 @@ try {
   await page.locator("#password").fill(password);
   await page.locator('form[action="/login"] button[type="submit"]').click();
   await expect(page).toHaveURL(/\/team(?:\?|$)/);
-  await page.goto(`${baseURL}/retrospectives/${retroID}`);
+  await page.goto(`${baseURL}/retrospectives`);
+  await page.getByRole("link", { name: "Sprint 5", exact: true }).click();
+  await expect(page).toHaveURL(/\/retrospectives\/[0-9a-f-]+$/);
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+  await page.locator("[data-action-item-quick-toggle]").click();
+  await page.locator("#action-item-quick-body").fill("Share release notes before launch");
+  await page.locator(".action-item-quick-form button[type=submit]").click();
+  await expect(page.locator("#action-item-quick-popover")).toBeHidden();
   await page.getByRole("button", { name: "Finish discussion" }).click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
-  await page.goto(`${baseURL}/retrospectives/${retroID}`);
+  await page.reload();
   await page.getByRole("tab", { name: /Results/ }).click();
   const results = page.locator("#panel-results");
   await expect(results.getByRole("heading", { name: "Highlights" })).toBeVisible();
