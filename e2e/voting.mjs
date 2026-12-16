@@ -770,7 +770,9 @@ const assertRetroHeaderLayout = async page => {
     const leaderNameBox = leaderName.getBoundingClientRect();
     const user = document.querySelector(".site-user-name").getBoundingClientRect();
     const brandLink = document.querySelector(".site-brand .brand").getBoundingClientRect();
-    const teamName = document.querySelector(".site-brand .team-name").getBoundingClientRect();
+    const teamNameElement = document.querySelector(".site-brand .team-name");
+    const teamName = teamNameElement.getBoundingClientRect();
+    const teamTrigger = (document.querySelector(".team-switcher > summary") ?? teamNameElement).getBoundingClientRect();
     const retroSeparator = document.querySelector(".site-retro-title-separator").getBoundingClientRect();
     const logout = document.querySelector(".nav-logout-link").getBoundingClientRect();
     return {
@@ -805,9 +807,9 @@ const assertRetroHeaderLayout = async page => {
       userRight: user.right,
       logoutRight: logout.right,
       brandLinkRight: brandLink.right,
-      teamNameLeft: teamName.left,
+      teamNameLeft: teamTrigger.left,
       teamNameWidth: teamName.width,
-      teamNameRight: teamName.right,
+      teamNameRight: teamTrigger.right,
       separatorLeft: retroSeparator.left,
       viewportWidth: window.innerWidth,
       boardHeadingHasTitle: document.querySelector(".board-heading h1") !== null,
@@ -934,6 +936,80 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
     assert.ok(Math.abs(heights[0].height - heights[1].height) <= 1, `${label} header height should not jump between widths: ${JSON.stringify(heights)}`);
   }
   await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
+const assertHeaderItemsShareCenterline = async (page, label) => {
+  const geometry = await page.locator(".site-header").evaluate(header => {
+    const visible = selector => [...header.querySelectorAll(selector)].filter(element => element.getClientRects().length);
+    const centerSelectors = [
+      ".site-brand .brand > span",
+      ".team-switcher > summary .team-name, .site-team-name-item > .team-name",
+      ".team-switcher > summary svg",
+      ".site-retro-title-separator",
+      ".site-retro-title",
+      ".site-user-nav .site-header-icon-link svg",
+      ".site-user-nav .privacy-nav-link svg",
+      ".site-user-nav .theme-toggle svg",
+      ".language-toggle-segment",
+      ".site-user-identity .member-avatar",
+      ".site-user-name",
+      ".nav-logout-link",
+    ];
+    const gapSelectors = [
+      ".site-brand .brand > span",
+      ".team-switcher > summary, .site-team-name-item > .team-name",
+      ".site-retro-title-separator",
+      ".site-retro-title",
+      ".site-user-nav .site-header-icon-link svg",
+      ".site-user-nav .privacy-nav-link svg",
+      ".language-toggle-form",
+      ".site-user-nav .theme-toggle svg",
+      ".site-user-identity",
+      ".nav-logout-link",
+    ];
+    const boxes = selectors => selectors.flatMap(selector => visible(selector).map(element => {
+      const rect = element.getBoundingClientRect();
+      return { selector, top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right, width: rect.width, center: rect.top + rect.height / 2 };
+    }));
+    const teamText = header.querySelector(".team-switcher > summary .team-name");
+    const chevron = header.querySelector(".team-switcher > summary svg");
+    const languageForm = header.querySelector(".language-toggle-form");
+    const languageStyle = languageForm ? getComputedStyle(languageForm) : null;
+    const teamTextRect = teamText?.getBoundingClientRect();
+    const chevronRect = chevron?.getBoundingClientRect();
+    return {
+      centers: boxes(centerSelectors),
+      gaps: boxes(gapSelectors).sort((left, right) => left.left - right.left),
+      teamChevronGap: teamTextRect && chevronRect ? chevronRect.left - teamTextRect.right : null,
+      languageSegmentWidths: visible(".language-toggle-segment").map(element => element.getBoundingClientRect().width),
+      languageBorder: languageStyle ? { width: languageStyle.borderTopWidth, style: languageStyle.borderTopStyle, color: languageStyle.borderTopColor } : null,
+      userIdentityGaps: (() => {
+        const avatar = header.querySelector(".site-user-identity .member-avatar")?.getBoundingClientRect();
+        const name = header.querySelector(".site-user-name")?.getBoundingClientRect();
+        const logout = header.querySelector(".nav-logout-link")?.getBoundingClientRect();
+        return { avatarToName: avatar && name ? name.left - avatar.right : null, nameToLogout: name && logout ? logout.left - name.right : null };
+      })(),
+    };
+  });
+  const centers = geometry.centers.map(item => item.center);
+  assert.ok(centers.length >= 6, `${label}: expected the main header controls, got ${JSON.stringify(geometry.centers)}`);
+  assert.ok(Math.max(...centers) - Math.min(...centers) <= 2, `${label}: visible header elements must share a centerline within 2px: ${JSON.stringify(geometry.centers)}`);
+  const visibleItems = [...geometry.centers].sort((left, right) => left.left - right.left);
+  for (let index = 1; index < visibleItems.length; index++) {
+    assert.ok(visibleItems[index - 1].right <= visibleItems[index].left + 0.5, `${label}: visible header elements overlap: ${JSON.stringify([visibleItems[index - 1], visibleItems[index]])}`);
+  }
+  for (let index = 1; index < geometry.gaps.length; index++) {
+    const gap = geometry.gaps[index].left - geometry.gaps[index - 1].right;
+    assert.ok(gap >= 8, `${label}: adjacent header elements need at least 8px spacing: ${JSON.stringify({ previous: geometry.gaps[index - 1], current: geometry.gaps[index], gap })}`);
+  }
+  assert.ok(geometry.teamChevronGap !== null && geometry.teamChevronGap >= 0 && geometry.teamChevronGap <= 8, `${label}: chevron should follow the team name within 8px: ${geometry.teamChevronGap}`);
+  assert.ok(geometry.languageSegmentWidths.length === 2 && geometry.languageSegmentWidths.every(width => width >= 28), `${label}: language segments should be at least 28px wide: ${JSON.stringify(geometry.languageSegmentWidths)}`);
+  assert.equal(geometry.languageBorder?.width, "1px", `${label}: language switch should keep its frame`);
+  assert.equal(geometry.languageBorder?.style, "solid", `${label}: language switch frame should be solid`);
+  assert.ok(geometry.languageBorder?.color && geometry.languageBorder.color !== "rgba(0, 0, 0, 0)", `${label}: language switch frame should be visible`);
+  for (const [name, gap] of Object.entries(geometry.userIdentityGaps)) {
+    assert.ok(gap === null || gap >= 8, `${label}: ${name} spacing should be at least 8px: ${gap}`);
+  }
 };
 
 const login = async (account, retroTitle = "Спринт 1", expectedPhase = "grouping", role = "participant") => {
@@ -1103,7 +1179,8 @@ const sharedFormValidationScenario = async memberLogins => {
   const completed = completionForm.locator('input[type="checkbox"]');
   const originalCompleted = await completed.isChecked();
   await completionForm.locator('input[name="action_item_id"]').evaluate(field => field.remove());
-  await completed.setChecked(!originalCompleted, { force: true });
+  // Ошибка ответа возвращает прежнее состояние чекбокса сразу после change.
+  await completed.click({ force: true });
   await expect(completionForm.locator(".action-item-completion-error")).toHaveText(commonMessage);
   assert.equal(await completed.isChecked(), originalCompleted, "a rejected status update should restore the previous checkbox state");
 
@@ -1609,7 +1686,7 @@ const assertHintLifecycle = async (page, hintedTarget, tabTarget, label) => {
 };
 
 const assertIconButtonGeometry = async (page, label) => {
-  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .group-card-actions button, .phase-open-action-items-toggle")]
+  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .team-switcher > summary, .group-card-actions button, .phase-open-action-items-toggle")]
     .filter(button => button.getClientRects().length > 0 && button.querySelector(":scope > svg"))
     .flatMap(button => {
       const svg = button.querySelector(":scope > svg");
@@ -3761,6 +3838,9 @@ const languageSwitchScenario = async () => {
   };
   const englishSeed = execFileSync(binaryPath, ["team", "seed-demo", "--name", englishTeam, "--members", "3", "--language", "en"], { cwd: root, env: englishEnv, encoding: "utf8" });
   assert.match(englishSeed, /Anna Smith\tmember01@kudoretro\.test/);
+  execFileSync(binaryPath, ["team", "seed-demo", "--name", "English Locale Secondary E2E", "--members", "3", "--language", "en"], { cwd: root, env: englishEnv, encoding: "utf8" });
+  const teamMembershipCount = execFileSync("sqlite3", [englishDatabase, `SELECT count(*) FROM team_members member JOIN accounts account ON account.id=member.account_id WHERE account.email='member01@kudoretro.test' AND member.archived_at IS NULL;`], { encoding: "utf8" }).trim();
+  assert.equal(teamMembershipCount, "2", "header switcher fixture should have two active memberships");
   const englishMemberNames = execFileSync("sqlite3", [englishDatabase, `SELECT group_concat(display_name, '|') FROM team_members WHERE team_id=(SELECT id FROM teams WHERE name='${englishTeam}');`], { encoding: "utf8" }).trim();
   assert.doesNotMatch(englishMemberNames, /[А-Яа-яЁё]/, "English demo fixture members should use Latin names");
   languageApplication = spawn(binaryPath, [], { cwd: root, env: englishEnv, stdio: ["ignore", "pipe", "pipe"] });
@@ -3781,7 +3861,14 @@ const languageSwitchScenario = async () => {
     await page.locator("#email").fill(account.email);
     await page.locator("#password").fill(account.password);
     await page.locator('form[action="/login"] button[type="submit"]').click();
-    await page.waitForURL(/\/team(?:\?|$)/);
+    await expect(page).toHaveURL(/\/teams(?:\?|$)|\/team(?:\?|$)/);
+    if (new URL(page.url()).pathname === "/teams") {
+      const teamForm = page.locator('form[action="/teams/select"]').first();
+      const option = teamForm.locator("select[name='member_id'] option").filter({ hasText: englishTeam }).first();
+      await teamForm.locator("select[name='member_id']").selectOption(await option.getAttribute("value"));
+      await teamForm.locator("button[type='submit']").click();
+    }
+    await page.waitForURL(/\/(?:team|retrospectives)(?:\?|$)/);
     assert.equal(await page.locator("html").getAttribute("lang"), "en", "team language should be the default until the account chooses a language");
     return page;
   };
@@ -3843,6 +3930,104 @@ const languageSwitchScenario = async () => {
         await switchLanguageAndReload(facilitator, "en");
         await assertNoHorizontalOverflow(facilitator, `${route} ${width}px ${theme} English`);
         if (width === 1024) await facilitator.screenshot({ path: path.join(artifacts, `english-${route.slice(1).replaceAll("/", "-")}-${theme}.png`), fullPage: true });
+      }
+      for (const [headerRoute, screenshotName] of [["/retrospectives", "retrospectives"], [liveRetro.url, "board"], ["/action-items", "action-items"]]) {
+        await facilitator.goto(headerRoute.startsWith("http") ? headerRoute : `${baseURL}${headerRoute}`);
+        for (const language of ["en", "ru"]) {
+          await switchLanguageAndReload(facilitator, language);
+          let originalHeaderText;
+          if (screenshotName === "board" && width === 1024) {
+            originalHeaderText = await facilitator.locator(".site-header").evaluate(header => {
+              const team = header.querySelector(".team-name");
+              const retro = header.querySelector(".site-retro-title");
+              return { team: team.textContent, teamTitle: team.title, retro: retro.textContent, retroTitle: retro.title };
+            });
+            await facilitator.locator(".site-header").evaluate(header => {
+              const team = header.querySelector(".team-name");
+              const retro = header.querySelector(".site-retro-title");
+              team.textContent = "A team name that is exactly forty chars!";
+              team.title = team.textContent;
+              retro.textContent = "Retrospective title long enough to test truncation";
+              retro.title = retro.textContent;
+            });
+            assert.equal("A team name that is exactly forty chars!".length, 40);
+          }
+          await assertHeaderItemsShareCenterline(facilitator, `${screenshotName} ${language} ${width}px ${theme}`);
+          const switcher = facilitator.locator(".team-switcher");
+          await expect(switcher).toBeVisible();
+          await facilitator.locator(".site-header").screenshot({ path: path.join(artifacts, `header-${screenshotName}-${language}-${width}-${theme}.png`) });
+          await switcher.locator("summary").click();
+          await expect(switcher.locator(".team-switcher-list [aria-current='true']")).toContainText(englishTeam);
+          await expect(switcher.locator(".team-switcher-list form")).toHaveCount(1);
+          await assertHeaderItemsShareCenterline(facilitator, `${screenshotName} open switcher ${language} ${width}px ${theme}`);
+          const switcherGeometry = await switcher.evaluate(details => {
+            const summary = details.querySelector("summary").getBoundingClientRect();
+            const popover = details.querySelector(".team-switcher-list").getBoundingClientRect();
+            return { summaryLeft: summary.left, summaryBottom: summary.bottom, popoverLeft: popover.left, popoverTop: popover.top };
+          });
+          assert.ok(Math.abs(switcherGeometry.popoverLeft - switcherGeometry.summaryLeft) <= 1, "team popover should align with the team name");
+          assert.ok(switcherGeometry.popoverTop >= switcherGeometry.summaryBottom, "team popover should open below the team name");
+          if (screenshotName === "board") {
+            const popup = await switcher.locator(".team-switcher-list").boundingBox();
+            const viewport = facilitator.viewportSize();
+            assert.ok(popup && viewport, "team switcher popover should have visible bounds");
+            await facilitator.screenshot({
+              path: path.join(artifacts, `header-team-switcher-popover-${language}-${width}-${theme}.png`),
+              clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, Math.ceil(popup.y + popup.height + 8)) },
+            });
+          }
+          await switcher.locator("summary").click();
+          if (originalHeaderText) {
+            await facilitator.locator(".site-header").evaluate((header, original) => {
+              const team = header.querySelector(".team-name");
+              const retro = header.querySelector(".site-retro-title");
+              team.textContent = original.team;
+              team.title = original.teamTitle;
+              retro.textContent = original.retro;
+              retro.title = original.retroTitle;
+            }, originalHeaderText);
+          }
+        }
+      }
+      if (width === 1024 && theme === "light") {
+        const actionItemID = execFileSync("sqlite3", [englishDatabase, `SELECT item.id FROM action_items item JOIN retrospectives retro ON retro.id=item.retro_id WHERE retro.team_id=(SELECT id FROM teams WHERE name='${englishTeam}') ORDER BY retro.title DESC, item.id LIMIT 1;`], { encoding: "utf8" }).trim();
+        assert.ok(actionItemID, "English demo fixture should include an action item");
+        const itemCompleted = () => execFileSync("sqlite3", [englishDatabase, `SELECT completed FROM action_items WHERE id='${actionItemID}';`], { encoding: "utf8" }).trim();
+        await facilitator.goto(`${baseURL}/action-items?status=open`);
+        await switchLanguageAndReload(facilitator, "en");
+        const listCheckbox = facilitator.locator(`.team-action-item-list input[name='action_item_id'][value='${actionItemID}']`).locator("xpath=..//input[@type='checkbox']");
+        await expect(listCheckbox).toBeVisible();
+        await listCheckbox.click();
+        await expect.poll(itemCompleted).toBe("1");
+        await facilitator.goto(`${baseURL}/action-items?status=done`);
+        const completedListCheckbox = facilitator.locator(`.team-action-item-list input[name='action_item_id'][value='${actionItemID}']`).locator("xpath=..//input[@type='checkbox']");
+        await expect(completedListCheckbox).toBeChecked();
+        await completedListCheckbox.click();
+        await expect.poll(itemCompleted).toBe("0");
+
+        const editableRetro = retros.find(retro => retro.title === "Sprint 5");
+        assert.ok(editableRetro, "English demo fixture should include its results retro");
+        execFileSync("sqlite3", [englishDatabase, `UPDATE retrospectives SET phase='discussion' WHERE id='${editableRetro.id}';`], { encoding: "utf8" });
+        await facilitator.goto(`${baseURL}/retrospectives/${editableRetro.id}#tab-action-items`);
+        await switchLanguageAndReload(facilitator, "en");
+        await facilitator.locator("#tab-action-items").click();
+        const editableItem = facilitator.locator(`.retro-action-item-list input[name='action_item_id'][value='${actionItemID}']`).locator("xpath=ancestor::li");
+        await expect(editableItem).toBeVisible();
+        await editableItem.locator('form[action*="/action-items/edit"] button').click();
+        const saveButton = editableItem.getByRole("button", { name: "Save" });
+        await expect(saveButton).toBeVisible();
+        const body = editableItem.locator("textarea[name='body']");
+        const originalBody = await body.inputValue();
+        const editedBody = `${originalBody} updated`;
+        await body.fill(editedBody);
+        await saveButton.click();
+        await expect(facilitator.locator(".retro-action-item-body").filter({ hasText: editedBody })).toBeVisible();
+        const boardCheckbox = () => facilitator.locator(`.retro-action-item-list input[name='action_item_id'][value='${actionItemID}']`).locator("xpath=..//input[@type='checkbox']");
+        await boardCheckbox().click();
+        await expect.poll(itemCompleted).toBe("1");
+        await boardCheckbox().click();
+        await expect.poll(itemCompleted).toBe("0");
+        execFileSync("sqlite3", [englishDatabase, `UPDATE retrospectives SET phase='results' WHERE id='${editableRetro.id}';`], { encoding: "utf8" });
       }
       for (const phase of ["collect", "grouping", "voting", "results"]) {
         const retro = await englishBoardFor(phase);
