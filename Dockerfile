@@ -12,6 +12,7 @@ COPY --from=build --chown=65532:65532 /out/kudoretro /usr/local/bin/kudoretro
 COPY --from=build --chown=65532:65532 /out/data /data
 
 ENV HTTP_ADDR=:8080
+ENV HTTPS_ADDR=:8443
 ENV DATABASE_PATH=/data/kudoretro.db
-EXPOSE 8080
+EXPOSE 8080 8443
 ENTRYPOINT ["/usr/local/bin/kudoretro"]

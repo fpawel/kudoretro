@@ -26,6 +26,52 @@ func TestLoadReadsEnvironmentAndDefaults(t *testing.T) {
 	assert.Equal(t, "https://retro.example.test", cfg.BaseURL, "trailing slash should be removed from BASE_URL")
 }
 
+func TestLoadTLSConfigurationCombinations(t *testing.T) {
+	tests := []struct {
+		name      string
+		domain    string
+		cert      string
+		key       string
+		baseURL   string
+		wantMode  string
+		wantError string
+	}{
+		{name: "http default", baseURL: "http://localhost:8080", wantMode: "http"},
+		{name: "autocert", domain: "retro.example, www.retro.example", baseURL: "https://retro.example", wantMode: "autocert"},
+		{name: "files", cert: "/cert.pem", key: "/key.pem", baseURL: "https://retro.example", wantMode: "files"},
+		{name: "only cert", cert: "/cert.pem", baseURL: "https://retro.example", wantError: "TLS_CERT_FILE and TLS_KEY_FILE"},
+		{name: "only key", key: "/key.pem", baseURL: "https://retro.example", wantError: "TLS_CERT_FILE and TLS_KEY_FILE"},
+		{name: "both methods", domain: "retro.example", cert: "/cert.pem", key: "/key.pem", baseURL: "https://retro.example", wantError: "either TLS_DOMAIN"},
+		{name: "tls needs https base", domain: "retro.example", baseURL: "http://retro.example", wantError: "BASE_URL must start with https://"},
+		{name: "blank domain list", domain: ", ,", baseURL: "http://localhost", wantError: "TLS_DOMAIN must contain"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			for name, value := range map[string]string{
+				"HTTP_ADDR": ":8080", "HTTPS_ADDR": ":8443", "DATABASE_PATH": "/tmp/test.db",
+				"COOKIE_SECRET": "01234567890123456789012345678901", "BASE_URL": test.baseURL,
+				"TLS_DOMAIN": test.domain, "TLS_CERT_FILE": test.cert, "TLS_KEY_FILE": test.key,
+				"ACME_EMAIL": "", "SMTP_HOST": "", "SMTP_PORT": "", "SMTP_USER": "",
+				"SMTP_PASSWORD": "", "SMTP_FROM": "",
+			} {
+				t.Setenv(name, value)
+			}
+			cfg, err := Load()
+			if test.wantError != "" {
+				require.Error(t, err)
+				assert.ErrorContains(t, err, test.wantError)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, test.wantMode, cfg.TLSMode())
+			assert.Equal(t, ":8443", cfg.HTTPSAddr)
+			if test.wantMode == "autocert" {
+				assert.Equal(t, []string{"retro.example", "www.retro.example"}, cfg.TLSDomains)
+			}
+		})
+	}
+}
+
 func TestLoadReadsSMTPConfiguration(t *testing.T) {
 	t.Setenv("COOKIE_SECRET", "01234567890123456789012345678901")
 	t.Setenv("SMTP_HOST", "mail.example.com")
