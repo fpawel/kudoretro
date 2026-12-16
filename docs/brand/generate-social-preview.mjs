@@ -59,7 +59,8 @@ try {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
     locale: "en-US",
-    viewport: { width: 1400, height: 1100 },
+    viewport: { width: 1024, height: 640 },
+    deviceScaleFactor: 2,
   });
   await context.addInitScript(() => localStorage.setItem("kudoretro-theme", "light"));
   const page = await context.newPage();
@@ -86,21 +87,44 @@ try {
   await expect(results.getByText("There are no cards or themes with votes.")).toHaveCount(0);
   await expect(results.getByText("Sprint kudos")).toBeVisible();
   await expect(results.getByText("Share release notes before launch")).toBeVisible();
+  const breadcrumbGaps = await page.evaluate(() => {
+    const textRect = selector => {
+      const node = document.querySelector(selector)?.firstChild;
+      if (!node) return null;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rect = range.getBoundingClientRect();
+      return { left: rect.left, right: rect.right };
+    };
+    const team = textRect(".site-team-name-item .team-name");
+    const slash = document.querySelector(".site-retro-title-separator")?.getBoundingClientRect();
+    const retro = textRect(".site-retro-title");
+    return team && slash && retro ? {
+      teamToSlash: Math.round((slash.left - team.right) * 10) / 10,
+      slashToRetro: Math.round((retro.left - slash.right) * 10) / 10,
+    } : null;
+  });
+  console.log(`Visible breadcrumb gaps on the app board: ${JSON.stringify(breadcrumbGaps)}`);
   await page.addStyleTag({ content: `
-    .retro-phase-steps, #retro-board-action, .board-tabs { display: none !important; }
-    main.container { width: 900px; max-width: 900px; margin: 0 auto; padding: 12px; }
-    #panel-results.retro-results { display: grid !important; grid-template-columns: 1.4fr 1fr 1fr; align-items: start; gap: 14px; }
-    #panel-results .retro-results-section h2 { font-size: 22px; }
-    #panel-results .retro-results-highlights > li { grid-template-columns: auto auto minmax(0, 1fr); gap: 6px; padding: 7px; }
+    .page-content { padding-block: 0.5rem 0; }
+    .board-heading { margin-bottom: 0.35rem; }
+    .phase-steps { gap: 0.2rem; font-size: 0.78rem; }
+    .phase-steps li { padding: 0.08rem 0.3rem; }
+    .board-tab { gap: 0.35rem; padding: 0.35rem 0.45rem; }
+    #panel-results.retro-results { gap: 0.55rem; }
+    #panel-results .retro-results-section h2 { margin-bottom: 0.3rem; font-size: 1rem; }
+    #panel-results .retro-results-highlights > li { padding: 0.3rem 0.45rem; }
     #panel-results .retro-results-highlights > li:nth-child(n + 2), #panel-results .retro-results-kudos > li:nth-child(n + 2), #panel-results .retro-action-item-list > li:nth-child(n + 2) { display: none; }
-    #panel-results .retro-results-highlights small { grid-column: 3; }
-    #panel-results .retro-results-kudos > li, #panel-results .retro-action-item-list > li { padding: 8px; }
+    #panel-results .retro-results-theme-cards { display: none; }
+    #panel-results .retro-results-kudos > li, #panel-results .retro-action-item-list > li { padding: 0.4rem 0.5rem; }
+    #panel-results .retro-action-item-status { display: none; }
   ` });
   const boardClip = await page.evaluate(() => {
-    const header = document.querySelector(".site-header").getBoundingClientRect();
+    const header = document.querySelector(".site-header .site-nav-bar.container").getBoundingClientRect();
     const resultsPanel = document.querySelector("#panel-results").getBoundingClientRect();
-    return { x: 40, y: Math.floor(header.top), width: 1320, height: Math.ceil(resultsPanel.bottom - header.top) };
+    return { x: 0, y: Math.floor(header.top), width: window.innerWidth, height: Math.ceil(resultsPanel.bottom - header.top) };
   });
+  console.log(`Board container crop: ${JSON.stringify(boardClip)}`);
   await page.screenshot({ path: boardImagePath, clip: boardClip, animations: "disabled" });
   await context.close();
 
