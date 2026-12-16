@@ -937,32 +937,38 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
 };
 
 const assertHeaderItemsShareCenterline = async (page, label) => {
-  const items = await page.locator(".site-header").evaluate(header => {
+  const headerGeometry = await page.locator(".site-header").evaluate(header => {
     const selectors = [
-      ".site-brand .brand",
-      ".site-team-name-item .team-name",
-      ".team-switcher > summary",
+      ".site-brand .brand > span",
+      ".team-switcher > summary, .site-team-name-item > .team-name",
+      ".site-retro-title-separator",
       ".site-retro-title",
-      ".site-user-nav .site-header-icon-link",
-      ".site-user-nav .privacy-nav-link",
-      ".language-toggle-form",
-      ".theme-toggle",
-      ".site-user-identity",
+      ".site-user-nav .site-header-icon-link svg",
+      ".site-user-nav .privacy-nav-link svg",
+      ".site-user-nav .theme-toggle svg",
+      ".language-toggle-segment",
+      ".site-user-identity .member-avatar",
+      ".site-user-name",
+      ".nav-logout-link",
     ];
     return selectors.flatMap(selector => [...header.querySelectorAll(selector)]
       .filter(element => element.getClientRects().length)
       .map(element => {
         const rect = element.getBoundingClientRect();
-        return { selector, center: rect.top + rect.height / 2, height: rect.height };
+        return { selector, center: rect.top + rect.height / 2, left: rect.left, right: rect.right };
       }));
   });
+  const items = headerGeometry;
   assert.ok(items.length >= 6, `${label}: expected the main header controls, got ${JSON.stringify(items)}`);
   const centers = items.map(item => item.center);
   const spread = Math.max(...centers) - Math.min(...centers);
   assert.ok(spread <= 2, `${label}: header elements must share a centerline within 2px: ${JSON.stringify(items)}`);
-  const languageHeight = items.find(item => item.selector === ".language-toggle-form")?.height;
-  const neighboringButtonHeight = items.find(item => item.selector === ".theme-toggle")?.height;
-  assert.ok(Math.abs(languageHeight - neighboringButtonHeight) <= 1, `${label}: language switch height ${languageHeight}px differs from theme button ${neighboringButtonHeight}px`);
+  const horizontalItems = [...items].sort((left, right) => left.left - right.left);
+  for (let index = 1; index < horizontalItems.length; index++) {
+    const previous = horizontalItems[index - 1];
+    const current = horizontalItems[index];
+    assert.ok(previous.right <= current.left + 0.5, `${label}: visible header elements overlap: ${JSON.stringify([previous, current])}`);
+  }
 };
 
 const login = async (account, retroTitle = "Спринт 1", expectedPhase = "grouping", role = "participant") => {
@@ -3888,14 +3894,57 @@ const languageSwitchScenario = async () => {
         await facilitator.goto(headerRoute.startsWith("http") ? headerRoute : `${baseURL}${headerRoute}`);
         for (const language of ["en", "ru"]) {
           await switchLanguageAndReload(facilitator, language);
+          let originalHeaderText;
+          if (screenshotName === "board" && width === 1024) {
+            originalHeaderText = await facilitator.locator(".site-header").evaluate(header => {
+              const team = header.querySelector(".team-name");
+              const retro = header.querySelector(".site-retro-title");
+              return { team: team.textContent, teamTitle: team.title, retro: retro.textContent, retroTitle: retro.title };
+            });
+            await facilitator.locator(".site-header").evaluate(header => {
+              const team = header.querySelector(".team-name");
+              const retro = header.querySelector(".site-retro-title");
+              team.textContent = "A team name that is exactly forty chars!";
+              team.title = team.textContent;
+              retro.textContent = "Retrospective title long enough to test truncation";
+              retro.title = retro.textContent;
+            });
+            assert.equal("A team name that is exactly forty chars!".length, 40);
+          }
           await assertHeaderItemsShareCenterline(facilitator, `${screenshotName} ${language} ${width}px ${theme}`);
           const switcher = facilitator.locator(".team-switcher");
           await expect(switcher).toBeVisible();
           await switcher.locator("summary").click();
           await expect(switcher.locator(".team-switcher-list [aria-current='true']")).toContainText(englishTeam);
           await expect(switcher.locator(".team-switcher-list form")).toHaveCount(1);
+          const switcherGeometry = await switcher.evaluate(details => {
+            const summary = details.querySelector("summary").getBoundingClientRect();
+            const popover = details.querySelector(".team-switcher-list").getBoundingClientRect();
+            return { summaryLeft: summary.left, summaryBottom: summary.bottom, popoverLeft: popover.left, popoverTop: popover.top };
+          });
+          assert.ok(Math.abs(switcherGeometry.popoverLeft - switcherGeometry.summaryLeft) <= 1, "team popover should align with the team name");
+          assert.ok(switcherGeometry.popoverTop >= switcherGeometry.summaryBottom, "team popover should open below the team name");
           await facilitator.locator(".site-header").screenshot({ path: path.join(artifacts, `header-${screenshotName}-${language}-${width}-${theme}.png`) });
+          if (screenshotName === "board") {
+            const popup = await switcher.locator(".team-switcher-list").boundingBox();
+            const viewport = facilitator.viewportSize();
+            assert.ok(popup && viewport, "team switcher popover should have visible bounds");
+            await facilitator.screenshot({
+              path: path.join(artifacts, `header-team-switcher-popover-${language}-${width}-${theme}.png`),
+              clip: { x: 0, y: 0, width: viewport.width, height: Math.min(viewport.height, Math.ceil(popup.y + popup.height + 8)) },
+            });
+          }
           await switcher.locator("summary").click();
+          if (originalHeaderText) {
+            await facilitator.locator(".site-header").evaluate((header, original) => {
+              const team = header.querySelector(".team-name");
+              const retro = header.querySelector(".site-retro-title");
+              team.textContent = original.team;
+              team.title = original.teamTitle;
+              retro.textContent = original.retro;
+              retro.title = original.retroTitle;
+            }, originalHeaderText);
+          }
         }
       }
       if (width === 1024 && theme === "light") {
