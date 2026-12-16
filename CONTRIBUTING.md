@@ -22,7 +22,7 @@ The browser checks need Node.js, npm, Playwright's Chromium, and Docker. `make e
 - Read [ADR 0002](docs/adr/0002-anonymity-threat-model.md) before changing collection, voting, kudos, reactions, sessions, logs, or exports. Do not add data that links a participant to an anonymous entry or vote. Include tests for privacy-sensitive changes.
 - The interface is desktop-only, with a minimum width of 1024 pixels. Do not add mobile layouts or test narrower screens.
 - Add or change interface text through `internal/i18n`, with both English and Russian entries. Do not translate user-provided content.
-- Before `v0.1.0`, schema changes can update `00001_initial.sql` and `schema/schema.sql`. After the release, never edit an existing migration; add a new migration.
+- Schema changes must add a new migration. Never edit an existing migration, including `00001_initial.sql`.
 - Keep buttons compact and use the existing icon-button patterns and shared e2e size checks.
 
 ## Pull requests
