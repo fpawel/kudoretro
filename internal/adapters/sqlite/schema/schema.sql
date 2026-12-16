@@ -6,7 +6,7 @@ INSERT INTO schema_release (version) VALUES ('v0.1.0');
 
 CREATE TABLE teams (
     id TEXT PRIMARY KEY,
-    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+    name TEXT NOT NULL CHECK (length(name) > 0),
     language TEXT NOT NULL DEFAULT 'ru' CHECK (language IN ('ru', 'en')),
     created_at TEXT NOT NULL
 ) WITHOUT ROWID;
@@ -28,7 +28,7 @@ CREATE TABLE team_members (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,
     account_id TEXT NOT NULL,
-    display_name TEXT NOT NULL CHECK (length(display_name) BETWEEN 1 AND 100),
+    display_name TEXT NOT NULL CHECK (length(display_name) > 0),
     avatar_color TEXT,
     position INTEGER NOT NULL CHECK (position >= 0),
     archived_at TEXT,
@@ -42,7 +42,6 @@ CREATE UNIQUE INDEX team_members_one_active_account
     ON team_members (team_id, account_id) WHERE archived_at IS NULL;
 
 CREATE INDEX team_members_by_account ON team_members (account_id);
-CREATE INDEX team_members_active_by_account ON team_members (account_id, team_id, id) WHERE archived_at IS NULL;
 CREATE INDEX team_members_by_team_position ON team_members (team_id, position, id);
 
 CREATE TABLE member_avatars (
@@ -83,7 +82,7 @@ CREATE INDEX email_change_requests_by_expiry ON email_change_requests (expires_a
 CREATE TABLE retrospectives (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,
-    title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 160),
+    title TEXT NOT NULL CHECK (length(title) > 0),
     phase TEXT NOT NULL CHECK (phase IN ('collect', 'grouping', 'voting', 'discussion', 'results')),
     votes_per_column INTEGER CHECK (votes_per_column BETWEEN 1 AND 10),
     facilitator_member_id TEXT NOT NULL,
@@ -95,7 +94,6 @@ CREATE TABLE retrospectives (
 ) WITHOUT ROWID;
 
 CREATE INDEX retrospectives_by_team_created ON retrospectives (team_id, created_at DESC, id);
-CREATE INDEX retrospectives_by_team_facilitator_phase ON retrospectives (team_id, facilitator_member_id, phase);
 
 CREATE TABLE retro_member_keys (
     retro_id TEXT NOT NULL,
@@ -129,7 +127,7 @@ CREATE TABLE cards (
     id TEXT PRIMARY KEY,
     retro_id TEXT NOT NULL,
     column_id TEXT NOT NULL,
-    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 2000),
+    body TEXT NOT NULL CHECK (length(body) > 0),
     owner_tag TEXT,
     position INTEGER CHECK (position IS NULL OR position >= 0),
     vote_count INTEGER CHECK (vote_count >= 0),
@@ -139,8 +137,6 @@ CREATE TABLE cards (
     FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
 ) WITHOUT ROWID;
 
-CREATE INDEX cards_by_retro_column_position
-    ON cards (retro_id, column_id, position, id);
 CREATE INDEX cards_by_retro_position ON cards (retro_id, position, id);
 
 CREATE TABLE entry_quota (
@@ -153,13 +149,11 @@ CREATE TABLE entry_quota (
     FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
 ) WITHOUT ROWID;
 
-CREATE INDEX entry_quota_by_retro_column ON entry_quota (retro_id, column_id);
-
 CREATE TABLE themes (
     id TEXT PRIMARY KEY,
     retro_id TEXT NOT NULL,
     column_id TEXT NOT NULL,
-    title TEXT NOT NULL CHECK (length(title) <= 100),
+    title TEXT NOT NULL,
     position INTEGER NOT NULL CHECK (position >= 0),
     vote_count INTEGER CHECK (vote_count >= 0),
     UNIQUE (retro_id, id),
@@ -168,7 +162,6 @@ CREATE TABLE themes (
     FOREIGN KEY (retro_id, column_id) REFERENCES retro_columns (retro_id, id)
 ) WITHOUT ROWID;
 
-CREATE INDEX themes_by_retro_column_position ON themes (retro_id, column_id, position, id);
 CREATE INDEX themes_by_retro_position ON themes (retro_id, position, id);
 
 CREATE TABLE theme_cards (
@@ -197,12 +190,9 @@ CREATE TABLE votes (
 
 CREATE UNIQUE INDEX votes_by_voter_card ON votes (retro_id, voter_key, card_id) WHERE card_id IS NOT NULL;
 CREATE UNIQUE INDEX votes_by_voter_theme ON votes (retro_id, voter_key, theme_id) WHERE theme_id IS NOT NULL;
-CREATE INDEX votes_by_retro_column ON votes (retro_id, column_id);
 CREATE INDEX votes_by_retro_voter_column ON votes (retro_id, voter_key, column_id);
 CREATE INDEX votes_by_retro_card ON votes (retro_id, card_id) WHERE card_id IS NOT NULL;
 CREATE INDEX votes_by_retro_theme ON votes (retro_id, theme_id) WHERE theme_id IS NOT NULL;
-CREATE INDEX votes_by_retro_column_card ON votes (retro_id, column_id, card_id) WHERE card_id IS NOT NULL;
-CREATE INDEX votes_by_retro_column_theme ON votes (retro_id, column_id, theme_id) WHERE theme_id IS NOT NULL;
 
 CREATE TABLE kudos_votes (
     retro_id TEXT NOT NULL,
@@ -242,7 +232,7 @@ CREATE TABLE kudos (
     retro_id TEXT NOT NULL,
     column_id TEXT NOT NULL,
     recipient_member_id TEXT NOT NULL,
-    message TEXT NOT NULL CHECK (length(message) BETWEEN 1 AND 500),
+    message TEXT NOT NULL CHECK (length(message) > 0),
     owner_tag TEXT,
     position INTEGER CHECK (position IS NULL OR position >= 0),
     UNIQUE (retro_id, id),
@@ -273,11 +263,7 @@ CREATE TABLE kudos_reaction_totals (
     FOREIGN KEY (retro_id) REFERENCES retrospectives (id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 
-CREATE INDEX kudos_by_retro_column_position
-    ON kudos (retro_id, column_id, position, id);
 CREATE INDEX kudos_by_retro_position ON kudos (retro_id, position, id);
-CREATE INDEX kudos_by_team_retro ON kudos (team_id, retro_id);
-CREATE INDEX kudos_by_team_recipient ON kudos (team_id, recipient_member_id);
 
 CREATE TABLE kudos_pair (
     retro_id TEXT NOT NULL,
@@ -290,7 +276,7 @@ CREATE TABLE action_items (
     id TEXT PRIMARY KEY,
     team_id TEXT NOT NULL,
     retro_id TEXT NOT NULL,
-    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 500),
+    body TEXT NOT NULL CHECK (length(body) > 0),
     responsible_member_id TEXT,
     completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
     created_at TEXT NOT NULL,
@@ -301,4 +287,3 @@ CREATE TABLE action_items (
 CREATE INDEX action_items_by_team_status
     ON action_items (team_id, completed, retro_id);
 CREATE INDEX action_items_by_team_retro_created ON action_items (team_id, retro_id, created_at, id);
-CREATE INDEX action_items_by_team_responsible ON action_items (team_id, responsible_member_id, retro_id) WHERE responsible_member_id IS NOT NULL;
