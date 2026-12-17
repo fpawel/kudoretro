@@ -1864,7 +1864,6 @@ img.member-avatar {
 
 .site-retro-title {
   display: block;
-  max-width: 34rem;
   overflow: hidden;
   margin: 0;
   color: var(--pico-color);
