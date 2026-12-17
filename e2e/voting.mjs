@@ -744,11 +744,13 @@ const assertRetroHeaderLayout = async page => {
   const facilitatorName = page.locator(".retro-facilitator-name");
   const originalFacilitatorName = await facilitatorName.textContent();
   const originalFacilitatorTitle = await facilitatorName.getAttribute("title");
+  const minimumTeamNameWidth = 80;
   await page.setViewportSize({ width: 1024, height: 1100 });
   await heading.evaluate(element => {
-    const longTitle = "A deliberately long retrospective title that must shorten to leave room for the profile and logout";
+    const longTitle = "R".repeat(200);
     element.textContent = longTitle;
     element.title = longTitle;
+    element.closest(".site-retro-title-item").classList.add("site-retro-title-item--long");
   });
   await teamName.evaluate(element => {
     const longName = "Демо команда с очень длинным названием для проверки обрезки в хлебных крошках";
@@ -801,6 +803,7 @@ const assertRetroHeaderLayout = async page => {
       teamNameClientWidth: document.querySelector(".team-name").clientWidth,
       teamNameScrollWidth: document.querySelector(".team-name").scrollWidth,
       teamNameTitle: document.querySelector(".team-name").title,
+      retroTitle: element.title,
       facilitatorLabel: document.querySelector(".retro-facilitator > span:first-child").textContent,
       hasAvatar: document.querySelector(".retro-facilitator .member-avatar") !== null,
       boardHeadingRight: document.querySelector(".board-phase-leader").getBoundingClientRect().right,
@@ -819,6 +822,7 @@ const assertRetroHeaderLayout = async page => {
   assert.equal(styles.separator.trim(), "/", "retro title should follow a muted slash separator");
   assert.equal(styles.textOverflow, "ellipsis", "long retro title should use an ellipsis");
   assert.equal(styles.whiteSpace, "nowrap", "retro title should remain on one navigation line");
+  assert.equal(styles.retroTitle.length, 200, "the long-title fixture should contain 200 characters");
   assert.ok(styles.scrollWidth > styles.clientWidth, "test title should be shortened at 1024px");
   assert.equal(styles.fontSize, styles.navFontSize, "retro title should use navigation-sized text");
   assert.equal(styles.fontWeight, "700", "retro title should use semibold emphasis");
@@ -837,7 +841,7 @@ const assertRetroHeaderLayout = async page => {
   assert.ok(styles.nameRight <= styles.facilitatorRight && styles.facilitatorRight <= styles.boardHeadingRight, "facilitator name should stay inside the board");
   assert.ok(styles.userRight <= styles.viewportWidth && styles.logoutRight <= styles.viewportWidth, "profile and logout should remain visible");
   assert.ok(styles.brandLinkRight <= styles.teamNameLeft, `team name should not overlap the brand: ${styles.brandLinkRight} > ${styles.teamNameLeft}`);
-  assert.ok(styles.teamNameWidth > 0, `team name should remain visible beside the logo: ${styles.teamNameWidth}px`);
+  assert.ok(styles.teamNameWidth >= minimumTeamNameWidth, `long team name should keep at least ${minimumTeamNameWidth}px at 1024px: ${styles.teamNameWidth}px`);
   assert.ok(styles.teamNameRight <= styles.separatorLeft, `team name should not overlap the retrospective title: ${styles.teamNameRight} > ${styles.separatorLeft}`);
   assert.equal(styles.boardHeadingHasTitle, false, "retro title should not be repeated above the board");
   await page.setViewportSize({ width: 1024, height: 900 });
@@ -869,13 +873,17 @@ const assertRetroHeaderLayout = async page => {
           brandBottom: brand.bottom,
           teamToSeparator: separator.left - team.right,
           separatorToRetro: retroTitle.left - separator.right,
+          teamWidth: team.width,
           retroTitleWidth: retroTitle.width,
         };
       });
       headerHeights.push(state.height);
       assert.equal(state.flexWrap, "nowrap", `board header must not wrap at ${width}px`);
       assert.ok(Math.abs(state.teamToSeparator - state.separatorToRetro) <= 2, `breadcrumb gaps should match at ${width}px in ${theme} theme: ${state.teamToSeparator}px vs ${state.separatorToRetro}px`);
-      if (width === 1024) assert.ok(state.retroTitleWidth > 0, `retro title should remain visible at 1024px in ${theme} theme`);
+      if (width === 1024) {
+        assert.ok(state.teamWidth >= minimumTeamNameWidth, `team name should keep at least ${minimumTeamNameWidth}px at 1024px in ${theme} theme: ${state.teamWidth}px`);
+        assert.ok(state.retroTitleWidth >= 200, `retro title should keep at least 200px at 1024px in ${theme} theme: ${state.retroTitleWidth}px`);
+      }
       assert.ok(Math.abs((state.brandTop + state.brandBottom) / 2 - (state.userTop + state.userBottom) / 2) <= 1, `board header groups should remain vertically aligned at ${width}px`);
       if (width === 1024) await page.locator(".site-header").screenshot({ path: path.join(artifacts, `header-board-1024-${theme}.png`) });
     }

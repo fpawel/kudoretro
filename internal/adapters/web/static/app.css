@@ -165,7 +165,7 @@ body {
 }
 
 .site-brand > .site-team-name-item {
-  flex: 0 1 auto;
+  flex: 0 0.02 auto;
   min-width: 0;
 }
 
@@ -1860,6 +1860,10 @@ img.member-avatar {
 .site-brand > .site-retro-title-item {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.site-brand > .site-retro-title-item--long {
+  min-width: 12.5rem;
 }
 
 .site-retro-title {
@@ -4436,5 +4440,10 @@ button.nav-logout-link:hover {
 @media (min-width: 1024px) and (max-width: 1100px) {
   .site-header .site-brand:has(.site-retro-title) > li:first-child .brand {
     font-size: 1rem;
+  }
+
+  .site-header .site-brand:has(.site-retro-title),
+  .site-header .site-user-nav {
+    gap: 0.5rem;
   }
 }

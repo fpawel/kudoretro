@@ -82,7 +82,7 @@
             {{end}}
             {{if and .HasSession .RetroTitle}}
               <li class="site-retro-title-separator" aria-hidden="true">/</li>
-              <li class="site-retro-title-item">
+              <li class="site-retro-title-item{{if gt (len .RetroTitle) 25}} site-retro-title-item--long{{end}}">
                 <h1 class="site-retro-title" aria-current="page" title="{{.RetroTitle}}">{{.RetroTitle}}</h1>
               </li>
             {{end}}
