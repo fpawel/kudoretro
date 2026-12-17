@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1280, initial-scale=1">
+  <title>KudoRetro social preview</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 1280px; height: 640px; margin: 0; }
+    body {
+      background: #f2f4f6;
+      color: #27313d;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .canvas {
+      width: 1280px;
+      height: 640px;
+      display: grid;
+      grid-template-columns: 300px minmax(0, 1fr);
+      align-items: center;
+      gap: 28px;
+      padding: 40px;
+    }
+    .brand { align-self: center; }
+    .brand-lockup { display: flex; align-items: center; gap: 14px; margin-bottom: 28px; }
+    .brand-mark { width: 64px; height: 64px; display: block; color: #0172ad; flex: none; }
+    .brand-mark svg { width: 100%; height: 100%; display: block; }
+    h1 { margin: 0; color: #0172ad; font-size: 42px; line-height: 1.05; letter-spacing: -1.5px; }
+    .description { max-width: 300px; margin: 0; color: #394654; font-size: 32px; line-height: 1.2; }
+    .board-frame {
+      height: 500px;
+      overflow: hidden;
+      border: 1px solid #d7dde3;
+      border-radius: 14px;
+      background: white;
+      box-shadow: 0 18px 48px rgb(33 48 62 / 18%);
+    }
+    .board-frame img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: center; }
+  </style>
+</head>
+<body>
+  <main class="canvas">
+    <section class="brand" aria-label="KudoRetro">
+      <div class="brand-lockup">
+        <span class="brand-mark" id="brand-mark" aria-hidden="true"></span>
+        <h1>KudoRetro</h1>
+      </div>
+      <p class="description">Self-hosted team retrospectives with real anonymity and kudos.</p>
+    </section>
+    <div class="board-frame">
+      <img src="social-preview-board.png" alt="KudoRetro retrospective board in English">
+    </div>
+  </main>
+</body>
+</html>
