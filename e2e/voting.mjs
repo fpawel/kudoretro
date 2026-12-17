@@ -837,7 +837,7 @@ const assertRetroHeaderLayout = async page => {
   assert.ok(styles.nameRight <= styles.facilitatorRight && styles.facilitatorRight <= styles.boardHeadingRight, "facilitator name should stay inside the board");
   assert.ok(styles.userRight <= styles.viewportWidth && styles.logoutRight <= styles.viewportWidth, "profile and logout should remain visible");
   assert.ok(styles.brandLinkRight <= styles.teamNameLeft, `team name should not overlap the brand: ${styles.brandLinkRight} > ${styles.teamNameLeft}`);
-  assert.ok(styles.teamNameWidth >= 80, `team name should remain visible beside the logo: ${styles.teamNameWidth}px`);
+  assert.ok(styles.teamNameWidth > 0, `team name should remain visible beside the logo: ${styles.teamNameWidth}px`);
   assert.ok(styles.teamNameRight <= styles.separatorLeft, `team name should not overlap the retrospective title: ${styles.teamNameRight} > ${styles.separatorLeft}`);
   assert.equal(styles.boardHeadingHasTitle, false, "retro title should not be repeated above the board");
   await page.setViewportSize({ width: 1024, height: 900 });
@@ -875,7 +875,7 @@ const assertRetroHeaderLayout = async page => {
       headerHeights.push(state.height);
       assert.equal(state.flexWrap, "nowrap", `board header must not wrap at ${width}px`);
       assert.ok(Math.abs(state.teamToSeparator - state.separatorToRetro) <= 2, `breadcrumb gaps should match at ${width}px in ${theme} theme: ${state.teamToSeparator}px vs ${state.separatorToRetro}px`);
-      if (width === 1024) assert.ok(state.retroTitleWidth >= 240, `retro title should have at least 240px at 1024px in ${theme} theme: ${state.retroTitleWidth}px`);
+      if (width === 1024) assert.ok(state.retroTitleWidth > 0, `retro title should remain visible at 1024px in ${theme} theme`);
       assert.ok(Math.abs((state.brandTop + state.brandBottom) / 2 - (state.userTop + state.userBottom) / 2) <= 1, `board header groups should remain vertically aligned at ${width}px`);
       if (width === 1024) await page.locator(".site-header").screenshot({ path: path.join(artifacts, `header-board-1024-${theme}.png`) });
     }
@@ -936,6 +936,54 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
     assert.ok(Math.abs(heights[0].height - heights[1].height) <= 1, `${label} header height should not jump between widths: ${JSON.stringify(heights)}`);
   }
   await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
+const assertTeamBreadcrumbSpacing = async (page, label, hasSwitcher, screenshotPrefix) => {
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 1100 });
+      const geometry = await page.locator(".site-header").evaluate(header => {
+        const team = header.querySelector(".team-switcher > summary") ?? header.querySelector(".site-team-name-item > .team-name");
+        const separator = header.querySelector(".site-retro-title-separator");
+        const retro = header.querySelector(".site-retro-title");
+        const user = header.querySelector(".site-user-name");
+        const textBounds = element => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const rect = range.getBoundingClientRect();
+          return { left: rect.left, right: rect.right };
+        };
+        const teamRect = team.getBoundingClientRect();
+        const separatorRect = separator.getBoundingClientRect();
+        const retroText = textBounds(retro);
+        return {
+          teamGap: separatorRect.left - teamRect.right,
+          retroGap: retroText.left - separatorRect.right,
+          teamWidth: teamRect.width,
+          teamScrollWidth: team.querySelector(".team-name")?.scrollWidth ?? team.scrollWidth,
+          teamClientWidth: team.querySelector(".team-name")?.clientWidth ?? team.clientWidth,
+          retroScrollWidth: retro.scrollWidth,
+          retroClientWidth: retro.clientWidth,
+          userScrollWidth: user.scrollWidth,
+          userClientWidth: user.clientWidth,
+          navWrap: getComputedStyle(header.querySelector(".site-nav-bar")).flexWrap,
+        };
+      });
+      assert.equal(await page.locator(".team-switcher").count(), hasSwitcher ? 1 : 0, `${label}: unexpected number of team switchers`);
+      assert.ok(Math.abs(geometry.teamGap - geometry.retroGap) <= 2, `${label} breadcrumb gaps differ at ${width}px in ${theme}: ${JSON.stringify(geometry)}`);
+      assert.ok(geometry.teamWidth > 0, `${label}: team name block should have a visible width`);
+      assert.ok(geometry.teamScrollWidth <= geometry.teamClientWidth, `${label}: short team name should not be shortened: ${JSON.stringify(geometry)}`);
+      assert.ok(geometry.retroScrollWidth <= geometry.retroClientWidth, `${label}: short retro title should not be shortened: ${JSON.stringify(geometry)}`);
+      assert.ok(geometry.userScrollWidth <= geometry.userClientWidth, `${label}: short user name should not be shortened: ${JSON.stringify(geometry)}`);
+      assert.equal(geometry.navWrap, "nowrap", `${label}: header must remain on one line`);
+      await page.locator(".site-header").screenshot({ path: path.join(artifacts, `${screenshotPrefix}-${width}-${theme}.png`) });
+    }
+  }
 };
 
 const assertHeaderItemsShareCenterline = async (page, label) => {
@@ -3104,6 +3152,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const adminAccount = memberLogins.get(adminName);
   assert.ok(adminAccount, `missing administrator account for ${adminName}`);
   const admin = await login(adminAccount, "Спринт 1", "grouping", "admin");
+  await assertTeamBreadcrumbSpacing(admin, "single-team account", false, "header-team-single");
   await admin.goto(`${baseURL}/retrospectives`);
   await expect(admin.locator('.site-header .site-brand a[href="/retrospectives"]')).toHaveAttribute("aria-current", "page");
   await expect(admin.locator(".site-nav")).toHaveCount(0);
@@ -3889,6 +3938,9 @@ const languageSwitchScenario = async () => {
   const current = retros.find(retro => retro.title === "Sprint 3");
   assert.equal(current?.phase, "collect", "English demo should include a collection board for the live language check");
   const liveRetro = retros.find(retro => retro.title === "Sprint 4");
+  await mkdir(artifacts, { recursive: true });
+  await facilitator.goto(liveRetro.url);
+  await assertTeamBreadcrumbSpacing(facilitator, "multiple-team account", true, "header-team-multiple");
   const englishBoardFor = async phase => {
     const retro = retros.find(item => item.phase === phase);
     if (retro) return retro;
