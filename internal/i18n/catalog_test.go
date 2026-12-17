@@ -68,3 +68,21 @@ func TestRussianPluralForms(t *testing.T) {
 		require.Equal(t, test.want, Plural("en", "count.card", test.count), "count %d", test.count)
 	}
 }
+
+func TestTextReturnsUnknownKey(t *testing.T) {
+	t.Parallel()
+	for _, language := range []string{"ru", "en"} {
+		require.NotPanics(t, func() { Text(language, "missing.key") }, language)
+		require.Equal(t, "missing.key", Text(language, "missing.key"), language)
+	}
+}
+
+func TestPluralReturnsUnknownKey(t *testing.T) {
+	t.Parallel()
+	for _, language := range []string{"ru", "en"} {
+		for _, count := range []int{0, 1, 2, 5} {
+			require.NotPanics(t, func() { Plural(language, "missing.plural", count) }, "%s %d", language, count)
+			require.Equal(t, "missing.plural", Plural(language, "missing.plural", count), "%s %d", language, count)
+		}
+	}
+}
