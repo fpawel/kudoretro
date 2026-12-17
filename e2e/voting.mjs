@@ -750,7 +750,6 @@ const assertRetroHeaderLayout = async page => {
     const longTitle = "R".repeat(200);
     element.textContent = longTitle;
     element.title = longTitle;
-    element.closest(".site-retro-title-item").classList.add("site-retro-title-item--long");
   });
   await teamName.evaluate(element => {
     const longName = "Демо команда с очень длинным названием для проверки обрезки в хлебных крошках";
@@ -858,34 +857,60 @@ const assertRetroHeaderLayout = async page => {
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 1100 });
       const state = await page.locator(".site-header").evaluate(header => {
+        const headerRect = header.getBoundingClientRect();
         const nav = header.querySelector(".site-nav-bar");
         const brand = header.querySelector(".site-brand").getBoundingClientRect();
         const user = header.querySelector(".site-user-nav").getBoundingClientRect();
         const team = header.querySelector(".team-name").getBoundingClientRect();
+        const teamBlock = (header.querySelector(".team-switcher > summary") ?? header.querySelector(".site-team-name-item > .team-name")).getBoundingClientRect();
         const separator = header.querySelector(".site-retro-title-separator").getBoundingClientRect();
         const retroTitle = header.querySelector(".site-retro-title").getBoundingClientRect();
+        const firstIcon = header.querySelector(".site-user-nav .site-header-icon-link svg, .site-user-nav .privacy-nav-link svg").getBoundingClientRect();
+        const logout = header.querySelector(".nav-logout-link").getBoundingClientRect();
+        const navItems = [...header.querySelectorAll(".site-brand > li, .site-user-nav > li")].map(element => {
+          const rect = element.getBoundingClientRect();
+          return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+        });
         return {
           height: header.getBoundingClientRect().height,
+          header: { left: headerRect.left, right: headerRect.right, top: headerRect.top, bottom: headerRect.bottom },
           flexWrap: getComputedStyle(nav).flexWrap,
           brandTop: brand.top,
           userTop: user.top,
           userBottom: user.bottom,
           brandBottom: brand.bottom,
-          teamToSeparator: separator.left - team.right,
+          teamToSeparator: separator.left - teamBlock.right,
           separatorToRetro: retroTitle.left - separator.right,
+          teamBlockRight: teamBlock.right,
+          separatorLeft: separator.left,
+          separatorRight: separator.right,
+          retroTitleLeft: retroTitle.left,
           teamWidth: team.width,
           retroTitleWidth: retroTitle.width,
+          retroTitleRight: retroTitle.right,
+          firstIconLeft: firstIcon.left,
+          logoutRight: logout.right,
+          viewportWidth: window.innerWidth,
+          navItems,
         };
       });
       headerHeights.push(state.height);
       assert.equal(state.flexWrap, "nowrap", `board header must not wrap at ${width}px`);
       assert.ok(Math.abs(state.teamToSeparator - state.separatorToRetro) <= 2, `breadcrumb gaps should match at ${width}px in ${theme} theme: ${state.teamToSeparator}px vs ${state.separatorToRetro}px`);
-      if (width === 1024) {
-        assert.ok(state.teamWidth >= minimumTeamNameWidth, `team name should keep at least ${minimumTeamNameWidth}px at 1024px in ${theme} theme: ${state.teamWidth}px`);
-        assert.ok(state.retroTitleWidth >= 200, `retro title should keep at least 200px at 1024px in ${theme} theme: ${state.retroTitleWidth}px`);
+      assert.ok(state.teamBlockRight <= state.separatorLeft && state.separatorRight <= state.retroTitleLeft, `team, slash and retro title must not overlap at ${width}px in ${theme} theme: ${JSON.stringify(state)}`);
+      assert.ok(state.teamWidth >= minimumTeamNameWidth, `team name should keep at least ${minimumTeamNameWidth}px at ${width}px in ${theme} theme: ${state.teamWidth}px`);
+      assert.ok(state.retroTitleWidth >= 200, `retro title should keep at least 200px at ${width}px in ${theme} theme: ${state.retroTitleWidth}px`);
+      assert.ok(state.retroTitleRight <= state.firstIconLeft, `retro title must end before the first header icon at ${width}px in ${theme} theme: ${JSON.stringify({ titleRight: state.retroTitleRight, iconLeft: state.firstIconLeft })}`);
+      assert.ok(state.logoutRight <= state.viewportWidth, `logout link must remain in the viewport at ${width}px in ${theme} theme`);
+      for (const item of state.navItems) {
+        assert.ok(item.left >= state.header.left && item.right <= state.header.right && item.top >= state.header.top && item.bottom <= state.header.bottom, `header item must stay inside the header at ${width}px in ${theme} theme: ${JSON.stringify({ item, header: state.header })}`);
+      }
+      const sortedItems = [...state.navItems].sort((left, right) => left.left - right.left);
+      for (let index = 1; index < sortedItems.length; index++) {
+        assert.ok(sortedItems[index - 1].right <= sortedItems[index].left + 0.5, `header items must not overlap at ${width}px in ${theme} theme: ${JSON.stringify({ previous: sortedItems[index - 1], current: sortedItems[index] })}`);
       }
       assert.ok(Math.abs((state.brandTop + state.brandBottom) / 2 - (state.userTop + state.userBottom) / 2) <= 1, `board header groups should remain vertically aligned at ${width}px`);
-      if (width === 1024) await page.locator(".site-header").screenshot({ path: path.join(artifacts, `header-board-1024-${theme}.png`) });
+      await page.locator(".site-header").screenshot({ path: path.join(artifacts, `header-board-${width}-${theme}.png`) });
     }
     assert.ok(Math.abs(headerHeights[0] - headerHeights[1]) <= 1, `board header height should not jump between widths: ${headerHeights.join(", ")}`);
   }
@@ -947,6 +972,10 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
 };
 
 const assertTeamBreadcrumbSpacing = async (page, label, hasSwitcher, screenshotPrefix) => {
+  await page.locator(".site-brand .team-name").evaluate(element => {
+    element.textContent = "Demo Team";
+    element.title = "Demo Team";
+  });
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.evaluate(selectedTheme => {
