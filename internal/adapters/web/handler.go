@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"strconv"
@@ -121,6 +122,11 @@ type emailChangeConfirmPageData struct {
 	Token       string
 	MaskedEmail string
 	Message     string
+}
+
+type errorPageData struct {
+	Language string
+	Message  string
 }
 
 type rosterRowData struct {
@@ -477,7 +483,61 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/title", handler.updateGroupTitle)
 	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/cards/{card_id}/remove", handler.removeCardFromGroup)
 	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
-	return handler.withRequestLanguage(validateFormSubmissions(mux)), nil
+	return handler.withRequestLanguage(handler.errorPages(validateFormSubmissions(mux))), nil
+}
+
+func (h *Handler) errorPages(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("HX-Request") == "true" || strings.HasPrefix(r.URL.Path, "/static/") || strings.HasPrefix(r.URL.Path, "/avatars/") || strings.HasSuffix(r.URL.Path, "/events") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		recorder := httptest.NewRecorder()
+		next.ServeHTTP(recorder, r)
+		status := recorder.Code
+		contentType := recorder.Header().Get("Content-Type")
+		if status != http.StatusForbidden && status != http.StatusNotFound && status != http.StatusMethodNotAllowed || strings.HasPrefix(contentType, "text/html") {
+			copyResponse(w, recorder)
+			return
+		}
+		for key, values := range recorder.Header() {
+			for _, value := range values {
+				w.Header().Add(key, value)
+			}
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		messageKey := "error.not_found"
+		switch status {
+		case http.StatusForbidden:
+			messageKey = "error.forbidden"
+		case http.StatusMethodNotAllowed:
+			messageKey = "error.method_not_allowed"
+		}
+		message := strings.TrimSpace(recorder.Body.String())
+		if message == "" || message == http.StatusText(status) || message == fmt.Sprintf("%d page not found", status) || message == fmt.Sprintf("%d method not allowed", status) {
+			message = text(pageLanguage(r), messageKey)
+		}
+		data := errorPageData{Language: pageLanguage(r), Message: message}
+		var sess *session
+		if cookie, err := r.Cookie(sessionCookieName); err == nil {
+			if candidate, verifyErr := h.verifySession(cookie.Value); verifyErr == nil && candidate.Expires > time.Now().Unix() && candidate.Role != "team-selection" && h.validateAccountSession(r.Context(), &candidate) == nil {
+				sess = &candidate
+			}
+		}
+		h.renderStatusWithSession(r.Context(), w, "error.html", data, status, sess)
+	})
+}
+
+func copyResponse(w http.ResponseWriter, response *httptest.ResponseRecorder) {
+	for key, values := range response.Header() {
+		for _, value := range values {
+			w.Header().Add(key, value)
+		}
+	}
+	w.WriteHeader(response.Code)
+	if _, err := w.Write(response.Body.Bytes()); err != nil {
+		return
+	}
 }
 
 func parsePageTemplate(functions template.FuncMap) (*template.Template, error) {
@@ -1558,6 +1618,9 @@ func (h *Handler) renderStatusWithSession(ctx context.Context, w http.ResponseWr
 		view.Memberships = memberships
 		view.CurrentMemberID = sess.MemberID
 		view.HasSession = sess.MemberID != ""
+		if name == "error.html" && view.HasSession {
+			view.Auth = false
+		}
 		view.CanManageTeam = canManageTeam(&sess.Member)
 		if sess.MemberID != "" {
 			view.UserName, view.UserAvatar = sess.Member.DisplayName, sess.Member
@@ -1605,6 +1668,9 @@ func makePageView(name string, data any, status int, locale string) pageView {
 	case emailChangeConfirmPageData:
 		page.Language = locale
 		data = page
+	case errorPageData:
+		page.Language = locale
+		data = page
 	case *teamSelectionPageData:
 		page.Language = locale
 		data = *page
@@ -1628,6 +1694,10 @@ func makePageView(name string, data any, status int, locale string) pageView {
 		data = page
 	}
 	view := pageView{Language: locale, Title: text(locale, "page.title_brand"), Data: data}
+	if _, ok := data.(errorPageData); ok {
+		view.Title = text(locale, "error.page_title")
+		view.Auth = true
+	}
 	addMessage := func(messageText string, isError bool) {
 		if messageText == "" {
 			return

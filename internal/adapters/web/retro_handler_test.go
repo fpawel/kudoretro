@@ -153,7 +153,6 @@ func TestPostHandlersReturnBadRequestForMalformedIDsAndNotFoundForMissingObjects
 		{path: adminCookiePath + "/group", form: url.Values{"source_kind": {"invalid"}, "source_id": {string(domain.NewID())}, "target_kind": {"card"}, "target_id": {string(domain.NewID())}}},
 		{path: "/admin/members/" + string(h.member.ID) + "/admin", form: url.Values{"is_admin": {"sometimes"}}},
 		{path: "/admin/members", form: url.Values{"members": {"invalid roster row"}}},
-		{path: adminCookiePath + "/action-items", form: url.Values{"body": {"text"}, "source": {"invalid"}}},
 		{path: "/action-items/toggle", form: url.Values{"source": {"team"}, "action_item_id": {string(domain.NewID())}, "completed": {"yes"}}},
 		{path: adminCookiePath + "/voting/start", form: url.Values{"budget": {"invalid"}}},
 	}
@@ -162,6 +161,10 @@ func TestPostHandlersReturnBadRequestForMalformedIDsAndNotFoundForMissingObjects
 		response := serve(t, h.handler, http.MethodPost, test.path, test.form.Encode(), []*http.Cookie{adminCookie})
 		assert.Equal(t, http.StatusBadRequest, response.Code, test.path)
 	}
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'discussion', votes_per_column = 3 WHERE id = ?`, retro.ID)
+	require.NoError(t, err)
+	invalidActionItem := serve(t, h.handler, http.MethodPost, adminCookiePath+"/action-items", url.Values{"csrf": {csrf}, "body": {""}}.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusBadRequest, invalidActionItem.Code, adminCookiePath+"/action-items")
 
 	missingCases := []struct {
 		path string
@@ -320,7 +323,7 @@ func TestArchiveConfirmationListsOnlyNonResultsRetrosLedByMember(t *testing.T) {
 	assert.NotContains(t, response.Body.String(), "Finished retro")
 }
 
-func TestModeratedEntryDeletionRequiresFacilitatorAndReveal(t *testing.T) {
+func TestModeratedEntryDeletionAllowedOnlyForFacilitatorBeforeVoting(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Participant", "bob-moderation@example.test")
@@ -339,35 +342,32 @@ func TestModeratedEntryDeletionRequiresFacilitatorAndReveal(t *testing.T) {
 	require.NotEmpty(t, columnID)
 	card, err := h.retros.AddCard(context.Background(), personalKeyForTest(t, &h, h.member.ID), h.member.ID, retro.ID, columnID, "Inappropriate card text")
 	require.NoError(t, err)
+	secondCard, err := h.retros.AddCard(context.Background(), personalKeyForTest(t, &h, bob.ID), bob.ID, retro.ID, columnID, "Another card")
+	require.NoError(t, err)
 	managerCookie, managerCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
 	bobCookie, bobCSRF := participantSession(t, &h, h.team.ID, bob.ID)
+	require.NoError(t, h.retros.Reveal(context.Background(), h.team.ID, retro.ID))
 	boardPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{managerCookie})
 	require.Equal(t, http.StatusOK, boardPage.Code)
-	assert.NotContains(t, boardPage.Body.String(), `class="moderated-entry-delete`)
-
-	collectDelete := url.Values{"csrf": {managerCSRF}, "entry_type": {"card"}, "entry_id": {string(card.ID)}}
-	collectResponse := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/entries/delete", collectDelete.Encode(), []*http.Cookie{managerCookie}, http.Header{"HX-Request": {"true"}})
-	require.Equal(t, http.StatusConflict, collectResponse.Code)
-	assert.Contains(t, collectResponse.Body.String(), "Удаление записей доступно после раскрытия карточек.")
-	var cardCount int
-	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM cards WHERE id = ?", card.ID).Scan(&cardCount))
-	assert.Equal(t, 1, cardCount)
-
-	require.NoError(t, h.retros.Reveal(context.Background(), h.team.ID, retro.ID))
-	boardPage = serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{managerCookie})
-	require.Equal(t, http.StatusOK, boardPage.Code)
-	assert.Contains(t, boardPage.Body.String(), `aria-label="Удалить запись"`)
-
-	participantDelete := url.Values{"csrf": {bobCSRF}, "entry_type": {"card"}, "entry_id": {string(card.ID)}}
+	assert.Contains(t, boardPage.Body.String(), `class="moderated-entry-delete`)
+	deleteCard := url.Values{"csrf": {managerCSRF}, "entry_type": {"card"}, "entry_id": {string(card.ID)}}
+	deleted := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/entries/delete", deleteCard.Encode(), []*http.Cookie{managerCookie}, http.Header{"HX-Request": {"true"}})
+	require.Equal(t, http.StatusNoContent, deleted.Code)
+	participantDelete := url.Values{"csrf": {bobCSRF}, "entry_type": {"card"}, "entry_id": {string(secondCard.ID)}}
 	forbidden := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/entries/delete", participantDelete.Encode(), []*http.Cookie{bobCookie}, http.Header{"HX-Request": {"true"}})
 	assert.Equal(t, http.StatusForbidden, forbidden.Code)
 
-	managerDelete := url.Values{"csrf": {managerCSRF}, "entry_type": {"card"}, "entry_id": {string(card.ID)}}
-	deleted := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/entries/delete", managerDelete.Encode(), []*http.Cookie{managerCookie}, http.Header{"HX-Request": {"true"}})
-	assert.Equal(t, http.StatusNoContent, deleted.Code)
-	board, err = h.retros.Board(context.Background(), h.team.ID, retro.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'voting', votes_per_column = 3 WHERE id = ?`, retro.ID)
 	require.NoError(t, err)
-	assert.NotContains(t, board.Cards, card)
+	boardPage = serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{managerCookie})
+	require.Equal(t, http.StatusOK, boardPage.Code)
+	assert.NotContains(t, boardPage.Body.String(), `aria-label="Удалить запись"`)
+	lateDelete := url.Values{"csrf": {managerCSRF}, "entry_type": {"card"}, "entry_id": {string(secondCard.ID)}}
+	refused := serveWithHeaders(t, h.handler, http.MethodPost, "/retrospectives/"+string(retro.ID)+"/entries/delete", lateDelete.Encode(), []*http.Cookie{managerCookie}, http.Header{"HX-Request": {"true"}})
+	assert.Equal(t, http.StatusConflict, refused.Code)
+	var cardCount int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM cards WHERE id = ?", secondCard.ID).Scan(&cardCount))
+	assert.Equal(t, 1, cardCount)
 }
 
 func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
@@ -487,7 +487,7 @@ func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
 	assert.NotContains(t, participantBoard.Body.String(), "action-item-create-form")
 	facilitatorBoard := serve(t, h.handler, http.MethodGet, base, "", []*http.Cookie{facilitatorCookie})
 	require.Equal(t, http.StatusOK, facilitatorBoard.Code)
-	assert.Contains(t, facilitatorBoard.Body.String(), `data-action-item-quick-toggle`)
+	assert.NotContains(t, facilitatorBoard.Body.String(), `data-action-item-quick-toggle`)
 	assert.Contains(t, facilitatorBoard.Body.String(), "finish-discussion-form", "facilitator finishes discussion from the board action area")
 
 	deleteForm := url.Values{"csrf": {facilitatorCSRF}, "action_item_id": {string(itemID)}}
@@ -605,9 +605,8 @@ func TestActionItemCompletionPermissionsAndTeamPage(t *testing.T) {
 
 	boardPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(currentRetro.ID), "", []*http.Cookie{plainCookie})
 	require.Equal(t, http.StatusOK, boardPage.Code)
-	assert.Contains(t, boardPage.Body.String(), "Открытых договорённостей: 1")
-	assert.Contains(t, boardPage.Body.String(), `data-hint-title="Статус недоступен"`, "ordinary participants see a read-only checkbox hint")
-	assert.Contains(t, boardPage.Body.String(), `disabled`, "ordinary participants see a read-only checkbox")
+	assert.NotContains(t, boardPage.Body.String(), `phase-open-action-items-toggle`, "the phase bar no longer has the previous-items popover")
+	assert.NotContains(t, boardPage.Body.String(), `data-open-action-items-toggle`, "the phase bar no longer exposes previous-item actions")
 
 	otherTeam, err := h.teams.CreateTeam(context.Background(), "Other team")
 	require.NoError(t, err)
@@ -1327,7 +1326,7 @@ func TestBlindCardCollectionAndReveal(t *testing.T) {
 	assert.NotContains(t, initialBoard.Body.String(), `class="phase-badge phase-badge--collect">Сбор</span>`)
 	assert.NotContains(t, initialBoard.Body.String(), "0 карточек")
 	assert.NotContains(t, initialBoard.Body.String(), "Карточек собрано:")
-	assert.Contains(t, initialBoard.Body.String(), "Пока ничего нет")
+	assert.Contains(t, initialBoard.Body.String(), "Видно только вам: пока пусто")
 	assert.NotContains(t, initialBoard.Body.String(), "grouping-submit-form")
 	assert.NotContains(t, initialBoard.Body.String(), `class="breadcrumbs"`)
 	require.Contains(t, initialBoard.Body.String(), `role="tablist"`, "empty kudos column should hide its zero count")
@@ -1489,7 +1488,7 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	ordinary, ordinaryCSRF := participantSession(t, &h, h.team.ID, member.ID)
 	retrospectivesList := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{facilitator})
 	require.Equal(t, http.StatusOK, retrospectivesList.Code)
-	require.Contains(t, retrospectivesList.Body.String(), `class="brand" aria-current="page"`)
+	require.Contains(t, retrospectivesList.Body.String(), `class="brand" aria-label="Ретроспективы"`)
 	require.NotContains(t, retrospectivesList.Body.String(), `>Ретро</a>`)
 	require.NotContains(t, retrospectivesList.Body.String(), `class="site-nav"`)
 	facilitatorBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+id, "", []*http.Cookie{facilitator})

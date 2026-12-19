@@ -335,17 +335,17 @@ const textLineCount = async locator => locator.evaluate(element => {
   return tops.reduce((count, top, index) => count + (index === 0 || top - tops[index - 1] > 2 ? 1 : 0), 0);
 });
 
-const findSingleLineModeratedCard = async (page, columnID, excludedText) => {
-  const cards = page.locator(`#board-column-live-${columnID} > .board-card--moderated`);
+const findSingleLineBoardCard = async (page, columnID, excludedText) => {
+  const cards = page.locator(`#board-column-live-${columnID} > .board-card:not(.board-card--grouped)`);
   for (const card of await cards.all()) {
     const text = (await card.locator(":scope > p").textContent())?.trim() ?? "";
     if (text === excludedText || !text || await textLineCount(card.locator(":scope > p")) !== 1) continue;
     return { card, text };
   }
-  throw new Error("fixture needs a single-line moderated card in the selected column");
+  throw new Error("fixture needs a single-line standalone card in the selected column");
 };
 
-const assertActionIconsStayInsideAndSeparate = async (container, selector, label) => {
+const assertActionIconsStayInsideAndSeparate = async (container, selector, label, allowEmpty = false) => {
   const result = await container.evaluate((root, selectorValue) => {
     const bounds = root.getBoundingClientRect();
     const icons = [...root.querySelectorAll(selectorValue)].filter(element => {
@@ -366,7 +366,7 @@ const assertActionIconsStayInsideAndSeparate = async (container, selector, label
     }
     return { icons, outside, overlaps, height: bounds.height };
   }, selector);
-  assert.ok(result.icons.length, `${label}: expected visible action icons`);
+  assert.ok(result.icons.length || allowEmpty, `${label}: expected visible action icons`);
   assert.deepEqual(result.outside, [], `${label}: action icons must stay inside their card: ${JSON.stringify(result)}`);
   assert.deepEqual(result.overlaps, [], `${label}: action icons must not overlap: ${JSON.stringify(result)}`);
   return result;
@@ -374,7 +374,7 @@ const assertActionIconsStayInsideAndSeparate = async (container, selector, label
 
 const assertSingleLineBoardActions = async (page, columnID, cardText, kudosID, phase, cardScreenshot, kudosScreenshot) => {
   await page.locator(`#tab-${columnID}`).click();
-  const cards = page.locator(`#board-column-live-${columnID} > .board-card--moderated`);
+  const cards = page.locator(`#board-column-live-${columnID} > .board-card:not(.board-card--grouped)`);
   let card;
   for (const candidate of await cards.all()) {
     if ((await candidate.locator(":scope > p").textContent())?.trim() === cardText) {
@@ -382,18 +382,23 @@ const assertSingleLineBoardActions = async (page, columnID, cardText, kudosID, p
       break;
     }
   }
-  assert.ok(card, `${phase}: expected a moderated card with exact text ${cardText}`);
+  assert.ok(card, `${phase}: expected a standalone card with exact text ${cardText}`);
   await expect(card).toBeVisible();
   assert.equal(await textLineCount(card.locator(":scope > p")), 1, `${phase}: card fixture must stay on one line`);
   if (phase === "voting") {
     await expect(card.locator(".board-vote-controls button")).toBeVisible();
   }
-  await expect(card.locator(".moderated-card-delete button")).toBeVisible();
+  if (phase === "grouping") {
+    await expect(card.locator(".moderated-card-delete button")).toBeVisible();
+  } else {
+    await expect(card.locator(".moderated-card-delete button")).toHaveCount(0, `${phase}: moderator delete must be unavailable`);
+  }
   await card.hover();
   const cardLayout = await assertActionIconsStayInsideAndSeparate(
     card,
     ".board-vote-controls button, .board-vote-total, .moderated-card-delete button, .group-card-actions button, .owned-item-actions button",
     `${phase} card at ${await page.evaluate(() => innerWidth)}px ${await page.evaluate(() => document.documentElement.dataset.theme)}`,
+    phase === "discussion",
   );
   if (cardScreenshot) await card.screenshot({ path: cardScreenshot });
 
@@ -405,7 +410,7 @@ const assertSingleLineBoardActions = async (page, columnID, cardText, kudosID, p
   await message.hover();
   const kudosLayout = await assertActionIconsStayInsideAndSeparate(
     recipient,
-    ".kudos-vote-control button, .kudos-messages .moderated-entry-delete button",
+    ".kudos-vote-control button, .kudos-messages .moderated-entry-delete button, .kudos-reaction-picker > summary",
     `${phase} kudos at ${await page.evaluate(() => innerWidth)}px ${await page.evaluate(() => document.documentElement.dataset.theme)}`,
   );
   if (kudosScreenshot) await message.screenshot({ path: kudosScreenshot });
@@ -775,7 +780,7 @@ const assertRetroHeaderLayout = async page => {
     const teamName = teamNameElement.getBoundingClientRect();
     const teamTrigger = (document.querySelector(".team-switcher > summary") ?? teamNameElement).getBoundingClientRect();
     const retroSeparator = document.querySelector(".site-retro-title-separator").getBoundingClientRect();
-    const logout = document.querySelector(".nav-logout-link").getBoundingClientRect();
+    const logout = document.querySelector(".site-logout-button").getBoundingClientRect();
     return {
       current: element.getAttribute("aria-current"),
       separator: document.querySelector(".site-retro-title-separator")?.textContent,
@@ -866,7 +871,7 @@ const assertRetroHeaderLayout = async page => {
         const separator = header.querySelector(".site-retro-title-separator").getBoundingClientRect();
         const retroTitle = header.querySelector(".site-retro-title").getBoundingClientRect();
         const firstIcon = header.querySelector(".site-user-nav .site-header-icon-link svg, .site-user-nav .privacy-nav-link svg").getBoundingClientRect();
-        const logout = header.querySelector(".nav-logout-link").getBoundingClientRect();
+        const logout = header.querySelector(".site-logout-button").getBoundingClientRect();
         const navItems = [...header.querySelectorAll(".site-brand > li, .site-user-nav > li")].map(element => {
           const rect = element.getBoundingClientRect();
           return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
@@ -945,6 +950,12 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
       assert.equal(duplicateHints, 0, `${label} ${width}px ${theme}: hinted controls must not have a native title`);
       const state = await page.locator(".site-header").evaluate(header => {
         const nav = header.querySelector(".site-nav-bar");
+        const logout = header.querySelector(".site-logout-button");
+        const logoutIcon = logout?.querySelector("svg");
+        const navigationIcon = header.querySelector(".site-header-icon-link:not(.site-logout-button) svg, .privacy-nav-link svg");
+        const navigationButton = header.querySelector(".site-header-icon-link:not(.site-logout-button), .privacy-nav-link");
+        const avatar = header.querySelector(".site-user-identity .member-avatar");
+        const userName = header.querySelector(".site-user-name");
         const brand = header.querySelector(".site-brand").getBoundingClientRect();
         const user = header.querySelector(".site-user-nav").getBoundingClientRect();
         return {
@@ -954,7 +965,16 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
           userCenter: user.top + user.height / 2,
           logoCurrent: header.querySelector('.site-brand a[href="/retrospectives"]')?.getAttribute("aria-current"),
           retroLinks: header.querySelectorAll('a[href="/retrospectives"]').length,
+          language: document.documentElement.lang,
           teamNameWhiteSpace: getComputedStyle(header.querySelector(".team-name")).whiteSpace,
+          logout: logout && { width: logout.getBoundingClientRect().width, height: logout.getBoundingClientRect().height, ariaLabel: logout.getAttribute("aria-label"), hasHint: logout.hasAttribute("data-hint-title"), hasNativeTitle: logout.hasAttribute("title") },
+          logoutIconWidth: logoutIcon?.getBoundingClientRect().width,
+          navIconWidth: navigationIcon?.getBoundingClientRect().width,
+          navButtonSize: navigationButton && [navigationButton.getBoundingClientRect().width, navigationButton.getBoundingClientRect().height],
+          identityCenters: avatar && userName && logout ? [avatar, userName, logout].map(element => { const rect = element.getBoundingClientRect(); return rect.top + rect.height / 2; }) : [],
+          userNameWidth: userName?.getBoundingClientRect().width,
+          userNameScrollWidth: userName?.scrollWidth,
+          userNameToLogoutGap: userName && logout ? logout.getBoundingClientRect().left - userName.getBoundingClientRect().right : null,
         };
       });
       heights.push(state);
@@ -962,6 +982,27 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
       assert.ok(Math.abs(state.brandCenter - state.userCenter) <= 1, `${label} header groups should align vertically at ${width}px`);
       assert.equal(state.retroLinks, 1, `${label} header should have one link to the retrospective list`);
       assert.equal(state.teamNameWhiteSpace, "nowrap", `${label} team name should not wrap at ${width}px`);
+      if (state.logout) {
+        assert.deepEqual([state.logout.width, state.logout.height], state.navButtonSize, `${label} logout button should match neighboring header icon buttons`);
+        assert.equal(state.logout.ariaLabel, state.language === "en" ? "Sign out" : "Выйти", `${label} logout label should follow the interface language`);
+        assert.equal(state.logout.hasHint, true, `${label} logout button should use the shared hint`);
+        assert.equal(state.logout.hasNativeTitle, false, `${label} logout button should not have a duplicate native title`);
+        assert.equal(state.logoutIconWidth, state.navIconWidth, `${label} logout SVG should match neighboring navigation icons`);
+        assert.ok(Math.max(...state.identityCenters) - Math.min(...state.identityCenters) <= 2, `${label} logout button, avatar and name should align vertically: ${JSON.stringify(state.identityCenters)}`);
+        assert.ok(state.userNameToLogoutGap >= 8, `${label} should retain spacing before logout: ${state.userNameToLogoutGap}px`);
+        assert.ok(state.userNameWidth > 0 && state.userNameScrollWidth <= state.userNameWidth + 1, `${label} username should remain fully visible on pages without a retro breadcrumb: ${JSON.stringify(state)}`);
+      }
+      if (state.logout && !(await page.locator(".site-retro-title").count())) {
+        const userName = page.locator(".site-user-name");
+        const originalName = await userName.textContent();
+        await userName.evaluate(element => { element.textContent = "Alexandria Montgomery"; });
+        const longName = await userName.evaluate(element => ({
+          width: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+        }));
+        assert.ok(longName.width > 0 && longName.scrollWidth <= longName.width + 1, `${label} should leave room for a long username when there is no retro breadcrumb: ${JSON.stringify(longName)}`);
+        await userName.evaluate((element, name) => { element.textContent = name; }, originalName);
+      }
       if (screenshotPrefix && width === 1024) {
         await page.locator(".site-header").screenshot({ path: path.join(artifacts, `${screenshotPrefix}-${width}-${theme}.png`) });
       }
@@ -1038,7 +1079,6 @@ const assertHeaderItemsShareCenterline = async (page, label) => {
       ".language-toggle-segment",
       ".site-user-identity .member-avatar",
       ".site-user-name",
-      ".nav-logout-link",
     ];
     const gapSelectors = [
       ".site-brand .brand > span",
@@ -1050,7 +1090,6 @@ const assertHeaderItemsShareCenterline = async (page, label) => {
       ".language-toggle-form",
       ".site-user-nav .theme-toggle svg",
       ".site-user-identity",
-      ".nav-logout-link",
     ];
     const boxes = selectors => selectors.flatMap(selector => visible(selector).map(element => {
       const rect = element.getBoundingClientRect();
@@ -1071,7 +1110,7 @@ const assertHeaderItemsShareCenterline = async (page, label) => {
       userIdentityGaps: (() => {
         const avatar = header.querySelector(".site-user-identity .member-avatar")?.getBoundingClientRect();
         const name = header.querySelector(".site-user-name")?.getBoundingClientRect();
-        const logout = header.querySelector(".nav-logout-link")?.getBoundingClientRect();
+        const logout = header.querySelector(".site-logout-button")?.getBoundingClientRect();
         return { avatarToName: avatar && name ? name.left - avatar.right : null, nameToLogout: name && logout ? logout.left - name.right : null };
       })(),
     };
@@ -1097,7 +1136,7 @@ const assertHeaderItemsShareCenterline = async (page, label) => {
   }
 };
 
-const login = async (account, retroTitle = "Спринт 1", expectedPhase = "grouping", role = "participant") => {
+const login = async (account, retroTitle = "Спринт 2", expectedPhase = "grouping", role = "participant") => {
   const email = typeof account === "string" ? account : account.email;
   const password = typeof account === "string" ? "VotingE2E-Password-123" : account.password;
   const context = await browser.newContext({ locale: "ru-RU", viewport: { width: 1440, height: 1100 } });
@@ -1113,6 +1152,7 @@ const login = async (account, retroTitle = "Спринт 1", expectedPhase = "gr
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/(?:team|teams)(?:\?|$)/);
   if (new URL(page.url()).pathname === "/teams") {
+    await expect(page.locator(".site-user-identity, .site-user-name")).toHaveCount(0, "team selection must not show a placeholder user in the header");
     const escapedTitle = retroTitle.replaceAll("'", "''");
     const teamName = execFileSync("sqlite3", [databasePath, `SELECT teams.name FROM retrospectives JOIN teams ON teams.id=retrospectives.team_id WHERE retrospectives.title='${escapedTitle}' LIMIT 1;`], { encoding: "utf8" }).trim();
     assert.ok(teamName, `the fixture should identify the team for ${retroTitle}`);
@@ -1269,11 +1309,11 @@ const sharedFormValidationScenario = async memberLogins => {
   await expect(completionForm.locator(".action-item-completion-error")).toHaveText(commonMessage);
   assert.equal(await completed.isChecked(), originalCompleted, "a rejected status update should restore the previous checkbox state");
 
-  await page.locator("[data-action-item-quick-toggle]").click();
-  const quickForm = page.locator(".action-item-quick-form");
-  await quickForm.locator('textarea[name="body"]').evaluate(field => field.removeAttribute("name"));
-  await quickForm.evaluate(form => form.requestSubmit());
-  await expect(quickForm.locator("[data-form-error]")).toHaveText(commonMessage);
+  await page.locator("#tab-action-items").click();
+  const actionForm = page.locator(".action-item-create-form");
+  await actionForm.locator('textarea[name="body"]').evaluate(field => field.removeAttribute("name"));
+  await actionForm.evaluate(form => form.requestSubmit());
+  await expect(page.locator("#form-error-message")).toHaveText(commonMessage);
 
   await page.goto(`${baseURL}/profile`);
   const emailForm = page.locator('form[action="/profile/email"]');
@@ -1385,7 +1425,9 @@ const colorsMatchWithinRounding = (actual, expected) => {
 };
 
 const waitForActionItemCheckboxTheme = async (page, theme, label) => {
-  await expect.poll(async () => page.locator('.action-item-completion-form input[type="checkbox"]').first().evaluate(element => {
+  const checkbox = page.locator('.action-item-completion-form input[type="checkbox"]:not(:checked)').first();
+  await expect(checkbox).toBeVisible();
+  await expect.poll(async () => checkbox.evaluate(element => {
     const root = getComputedStyle(document.documentElement);
     const actual = getComputedStyle(element).backgroundColor.match(/[\d.]+/g)?.map(Number);
     const expected = root.getPropertyValue("--pico-form-element-background-color").match(/[\d.]+/g)?.map(Number);
@@ -1436,14 +1478,8 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   await participantBoard.goto(currentRetroURL);
   await expect(adminBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
   await expect(participantBoard.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
-  const initialOpenCount = Number((await adminBoard.locator(".phase-open-action-items-toggle").getAttribute("aria-label")).match(/\d+$/)?.[0]);
-  assert.ok(initialOpenCount >= 3, "the next retro popover should include open action items from previous retros");
-
-  await adminBoard.locator("[data-open-action-items-toggle]").click();
-  await expect(adminBoard.locator("#phase-open-action-items-popup")).toBeVisible();
-  await participantBoard.locator("[data-open-action-items-toggle]").click();
-  await expect(participantBoard.locator("#phase-open-action-items-popup")).toBeVisible();
-  assert.ok(await participantBoard.locator("#phase-open-action-items-popup input[type=checkbox]").evaluateAll(inputs => inputs.length > 0 && inputs.every(input => input.disabled)), "participants cannot change previous action item status from the phase popover");
+  await expect(adminBoard.locator(".phase-open-action-items-toggle, #phase-open-action-items-popup")).toHaveCount(0);
+  await expect(participantBoard.locator(".phase-open-action-items-toggle, #phase-open-action-items-popup")).toHaveCount(0);
 
   await teamPage.goto(`${baseURL}/action-items`);
   await expect(teamPage.locator('.site-action-items-link[aria-current="page"]')).toBeVisible();
@@ -1500,10 +1536,6 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=open"] .board-tab-count')).toHaveText(String(openBeforeToggle - 1));
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count')).toHaveText(String(doneBeforeToggle + 1));
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=all"] .board-tab-count')).toHaveText(String(allBeforeToggle));
-  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
-  await expect(adminBoard.locator("#phase-open-action-items-popup")).toBeVisible();
-  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
-  await expect(participantBoard.locator("#phase-open-action-items-popup")).toBeVisible();
 
   await teamPage.goto(`${baseURL}/action-items?status=done`);
   const completedTeamItem = teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`);
@@ -1520,8 +1552,6 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   await expect(teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`)).toHaveCount(0);
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=open"] .board-tab-count')).toHaveText(String(openBeforeToggle));
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count')).toHaveText(String(doneBeforeToggle));
-  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount), { timeout: 20000 });
-  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount), { timeout: 20000 });
   await teamPage.goto(`${baseURL}/action-items?status=open`);
   await teamPage.reload();
   await expect(teamPage.locator(`.team-action-item-list input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[0]}"]`)).toHaveCount(1);
@@ -1530,24 +1560,6 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count')).toHaveText(String(doneBeforeToggle));
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=all"] .board-tab-count')).toHaveText(String(allBeforeToggle));
 
-  const secondPreviousItem = adminBoard.locator(`#phase-open-action-items-popup input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[1]}"]`);
-  await secondPreviousItem.locator("xpath=..//input[@type='checkbox']").check();
-  await expect(adminBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
-  await expect(participantBoard.locator(".phase-open-action-items-toggle")).toContainText(String(initialOpenCount - 1), { timeout: 20000 });
-  await expect(participantBoard.locator(`#phase-open-action-items-popup input[name="action_item_id"][value="${teamActionItemsFixture.itemIDs[1]}"]`)).toHaveCount(0);
-
-  for (const theme of ["light", "dark"]) {
-    await adminBoard.emulateMedia({ colorScheme: theme });
-    await adminBoard.evaluate(selectedTheme => {
-      localStorage.setItem("kudoretro-theme", selectedTheme);
-      document.documentElement.dataset.theme = selectedTheme;
-    }, theme);
-    for (const width of [1024, 1400]) {
-      await adminBoard.setViewportSize({ width, height: 900 });
-      await waitForActionItemCheckboxTheme(adminBoard, theme, `phase popover ${width}px`);
-      await adminBoard.screenshot({ path: path.join(artifacts, `team-action-items-popover-${width}-${theme}.png`), fullPage: true });
-    }
-  }
   await adminBoard.keyboard.press("Escape");
   await participantBoard.keyboard.press("Escape");
 
@@ -1771,7 +1783,7 @@ const assertHintLifecycle = async (page, hintedTarget, tabTarget, label) => {
 };
 
 const assertIconButtonGeometry = async (page, label) => {
-  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .team-switcher > summary, .group-card-actions button, .phase-open-action-items-toggle")]
+  const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .team-switcher > summary, .group-card-actions button") ]
     .filter(button => button.getClientRects().length > 0 && button.querySelector(":scope > svg"))
     .flatMap(button => {
       const svg = button.querySelector(":scope > svg");
@@ -1836,7 +1848,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       }
       if (phase === "results") {
         await expect(page.locator("#results-tab-actions")).toBeVisible();
-        assert.equal(await page.locator("#retro-live button.primary:visible").count(), 0, `${role} results should not show a primary action`);
+        assert.equal(await page.locator("#retro-board-action button.primary:visible").count(), 0, `${role} results should not show a primary action`);
         await assertNoHorizontalOverflow(page, `results tab actions for ${role} at ${width}px in ${theme} theme`);
         continue;
       }
@@ -1858,6 +1870,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       const state = await page.evaluate(() => {
         const panel = document.querySelector("#retro-board-action");
         const state = panel.querySelector(".phase-panel-state");
+        const status = panel.querySelector(".phase-panel-status");
         const actions = panel.querySelector(".phase-panel-actions");
         const panelBounds = panel.getBoundingClientRect();
         const stateBounds = state.getBoundingClientRect();
@@ -1874,6 +1887,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
           actionsTop: actionsBounds.top,
           actionsHeight: actionsBounds.height,
           nowrap: [...panel.querySelectorAll(".phase-panel-status, .phase-panel-counts, .voting-budget-label, .voting-done-label, .phase-voting-action-button")].every(element => getComputedStyle(element).whiteSpace === "nowrap"),
+          statusClipped: status.scrollWidth > status.clientWidth,
         };
       });
       assert.ok(state.height <= 48, `${role} ${phase} ${width}px ${theme}: phase panel is ${state.height}px tall`);
@@ -1881,6 +1895,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       assert.equal(state.scrollWidth, state.clientWidth, `${role} ${phase} ${width}px ${theme}: phase panel has horizontal overflow`);
       assert.ok(state.documentWidth <= state.viewportWidth, `${role} ${phase} ${width}px ${theme}: page has horizontal overflow`);
       assert.ok(state.nowrap, `${role} ${phase} ${width}px ${theme}: phase panel text wraps`);
+      assert.equal(state.statusClipped, false, `${role} ${phase} ${width}px ${theme}: phase status text is clipped`);
       assert.ok(Math.abs((state.stateTop + state.stateHeight / 2) - (state.actionsTop + state.actionsHeight / 2)) <= 1, `${role} ${phase} ${width}px ${theme}: phase state and actions are not vertically aligned`);
       const key = `${role}-${width}-${theme}`;
       const previous = phasePanelHeights.get(key);
@@ -1888,7 +1903,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       phasePanelHeights.set(key, state.height);
 
       const expectedPrimaryCount = role === "participant" ? 0 : 1;
-      assert.equal(await page.locator("#retro-live button.primary:visible").count(), expectedPrimaryCount, `${role} ${phase} should show ${expectedPrimaryCount} primary phase action(s)`);
+      assert.equal(await page.locator("#retro-board-action button.primary:visible").count(), expectedPrimaryCount, `${role} ${phase} should show ${expectedPrimaryCount} primary phase action(s): ${await page.locator("#retro-board-action").evaluate(element => element?.outerHTML)}`);
       const focusStyles = await panel.locator("button:visible, select:visible").evaluateAll(elements => elements.map(element => {
         element.focus({ focusVisible: true });
         const style = getComputedStyle(element);
@@ -1978,11 +1993,10 @@ const assertActionItemsTab = async (page, width, phase, label) => {
   assert.ok(geometry.documentWidth <= geometry.viewportWidth, `${label} ${phase} ${width}px: page overflows horizontally`);
 
   const createForm = actionPanel.locator(".action-item-create-form");
-  const quickToggle = page.locator("[data-action-item-quick-toggle]");
   if (label === "participant" || phase === "results") {
     await expect(createForm).toHaveCount(0);
     await expect(actionPanel.locator(".action-item-edit-form")).toHaveCount(0);
-    await expect(quickToggle).toHaveCount(0);
+    await expect(page.locator("[data-action-item-quick-toggle], .phase-open-action-items-toggle, #phase-open-action-items-popup")).toHaveCount(0);
   } else {
     await expect(createForm).toBeVisible();
     const formHeight = await createForm.evaluate(element => element.getBoundingClientRect().height);
@@ -1996,13 +2010,12 @@ const assertActionItemsTab = async (page, width, phase, label) => {
     await expect(createForm.locator("#action-item-new-responsible")).toHaveAttribute("aria-label", "Ответственный");
     await expect(createForm.locator("#action-item-new-responsible option").first()).toHaveText("Без ответственного");
     await assertActionItemControlsCompact(createForm, `${label} ${phase} create`);
-    await expect(quickToggle).toHaveAttribute("aria-label", "Добавить договорённость");
-    await expect(quickToggle).toHaveAttribute("data-hint-title", "Добавить договорённость");
+    await expect(page.locator("[data-action-item-quick-toggle], .phase-open-action-items-toggle, #phase-open-action-items-popup")).toHaveCount(0);
   }
 };
 
 const assertActionItemControlsCompact = async (form, label) => {
-  const geometry = await form.locator(".action-item-control-row, .action-item-quick-control-row").evaluate(row => {
+  const geometry = await form.locator(".action-item-control-row").evaluate(row => {
     const select = row.querySelector("select").getBoundingClientRect();
     const actions = row.querySelector(".owned-entry-edit-actions, .owned-icon-button").getBoundingClientRect();
     return { selectWidth: select.width, gap: actions.left - select.right, paddingRight: Number.parseFloat(getComputedStyle(row.querySelector("select")).paddingRight) };
@@ -2197,13 +2210,14 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
 const groupingScenario = async (memberLogins, facilitatorName) => {
   const facilitatorAccount = memberLogins.get(facilitatorName);
   assert.ok(facilitatorAccount, `missing facilitator account for ${facilitatorName}`);
-  const adminBoard = await login(facilitatorAccount, "Спринт 1", "grouping", "admin");
+  const facilitatorAccountRole = seededRoleForRetro(facilitatorAccount, "Спринт 2");
+  const adminBoard = await login(facilitatorAccount, "Спринт 2", "grouping", facilitatorAccountRole);
   const retroFacilitatorName = await adminBoard.locator(".retro-facilitator span[title]").getAttribute("title");
   assert.ok(retroFacilitatorName, "the seeded retrospective should have a facilitator");
   assert.ok(memberLogins.get(retroFacilitatorName), `missing account for seeded facilitator ${retroFacilitatorName}`);
   const leader = retroFacilitatorName === facilitatorName
     ? adminBoard
-    : await login(memberLogins.get(retroFacilitatorName), "Спринт 1", "grouping", "facilitator");
+    : await login(memberLogins.get(retroFacilitatorName), "Спринт 2", "grouping", "facilitator");
   await capturePhasePanel(leader, "facilitator", "grouping");
   const collectStylePage = await leader.context().newPage();
   await collectStylePage.goto(collectReferenceURL);
@@ -2212,21 +2226,21 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const longLineRecipient = (await leader.locator(".kudos-recipient").filter({ hasText: "Спасибо за быстрый ответ" }).locator("h3").textContent())?.trim();
   const firstName = kudosNames.map(name => name.trim()).find(name =>
     name !== facilitatorName && name !== retroFacilitatorName && name !== longLineRecipient &&
-    seededRoleForRetro(memberLogins.get(name), "Спринт 1") === "participant",
+    seededRoleForRetro(memberLogins.get(name), "Спринт 2") === "participant",
   );
   assert.ok(firstName, "the fixture needs a kudos recipient other than the facilitator");
   const secondName = [...memberLogins.keys()].find(name =>
     name !== facilitatorName && name !== retroFacilitatorName && name !== firstName &&
-    seededRoleForRetro(memberLogins.get(name), "Спринт 1") === "participant",
+    seededRoleForRetro(memberLogins.get(name), "Спринт 2") === "participant",
   );
   assert.ok(secondName, "the fixture needs a second participant");
   await editEntriesAndCheckActionAlignment(memberLogins.get(secondName), firstName, memberLogins.get(firstName));
-  const firstRole = seededRoleForRetro(memberLogins.get(firstName), "Спринт 1");
-  const secondRole = seededRoleForRetro(memberLogins.get(secondName), "Спринт 1");
+  const firstRole = seededRoleForRetro(memberLogins.get(firstName), "Спринт 2");
+  const secondRole = seededRoleForRetro(memberLogins.get(secondName), "Спринт 2");
   assert.ok(firstRole === "participant" || secondRole === "participant", "the fixture needs an ordinary participant on the grouping retro");
-  const first = await login(memberLogins.get(firstName), "Спринт 1", "grouping", firstRole);
-  const second = await login(memberLogins.get(secondName), "Спринт 1", "grouping", secondRole);
-  const leaderRole = retroFacilitatorName === facilitatorName ? "admin" : "facilitator";
+  const first = await login(memberLogins.get(firstName), "Спринт 2", "grouping", firstRole);
+  const second = await login(memberLogins.get(secondName), "Спринт 2", "grouping", secondRole);
+  const leaderRole = seededRoleForRetro(memberLogins.get(retroFacilitatorName), "Спринт 2");
   const usedNames = [facilitatorName, retroFacilitatorName, firstName, secondName];
 
   const tabCount = await leader.locator('#board-tab-list [role="tab"][data-column-id]').count();
@@ -2280,6 +2294,31 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     await moderationKudosMessage.hover();
     await moderationKudosMessage.screenshot({ path: path.join(artifacts, `moderation-kudos-delete-facilitator-1024-${theme}.png`) });
   }
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await leader.setViewportSize({ width: 1024, height: 900 });
+    await leader.mouse.move(5, 5);
+    const moderationIconStyles = await Promise.all([
+      leader.locator(`#${panelID} .board-column-live > .board-card .moderated-card-delete svg`).first(),
+      leader.locator(`#${panelID} .board-theme .moderated-card-delete svg`).first(),
+      leader.locator("#panel-kudos .kudos-message-delete svg").first(),
+    ].map(icon => icon.evaluate(element => {
+      const style = getComputedStyle(element);
+      return {
+        fill: style.fill,
+        stroke: element.getAttribute("stroke"),
+        strokeWidth: style.strokeWidth,
+        path: element.querySelector("path").getAttribute("d"),
+      };
+    })));
+    assert.ok(moderationIconStyles.every(style => style.fill === "none" && style.stroke === "currentColor"), `${theme}: moderation trash icons should be outline SVGs`);
+    assert.deepEqual(moderationIconStyles[1], moderationIconStyles[0], `${theme}: grouped card trash icon should match standalone card`);
+    assert.deepEqual(moderationIconStyles[2], moderationIconStyles[0], `${theme}: kudos trash icon should match card`);
+  }
   await leader.setViewportSize({ width: 1440, height: 1100 });
   await leader.locator(`#tab-${columnID}`).click();
 
@@ -2288,19 +2327,20 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
+  await expect(leader.locator(".moderated-card-delete, .moderated-entry-delete")).toHaveCount(0, "moderation delete controls must disappear once voting starts");
   for (const [page, label, role] of [[leader, "voting leader", leaderRole], [first, "voting participant", firstRole], [second, "voting second participant", secondRole]]) {
     await assertCompactBoardButtons(page, label);
     await assertPhasePanelAcrossThemes(page, role, "voting");
   }
   await leader.setViewportSize({ width: 1024, height: 900 });
   await leader.locator(`#tab-${columnID}`).click();
-  const singleLineCandidate = await findSingleLineModeratedCard(leader, columnID, separateCardText);
+  const singleLineCandidate = await findSingleLineBoardCard(leader, columnID, separateCardText);
   const escapedCandidateText = singleLineCandidate.text.replaceAll("'", "''");
-  execFileSync("sqlite3", [databasePath, `UPDATE cards SET body = 'ZXQ' WHERE retro_id = (SELECT id FROM retrospectives WHERE title = 'Спринт 1') AND column_id = '${columnID}' AND body = '${escapedCandidateText}'`]);
+  execFileSync("sqlite3", [databasePath, `UPDATE cards SET body = 'ZXQ' WHERE retro_id = (SELECT id FROM retrospectives WHERE title = 'Спринт 2') AND column_id = '${columnID}' AND body = '${escapedCandidateText}'`]);
   await leader.reload();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await leader.locator(`#tab-${columnID}`).click();
-  const singleLineVotingCard = await findSingleLineModeratedCard(leader, columnID, separateCardText);
+  const singleLineVotingCard = await findSingleLineBoardCard(leader, columnID, separateCardText);
   const singleLineVotingCardText = "ZXQ";
   for (const theme of ["light", "dark"]) {
     await leader.emulateMedia({ colorScheme: theme });
@@ -2369,56 +2409,24 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
 
   await groupLike.click();
   const deletedCardText = separateCardText;
-  const cardToDelete = firstPanel.locator(".board-column-live > .board-card").filter({ hasText: deletedCardText }).first();
-  const cardToDeleteLike = cardToDelete.locator(".board-vote-controls button");
+  const cardToDelete = leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText }).first();
   const deletedCardID = await cardToDelete.locator('.board-vote-controls input[name="entry_id"]').inputValue();
   assert.ok(deletedCardID, "the card to delete should have an ID");
   await expect(cardToDelete).toBeVisible();
-  await cardToDeleteLike.click();
-  await expect(cardToDeleteLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
-  const secondCardToDelete = second.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText }).first();
-  const secondCardToDeleteLike = secondCardToDelete.locator(".board-vote-controls button");
-  await secondCardToDeleteLike.click();
-  await expect(secondCardToDeleteLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
-  await expect(first.locator(".moderated-entry-delete")).toHaveCount(0);
-  await expect(second.locator(".moderated-entry-delete")).toHaveCount(0);
-  for (const theme of ["light", "dark"]) {
-    await leader.emulateMedia({ colorScheme: theme });
-    await leader.evaluate(selectedTheme => {
-      localStorage.setItem("kudoretro-theme", selectedTheme);
-      document.documentElement.dataset.theme = selectedTheme;
-    }, theme);
-    await leader.setViewportSize({ width: 1024, height: 900 });
-    await leader.mouse.move(5, 5);
-    const moderationIconStyles = await Promise.all([
-      leader.locator(`#${panelID} .board-column-live > .board-card .moderated-card-delete svg`).first(),
-      leader.locator(`#${panelID} .board-theme .moderated-card-delete svg`).first(),
-      leader.locator("#panel-kudos .kudos-message-delete svg").first(),
-    ].map(icon => icon.evaluate(element => {
-      const style = getComputedStyle(element);
-      return {
-        fill: style.fill,
-        stroke: element.getAttribute("stroke"),
-        strokeWidth: style.strokeWidth,
-        path: element.querySelector("path").getAttribute("d"),
-      };
-    })));
-    assert.ok(moderationIconStyles.every(style => style.fill === "none" && style.stroke === "currentColor"), `${theme}: moderation trash icons should be outline SVGs`);
-    assert.deepEqual(moderationIconStyles[1], moderationIconStyles[0], `${theme}: grouped card trash icon should match standalone card`);
-    assert.deepEqual(moderationIconStyles[2], moderationIconStyles[0], `${theme}: kudos trash icon should match card`);
-  }
+  const moderationStatus = await leader.evaluate(async ({ retroPath, entryID }) => {
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    const response = await fetch(`${retroPath}/entries/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ csrf, entry_type: "card", entry_id: entryID }),
+    });
+    return response.status;
+  }, { retroPath: new URL(leader.url()).pathname, entryID: deletedCardID });
+  assert.equal(moderationStatus, 409, "server must reject moderator deletion after voting starts");
+  await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText })).toBeVisible();
+  await expect(first.locator(".moderated-entry-delete, .moderated-card-delete")).toHaveCount(0);
+  await expect(second.locator(".moderated-entry-delete, .moderated-card-delete")).toHaveCount(0);
   await leader.setViewportSize({ width: 1440, height: 1100 });
-  const moderatedCard = leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText }).first();
-  leader.once("dialog", dialog => {
-    assert.match(dialog.message(), /восстановить нельзя/i);
-    assert.ok(dialog.message().includes(deletedCardText.slice(0, 60)), "confirmation should include the beginning of the card text");
-    dialog.accept();
-  });
-  await moderatedCard.locator('.moderated-card-delete button[aria-label="Удалить запись"]').click();
-  await expect(leader.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText })).toHaveCount(0, { timeout: 20000 });
-  await expect(second.locator(`#${panelID} .board-column-live > .board-card`).filter({ hasText: deletedCardText })).toHaveCount(0, { timeout: 20000 });
-  await expect(first.locator(`#tab-${columnID} .board-tab-vote-remaining`)).toHaveText("осталось 1", { timeout: 20000 });
-  await expect(second.locator(`#tab-${columnID} .board-tab-vote-remaining`)).toHaveText("осталось 1", { timeout: 20000 });
 
   const replacementCard = leader.locator(`#${panelID} .board-column-live > .board-card`).nth(3);
   const cardText = (await replacementCard.locator("p").textContent())?.trim();
@@ -2467,7 +2475,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(markVotingDoneButton).toBeVisible();
   await expect(markVotingDoneButton).toContainText("Я закончил");
   await expect(markVotingDoneButton).not.toHaveClass(/primary/);
-  await expect(first.locator("#retro-live button.primary:visible")).toHaveCount(0);
+  await expect(first.locator("#retro-board-action button.primary:visible")).toHaveCount(0);
   await markVotingDoneButton.click();
   await assertPhasePanelAcrossThemes(first, firstRole, "voting");
   await capturePhasePanel(first, "participant-after-done", "voting");
@@ -2484,7 +2492,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(resumeVotingButton).toBeVisible();
   await expect(resumeVotingButton).toContainText("Вернуться");
   await expect(resumeVotingButton).not.toHaveClass(/primary/);
-  await expect(first.locator("#retro-live button.primary:visible")).toHaveCount(0);
+  await expect(first.locator("#retro-board-action button.primary:visible")).toHaveCount(0);
   await resumeVotingButton.click();
   await expect(leader.locator("#retro-board-action")).toContainText("Закончили 0 из 10", { timeout: 20000 });
   await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(1);
@@ -2499,6 +2507,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await expect(leader.locator(".moderated-card-delete, .moderated-entry-delete")).toHaveCount(0, "moderation delete controls must stay unavailable during discussion");
   for (const [page, label, role] of [[leader, "discussion leader", leaderRole], [first, "discussion participant", firstRole], [second, "discussion second participant", secondRole]]) {
     await assertCompactBoardButtons(page, label);
     await assertPhasePanelAcrossThemes(page, role, "discussion");
@@ -2570,24 +2579,19 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(secondDiscussionKudosMessage.getByRole("button", { name: "Поставить реакцию ❤️" })).toContainText("1");
   await expect(second.locator(".board-vote-controls, .kudos-vote-control")).toHaveCount(0);
 
-  const unsavedActionDraft = `Unsaved action draft ${Date.now()}`;
+  const discussionActionText = `Align the next release checklist ${Date.now()}`;
+  const selectedTabBeforeAction = `tab-${columnID}`;
   await leader.locator("#tab-action-items").click();
   await assertSelectedBoardTabMatchesPanel(leader);
-  await leader.locator("#action-item-new-body").fill(unsavedActionDraft);
-  await leader.locator("#action-item-new-responsible").selectOption({ label: secondName });
+  const actionCreateForm = leader.locator(".action-item-create-form");
+  await assertActionItemControlsCompact(actionCreateForm, "action-item tab create");
+  await actionCreateForm.locator("#action-item-new-body").fill(discussionActionText);
+  await actionCreateForm.locator("#action-item-new-responsible").selectOption({ label: secondName });
+  await leader.locator(`#${selectedTabBeforeAction}`).click();
+  await assertSelectedBoardTabMatchesPanel(leader);
   const secondReactionMessage = second.locator(".kudos-messages li").filter({ has: second.locator(".kudos-reaction-picker") }).first();
   const secondReactionKudosID = await secondReactionMessage.locator('input[name="kudos_id"]').first().inputValue();
   const leaderReactionMessage = leader.locator(`.kudos-messages li[data-kudos-id="${secondReactionKudosID}"]`);
-  const discussionActionText = `Align the next release checklist ${Date.now()}`;
-  const selectedTabBeforeAction = `tab-${columnID}`;
-  await leader.locator(`#${selectedTabBeforeAction}`).click();
-  await assertSelectedBoardTabMatchesPanel(leader);
-  const actionQuickToggle = leader.locator("[data-action-item-quick-toggle]");
-  await actionQuickToggle.click();
-  const quickForm = leader.locator(".action-item-quick-form");
-  await assertActionItemControlsCompact(quickForm, "quick action-item create");
-  await quickForm.locator("#action-item-quick-body").fill(discussionActionText);
-  await quickForm.locator("#action-item-quick-responsible").selectOption({ label: secondName });
   const leaderFragmentUpdate = leader.waitForResponse(response => response.url().includes(`/retrospectives/${new URL(leader.url()).pathname.split("/")[2]}/fragment`) && response.status() === 200, { timeout: 20000 });
   const secondPhaseHint = await assertHintVisible(second, second.locator("#retro-board-action .phase-panel-status"), "discussion SSE hint close");
   const secondBoardPath = new URL(second.url()).pathname;
@@ -2596,18 +2600,10 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await leaderFragmentUpdate;
   await secondFragmentUpdate;
   await expect(secondPhaseHint).toBeHidden();
-  await expect(actionQuickToggle).toHaveAttribute("aria-expanded", "true");
-  await expect(quickForm.locator("#action-item-quick-body")).toHaveValue(discussionActionText);
-  await expect(quickForm.locator("#action-item-quick-responsible")).toHaveValue(await quickForm.locator("#action-item-quick-responsible option").filter({ hasText: secondName }).getAttribute("value"));
-  await expect(leader.locator("#action-item-new-body")).toHaveValue(unsavedActionDraft);
-  await expect(leader.locator("#action-item-new-responsible")).toHaveValue(await leader.locator(`#action-item-new-responsible option`).filter({ hasText: secondName }).getAttribute("value"));
+  await expect(actionCreateForm.locator("#action-item-new-body")).toHaveValue(discussionActionText);
+  await expect(actionCreateForm.locator("#action-item-new-responsible")).toHaveValue(await actionCreateForm.locator("#action-item-new-responsible option").filter({ hasText: secondName }).getAttribute("value"));
   await expect(leaderReactionMessage.locator('.kudos-reaction-pill[aria-label^="Поставить реакцию 😂"]')).toContainText("2");
 
-  const actionCreateForm = leader.locator(".action-item-create-form");
-  await actionCreateForm.locator("#action-item-new-body").evaluate(element => { element.value = ""; });
-  await actionCreateForm.locator("#action-item-new-responsible").evaluate(element => { element.value = ""; });
-  await leader.evaluate(() => window.scrollTo(0, Math.min(220, document.documentElement.scrollHeight - window.innerHeight)));
-  const pageScrollBeforeAction = await leader.evaluate(() => window.scrollY);
   await second.setViewportSize({ width: 1024, height: 600 });
   const secondRetroPath = new URL(second.url()).pathname;
   const fragmentURL = `${baseURL}${secondRetroPath}/fragment`;
@@ -2627,12 +2623,14 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   };
   second.on("response", onParticipantFragmentResponse);
   const participantFragmentRequest = second.waitForRequest(request => request.url().startsWith(fragmentURL), { timeout: 20000 });
-  await quickForm.locator("#action-item-quick-body").press("Control+Enter");
+  await leader.locator("#tab-action-items").click();
+  await assertSelectedBoardTabMatchesPanel(leader);
+  await actionCreateForm.locator("#action-item-new-body").scrollIntoViewIfNeeded();
+  const pageScrollBeforeAction = await leader.evaluate(() => window.scrollY);
+  await actionCreateForm.locator("#action-item-new-body").press("Control+Enter");
   await expect(leader.locator("#tab-action-items .board-tab-count")).toHaveText("1", { timeout: 20000 });
-  await expect(leader.locator("#action-item-quick-popover")).toBeHidden();
-  await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", selectedTabBeforeAction);
-  await expect(leader).toHaveURL(new RegExp(`#${selectedTabBeforeAction}$`));
-  await expect(leader.locator("#tab-action-items .board-tab-count")).toHaveText("1");
+  await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", "tab-action-items");
+  await expect(leader).toHaveURL(/#tab-action-items$/);
   await expect(leader.locator("#retro-board-action")).toContainText("Договорённостей 1");
   try {
     await participantFragmentRequest;
@@ -2648,7 +2646,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     await emulateNetwork(0);
     await cdp.detach();
   }
-  await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", selectedTabBeforeAction);
+  await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", "tab-action-items");
   await expect.poll(() => leader.evaluate(() => window.scrollY)).toBe(pageScrollBeforeAction);
   await leader.locator("#tab-action-items").click();
   await assertSelectedBoardTabMatchesPanel(leader);
@@ -2668,28 +2666,24 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   }
   await expect(second.locator(".action-item-create-form, .action-item-edit-form, .finish-discussion-form")).toHaveCount(0);
 
-  await leader.locator(`#tab-${columnID}`).click();
-  await actionQuickToggle.click();
-  await expect(leader.locator("#action-item-quick-popover")).toBeVisible();
-  await quickForm.locator(".owned-icon-button").click();
-  await expect(quickForm.locator('[role="alert"]')).toHaveText("Введите текст длиной не больше 500 символов.");
-  await expect(leader.locator("#action-item-quick-popover")).toBeVisible();
-  await expect(quickForm.locator("#action-item-quick-body")).toHaveValue("");
+  const createActionItem = async (body, responsibleID = "") => {
+    await leader.locator("#tab-action-items").click();
+    const form = leader.locator(".action-item-create-form");
+    await form.locator("#action-item-new-body").fill(body);
+    if (responsibleID) await form.locator("#action-item-new-responsible").selectOption(responsibleID);
+    await form.locator("button[type=submit]").click();
+    return form;
+  };
+  const emptyActionForm = await createActionItem("");
+  await expect(emptyActionForm.locator('[role="alert"]')).toHaveText("Введите текст длиной не больше 500 символов.");
+  await expect(emptyActionForm.locator("#action-item-new-body")).toHaveValue("");
   const unavailableResponsibleID = randomUUID();
-  await quickForm.locator("#action-item-quick-responsible").evaluate((select, id) => select.add(new Option("Unavailable participant", id)), unavailableResponsibleID);
-  await quickForm.locator("#action-item-quick-responsible").selectOption(unavailableResponsibleID);
-  const responsibleDraft = `Keep this quick draft ${Date.now()}`;
-  await quickForm.locator("#action-item-quick-body").fill(responsibleDraft);
-  await quickForm.locator(".owned-icon-button").click();
-  await expect(quickForm.locator('[role="alert"]')).toHaveText("Этого участника нет в команде, выберите другого");
-  await expect(quickForm.locator("#action-item-quick-body")).toHaveValue(responsibleDraft);
-  await expect(quickForm.locator("#action-item-quick-responsible")).toHaveValue(unavailableResponsibleID);
-  await leader.keyboard.press("Escape");
-  await expect(leader.locator("#action-item-quick-popover")).toBeHidden();
-  await actionQuickToggle.click();
-  await expect(leader.locator("#action-item-quick-popover")).toBeVisible();
-  await leader.locator("#retro-board-action .phase-panel-status").click();
-  await expect(leader.locator("#action-item-quick-popover")).toBeHidden();
+  await emptyActionForm.locator("#action-item-new-responsible").evaluate((select, id) => select.add(new Option("Unavailable participant", id)), unavailableResponsibleID);
+  const responsibleDraft = `Keep this action item draft ${Date.now()}`;
+  const invalidOwnerForm = await createActionItem(responsibleDraft, unavailableResponsibleID);
+  await expect(invalidOwnerForm.locator('[role="alert"]')).toHaveText("Этого участника нет в команде, выберите другого");
+  await expect(invalidOwnerForm.locator("#action-item-new-body")).toHaveValue(responsibleDraft);
+  await expect(invalidOwnerForm.locator("#action-item-new-responsible")).toHaveValue(unavailableResponsibleID);
 
   const longFixtureIDs = Array.from({ length: 30 }, () => `e2e-long-${randomUUID()}`);
   const longFixtureBodies = longFixtureIDs.map((_, index) => `Long action item ${String(index + 1).padStart(2, "0")} `.padEnd(500, "x"));
@@ -2706,16 +2700,10 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await second.locator("#tab-action-items").click();
   await expect(leader.locator("#panel-action-items .retro-action-item-list > li")).toHaveCount(31);
   await expect(second.locator("#tab-action-items .board-tab-count")).toHaveText("31");
-  await leader.locator(`#tab-${columnID}`).click();
-  await actionQuickToggle.click();
   const limitDraft = `Attempt 31st agreement ${Date.now()}`;
-  await quickForm.locator("#action-item-quick-body").fill(limitDraft);
-  await quickForm.locator(".owned-icon-button").click();
-  await expect(quickForm.locator('[role="alert"]')).toHaveText("Можно записать не больше 30 договорённостей");
-  await expect(quickForm.locator("#action-item-quick-body")).toHaveValue(limitDraft);
-  await expect(leader.locator("#action-item-quick-popover")).toBeVisible();
-  await leader.keyboard.press("Escape");
-  await leader.locator("#tab-action-items").click();
+  const limitForm = await createActionItem(limitDraft);
+  await expect(limitForm.locator('[role="alert"]')).toHaveText("Можно записать не больше 30 договорённостей");
+  await expect(limitForm.locator("#action-item-new-body")).toHaveValue(limitDraft);
   for (const theme of ["light", "dark"]) {
     await leader.emulateMedia({ colorScheme: theme });
     await leader.evaluate(selectedTheme => {
@@ -2818,14 +2806,6 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
         if (width === 1024) {
           await page.screenshot({ path: path.join(artifacts, `discussion-action-items-tab-${role}-${width}-${theme}.png`), fullPage: true });
         }
-        if (page === leader && width === 1024) {
-          await page.locator(`#tab-${columnID}`).click();
-          await page.locator("[data-action-item-quick-toggle]").click();
-          await expect(page.locator("#action-item-quick-popover")).toBeVisible();
-          await page.screenshot({ path: path.join(artifacts, `discussion-action-items-quick-add-facilitator-${width}-${theme}.png`), fullPage: true });
-          await page.keyboard.press("Escape");
-          await page.locator("#tab-action-items").click();
-        }
       }
     }
   }
@@ -2890,6 +2870,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await leader.getByRole("button", { name: "Завершить обсуждение" }).click();
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
+  await expect(leader.locator(".moderated-card-delete, .moderated-entry-delete")).toHaveCount(0, "moderation delete controls must stay unavailable in results");
   await leader.locator("#tab-action-items").click();
   const resultsCompletion = leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText }).locator('.action-item-completion-form input[type="checkbox"]');
   await resultsCompletion.check();
@@ -3014,8 +2995,6 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const kudosMessageID = await resultKudosMessage.getAttribute("data-kudos-id");
   assert.ok(kudosMessageID, "results kudos message should expose its ID for the moderator form");
   const moderatorKudosMessage = leader.locator(`.kudos-messages li[data-kudos-id="${kudosMessageID}"]`);
-  const moderatorKudosText = (await moderatorKudosMessage.locator(".kudos-message-text").textContent())?.trim();
-  assert.ok(moderatorKudosText, "moderated kudos message should have text");
   await expect(second.locator(".moderated-entry-delete")).toHaveCount(0);
   for (const theme of ["light", "dark"]) {
     await leader.emulateMedia({ colorScheme: theme });
@@ -3026,20 +3005,23 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     await leader.setViewportSize({ width: 1024, height: 900 });
     await leader.locator("#tab-kudos").click();
     await moderatorKudosMessage.hover();
-    await moderatorKudosMessage.screenshot({ path: path.join(artifacts, `moderation-kudos-delete-facilitator-1024-${theme}.png`) });
+    await moderatorKudosMessage.screenshot({ path: path.join(artifacts, `moderation-kudos-results-no-delete-1024-${theme}.png`) });
   }
   await leader.setViewportSize({ width: 1440, height: 1100 });
   await leader.locator("#tab-kudos").click();
-  leader.once("dialog", dialog => {
-    assert.ok(dialog.message().includes(moderatorKudosText.slice(0, 60)), "confirmation should include the beginning of the kudos text");
-    assert.match(dialog.message(), /восстановить нельзя/i);
-    dialog.accept();
-  });
-  await moderatorKudosMessage.locator('.kudos-message-delete button[aria-label="Удалить запись"]').click();
-  await expect(leader.locator(`.kudos-messages li[data-kudos-id="${kudosMessageID}"]`)).toHaveCount(0, { timeout: 20000 });
-  await expect(second.locator(`.kudos-messages li[data-kudos-id="${kudosMessageID}"]`)).toHaveCount(0, { timeout: 20000 });
-  const deletedKudosTotals = execFileSync("sqlite3", [databasePath, `SELECT count(*) FROM kudos_reaction_totals WHERE kudos_id = '${kudosMessageID}'`], { encoding: "utf8" }).trim();
-  assert.equal(deletedKudosTotals, "0", "removing a kudos message should remove its reaction totals");
+  await expect(moderatorKudosMessage.locator('.kudos-message-delete button[aria-label="Удалить запись"]')).toHaveCount(0);
+  const kudosModerationStatus = await leader.evaluate(async ({ retroPath, entryID }) => {
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    const response = await fetch(`${retroPath}/entries/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ csrf, entry_type: "kudos", entry_id: entryID }),
+    });
+    return response.status;
+  }, { retroPath: new URL(leader.url()).pathname, entryID: kudosMessageID });
+  assert.equal(kudosModerationStatus, 409, "server must reject moderator deletion in results");
+  await expect(leader.locator(`.kudos-messages li[data-kudos-id="${kudosMessageID}"]`)).toHaveCount(1);
+  await expect(second.locator(`.kudos-messages li[data-kudos-id="${kudosMessageID}"]`)).toHaveCount(1);
   for (const theme of ["light", "dark"]) {
     for (const page of [leader, second]) {
       await page.emulateMedia({ colorScheme: theme });
@@ -3181,14 +3163,14 @@ const emptyDiscussionScenario = async account => {
   await page.locator("#tab-action-items").click();
   await expect(page.locator(".retro-action-items-empty")).toHaveText("Пока нет договорённостей");
   await expect(page.locator(".finish-discussion-form, .action-item-create-form, .action-item-edit-form")).toHaveCount(0);
-  await expect(page.locator("[data-action-item-quick-toggle]")).toHaveCount(0);
+  await expect(page.locator("[data-action-item-quick-toggle], .phase-open-action-items-toggle, #phase-open-action-items-popup")).toHaveCount(0);
 };
 
 const adminParticipantScenario = async (memberLogins, adminName) => {
   await mkdir(artifacts, { recursive: true });
   const adminAccount = memberLogins.get(adminName);
   assert.ok(adminAccount, `missing administrator account for ${adminName}`);
-  const admin = await login(adminAccount, "Спринт 1", "grouping", "admin");
+  const admin = await login(adminAccount, "Спринт 2", "grouping", "admin");
   await assertTeamBreadcrumbSpacing(admin, "single-team account", false, "header-team-single");
   await admin.goto(`${baseURL}/retrospectives`);
   await expect(admin.locator('.site-header .site-brand a[href="/retrospectives"]')).toHaveAttribute("aria-current", "page");
@@ -3350,6 +3332,26 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   assert.equal(profileResponse.status(), 200, "administrator should have a regular participant profile");
   await expect(admin.locator("h1")).toContainText("Профиль");
   await assertHeaderStableAcrossWidthsAndThemes(admin, "administrator profile");
+  for (const theme of ["light", "dark"]) {
+    await admin.emulateMedia({ colorScheme: theme });
+    await admin.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1440]) {
+      await admin.setViewportSize({ width, height: 900 });
+      const avatarPicker = admin.locator(".profile-avatar-picker");
+      await avatarPicker.hover();
+      const camera = await admin.locator(".profile-avatar-overlay").evaluate(element => ({
+        opacity: getComputedStyle(element).opacity,
+        iconWidth: element.querySelector("svg")?.getBoundingClientRect().width,
+        iconHeight: element.querySelector("svg")?.getBoundingClientRect().height,
+        stroke: getComputedStyle(element.querySelector("svg")).stroke,
+      }));
+      assert.equal(camera.opacity, "1", `profile photo action should appear at ${width}px in ${theme} theme`);
+      assert.ok(camera.iconWidth > 0 && camera.iconHeight > 0 && camera.stroke !== "none", `profile photo action icon should be visible at ${width}px in ${theme} theme`);
+    }
+  }
   await admin.goto(`${baseURL}/retrospectives/${retroID}`);
 
   for (const theme of ["light", "dark"]) {
@@ -3393,6 +3395,13 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   assert.equal(participantRosterStatus, 403, "ordinary participant must not open the admin roster");
   await participant.goto(`${baseURL}/profile`);
   await assertHeaderStableAcrossWidthsAndThemes(participant, "participant profile");
+  for (const [pathname, expectedStatus] of [["/admin/members", 403], ["/route-that-does-not-exist", 404], ["/logout", 405]]) {
+    const errorResponse = await participant.goto(`${baseURL}${pathname}`);
+    assert.equal(errorResponse.status(), expectedStatus, `${pathname} should keep status ${expectedStatus}`);
+    await expect(participant.locator(".error-page")).toBeVisible();
+    await expect(participant.locator(".site-header")).toBeVisible();
+    await expect(participant.locator('.error-page a[href="/"]')).toBeVisible();
+  }
   await participant.goto(`${baseURL}/retrospectives/${retroID}`);
   const csrf = await participant.locator('meta[name="csrf-token"]').getAttribute("content");
   assert.ok(csrf, "participant session should expose its CSRF token");
@@ -3599,11 +3608,9 @@ const screenshotScenario = async account => {
   await expect(visiblePanel.locator(".board-theme").first()).toBeVisible();
   const cardZero = visiblePanel.locator(".board-card:not(:has(.board-vote-total))").first();
   const cardPositive = visiblePanel.locator(".board-card .board-vote-total").first();
-  const groupZero = visiblePanel.locator(".board-theme:not(:has(> .board-vote-total))").first();
   const groupPositive = visiblePanel.locator(".board-theme > .board-vote-total").first();
   await expect(cardZero).toBeVisible();
   await expect(cardPositive).toBeVisible();
-  await expect(groupZero).toBeVisible();
   await expect(groupPositive).toBeVisible();
   const standaloneCard = visiblePanel.locator(".board-column-live > .board-card").first();
   const groupedCard = visiblePanel.locator(".board-theme .board-card").first();
@@ -4148,10 +4155,9 @@ const languageSwitchScenario = async () => {
   await facilitator.locator("#tab-action-items").click();
   await participant.locator("#tab-action-items").click();
   const liveActionItem = `English live update ${Date.now()}`;
-  await facilitator.locator("[data-action-item-quick-toggle]").click();
-  const quickForm = facilitator.locator(".action-item-quick-form");
-  await quickForm.locator('textarea[name="body"]').fill(liveActionItem);
-  await quickForm.locator('button[type="submit"]').click();
+  const liveActionForm = facilitator.locator(".action-item-create-form");
+  await liveActionForm.locator('textarea[name="body"]').fill(liveActionItem);
+  await liveActionForm.locator('textarea[name="body"]').press("Control+Enter");
   await expect(participant.locator(".retro-action-item-list").filter({ hasText: liveActionItem })).toBeVisible({ timeout: 20000 });
   await assertNoCyrillicInEnglishPage(participant, "English participant board after live update");
   assert.match(await facilitator.locator("html").evaluate(element => element.innerHTML), /[А-Яа-яЁё]/, "Russian facilitator should receive the same update in Russian");
@@ -4277,8 +4283,8 @@ try {
     SELECT '${singleLineActionKudosID}', retro.team_id, retro.id, kudos_column.id, recipient.id, 'Ок!', 100
     FROM retrospectives retro
     JOIN retro_columns kudos_column ON kudos_column.retro_id = retro.id AND kudos_column.kind = 'kudos'
-    JOIN team_members recipient ON recipient.team_id = retro.team_id AND recipient.account_id = (SELECT id FROM accounts WHERE email = 'member02@kudoretro.test') AND recipient.archived_at IS NULL
-    WHERE retro.title = 'Спринт 1';`]);
+    JOIN team_members recipient ON recipient.team_id = retro.team_id AND recipient.account_id = (SELECT id FROM accounts WHERE email = 'member03@kudoretro.test') AND recipient.archived_at IS NULL
+    WHERE retro.title = 'Спринт 2';`]);
   retroListOriginalPhases = execFileSync("sqlite3", [databasePath, "SELECT id || '|' || phase FROM retrospectives;"], { encoding: "utf8" }).trim().split("\n").map(line => line.split("|"));
 
   application = spawn(binaryPath, [], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });

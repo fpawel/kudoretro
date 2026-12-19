@@ -136,6 +136,7 @@ type DemoRetroService interface {
 	SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
 	FinishVoting(context.Context, domain.ID, domain.ID) error
+	FinishDiscussion(context.Context, domain.ID, domain.ID) error
 }
 
 func NewDemoTeamService(teams TeamService, avatars DemoAvatarUploader, retros DemoRetroService) DemoTeamService {
@@ -312,7 +313,7 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 				regularColumns = append(regularColumns, column)
 			}
 		}
-		if index < 2 || index >= 3 {
+		if index == 0 || index == 1 || index >= 3 {
 			stableOrder, err := s.seedPastRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random, cardTexts, kudosTexts)
 			if err != nil {
 				return fmt.Errorf("fill %s: %w", title, err)
@@ -320,7 +321,7 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 			if err := s.retros.RevealWithSeed(ctx, teamID, retro.ID, demoRandomSeed+int64(index), stableOrder); err != nil {
 				return fmt.Errorf("reveal %s: %w", title, err)
 			}
-			if (index == 0 || index == 4) && len(regularColumns) > 0 {
+			if (index == 1 || index == 4) && len(regularColumns) > 0 {
 				if err := s.seedGrouping(ctx, teamID, retro.ID, regularColumns[0].ID, language); err != nil {
 					return fmt.Errorf("group cards in %s: %w", title, err)
 				}
@@ -328,6 +329,14 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 			if index >= 3 {
 				if err := s.seedVoting(ctx, teamID, retro.ID, members, index == 4, language); err != nil {
 					return fmt.Errorf("seed voting in %s: %w", title, err)
+				}
+			}
+			if index == 0 {
+				if err := s.seedVoting(ctx, teamID, retro.ID, members, true, language); err != nil {
+					return fmt.Errorf("seed results in %s: %w", title, err)
+				}
+				if err := s.retros.FinishDiscussion(ctx, teamID, retro.ID); err != nil {
+					return fmt.Errorf("finish demo discussion in %s: %w", title, err)
 				}
 			}
 			continue

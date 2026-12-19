@@ -60,26 +60,6 @@
     {{end}}
   </div>
   <div class="phase-panel-actions">
-    {{if and (ne .Board.Retro.Phase "results") .PreviousActionItems}}
-      <div class="phase-open-action-items">
-        <button class="phase-open-action-items-toggle secondary outline" type="button" data-open-action-items-toggle aria-expanded="false" aria-controls="phase-open-action-items-popup" aria-label="{{printf (text $.Language "phase.open_items_count") (len .PreviousActionItems)}}" {{hintAttrs $.Language "previous-action-items"}}>
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5h12M8 12h12M8 19h12M3 5h.01M3 12h.01M3 19h.01" /></svg>
-          <span>{{len .PreviousActionItems}}</span>
-        </button>
-        <div class="retro-popover-surface phase-open-action-items-popup" id="phase-open-action-items-popup" hidden>
-          <ol class="phase-open-action-items-list">
-            {{range $item := .PreviousActionItems}}
-              <li>
-                <span class="phase-open-action-item-body">{{$item.Body}}</span>
-                <a href="/retrospectives/{{$item.RetroID}}#tab-action-items">{{$item.RetroTitle}}</a>
-                {{template "action-item-completion-control" (actionItemToggle $.Language $item (index $.ActionItemToggleAllowed $item.ID) $.CSRF "board" $.Board.Retro.ID "")}}
-              </li>
-            {{end}}
-          </ol>
-          <a class="phase-open-action-items-all" href="/action-items">{{text $.Language "action_items.all"}}</a>
-        </div>
-      </div>
-    {{end}}
     {{if and .CanManage (eq .Board.Retro.Phase "collect")}}
       <form class="phase-transition-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/reveal" hx-post="/retrospectives/{{.Board.Retro.ID}}/reveal" hx-confirm="{{text $.Language "phase.reveal_confirm"}}">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -142,47 +122,6 @@
         </form>
       {{end}}
     {{else if and .CanManage (eq .Board.Retro.Phase "discussion")}}
-      {{if .CanManageActionItems}}
-        <div class="action-item-quick-add">
-          <button
-            class="phase-icon-button secondary outline action-item-quick-toggle"
-            type="button"
-            aria-label="{{text $.Language "action_items.add"}}"
-            {{hintAttrs $.Language "add-action-item"}}
-            aria-expanded="false"
-            aria-controls="action-item-quick-popover"
-            data-action-item-quick-toggle
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
-          </button>
-          <div class="retro-popover-surface action-item-quick-popover" id="action-item-quick-popover" data-action-item-quick-popover hidden>
-            <form class="action-item-quick-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-post="/retrospectives/{{.Board.Retro.ID}}/action-items" hx-swap="none">
-              <input type="hidden" name="csrf" value="{{.CSRF}}">
-              <input type="hidden" name="source" value="quick">
-              <label class="visually-hidden" for="action-item-quick-body">{{text $.Language "action_items.new"}}</label>
-              <textarea id="action-item-quick-body" name="body" aria-label="{{text $.Language "action_items.new"}}" placeholder="{{text $.Language "action_items.new"}}" rows="3" maxlength="{{formTextLimit "action-item"}}" hx-preserve="true">{{if and .ActionItemDraftQuick .ActionItemDraft.Present}}{{.ActionItemDraft.Body}}{{end}}</textarea>
-              <small class="action-item-quick-form-error" data-form-error hidden></small>
-              {{if and .ActionItemDraftQuick .ActionItemDraft.BodyError}}<small role="alert">{{.ActionItemDraft.BodyError}}</small>{{end}}
-              <div class="action-item-quick-control-row">
-                <label class="visually-hidden" for="action-item-quick-responsible">{{text $.Language "common.owner"}}</label>
-                <select id="action-item-quick-responsible" name="responsible_member_id" aria-label="{{text $.Language "common.owner"}}" hx-preserve="true">
-                  <option value="">{{text $.Language "action_items.no_owner"}}</option>
-                  {{if and .ActionItemDraftQuick .ActionItemDraft.Present .ActionItemDraft.ResponsibleID (not (memberIsActive .ActionItemMembers .ActionItemDraft.ResponsibleID))}}
-                    <option value="{{.ActionItemDraft.ResponsibleID}}" selected>{{text $.Language "action_items.archived_owner"}}</option>
-                  {{end}}
-                  {{range .ActionItemMembers}}
-                    <option value="{{.ID}}" {{if and $.ActionItemDraftQuick $.ActionItemDraft.Present (eq .ID $.ActionItemDraft.ResponsibleID)}}selected{{end}}>{{.DisplayName}}</option>
-                  {{end}}
-                </select>
-                <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "action_items.add"}}" {{hintAttrs $.Language "add-action-item"}}>
-                  <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14m-7-7 7 7-7 7" /></svg>
-                </button>
-              </div>
-              {{if and .ActionItemDraftQuick .ActionItemDraft.ResponsibleError}}<small role="alert">{{.ActionItemDraft.ResponsibleError}}</small>{{end}}
-            </form>
-          </div>
-        </div>
-      {{end}}
       <form class="finish-discussion-form phase-transition-form" method="post" action="/retrospectives/{{.Board.Retro.ID}}/discussion/finish" hx-post="/retrospectives/{{.Board.Retro.ID}}/discussion/finish" hx-confirm="{{text $.Language "phase.finish_discussion_confirm"}}">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button class="primary" type="submit">{{text $.Language "phase.finish_discussion"}}</button>

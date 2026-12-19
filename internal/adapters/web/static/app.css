@@ -315,9 +315,16 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 }
 
 .roster-member-label {
+  display: flex;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.roster-member-name-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .roster-admin-badge {
@@ -329,6 +336,7 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   font-size: 0.7rem;
   font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
 }
 
 .roster-actions {
@@ -457,8 +465,9 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 }
 
 .board-tab-list:has(.board-tab--results:not([hidden])) .board-tab {
-  padding-inline: 0.32rem;
-  font-size: 0.82rem;
+  gap: 0.3rem;
+  padding-inline: 0.2rem;
+  font-size: 0.75rem;
 }
 
 .board-tab {
@@ -1904,12 +1913,11 @@ img.member-avatar {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  max-width: 10rem;
 }
 
 .site-user-name {
   display: block;
-  max-width: min(9rem, 100%);
+  max-width: none;
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -1917,8 +1925,37 @@ img.member-avatar {
   white-space: nowrap;
 }
 
+.site-header:has(.site-retro-title) .site-user-nav > li.site-user-identity {
+  max-width: 10rem;
+}
+
+.site-header:has(.site-retro-title) .site-user-name {
+  max-width: min(9rem, 100%);
+}
+
 .site-user-nav form {
   margin: 0;
+}
+
+.site-user-nav > li:has(> form:not(.language-toggle-form)) {
+  display: flex;
+  align-items: center;
+}
+
+.site-user-nav > li > form:not(.language-toggle-form) {
+  display: flex;
+  align-items: center;
+}
+
+.site-user-nav button.site-header-icon-link {
+  box-sizing: border-box;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  background: transparent;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .team-switcher {
@@ -2080,6 +2117,14 @@ button.nav-logout-link:hover {
 
 .page-heading h1 {
   margin: 0;
+}
+
+.page-heading h1 {
+  font-size: 1.2rem;
+}
+
+.error-page {
+  max-width: 42rem;
 }
 
 .page-heading > a[role="button"],
@@ -2728,6 +2773,10 @@ button.nav-logout-link:hover {
   color: var(--pico-color);
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+.phase-panel-voting > .phase-panel-status {
+  flex: 0 0 auto;
 }
 
 .phase-panel-counts {
@@ -3510,86 +3559,6 @@ button.nav-logout-link:hover {
   color: var(--pico-muted-color);
 }
 
-.action-item-quick-add {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.action-item-quick-toggle {
-  display: grid;
-}
-
-.action-item-quick-popover {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 0.4rem);
-  right: 0;
-  box-sizing: border-box;
-  width: 22rem;
-  max-width: min(22rem, calc(100vw - 3rem));
-  padding: 0.75rem;
-}
-
-.action-item-quick-popover[hidden] {
-  display: none;
-}
-
-.action-item-quick-form {
-  display: flex;
-  width: 100%;
-  max-width: none;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin: 0;
-}
-
-.action-item-quick-form textarea {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  min-height: 4.4rem;
-  height: 4.4rem;
-  margin: 0;
-  padding: 0.4rem 0.55rem;
-  line-height: 1.4;
-}
-
-.action-item-quick-control-row {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.action-item-quick-control-row select {
-  box-sizing: border-box;
-  width: auto;
-  min-width: 0;
-  min-height: 2rem;
-  height: 2rem;
-  flex: 0 1 auto;
-  max-width: 17.5rem;
-  margin: 0;
-  padding: 0.25rem 2.15rem 0.25rem 0.55rem;
-  font-size: 0.9rem;
-}
-
-.action-item-quick-control-row .owned-icon-button {
-  box-sizing: border-box;
-  display: grid;
-  width: 2rem;
-  min-width: 2rem;
-  height: 2rem;
-  min-height: 2rem;
-  margin: 0;
-  padding: 0.35rem;
-  place-items: center;
-}
-
-.action-item-quick-form > small[role="alert"] {
-  margin: 0;
-}
-
 .action-item-error {
   color: var(--pico-del-color);
 }
@@ -4218,106 +4187,6 @@ button.nav-logout-link:hover {
   margin: 0;
 }
 
-.phase-open-action-items {
-  position: relative;
-  flex: 0 0 auto;
-}
-
-.phase-open-action-items-toggle {
-  display: inline-flex;
-  width: auto;
-  min-width: 0;
-  height: 28px;
-  min-height: 28px;
-  align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
-  margin: 0;
-  padding: 0 0.45rem;
-  font-size: 0.78rem;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.phase-open-action-items-toggle svg {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.75;
-}
-
-.phase-open-action-items-popup {
-  position: absolute;
-  z-index: 20;
-  top: calc(100% + 0.35rem);
-  right: 0;
-  box-sizing: border-box;
-  width: min(420px, 42vw);
-  min-width: min(360px, calc(100vw - 3rem));
-  padding: 0.75rem;
-  max-height: min(60vh, 30rem);
-  overflow: auto;
-}
-
-.phase-open-action-items-popup[hidden] {
-  display: none;
-}
-
-.phase-open-action-items-list {
-  display: grid;
-  gap: 0.65rem;
-  margin: 0 0 0.65rem;
-  padding: 0;
-  list-style: none;
-}
-
-.phase-open-action-items-list > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.2rem 0.5rem;
-  min-width: 0;
-}
-
-.phase-open-action-item-body {
-  grid-column: 1;
-  grid-row: 1;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.phase-open-action-items-list > li > a {
-  grid-column: 1;
-  grid-row: 2;
-  color: var(--pico-muted-color);
-  font-size: 0.8rem;
-}
-
-.phase-open-action-items-list .action-item-completion-form {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: center;
-  padding: 0.15rem;
-}
-
-.phase-open-action-items-list .action-item-completion-form input[type="checkbox"] {
-  width: 1.2rem;
-  height: 1.2rem;
-  margin: 0;
-}
-
-.phase-open-action-items-list .action-item-completion-form {
-  margin: 0;
-}
-
-.phase-open-action-items-list .action-item-completion-form input[type="checkbox"] {
-  accent-color: var(--pico-primary);
-}
-
 .retro-previous-action-item-list .action-item-completion-form input[type="checkbox"] {
   width: 1.2rem;
   height: 1.2rem;
@@ -4439,7 +4308,7 @@ button.nav-logout-link:hover {
     font-size: 1rem;
   }
 
-  .site-brand > .site-team-name-item {
+  .site-header .site-brand:has(.site-retro-title) > .site-team-name-item {
     max-width: 6rem;
   }
 }

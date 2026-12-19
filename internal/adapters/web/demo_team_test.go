@@ -50,7 +50,7 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	}
 	require.Len(t, seeded, 5)
 	assert.Equal(t, []string{"Спринт 1", "Спринт 2", "Спринт 3", "Спринт 4", "Спринт 5"}, []string{seeded[0].title, seeded[1].title, seeded[2].title, seeded[3].title, seeded[4].title})
-	assert.Equal(t, []string{string(domain.PhaseGrouping), string(domain.PhaseGrouping), string(domain.PhaseCollect), string(domain.PhaseVoting), string(domain.PhaseDiscussion)}, []string{seeded[0].phase, seeded[1].phase, seeded[2].phase, seeded[3].phase, seeded[4].phase})
+	assert.Equal(t, []string{string(domain.PhaseResults), string(domain.PhaseGrouping), string(domain.PhaseCollect), string(domain.PhaseVoting), string(domain.PhaseDiscussion)}, []string{seeded[0].phase, seeded[1].phase, seeded[2].phase, seeded[3].phase, seeded[4].phase})
 	var partialVotes, completedVoters, seededKeyChecks int
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", seeded[3].id).Scan(&partialVotes))
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM voting_done WHERE retro_id=?", seeded[3].id).Scan(&completedVoters))
@@ -74,7 +74,7 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	discussionBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[4].id))
 	require.NoError(t, err)
 	assert.NotEmpty(t, discussionBoard.Themes, "discussion demo retro should show groups")
-	groupingBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[0].id))
+	groupingBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[1].id))
 	require.NoError(t, err, "load demo grouping board")
 	require.Len(t, groupingBoard.Themes, 3, "demo grouping retro should contain three groups")
 	seededMembers, err := h.teams.ListMembers(context.Background(), result.Team.ID)
@@ -82,7 +82,7 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	const demoPassword = "VotingE2E-Password-123" //nolint:gosec // Локальные учётные данные нужны для проверки входа в демо-команду.
 	require.NoError(t, h.passwordAuth.ConfigureDemoTeamCredentials(context.Background(), result.Team.ID, seededMembers[0].ID, demoPassword))
 	adminCookie := loginPassword(t, h.handler, seededMembers[0].Email, demoPassword)
-	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+seeded[0].id, "", []*http.Cookie{adminCookie})
+	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+seeded[1].id, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, adminBoard.Code, "administrator should view the demo grouping board")
 	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should be able to edit group titles as a participant")
 	assert.Contains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should use the normal grouping controls")

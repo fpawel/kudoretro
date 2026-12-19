@@ -8,14 +8,10 @@
       <label for="member-id">{{text $.Language "common.team"}}</label>
       <select id="member-id" name="member_id" required>
         {{range .Data.Memberships}}
-          <option value="{{.ID}}" {{if eq .ID $.Data.CurrentMemberID}}selected{{end}}>{{.TeamName}} · {{.DisplayName}}{{if .IsAdmin}} {{text $.Language "common.membership_admin"}}{{end}}</option>
+          <option value="{{.ID}}" {{if eq .ID $.Data.CurrentMemberID}}selected{{end}}>{{.TeamName}}{{if .IsAdmin}} {{text $.Language "common.membership_admin"}}{{end}}</option>
         {{end}}
       </select>
       <div class="form-actions"><button class="primary" type="submit">{{text $.Language "auth.open_team"}}</button></div>
-    </form>
-    <form method="post" action="/logout">
-      <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-      <button class="auth-switch" type="submit">{{text $.Language "nav.logout"}}</button>
     </form>
   </article>
   {{template "layout-end" .}}

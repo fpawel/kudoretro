@@ -509,8 +509,10 @@ func TestMissingFormFieldsReturnVisibleValidationErrors(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, boardError.Code)
 	assert.Contains(t, boardError.Body.String(), expectedMessage)
 
+	_, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='discussion', votes_per_column=3 WHERE id=?`, retroID)
+	require.NoError(t, err)
 	popoverError := serve(t, h.handler, http.MethodPost, "/retrospectives/"+retroID+"/action-items", url.Values{
-		"csrf": {adminCSRF}, "source": {"quick"},
+		"csrf": {adminCSRF},
 	}.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusBadRequest, popoverError.Code)
 	assert.Contains(t, popoverError.Body.String(), expectedMessage)
@@ -532,7 +534,7 @@ func TestMissingFormFieldsReturnVisibleValidationErrors(t *testing.T) {
 		{path: "/retrospectives/" + retroID + "/voting/start", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/votes/add", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/reactions/add", form: url.Values{"csrf": {adminCSRF}}},
-		{path: "/retrospectives/" + retroID + "/action-items", form: url.Values{"csrf": {adminCSRF}, "source": {"quick"}}},
+		{path: "/retrospectives/" + retroID + "/action-items", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/action-items/edit", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/action-items/update", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/action-items/delete", form: url.Values{"csrf": {adminCSRF}}},
@@ -862,7 +864,8 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 			body := response.Body.String()
 			for _, expected := range []string{
 				`<form method="post" action="/logout">`,
-				`class="nav-logout-link" type="submit">Выйти</button>`,
+				`class="site-header-icon-link site-logout-button" type="submit" aria-label="Выйти" data-hint-key="logout"`,
+				`data-hint-title="Выйти"`,
 				`name="csrf"`,
 				`data-theme-toggle`,
 			} {
@@ -881,7 +884,46 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 				assert.Contains(t, body, `aria-current="page"`)
 				assert.Less(t, strings.Index(body, `href="/admin/members"`), strings.Index(body, `data-theme-toggle`))
 				assert.Less(t, strings.Index(body, `data-theme-toggle`), strings.Index(body, `class="site-user-name" href="/profile"`))
-				assert.Less(t, strings.Index(body, `Administrator</a>`), strings.Index(body, `class="nav-logout-link"`))
+				assert.Less(t, strings.Index(body, `Administrator</a>`), strings.Index(body, `class="site-header-icon-link site-logout-button"`))
+			}
+		})
+	}
+}
+
+func TestBrowserErrorsUseLayoutAndKeepStatus(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
+	adminPath := "/admin/members"
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		cookie *http.Cookie
+		status int
+		text   string
+	}{
+		{name: "forbidden with session", method: http.MethodGet, path: adminPath, cookie: participant, status: http.StatusForbidden, text: "Недостаточно прав"},
+		{name: "not found as guest", method: http.MethodGet, path: "/missing-page", status: http.StatusNotFound, text: "Не найдено"},
+		{name: "method not allowed", method: http.MethodGet, path: "/logout", status: http.StatusMethodNotAllowed, text: "Этот способ запроса не поддерживается"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var cookies []*http.Cookie
+			if test.cookie != nil {
+				cookies = []*http.Cookie{test.cookie}
+			}
+			response := serve(t, h.handler, test.method, test.path, "", cookies)
+			require.Equal(t, test.status, response.Code)
+			assert.Contains(t, response.Header().Get("Content-Type"), "text/html")
+			assert.Contains(t, response.Body.String(), "<!doctype html>")
+			assert.Contains(t, response.Body.String(), test.text)
+			assert.Contains(t, response.Body.String(), `href="/"`)
+			if test.cookie != nil {
+				assert.Contains(t, response.Body.String(), `class="site-user-name" href="/profile"`)
+			} else {
+				assert.Contains(t, response.Body.String(), `class="auth-page"`)
 			}
 		})
 	}
