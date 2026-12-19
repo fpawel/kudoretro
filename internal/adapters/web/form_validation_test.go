@@ -9,12 +9,30 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/fpawel/kudoretro/internal/app"
 )
 
 func formRequest(values url.Values) *http.Request {
 	request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", strings.NewReader(values.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return request
+}
+
+func TestMemberNameFormRuneLimit(t *testing.T) {
+	t.Parallel()
+	limit := formTextLimit("member-name")
+	assert.Equal(t, app.MaxMemberNameRunes, limit)
+	name := strings.Repeat("Я", app.MaxMemberNameRunes)
+	recorder := httptest.NewRecorder()
+	value, valid := requireFormTextAllowEmpty(recorder, formRequest(url.Values{"display_name": {name}}), "display_name", limit)
+	assert.True(t, valid)
+	assert.Equal(t, name, value)
+
+	recorder = httptest.NewRecorder()
+	_, valid = requireFormTextAllowEmpty(recorder, formRequest(url.Values{"display_name": {name + "Я"}}), "display_name", limit)
+	assert.False(t, valid)
+	assert.Equal(t, http.StatusBadRequest, recorder.Code)
 }
 
 func TestFormValidationHelpers(t *testing.T) {

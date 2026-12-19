@@ -989,7 +989,7 @@ func (h *Handler) updateMemberName(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	displayName, valid := requireFormTextAllowEmpty(w, r, "display_name", maxMemberNameRunes)
+	displayName, valid := requireFormTextAllowEmpty(w, r, "display_name", app.MaxMemberNameRunes)
 	if !valid {
 		return
 	}
@@ -1031,7 +1031,7 @@ func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		name, email, err := parseRosterLine(line)
-		if err != nil || utf8.RuneCountInString(name) > maxMemberNameRunes {
+		if err != nil || utf8.RuneCountInString(name) > app.MaxMemberNameRunes {
 			messages = append(messages, adminNotice{Text: rosterLineError(pageLanguage(r), lineNumber+1, "error.roster_line"), IsError: true})
 			continue
 		}

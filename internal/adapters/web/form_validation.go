@@ -9,6 +9,7 @@ import (
 
 	"uuid"
 
+	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
@@ -18,7 +19,6 @@ const (
 	maxKudosTextRunes      = 500
 	maxActionItemRunes     = 500
 	maxGroupTitleRunes     = 100
-	maxMemberNameRunes     = 100
 	maxEmailRunes          = 320
 	maxCredentialCodeRunes = 128
 	maxEmailTokenRunes     = 512
@@ -44,7 +44,7 @@ func formTextLimit(name string) int {
 	case "group-title":
 		return maxGroupTitleRunes
 	case "member-name":
-		return maxMemberNameRunes
+		return app.MaxMemberNameRunes
 	default:
 		return 0
 	}
