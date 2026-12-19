@@ -3556,7 +3556,11 @@ const verifyRetroList = async (page, participantPage) => {
   await expect(page.locator(".retro-table thead")).toContainText("Ведёт");
   for (const heading of ["Карточки", "Kudos", "Договорённости"]) await expect(page.locator(".retro-table thead")).toContainText(heading);
   await expect(page.locator(".retro-table thead")).not.toContainText("Записи");
-  const createdValues = await page.locator(".retro-table tbody td:nth-child(3)").allTextContents();
+  const headerFontSizes = await page.locator(".retro-table thead th").evaluateAll(headers => headers.map(header => getComputedStyle(header).fontSize));
+  assert.equal(new Set(headerFontSizes).size, 1, `all retrospective table headers should use the same font size: ${headerFontSizes}`);
+  const compactColumnHeaders = await page.locator(".retro-table thead .retro-table-count").evaluateAll(headers => headers.map(header => ({ text: header.textContent.trim(), whiteSpace: getComputedStyle(header).whiteSpace, clientWidth: header.clientWidth, scrollWidth: header.scrollWidth })));
+  assert.ok(compactColumnHeaders.every(header => header.whiteSpace === "nowrap" && header.scrollWidth <= header.clientWidth + 1), `count headers should stay on one line without clipping: ${JSON.stringify(compactColumnHeaders)}`);
+  const createdValues = await page.locator(".retro-table tbody .retro-table-date").allTextContents();
   assert.ok(createdValues.every(value => !/\d{1,2}:\d{2}/.test(value)), "created column should contain dates without time");
   const tableCounts = await page.locator(".retro-table tbody .retro-table-count").allTextContents();
   assert.ok(tableCounts.every(value => /^\d+(?: из \d+)?$/.test(value.trim())), `table activity cells should contain only counts: ${tableCounts}`);
@@ -3585,6 +3589,7 @@ const verifyRetroList = async (page, participantPage) => {
           const badge = row.querySelector(".retro-list-title .phase-badge");
           const badgeRect = badge?.getBoundingClientRect();
           return {
+            titleText,
             titleHeight: titleRect.height,
             titleLineHeight: Number.parseFloat(titleStyle.lineHeight),
             shortTitle: titleText.length <= 40,
