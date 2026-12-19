@@ -3705,8 +3705,38 @@ const screenshotScenario = async account => {
       }, theme);
       for (const width of [1024, 1400]) {
         await page.setViewportSize({ width, height: 900 });
+        await page.mouse.move(width - 24, 24);
+        const deletionIcon = await deletePhoto.evaluate(button => {
+          const icon = button.querySelector("svg");
+          const iconRect = icon.getBoundingClientRect();
+          const stroke = getComputedStyle(icon).stroke;
+          const background = getComputedStyle(button).backgroundColor;
+          const channels = value => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+          const luminance = value => {
+            const [red, green, blue] = channels(value).map(channel => {
+              channel /= 255;
+              return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+          };
+          const values = [luminance(stroke), luminance(background)].sort((left, right) => right - left);
+          return {
+            width: iconRect.width,
+            height: iconRect.height,
+            stroke,
+            background,
+            hovered: button.matches(":hover"),
+            contrast: (values[0] + 0.05) / (values[1] + 0.05),
+          };
+        });
+        assert.equal(deletionIcon.hovered, false, `avatar deletion icon should be checked without hover at ${width}px in ${theme} theme`);
+        assert.ok(deletionIcon.width > 0 && deletionIcon.height > 0, `avatar deletion icon should have a visible size at ${width}px in ${theme} theme: ${JSON.stringify(deletionIcon)}`);
+        assert.ok(deletionIcon.contrast >= 3, `avatar deletion icon should contrast with its button at ${width}px in ${theme} theme: ${JSON.stringify(deletionIcon)}`);
         await page.locator(".profile-avatar-control").screenshot({
           path: path.join(artifacts, `profile-photo-${avatarTone}-avatar-${width}-${theme}.png`),
+        });
+        await page.locator(".profile-avatar-control").screenshot({
+          path: path.join(artifacts, `profile-avatar-delete-${avatarTone}-${width}-${theme}.png`),
         });
       }
     }

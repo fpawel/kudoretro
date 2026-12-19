@@ -666,7 +666,7 @@ func (h *Handler) deleteActionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.retros.DeleteActionItem(r.Context(), sess.TeamID, retroID, itemID); err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, itemID, "", domain.ID(""), err)
+		h.actionItemMutationError(w, r, &sess, retroID, itemID, "", "", err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
@@ -1836,7 +1836,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		item.Number = i + 1
 		data.ActionItemToggleAllowed[item.ID] = canToggleActionItemStatus(&sess.Member, item, teamRetros)
 	}
-	if board.Retro.Phase != domain.PhaseResults {
+	if board.Retro.Phase == domain.PhaseDiscussion {
 		data.PreviousActionItems, err = h.retros.ListTeamActionItems(r.Context(), sess.TeamID, "open", board.Retro.ID)
 		if err != nil {
 			return boardPageData{}, fmt.Errorf("list previous open action items: %w", err)

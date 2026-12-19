@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
 	"strconv"
@@ -488,24 +487,16 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 
 func (h *Handler) errorPages(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("HX-Request") == "true" || strings.HasPrefix(r.URL.Path, "/static/") || strings.HasPrefix(r.URL.Path, "/avatars/") || strings.HasSuffix(r.URL.Path, "/events") {
+		if r.Header.Get("HX-Request") == "true" {
 			next.ServeHTTP(w, r)
 			return
 		}
-		recorder := httptest.NewRecorder()
-		next.ServeHTTP(recorder, r)
-		status := recorder.Code
-		contentType := recorder.Header().Get("Content-Type")
-		if status != http.StatusForbidden && status != http.StatusNotFound && status != http.StatusMethodNotAllowed || strings.HasPrefix(contentType, "text/html") {
-			copyResponse(w, recorder)
+		pageWriter := &errorPageWriter{ResponseWriter: w}
+		next.ServeHTTP(pageWriter, r)
+		if !pageWriter.suppressed {
 			return
 		}
-		for key, values := range recorder.Header() {
-			for _, value := range values {
-				w.Header().Add(key, value)
-			}
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		status := pageWriter.status
 		messageKey := "error.not_found"
 		switch status {
 		case http.StatusForbidden:
@@ -513,31 +504,64 @@ func (h *Handler) errorPages(next http.Handler) http.Handler {
 		case http.StatusMethodNotAllowed:
 			messageKey = "error.method_not_allowed"
 		}
-		message := strings.TrimSpace(recorder.Body.String())
+		message := strings.TrimSpace(pageWriter.body.String())
 		if message == "" || message == http.StatusText(status) || message == fmt.Sprintf("%d page not found", status) || message == fmt.Sprintf("%d method not allowed", status) {
 			message = text(pageLanguage(r), messageKey)
 		}
 		data := errorPageData{Language: pageLanguage(r), Message: message}
 		var sess *session
-		if cookie, err := r.Cookie(sessionCookieName); err == nil {
-			if candidate, verifyErr := h.verifySession(cookie.Value); verifyErr == nil && candidate.Expires > time.Now().Unix() && candidate.Role != "team-selection" && h.validateAccountSession(r.Context(), &candidate) == nil {
-				sess = &candidate
-			}
+		if candidate, ok := h.optionalSession(r); ok && candidate.Role == "participant" {
+			sess = &candidate
 		}
+		w.Header().Del("Content-Length")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		h.renderStatusWithSession(r.Context(), w, "error.html", data, status, sess)
 	})
 }
 
-func copyResponse(w http.ResponseWriter, response *httptest.ResponseRecorder) {
-	for key, values := range response.Header() {
-		for _, value := range values {
-			w.Header().Add(key, value)
-		}
-	}
-	w.WriteHeader(response.Code)
-	if _, err := w.Write(response.Body.Bytes()); err != nil {
+type errorPageWriter struct {
+	http.ResponseWriter
+	status     int
+	suppressed bool
+	body       strings.Builder
+}
+
+func (w *errorPageWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *errorPageWriter) WriteHeader(status int) {
+	if w.status != 0 {
 		return
 	}
+	w.status = status
+	if isPageErrorStatus(status) && !strings.HasPrefix(strings.ToLower(w.Header().Get("Content-Type")), "text/html") {
+		w.suppressed = true
+		return
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *errorPageWriter) Write(body []byte) (int, error) {
+	if w.status == 0 {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.suppressed {
+		const maxErrorBodySize = 4096
+		remaining := maxErrorBodySize - w.body.Len()
+		written := len(body)
+		if remaining > 0 {
+			if written > remaining {
+				body = body[:remaining]
+			}
+			_, _ = w.body.Write(body)
+		}
+		return written, nil
+	}
+	//nolint:wrapcheck // The wrapper must preserve the underlying writer error.
+	return w.ResponseWriter.Write(body)
+}
+
+func isPageErrorStatus(status int) bool {
+	return status == http.StatusForbidden || status == http.StatusNotFound || status == http.StatusMethodNotAllowed
 }
 
 func parsePageTemplate(functions template.FuncMap) (*template.Template, error) {
@@ -1192,29 +1216,16 @@ func (h *Handler) setLanguage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
 	backHref := "/login"
-	cookie, err := r.Cookie(sessionCookieName)
-	if err == nil {
-		sess, verifyErr := h.verifySession(cookie.Value)
-		if verifyErr == nil && sess.Expires > time.Now().Unix() && sess.AccountID != "" {
-			if sess.Role == "team-selection" {
-				http.Redirect(w, r, "/teams", http.StatusSeeOther)
-				return
-			}
-			if h.validateAccountSession(r.Context(), &sess) == nil && sess.Role == "participant" {
-				data := privacyPageData{BackHref: "/retrospectives", TeamName: sess.TeamName, CSRF: sess.CSRF}
-				if sess.MemberID != "" {
-					member, memberErr := h.teams.ValidateMemberSession(r.Context(), sess.TeamID, sess.MemberID)
-					if memberErr != nil {
-						internalError(w, r, "Failed to load privacy page member", memberErr)
-						return
-					}
-					data.UserName, data.UserAvatar = member.DisplayName, member
-				}
-				h.renderWithSession(r.Context(), w, "privacy.html", data, &sess)
-				return
-			}
+	if sess, ok := h.optionalSession(r); ok {
+		if sess.Role == "team-selection" {
+			http.Redirect(w, r, "/teams", http.StatusSeeOther)
+			return
 		}
-		h.clearSessionCookie(w)
+		if sess.Role == "participant" {
+			data := privacyPageData{BackHref: "/retrospectives", TeamName: sess.TeamName, CSRF: sess.CSRF, UserName: sess.Member.DisplayName, UserAvatar: sess.Member}
+			h.renderWithSession(r.Context(), w, "privacy.html", data, &sess)
+			return
+		}
 	}
 	h.render(r.Context(), w, "privacy.html", privacyPageData{BackHref: backHref})
 }
@@ -1467,15 +1478,38 @@ func (h *Handler) authorizeTeamManagerPost(w http.ResponseWriter, r *http.Reques
 	return sess, true
 }
 
-func (h *Handler) authorizeMember(w http.ResponseWriter, r *http.Request) (session, bool) {
+func (h *Handler) optionalSession(r *http.Request) (session, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false
 	}
 	sess, err := h.verifySession(cookie.Value)
-	if err != nil || sess.Expires <= time.Now().Unix() {
-		h.clearSessionCookie(w)
+	if err != nil || sess.Expires <= time.Now().Unix() || sess.AccountID == "" || sess.PersonalKey == nil {
+		return session{}, false
+	}
+	switch sess.Role {
+	case "participant":
+		if err := h.validateAccountSession(r.Context(), &sess); err != nil {
+			return session{}, false
+		}
+	case "team-selection":
+		account, accountErr := h.passwordAuth.ValidateAccountSession(r.Context(), sess.AccountID, sess.AuthVersion)
+		if accountErr != nil {
+			return session{}, false
+		}
+		sess.Language = account.Language
+	default:
+		return session{}, false
+	}
+	return sess, true
+}
+
+func (h *Handler) authorizeMember(w http.ResponseWriter, r *http.Request) (session, bool) {
+	sess, ok := h.optionalSession(r)
+	if !ok {
+		if _, err := r.Cookie(sessionCookieName); err == nil {
+			h.clearSessionCookie(w)
+		}
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false
 	}
@@ -1483,7 +1517,7 @@ func (h *Handler) authorizeMember(w http.ResponseWriter, r *http.Request) (sessi
 		http.Redirect(w, r, "/teams", http.StatusSeeOther)
 		return session{}, false
 	}
-	if err := h.validateAccountSession(r.Context(), &sess); err != nil {
+	if sess.Role != "participant" {
 		h.clearSessionCookie(w)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return session{}, false

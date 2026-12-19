@@ -9,8 +9,6 @@
     popup.hidden = !open;
   };
 
-
-
   document.body.addEventListener("click", event => {
     const toggle = event.target.closest("[data-voting-not-done-toggle]");
     if (toggle) {

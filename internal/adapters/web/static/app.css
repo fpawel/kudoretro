@@ -966,10 +966,8 @@ img.member-avatar {
   place-items: center;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--pico-muted-border-color);
+  border: 1px solid;
   border-radius: 50%;
-  background: var(--pico-card-background-color);
-  color: var(--pico-color);
   box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
 }
 
@@ -1823,6 +1821,37 @@ img.member-avatar {
 
 .owned-icon-button svg {
   fill: currentColor;
+}
+
+.profile-avatar-delete .owned-icon-button {
+  border-color: #9fa4aa;
+  background-color: #fff;
+  color: #373c44;
+  transition: none;
+}
+
+.profile-avatar-delete .owned-icon-button:hover {
+  border-color: var(--pico-del-color);
+  color: var(--pico-del-color);
+}
+
+:root[data-theme="dark"] .profile-avatar-delete .owned-icon-button {
+  border-color: #59616c;
+  background-color: #1e232c;
+  color: #e5e7eb;
+}
+
+:root[data-theme="dark"] .profile-avatar-delete .owned-icon-button:hover {
+  border-color: var(--pico-del-color);
+  color: var(--pico-del-color);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .profile-avatar-delete .owned-icon-button {
+    border-color: #59616c;
+    background-color: #1e232c;
+    color: #e5e7eb;
+  }
 }
 
 .owned-empty {

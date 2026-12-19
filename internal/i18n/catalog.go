@@ -109,7 +109,6 @@ var (
 		{Key: "entry.delete", Russian: "Удалить запись", English: "Delete entry"},
 		{Key: "board.columns", Russian: "Колонки ретроспективы", English: "Retrospective columns"},
 		{Key: "board.remaining", Russian: "осталось", English: "left"},
-		{Key: "board.empty", Russian: "Пока ничего нет", English: "Nothing here yet"},
 		{Key: "board.empty_column", Russian: "В эту колонку ничего не написали", English: "No one added anything to this column"},
 		{Key: "board.new_retro_title", Russian: "Новое ретро", English: "New retrospective"},
 		{Key: "board.vote_count", Russian: "Голоса", English: "Votes"},

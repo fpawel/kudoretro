@@ -313,7 +313,7 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 				regularColumns = append(regularColumns, column)
 			}
 		}
-		if index == 0 || index == 1 || index >= 3 {
+		if index < 2 || index >= 3 {
 			stableOrder, err := s.seedPastRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random, cardTexts, kudosTexts)
 			if err != nil {
 				return fmt.Errorf("fill %s: %w", title, err)
