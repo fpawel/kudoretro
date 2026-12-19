@@ -11,7 +11,9 @@
             <th scope="col">{{text $.Language "retros.title"}}</th>
             <th scope="col">{{text $.Language "current_retro.facilitator"}}</th>
             <th scope="col">{{text $.Language "retros.created"}}</th>
-            <th scope="col">{{text $.Language "retros.activity"}}</th>
+            <th scope="col" class="retro-table-count">{{text $.Language "retros.cards"}}</th>
+            <th scope="col" class="retro-table-count">{{text $.Language "retros.kudos"}}</th>
+            <th scope="col" class="retro-table-count">{{text $.Language "retros.action_items"}}</th>
             {{if .CanManageTeam}}<th scope="col"><span class="visually-hidden">{{text $.Language "retros.delete"}}</span></th>{{end}}
           </tr>
         </thead>
@@ -20,10 +22,12 @@
             {{$retro := .}}
             <tr>
               <th scope="row">
-                <a href="/retrospectives/{{.Retro.ID}}">{{.Retro.Title}}</a>
-                {{if ne .Retro.Phase "results"}}
-                  {{with phase .Retro.Phase $.Language}}<span class="phase-badge {{.Class}}" {{hintAttrs $.Language "retro-phase"}}>{{.Label}}</span>{{end}}
-                {{end}}
+                <div class="retro-list-title">
+                  <a href="/retrospectives/{{.Retro.ID}}">{{.Retro.Title}}</a>
+                  {{if ne .Retro.Phase "results"}}
+                    {{with phase .Retro.Phase $.Language}}<span class="phase-badge {{.Class}}" {{hintAttrs $.Language "retro-phase"}}>{{.Label}}</span>{{end}}
+                  {{end}}
+                </div>
               </th>
               <td>
                 <span class="retro-list-facilitator{{if .Facilitator.ArchivedAt}} retro-list-facilitator--archived{{end}}">
@@ -32,11 +36,9 @@
                 </span>
               </td>
               <td>{{dateOnly .Retro.CreatedAt $.Language}}</td>
-              <td class="retro-list-counts">
-                <span>{{text $.Language "retros.cards"}} {{.CardCount}}</span>
-                <span>{{text $.Language "retros.kudos"}} {{.KudosCount}}</span>
-                <span>{{text $.Language "retros.action_items"}} {{printf (text $.Language "retros.action_item_progress") .CompletedActionItemCount .ActionItemCount}}</span>
-              </td>
+              <td class="retro-table-count">{{.CardCount}}</td>
+              <td class="retro-table-count">{{.KudosCount}}</td>
+              <td class="retro-table-count">{{if eq .ActionItemCount 0}}0{{else}}{{printf (text $.Language "retros.action_item_progress") .CompletedActionItemCount .ActionItemCount}}{{end}}</td>
               {{if $.CanManageTeam}}
                 <td>
                   {{if and (or (eq .Retro.Phase "collect") (eq .Retro.Phase "grouping")) (eq .VoteCount 0) (eq .ActionItemCount 0)}}

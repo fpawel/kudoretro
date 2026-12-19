@@ -217,10 +217,7 @@ func (s RetroService) create(ctx context.Context, teamID domain.ID, title string
 }
 
 func (s RetroService) Delete(ctx context.Context, teamID, retroID domain.ID) error {
-	if err := s.repository.DeleteRetrospective(ctx, teamID, retroID); err != nil {
-		return err
-	}
-	return nil
+	return s.repository.DeleteRetrospective(ctx, teamID, retroID)
 }
 
 func (s RetroService) List(ctx context.Context, teamID domain.ID) ([]RetrospectiveListItem, error) {

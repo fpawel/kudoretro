@@ -33,10 +33,11 @@
   </article>
 {{else}}
   <article class="current-retro current-retro--empty">
+    <div><p>{{text $.Language "current_retro.none_active"}}</p></div>
     {{if .CanManageTeam}}
-      <a class="primary" role="button" href="/retrospectives/new">{{text $.Language "current_retro.start"}}</a>
-    {{else}}
-      <p>{{text $.Language "current_retro.none_active"}}</p>
+      <div class="current-retro-actions">
+        <a class="primary" role="button" href="/retrospectives/new">{{text $.Language "current_retro.start"}}</a>
+      </div>
     {{end}}
   </article>
 {{end}}

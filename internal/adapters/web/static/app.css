@@ -1534,6 +1534,22 @@ img.member-avatar {
 
 .retro-table {
   min-width: 34rem;
+  width: 100%;
+  table-layout: fixed;
+}
+
+.retro-table th:nth-child(1) { width: 32%; }
+.retro-table th:nth-child(2) { width: 24%; }
+.retro-table th:nth-child(3) { width: 12%; white-space: nowrap; font-size: 0.875rem; padding-inline: 0.25rem; }
+.retro-table th:nth-child(4) { width: 8%; }
+.retro-table th:nth-child(5) { width: 6%; }
+.retro-table th:nth-child(6) { width: 13%; }
+.retro-table th:nth-child(7) { width: 5%; }
+.retro-table:not(:has(th:nth-child(7))) th:nth-child(6) { width: 17%; }
+
+.retro-table thead .retro-table-count {
+  font-size: 0.7rem;
+  padding-inline: 0.3rem;
 }
 
 .retro-table td:nth-child(2),
@@ -1551,14 +1567,36 @@ img.member-avatar {
 }
 
 .retro-list-facilitator {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
   vertical-align: middle;
 }
 
 .retro-list-facilitator-name {
   display: inline-block;
-  max-width: 15rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  max-width: none;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.retro-list-title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.retro-list-title > a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.retro-list-title .phase-badge {
+  flex: 0 0 auto;
   white-space: nowrap;
 }
 
@@ -2365,19 +2403,15 @@ button.nav-logout-link:hover {
   min-height: 5rem;
 }
 
-.current-retro--empty > p {
+.current-retro--empty p {
   margin: 0;
 }
 
-.retro-list-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 0.65rem;
+.retro-table-count {
+  width: 1%;
   white-space: nowrap;
-}
-
-.retro-list-counts > span {
-  color: var(--pico-muted-color);
+  text-align: center;
+  padding-inline: 0.3rem;
 }
 
 .retro-delete-form {

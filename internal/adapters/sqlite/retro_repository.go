@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	modernsqlite "modernc.org/sqlite"
+	sqliteLib "modernc.org/sqlite/lib"
 
 	"github.com/fpawel/kudoretro/internal/adapters/sqlite/sqlcgen"
 	"github.com/fpawel/kudoretro/internal/app"
@@ -71,7 +73,9 @@ func (r RetroRepository) HasUnfinishedRetrospective(ctx context.Context, teamID 
 
 func isUnfinishedRetroConflict(err error) bool {
 	var sqliteErr *modernsqlite.Error
-	return errors.As(err, &sqliteErr) && sqliteErr.Code() == 2067
+	return errors.As(err, &sqliteErr) &&
+		sqliteErr.Code() == sqliteLib.SQLITE_CONSTRAINT_UNIQUE &&
+		strings.Contains(sqliteErr.Error(), "UNIQUE constraint failed: retrospectives.team_id")
 }
 
 func (r RetroRepository) DeleteRetrospective(ctx context.Context, teamID, retroID domain.ID) error {
@@ -81,6 +85,7 @@ func (r RetroRepository) DeleteRetrospective(ctx context.Context, teamID, retroI
 	}
 	defer func() { _ = tx.Rollback() }()
 	q := sqlcgen.New(tx)
+	// Пустой UPDATE берёт блокировку на запись, чтобы проверить условия удаления атомарно.
 	affected, err := q.GuardRetrospectiveDeletion(ctx, sqlcgen.GuardRetrospectiveDeletionParams{TeamID: string(teamID), RetroID: string(retroID)})
 	if err != nil {
 		return fmt.Errorf("read retrospective deletion validation: %w", err)

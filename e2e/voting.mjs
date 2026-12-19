@@ -435,7 +435,8 @@ const assertRetroPhaseBadges = async (page, expectedPhase) => {
   assert.equal(styles.length, 1, `only the current retrospective should show a phase badge (${expectedPhase}, ${JSON.stringify(styles)}, rows: ${await page.locator(".retro-table tbody tr").allTextContents()})`);
   const expectedLabel = ({ collect: "Сбор", grouping: "Группировка", voting: "Голосование", discussion: "Обсуждение" })[expectedPhase];
   assert.equal(styles[0].label, expectedLabel, "the current retrospective should show its phase next to the title");
-  assert.equal(styles[0].display, "inline-block", `${expectedLabel} should use the shared phase pill layout`);
+  assert.ok(["block", "inline-block"].includes(styles[0].display), `${expectedLabel} should use the shared phase pill layout`);
+  assert.notEqual(styles[0].padding, "0px", `${expectedLabel} should retain the shared phase pill padding`);
   assert.notEqual(styles[0].background, "rgba(0, 0, 0, 0)", `${expectedLabel} should have a visible pill background`);
 };
 
@@ -3553,8 +3554,13 @@ const verifyRetroList = async (page, participantPage) => {
     assert.equal(facilitator.title, facilitator.name, `facilitator row ${index + 1} should expose the full name`);
   }
   await expect(page.locator(".retro-table thead")).toContainText("Ведёт");
+  for (const heading of ["Карточки", "Kudos", "Договорённости"]) await expect(page.locator(".retro-table thead")).toContainText(heading);
+  await expect(page.locator(".retro-table thead")).not.toContainText("Записи");
   const createdValues = await page.locator(".retro-table tbody td:nth-child(3)").allTextContents();
   assert.ok(createdValues.every(value => !/\d{1,2}:\d{2}/.test(value)), "created column should contain dates without time");
+  const tableCounts = await page.locator(".retro-table tbody .retro-table-count").allTextContents();
+  assert.ok(tableCounts.every(value => /^\d+(?: из \d+)?$/.test(value.trim())), `table activity cells should contain only counts: ${tableCounts}`);
+  await expect(page.locator('.retro-table .retro-list-title .phase-badge')).toHaveCount(1);
   await expect(page.locator(".current-retro h2")).toHaveText("E2E list voting");
   await expect(page.locator(".current-retro")).not.toContainText("Отправить kudos");
   if (participantPage) {
@@ -3570,6 +3576,24 @@ const verifyRetroList = async (page, participantPage) => {
       }, theme);
       for (const width of [1024, 1400]) {
         await targetPage.setViewportSize({ width, height: 1000 });
+        const rowLayout = await targetPage.locator(".retro-table tbody tr").evaluateAll(rows => rows.map(row => {
+          const title = row.querySelector(".retro-list-title > a");
+          const titleStyle = getComputedStyle(title);
+          const titleRect = title.getBoundingClientRect();
+          const titleText = title.textContent.trim();
+          const rowRect = row.getBoundingClientRect();
+          const badge = row.querySelector(".retro-list-title .phase-badge");
+          const badgeRect = badge?.getBoundingClientRect();
+          return {
+            titleHeight: titleRect.height,
+            titleLineHeight: Number.parseFloat(titleStyle.lineHeight),
+            shortTitle: titleText.length <= 40,
+            rowHeight: rowRect.height,
+            badgeAligned: !badge || Math.abs((titleRect.top + Number.parseFloat(titleStyle.lineHeight) / 2) - (badgeRect.top + badgeRect.bottom) / 2) <= 2,
+          };
+        }));
+        assert.ok(rowLayout.every(row => row.titleHeight > 0 && (!row.shortTitle || row.rowHeight <= 60)), `short retro titles should keep each table row to one line at ${width}px: ${JSON.stringify(rowLayout)}`);
+        assert.ok(rowLayout.every(row => row.badgeAligned), `current phase badge should stay on the first title line at ${width}px: ${JSON.stringify(rowLayout)}`);
         const role = targetPage === page ? "admin" : "participant";
         await targetPage.screenshot({ path: path.join(artifacts, `retro-list-current-${role}-${width}-${theme}.png`), fullPage: true });
       }
@@ -3589,10 +3613,21 @@ const verifyRetroList = async (page, participantPage) => {
   await expect(page.locator(".current-retro:not(.current-retro--empty)")).toHaveCount(0);
   await expect(page.locator(".current-retro--empty")).toBeVisible();
   await expect(page.getByRole("button", { name: "Начать новое ретро" })).toBeVisible();
+  const emptyBanner = await page.locator(".current-retro--empty").evaluate(article => {
+    const text = article.querySelector("p").getBoundingClientRect();
+    const button = article.querySelector("a[role=button]").getBoundingClientRect();
+    const bounds = article.getBoundingClientRect();
+    const accent = Number.parseFloat(getComputedStyle(article).borderLeftWidth);
+    return { leftGap: text.left - bounds.left - accent, rightGap: bounds.right - button.right, textCenter: (text.top + text.bottom) / 2, buttonCenter: (button.top + button.bottom) / 2 };
+  });
+  assert.ok(Math.abs(emptyBanner.leftGap - emptyBanner.rightGap) <= 2, `empty banner text and action should align with the current banner edges: ${JSON.stringify(emptyBanner)}`);
+  assert.ok(Math.abs(emptyBanner.textCenter - emptyBanner.buttonCenter) <= 2, `empty banner text and action should share a centerline: ${JSON.stringify(emptyBanner)}`);
   if (participantPage) {
     await expect(participantPage.getByText("Сейчас нет ретро в работе", { exact: true })).toBeVisible();
     await expect(participantPage.locator(".current-retro--empty")).toBeVisible();
     await expect(participantPage.getByRole("button", { name: "Начать новое ретро" })).toHaveCount(0);
+    const participantText = await participantPage.locator(".current-retro--empty p").evaluate(element => ({ left: element.getBoundingClientRect().left, bannerLeft: element.closest("article").getBoundingClientRect().left }));
+    assert.ok(participantText.left > participantText.bannerLeft, "participant empty-state text should be aligned inside the banner");
   }
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });

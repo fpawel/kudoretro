@@ -414,17 +414,6 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w, r)
 		return
 	}
-	retrospectives, listErr := h.retros.List(r.Context(), sess.TeamID)
-	if listErr != nil {
-		internalError(w, r, "Failed to check unfinished retrospective before creation", listErr)
-		return
-	}
-	for i := range retrospectives {
-		if retrospectives[i].Retro.Phase != domain.PhaseResults {
-			h.renderRetrospectivesConflict(w, r, &sess)
-			return
-		}
-	}
 	var retro domain.Retrospective
 	var err error
 	if len(sourceColumns) == 0 {
@@ -440,18 +429,7 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, app.ErrFacilitatorUnavailable):
 			facilitatorError = text(pageLanguage(r), "error.facilitator_required")
 		case errors.Is(err, app.ErrUnfinishedRetro):
-			retrospectives, listErr := h.retros.List(r.Context(), sess.TeamID)
-			if listErr != nil {
-				internalError(w, r, "Failed to reload retrospectives after create conflict", listErr)
-				return
-			}
-			for i := range retrospectives {
-				if retrospectives[i].Retro.Phase != domain.PhaseResults {
-					h.renderRetrospectivesConflict(w, r, &sess)
-					return
-				}
-			}
-			internalError(w, r, "Unfinished retrospective conflict without current retro", err)
+			h.renderRetrospectivesConflict(w, r, &sess)
 			return
 		default:
 			internalError(w, r, "Failed to create retrospective", err)

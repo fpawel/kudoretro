@@ -87,6 +87,17 @@ try {
   await expect(page).toHaveURL(/\/team(?:\?|$)/);
 
   await page.goto(`${baseURL}/retrospectives`);
+  await page.getByRole("link", { name: "Sprint 1", exact: true }).click();
+  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+  const resultVotes = await page.locator("#panel-results .retro-results-votes").allTextContents();
+  for (const votes of ["5", "4", "3", "2", "1"]) assert.ok(resultVotes.includes(votes), `seed results should show ${votes} votes`);
+  assert.ok(await page.locator("#panel-results .retro-results-theme-content").count() >= 2, "seed results should show several voted themes");
+  await expect(page.locator("#panel-results .retro-action-item-status--completed")).toHaveCount(1);
+  assert.ok(await page.locator("#panel-results .retro-action-item-status:not(.retro-action-item-status--completed)").count() >= 1, "seed results should include an open action item");
+  assert.ok(await page.locator("#panel-results .retro-action-item-responsible").count() >= 1, "seed results should show action item owners");
+  await page.screenshot({ path: path.join(screenshotDir, "results.png"), fullPage: true, animations: "disabled" });
+
+  await page.goto(`${baseURL}/retrospectives`);
   await page.getByRole("link", { name: "Sprint 5", exact: true }).click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   const collectionColumnID = await page.locator('#board-tab-list [role="tab"][data-column-id]').first().getAttribute("data-column-id");
@@ -171,12 +182,12 @@ try {
 
   await videoPage.getByRole("button", { name: "Finish discussion" }).click();
   await expect(videoPage.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+  await videoPage.evaluate(() => window.scrollTo(0, 0));
   await videoPage.mouse.move(1190, 710);
   await videoPage.getByRole("tab", { name: /Results/ }).click();
   await expect(videoPage.locator("#panel-results .retro-results-highlights li").first()).toBeVisible();
   await expect(videoPage.locator("#panel-results")).toContainText("Sprint kudos");
   await expect(videoPage.locator("#panel-results")).toContainText("Share release notes before launch");
-  await page.screenshot({ path: path.join(screenshotDir, "results.png"), fullPage: true, animations: "disabled" });
   await pause(2000);
   const video = videoPage.video();
   await videoPage.close();
@@ -185,16 +196,16 @@ try {
   const gifPath = path.join(screenshotDir, "retrospective-walkthrough.gif");
   await mkdir(screenshotDir, { recursive: true });
 
-  const convert = paletteSize => execFileSync(ffmpeg, [
+  const convert = (fps, paletteSize) => execFileSync(ffmpeg, [
     "-y", "-i", videoPath,
-    "-vf", `fps=10,mpdecimate,scale=1200:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=${paletteSize}:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer`,
+    "-vf", `fps=${fps},mpdecimate,scale=1200:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=${paletteSize}:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer`,
     "-fps_mode", "vfr",
     "-loop", "0", gifPath,
   ], { stdio: "ignore" });
-  convert(192);
-  if ((await stat(gifPath)).size > 5 * 1024 * 1024) convert(128);
+  convert(7, 128);
+  if ((await stat(gifPath)).size > 3_000_000) convert(5, 80);
   const gifSize = (await stat(gifPath)).size;
-  assert.ok(gifSize <= 5 * 1024 * 1024, `walkthrough GIF must be under 5 MB, got ${gifSize}`);
+  assert.ok(gifSize <= 3_000_000, `walkthrough GIF must be under 3 MB, got ${gifSize}`);
   const duration = Number(execFileSync(ffprobe, [
     "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", gifPath,
   ], { encoding: "utf8" }).trim());
