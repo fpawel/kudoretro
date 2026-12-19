@@ -3535,10 +3535,17 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
 };
 
 const verifyRetroList = async (page, participantPage) => {
+  const longFacilitatorName = "Очень длинное имя ведущего для проверки обрезания многоточием в таблице";
   await execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase='results', votes_per_column=COALESCE(votes_per_column, 1);
     UPDATE retrospectives SET phase='voting', votes_per_column=1 WHERE id='${retroListFixtures.voting}';`]);
   await page.goto(`${baseURL}/retrospectives`);
   if (participantPage) await participantPage.goto(`${baseURL}/retrospectives`);
+  for (const targetPage of [page, participantPage].filter(Boolean)) {
+    await targetPage.locator(".retro-list-facilitator-name").first().evaluate((element, name) => {
+      element.textContent = name;
+      element.title = name;
+    }, longFacilitatorName);
+  }
   const rows = page.locator(".retro-table tbody tr");
   const facilitatorRows = await rows.locator(".retro-list-facilitator").evaluateAll(elements => elements.map(element => ({
     whiteSpace: getComputedStyle(element).whiteSpace,
@@ -3559,7 +3566,7 @@ const verifyRetroList = async (page, participantPage) => {
   const headerFontSizes = await page.locator(".retro-table thead th").evaluateAll(headers => headers.map(header => getComputedStyle(header).fontSize));
   assert.equal(new Set(headerFontSizes).size, 1, `all retrospective table headers should use the same font size: ${headerFontSizes}`);
   const compactColumnHeaders = await page.locator(".retro-table thead .retro-table-count").evaluateAll(headers => headers.map(header => ({ text: header.textContent.trim(), whiteSpace: getComputedStyle(header).whiteSpace, clientWidth: header.clientWidth, scrollWidth: header.scrollWidth })));
-  assert.ok(compactColumnHeaders.every(header => header.whiteSpace === "nowrap" && header.scrollWidth <= header.clientWidth + 1), `count headers should stay on one line without clipping: ${JSON.stringify(compactColumnHeaders)}`);
+  assert.ok(compactColumnHeaders.every(header => header.whiteSpace === "nowrap" && header.scrollWidth <= header.clientWidth), `count headers should stay on one line without clipping: ${JSON.stringify(compactColumnHeaders)}`);
   const createdValues = await page.locator(".retro-table tbody .retro-table-date").allTextContents();
   assert.ok(createdValues.every(value => !/\d{1,2}:\d{2}/.test(value)), "created column should contain dates without time");
   const tableCounts = await page.locator(".retro-table tbody .retro-table-count").allTextContents();
@@ -3580,6 +3587,29 @@ const verifyRetroList = async (page, participantPage) => {
       }, theme);
       for (const width of [1024, 1400]) {
         await targetPage.setViewportSize({ width, height: 1000 });
+        const longNameLayout = await targetPage.locator(".retro-list-facilitator-name").first().evaluate(element => {
+          const titleColumn = element.closest("tr").querySelector(".retro-table-title");
+          const titleColumnWidth = titleColumn.getBoundingClientRect().width;
+          const root = document.documentElement;
+          const style = getComputedStyle(element);
+          return {
+            name: element.textContent.trim(),
+            title: element.title,
+            clientWidth: element.clientWidth,
+            scrollWidth: element.scrollWidth,
+            textOverflow: style.textOverflow,
+            titleColumnWidth,
+            minimumTitleColumnWidth: Number.parseFloat(getComputedStyle(root).fontSize) * 15,
+            pageWidth: root.clientWidth,
+            pageScrollWidth: root.scrollWidth,
+          };
+        });
+        assert.equal(longNameLayout.name, longFacilitatorName, `long facilitator name should be present at ${width}px`);
+        assert.equal(longNameLayout.title, longFacilitatorName, `full facilitator name should remain in title at ${width}px`);
+        assert.equal(longNameLayout.textOverflow, "ellipsis", `facilitator name should use ellipsis at ${width}px`);
+        assert.ok(longNameLayout.scrollWidth > longNameLayout.clientWidth, `facilitator name should be clipped at ${width}px: ${JSON.stringify(longNameLayout)}`);
+        assert.ok(longNameLayout.titleColumnWidth >= longNameLayout.minimumTitleColumnWidth, `retro title column should stay at least 15rem at ${width}px: ${JSON.stringify(longNameLayout)}`);
+        assert.ok(longNameLayout.pageScrollWidth <= longNameLayout.pageWidth, `page should not scroll horizontally at ${width}px: ${JSON.stringify(longNameLayout)}`);
         const rowLayout = await targetPage.locator(".retro-table tbody tr").evaluateAll(rows => rows.map(row => {
           const title = row.querySelector(".retro-list-title > a");
           const titleStyle = getComputedStyle(title);
@@ -3601,6 +3631,9 @@ const verifyRetroList = async (page, participantPage) => {
         assert.ok(rowLayout.every(row => row.badgeAligned), `current phase badge should stay on the first title line at ${width}px: ${JSON.stringify(rowLayout)}`);
         const role = targetPage === page ? "admin" : "participant";
         await targetPage.screenshot({ path: path.join(artifacts, `retro-list-current-${role}-${width}-${theme}.png`), fullPage: true });
+        if (targetPage === page && width === 1024 && theme === "light") {
+          await targetPage.screenshot({ path: path.join(artifacts, "retro-list-long-facilitator-1024-light.png"), fullPage: true });
+        }
       }
     }
   }

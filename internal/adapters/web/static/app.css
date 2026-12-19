@@ -1549,6 +1549,7 @@ img.member-avatar {
 
 .retro-table-facilitator {
   min-width: 12rem;
+  max-width: 15rem;
 }
 
 .retro-table-date,
@@ -1595,7 +1596,8 @@ img.member-avatar {
   display: inline-block;
   min-width: 0;
   flex: 1 1 auto;
-  max-width: none;
+  max-width: 15rem;
+  contain: inline-size;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
