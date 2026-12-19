@@ -32,11 +32,8 @@ func (r *demoTestRetros) Create(_ context.Context, teamID domain.ID, title strin
 	return retro, nil
 }
 func (*demoTestRetros) Board(_ context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
-	return domain.RetroBoard{Retro: domain.Retrospective{ID: retroID, TeamID: teamID}, Columns: []domain.RetroColumn{
-		{ID: domain.NewID(), Kind: domain.ColumnRegular},
-		{ID: domain.NewID(), Kind: domain.ColumnRegular},
-		{ID: domain.NewID(), Kind: domain.ColumnKudos},
-	}}, nil
+	columns := []domain.RetroColumn{{ID: domain.NewID(), Kind: domain.ColumnRegular}, {ID: domain.NewID(), Kind: domain.ColumnRegular}, {ID: domain.NewID(), Kind: domain.ColumnKudos}}
+	return domain.RetroBoard{Retro: domain.Retrospective{ID: retroID, TeamID: teamID}, Columns: columns, Cards: []domain.Card{{ID: domain.NewID(), RetroID: retroID, ColumnID: columns[0].ID}}}, nil
 }
 func (r *demoTestRetros) AddCard(_ context.Context, _ PersonalKey, _, retroID, columnID domain.ID, body string) (domain.Card, error) {
 	card := domain.Card{ID: domain.NewID(), RetroID: retroID, ColumnID: columnID, Body: body}
@@ -89,6 +86,14 @@ func (r *demoTestRetros) FinishVoting(_ context.Context, _, retroID domain.ID) e
 	for index := range r.retrospectives {
 		if r.retrospectives[index].ID == retroID {
 			r.retrospectives[index].Phase = domain.PhaseDiscussion
+		}
+	}
+	return nil
+}
+func (r *demoTestRetros) FinishDiscussion(_ context.Context, _, retroID domain.ID) error {
+	for index := range r.retrospectives {
+		if r.retrospectives[index].ID == retroID {
+			r.retrospectives[index].Phase = domain.PhaseResults
 		}
 	}
 	return nil
@@ -211,6 +216,9 @@ func TestDemoTeamCreatesMembersAndRejectsDuplicateName(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result.Members, memberCount)
 	require.Len(t, retros.retrospectives, 5)
+	assert.Equal(t, []domain.RetroPhase{domain.PhaseResults, domain.PhaseGrouping, domain.PhaseCollect, domain.PhaseVoting, domain.PhaseDiscussion}, []domain.RetroPhase{
+		retros.retrospectives[0].Phase, retros.retrospectives[1].Phase, retros.retrospectives[2].Phase, retros.retrospectives[3].Phase, retros.retrospectives[4].Phase,
+	}, "demo has one retrospective in each active phase and one results retrospective")
 	seenNames := make(map[string]bool)
 	seenEmails := make(map[string]bool)
 	for index, memberLogin := range result.Members {

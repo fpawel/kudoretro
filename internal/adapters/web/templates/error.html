@@ -1,0 +1,9 @@
+{{template "layout-start" .}}
+<section class="page-heading">
+  <h1>{{text .Language "error.page_title"}}</h1>
+</section>
+<article class="error-page">
+  <p>{{.Data.Message}}</p>
+  <a href="/">{{text .Language "error.home"}}</a>
+</article>
+{{template "layout-end" .}}

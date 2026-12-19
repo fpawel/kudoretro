@@ -49,7 +49,7 @@
           </ul>
         {{else}}
           <ul class="site-brand">
-            <li><a href="/retrospectives" class="brand" {{if and (eq .ActiveNav "retrospectives") (not .RetroTitle)}}aria-current="page"{{end}}>{{template "brand-mark" .}}<span>KudoRetro</span></a></li>
+            <li><a href="/retrospectives" class="brand" aria-label="{{text $.Language "nav.retrospectives"}}" {{hintAttrs $.Language "brand-retrospectives"}} {{if and (eq .ActiveNav "retrospectives") (not .RetroTitle)}}aria-current="page"{{end}}>{{template "brand-mark" .}}<span>KudoRetro</span></a></li>
             {{if .TeamName}}
               <li class="site-team-name-item">
                 {{if gt (len .Memberships) 1}}
@@ -62,14 +62,14 @@
                       {{range .Memberships}}
                         {{if eq .ID $.CurrentMemberID}}
                           <div class="team-switcher-current" aria-current="true">
-                            <span>{{.TeamName}} · {{.DisplayName}}</span>
+                            <span>{{.TeamName}}</span>
                             <span aria-hidden="true">✓</span>
                           </div>
                         {{else}}
                           <form method="post" action="/teams/select">
                             <input type="hidden" name="csrf" value="{{$.CSRF}}">
                             <input type="hidden" name="member_id" value="{{.ID}}">
-                            <button type="submit">{{.TeamName}} · {{.DisplayName}}</button>
+                            <button type="submit">{{.TeamName}}</button>
                           </form>
                         {{end}}
                       {{end}}
@@ -172,14 +172,20 @@
             </button>
           </li>
           {{if .HasSession}}
-            <li class="site-user-identity">
-              {{template "member-avatar" (avatar .UserAvatar "sm" "")}}
-              <a class="site-user-name" href="/profile" title="{{.UserName}}">{{.UserName}}</a>
-            </li>
+            {{if .UserName}}
+              <li class="site-user-identity">
+                {{template "member-avatar" (avatar .UserAvatar "sm" "")}}
+                <a class="site-user-name" href="/profile" title="{{.UserName}}">{{.UserName}}</a>
+              </li>
+            {{end}}
             <li>
               <form method="post" action="/logout">
                 <input type="hidden" name="csrf" value="{{.CSRF}}">
-                <button class="nav-logout-link" type="submit">{{text $.Language "nav.logout"}}</button>
+                <button class="site-header-icon-link site-logout-button" type="submit" aria-label="{{text $.Language "nav.logout"}}" {{hintAttrs $.Language "logout"}}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M10 4H5v16h5M14 8l4 4-4 4m4-4H9" />
+                  </svg>
+                </button>
               </form>
             </li>
           {{end}}

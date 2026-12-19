@@ -697,7 +697,7 @@ func (r RetroRepository) DeleteModeratedEntry(ctx context.Context, teamID, retro
 
 func moderationPhaseAllowsDelete(phase domain.RetroPhase) bool {
 	switch phase {
-	case domain.PhaseGrouping, domain.PhaseVoting, domain.RetroPhase("discussion"), domain.RetroPhase("results"):
+	case domain.PhaseGrouping:
 		return true
 	default:
 		return false

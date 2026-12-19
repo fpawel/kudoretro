@@ -18,7 +18,7 @@ func canModerateEntries(member *app.Member, retro *domain.Retrospective) bool {
 		return false
 	}
 	switch retro.Phase {
-	case domain.PhaseGrouping, domain.PhaseVoting, domain.PhaseDiscussion, domain.PhaseResults:
+	case domain.PhaseGrouping:
 		return true
 	default:
 		return false

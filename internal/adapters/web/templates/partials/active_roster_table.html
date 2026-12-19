@@ -21,7 +21,7 @@
     <span class="roster-member-name">
       {{template "member-avatar" (avatar $member "sm" "")}}
       <span class="roster-name-editor" data-roster-name-editor>
-        <span class="roster-member-label">{{$member.DisplayName}}{{if $member.IsAdmin}} <span class="roster-admin-badge" {{hintAttrs $.Language "admin-badge"}}>{{text $.Language "roster.admin"}}</span>{{end}}</span>
+        <span class="roster-member-label"><span class="roster-member-name-text">{{$member.DisplayName}}</span>{{if $member.IsAdmin}} <span class="roster-admin-badge" {{hintAttrs $.Language "admin-badge"}}>{{text $.Language "roster.admin"}}</span>{{end}}</span>
         <button class="owned-icon-button roster-icon-button" type="button" data-roster-name-open aria-label="{{text $.Language "roster.edit_name"}} {{$member.DisplayName}}" {{hintAttrs $.Language "member-name-edit"}}>
           <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z"/><path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z"/></svg>
         </button>

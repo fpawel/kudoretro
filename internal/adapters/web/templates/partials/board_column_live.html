@@ -10,7 +10,6 @@
   {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   {{if eq $data.Board.Retro.Phase "collect"}}
-    {{if eq $count 0}}<p class="board-closed">{{text $.Data.Language "board.empty"}}</p>{{end}}
   {{else if eq $column.Kind "regular"}}
     {{range index $data.ColumnItems $column.ID}}
       {{if .IsTheme}}
@@ -28,7 +27,7 @@
           {{template "kudos-recipient-card" (kudosRecipientCard $data .)}}
         {{end}}
       </div>
-    {{else}}
+    {{else if ne $data.Board.Retro.Phase "collect"}}
       <p>{{text $.Data.Language "common.empty_kudos_in_retro"}}</p>
     {{end}}
   {{end}}

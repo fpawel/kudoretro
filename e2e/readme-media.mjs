@@ -177,11 +177,10 @@ try {
   await videoPage.getByRole("button", { name: "Finish voting" }).click();
   await expect(videoPage.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
   await videoPage.mouse.move(1190, 710);
-  await videoPage.locator("[data-action-item-quick-toggle]").click();
-  await videoPage.locator("#action-item-quick-body").fill("Share release notes before launch");
-  await videoPage.locator("#action-item-quick-responsible").selectOption({ index: 1 });
-  await videoPage.locator(".action-item-quick-form button[type=submit]").click();
-  await expect(videoPage.locator("#action-item-quick-popover")).toBeHidden();
+  await videoPage.locator("#tab-action-items").click();
+  await videoPage.locator("#action-item-new-body").fill("Share release notes before launch");
+  await videoPage.locator("#action-item-new-responsible").selectOption({ index: 1 });
+  await videoPage.locator("#action-item-new-body").press("Control+Enter");
   await videoPage.getByRole("tab", { name: /Action items/ }).click();
   await expect(videoPage.locator(".retro-action-item-body").filter({ hasText: "Share release notes before launch" })).toBeVisible();
   await expect(videoPage.locator(".retro-action-item-body").filter({ hasText: "Share release notes before launch" }).locator("xpath=..")).toContainText("Owner:");

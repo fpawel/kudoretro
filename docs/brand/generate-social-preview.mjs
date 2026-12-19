@@ -74,10 +74,9 @@ try {
   await page.getByRole("link", { name: "Sprint 5", exact: true }).click();
   await expect(page).toHaveURL(/\/retrospectives\/[0-9a-f-]+$/);
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
-  await page.locator("[data-action-item-quick-toggle]").click();
-  await page.locator("#action-item-quick-body").fill("Share release notes before launch");
-  await page.locator(".action-item-quick-form button[type=submit]").click();
-  await expect(page.locator("#action-item-quick-popover")).toBeHidden();
+  await page.locator("#tab-action-items").click();
+  await page.locator("#action-item-new-body").fill("Share release notes before launch");
+  await page.locator("#action-item-new-body").press("Control+Enter");
   await page.getByRole("button", { name: "Finish discussion" }).click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
   await page.reload();

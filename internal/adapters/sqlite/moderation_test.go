@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDeleteModeratedCardCleansVotingStateAcrossRevealedPhases(t *testing.T) {
+func TestDeleteModeratedCardCleansGroupingState(t *testing.T) {
 	t.Parallel()
-	for _, phase := range []string{"grouping", "voting", "discussion", "results"} {
+	for _, phase := range []string{"grouping"} {
 		t.Run(phase, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
@@ -36,12 +36,6 @@ func TestDeleteModeratedCardCleansVotingStateAcrossRevealedPhases(t *testing.T) 
 			_, err = db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, theme_id)
 				VALUES ('retro', 'theme-voter', 'regular', 'theme')`)
 			require.NoError(t, err)
-			if phase == "voting" {
-				status, statusErr := NewRetroRepository(db).VotingStatus(ctx, "team", "retro", "member", "card-voter", false)
-				require.NoError(t, statusErr)
-				assert.Equal(t, 1, status.UsedByColumn["regular"])
-			}
-
 			err = NewRetroRepository(db).DeleteModeratedEntry(ctx, "team", "retro", "grouped", app.ModeratedCard)
 			require.NoError(t, err)
 			assertSQLCount(t, db, "SELECT count(*) FROM cards WHERE id='grouped'", 0)
@@ -49,18 +43,13 @@ func TestDeleteModeratedCardCleansVotingStateAcrossRevealedPhases(t *testing.T) 
 			assertSQLCount(t, db, "SELECT count(*) FROM theme_cards WHERE card_id='grouped'", 0)
 			assertSQLCount(t, db, "SELECT count(*) FROM votes WHERE card_id='grouped' OR theme_id='theme'", 0)
 			assertSQLCount(t, db, "SELECT count(*) FROM cards WHERE id='other'", 1)
-			if phase == "voting" {
-				status, statusErr := NewRetroRepository(db).VotingStatus(ctx, "team", "retro", "member", "card-voter", false)
-				require.NoError(t, statusErr)
-				assert.Zero(t, status.UsedByColumn["regular"], "deleting an entry returns the voter's budget")
-			}
 		})
 	}
 }
 
 func TestDeleteModeratedKudosRemovesMessageReactionsAndLastRecipientVotes(t *testing.T) {
 	t.Parallel()
-	for _, phase := range []string{"discussion", "results"} {
+	for _, phase := range []string{"grouping"} {
 		t.Run(phase, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
@@ -73,7 +62,7 @@ func TestDeleteModeratedKudosRemovesMessageReactionsAndLastRecipientVotes(t *tes
 			_, err = db.ExecContext(ctx, `INSERT INTO kudos (id, team_id, retro_id, column_id, recipient_member_id, message, position)
 				VALUES ('kudos-a', 'team', 'retro', 'kudos', 'recipient', 'Remove me', 0)`)
 			require.NoError(t, err)
-			if phase == "discussion" {
+			if phase == "grouping" {
 				_, err = db.ExecContext(ctx, `INSERT INTO kudos_reactions (retro_id, kudos_id, kind, reaction_key)
 					VALUES ('retro', 'kudos-a', 'heart', 'opaque-key')`)
 			} else {
@@ -101,7 +90,7 @@ func TestDeleteModeratedKudosKeepsRecipientVotesWhenMessagesRemain(t *testing.T)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	require.NoError(t, Migrate(ctx, db))
-	insertVotingFixture(t, db, "results")
+	insertVotingFixture(t, db, "grouping")
 	insertMemberFixture(ctx, t, db, "recipient", "team", "Recipient", "recipient@example.com", 1, nil)
 	_, err = db.ExecContext(ctx, `INSERT INTO kudos (id, team_id, retro_id, column_id, recipient_member_id, message, position)
 		VALUES ('kudos-a', 'team', 'retro', 'kudos', 'recipient', 'Remove me', 0),
@@ -113,21 +102,26 @@ func TestDeleteModeratedKudosKeepsRecipientVotesWhenMessagesRemain(t *testing.T)
 	assertSQLCount(t, db, "SELECT count(*) FROM kudos_vote_totals WHERE recipient_member_id='recipient'", 1)
 }
 
-func TestDeleteModeratedEntryRejectsCollectAndMissingRows(t *testing.T) {
+func TestDeleteModeratedEntryRejectsVotingAndLaterPhases(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "moderated-unavailable.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = db.Close() })
-	require.NoError(t, Migrate(ctx, db))
-	insertVotingFixture(t, db, "collect")
-	_, err = db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body) VALUES ('card', 'retro', 'regular', 'Keep me')`)
-	require.NoError(t, err)
-	repository := NewRetroRepository(db)
-	require.ErrorIs(t, repository.DeleteModeratedEntry(ctx, "team", "retro", "card", app.ModeratedCard), app.ErrModeratedEntryUnavailable)
-	require.ErrorIs(t, repository.DeleteModeratedEntry(ctx, "team", "retro", "missing", app.ModeratedCard), app.ErrModeratedEntryNotFound)
-	require.ErrorIs(t, repository.DeleteModeratedEntry(ctx, "team", "retro", "missing", app.ModeratedKudos), app.ErrModeratedEntryNotFound)
-	assertSQLCount(t, db, "SELECT count(*) FROM cards WHERE id='card'", 1)
+	for _, phase := range []string{"collect", "voting", "discussion", "results"} {
+		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			db, err := Open(ctx, filepath.Join(t.TempDir(), "moderated-unavailable.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = db.Close() })
+			require.NoError(t, Migrate(ctx, db))
+			insertVotingFixture(t, db, phase)
+			_, err = db.ExecContext(ctx, `INSERT INTO cards (id, retro_id, column_id, body) VALUES ('card', 'retro', 'regular', 'Keep me')`)
+			require.NoError(t, err)
+			repository := NewRetroRepository(db)
+			require.ErrorIs(t, repository.DeleteModeratedEntry(ctx, "team", "retro", "card", app.ModeratedCard), app.ErrModeratedEntryUnavailable)
+			require.ErrorIs(t, repository.DeleteModeratedEntry(ctx, "team", "retro", "missing", app.ModeratedCard), app.ErrModeratedEntryNotFound)
+			require.ErrorIs(t, repository.DeleteModeratedEntry(ctx, "team", "retro", "missing", app.ModeratedKudos), app.ErrModeratedEntryNotFound)
+			assertSQLCount(t, db, "SELECT count(*) FROM cards WHERE id='card'", 1)
+		})
+	}
 }
 
 func assertSQLCount(t *testing.T, db *sql.DB, query string, expected int) {

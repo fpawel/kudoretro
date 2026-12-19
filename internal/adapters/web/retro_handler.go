@@ -54,7 +54,6 @@ type boardPageData struct {
 	ActionItemMemberAvatars map[domain.ID]app.Member
 	ActionItemToggleAllowed map[domain.ID]bool
 	PreviousActionItems     []domain.ActionItem
-	ActionItemDraftQuick    bool
 	ShowActionItemsTab      bool
 	ResultsHighlights       []resultsHighlight
 	ResultsKudos            []kudosRecipientGroup
@@ -564,18 +563,13 @@ func (h *Handler) addActionItem(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		return
 	}
-	source, valid := optionalFormEnum(w, r, "source", "quick")
-	if !valid {
-		return
-	}
 	body, valid := requireFormTextAllowEmpty(w, r, "body", maxActionItemRunes)
 	if !valid {
 		return
 	}
-	quickAdd := source == "quick"
 	_, err := h.retros.AddActionItem(r.Context(), sess.TeamID, retroID, body, responsibleID)
 	if err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, "", body, responsibleID, quickAdd, err)
+		h.actionItemMutationError(w, r, &sess, retroID, "", body, responsibleID, err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
@@ -647,7 +641,7 @@ func (h *Handler) updateActionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.retros.UpdateActionItem(r.Context(), sess.TeamID, retroID, itemID, body, responsibleID); err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, itemID, body, responsibleID, false, err)
+		h.actionItemMutationError(w, r, &sess, retroID, itemID, body, responsibleID, err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
@@ -672,7 +666,7 @@ func (h *Handler) deleteActionItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.retros.DeleteActionItem(r.Context(), sess.TeamID, retroID, itemID); err != nil {
-		h.actionItemMutationError(w, r, &sess, retroID, itemID, "", "", false, err)
+		h.actionItemMutationError(w, r, &sess, retroID, itemID, "", "", err)
 		return
 	}
 	respondToGroupingMutation(w, r, retroID)
@@ -833,7 +827,7 @@ func (h *Handler) renderModeratedEntryMessage(w http.ResponseWriter, r *http.Req
 	h.renderStatus(r.Context(), w, "retro_board_fragment.html", data, status)
 }
 
-func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request, sess *session, retroID, itemID domain.ID, body string, responsibleID domain.ID, quickAdd bool, cause error) {
+func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request, sess *session, retroID, itemID domain.ID, body string, responsibleID domain.ID, cause error) {
 	if errors.Is(cause, app.ErrNotFound) {
 		writeNotFound(w, r)
 		return
@@ -861,7 +855,6 @@ func (h *Handler) actionItemMutationError(w http.ResponseWriter, r *http.Request
 	}
 	data.EditActionItemID = itemID
 	data.ActionItemDraft = actionItemDraft{Present: true, Body: body, ResponsibleID: responsibleID}
-	data.ActionItemDraftQuick = quickAdd
 	switch {
 	case errors.Is(cause, app.ErrInvalidActionItem):
 		data.ActionItemDraft.BodyError = text(pageLanguage(r), "error.action_item_text")
@@ -1843,7 +1836,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		item.Number = i + 1
 		data.ActionItemToggleAllowed[item.ID] = canToggleActionItemStatus(&sess.Member, item, teamRetros)
 	}
-	if board.Retro.Phase != domain.PhaseResults {
+	if board.Retro.Phase == domain.PhaseDiscussion {
 		data.PreviousActionItems, err = h.retros.ListTeamActionItems(r.Context(), sess.TeamID, "open", board.Retro.ID)
 		if err != nil {
 			return boardPageData{}, fmt.Errorf("list previous open action items: %w", err)
