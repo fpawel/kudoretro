@@ -465,6 +465,30 @@ func TestPrivacyPageUsesSessionLayoutAndBackLink(t *testing.T) {
 	}
 }
 
+func TestPrivacyPageClearsInvalidSessionCookie(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	cookie := &http.Cookie{
+		Name: "kudoretro_session", Value: "invalid-session-cookie", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+	}
+
+	response := serve(t, h.handler, http.MethodGet, "/privacy", "", []*http.Cookie{cookie})
+	require.Equal(t, http.StatusOK, response.Code)
+	assert.Contains(t, response.Body.String(), `href="/login">← Назад</a>`)
+	assert.NotContains(t, response.Body.String(), `class="site-user-name"`)
+
+	var clearedCookie *http.Cookie
+	for _, candidate := range response.Result().Cookies() {
+		if candidate.Name == cookie.Name {
+			clearedCookie = candidate
+			break
+		}
+	}
+	require.NotNil(t, clearedCookie, "privacy page should expire an invalid session cookie")
+	assert.Equal(t, -1, clearedCookie.MaxAge)
+	assert.Empty(t, clearedCookie.Value)
+}
+
 func TestHandlerServesLandingAndSingleLoginPage(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{enabled: true})

@@ -1216,7 +1216,8 @@ func (h *Handler) setLanguage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
 	backHref := "/login"
-	if sess, ok := h.optionalSession(r); ok {
+	sess, hasSession := h.optionalSession(r)
+	if hasSession {
 		if sess.Role == "team-selection" {
 			http.Redirect(w, r, "/teams", http.StatusSeeOther)
 			return
@@ -1226,6 +1227,8 @@ func (h *Handler) privacyPage(w http.ResponseWriter, r *http.Request) {
 			h.renderWithSession(r.Context(), w, "privacy.html", data, &sess)
 			return
 		}
+	} else if _, err := r.Cookie(sessionCookieName); err == nil {
+		h.clearSessionCookie(w)
 	}
 	h.render(r.Context(), w, "privacy.html", privacyPageData{BackHref: backHref})
 }

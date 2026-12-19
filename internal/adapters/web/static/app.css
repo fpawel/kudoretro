@@ -6,6 +6,9 @@
   --language-toggle-hover-background: color-mix(in srgb, var(--brand-accent) 12%, transparent);
   --language-toggle-current-background: var(--brand-accent);
   --language-toggle-current-color: var(--pico-primary-inverse);
+  --profile-avatar-delete-color: var(--pico-color);
+  --profile-avatar-delete-surface: var(--pico-card-background-color);
+  --profile-avatar-delete-border: var(--pico-muted-border-color);
   --retro-accent: #8a3ffc;
   --retro-accent-soft: #f1e8ff;
   --retro-primary-contrast: #fff;
@@ -981,11 +984,6 @@ img.member-avatar {
   stroke-width: 1.8;
 }
 
-.profile-avatar-delete .owned-icon-button:hover {
-  border-color: var(--pico-del-color);
-  color: var(--pico-del-color);
-}
-
 .profile-avatar .field-error {
   display: block;
   margin: 0 0 0.5rem;
@@ -1824,34 +1822,15 @@ img.member-avatar {
 }
 
 .profile-avatar-delete .owned-icon-button {
-  border-color: #9fa4aa;
-  background-color: #fff;
-  color: #373c44;
+  border-color: var(--profile-avatar-delete-border);
+  background-color: var(--profile-avatar-delete-surface);
+  color: var(--profile-avatar-delete-color);
   transition: none;
 }
 
 .profile-avatar-delete .owned-icon-button:hover {
   border-color: var(--pico-del-color);
   color: var(--pico-del-color);
-}
-
-:root[data-theme="dark"] .profile-avatar-delete .owned-icon-button {
-  border-color: #59616c;
-  background-color: #1e232c;
-  color: #e5e7eb;
-}
-
-:root[data-theme="dark"] .profile-avatar-delete .owned-icon-button:hover {
-  border-color: var(--pico-del-color);
-  color: var(--pico-del-color);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .profile-avatar-delete .owned-icon-button {
-    border-color: #59616c;
-    background-color: #1e232c;
-    color: #e5e7eb;
-  }
 }
 
 .owned-empty {
