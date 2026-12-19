@@ -40,16 +40,16 @@ var (
 		"Разделили большой merge request на небольшие части, и обсуждение стало проще",
 		"На этой неделе мы заранее договорились о критериях готовности и меньше возвращались к задачам",
 		"После инцидента добавили проверку алертов\nи обновили инструкцию дежурного",
-		"Было удобно работать с новым тестовым стендом",
-		"Сборка стала быстрее",
-		"Планирование без спешки",
-		"Интеграционные тесты стабилизировались после устранения гонки в фикстурах",
-		"Пара коротких созвонов помогла синхронизировать API и фронтенд\n\nРешение зафиксировали в документации",
-		"Обновили runbook для релиза и добавили понятный откат",
-		"Проверка логов заняла меньше времени",
-		"Получили раннюю обратную связь от поддержки",
-		"Ревью заметило крайний случай с пустым вводом",
-		"Онбординг: окружение за один день",
+		"Интеграционные тесты часто падали без причины",
+		"Ревью больших изменений занимало по несколько дней",
+		"Требования менялись уже после начала разработки",
+		"Сборка и тесты долго выполнялись в CI",
+		"Не было понятно, кто отвечает за выкладку",
+		"Документация к API отставала от изменений",
+		"Проблемы на тестовом стенде находили слишком поздно",
+		"Перед релизом не хватало времени на регрессионную проверку",
+		"Задачи возвращались на доработку из-за неясных критериев",
+		"Дежурства мешали плановой работе",
 	}
 	demoKudosTexts = [...]string{
 		"Спасибо за быстрый ответ",
@@ -84,10 +84,11 @@ var (
 		"We gave our new teammate a useful onboarding", "Calls were shorter and more focused", "The on-call engineer resolved an incident quickly",
 		"The docs helped support check release settings on their own", "Smaller merge requests made reviews easier",
 		"We agreed on acceptance criteria early and reopened fewer tasks", "After the incident we added an alert check and updated the on-call guide",
-		"The new test environment was easy to use", "Builds got faster", "Planning felt calm and focused",
-		"Integration tests became stable after we fixed a fixture race", "A couple of short calls helped align the API and frontend",
-		"We updated the release runbook and added a clear rollback", "Log checks took less time", "Support gave us early feedback",
-		"Review caught an empty-input edge case", "New teammate was ready in a day",
+		"Integration tests failed without a clear reason", "Reviews of large changes took several days",
+		"Requirements changed after implementation had started", "CI builds and tests took too long",
+		"Release ownership was unclear", "API docs lagged behind code changes",
+		"Problems on the test environment surfaced too late", "There was too little time for regression testing before releases",
+		"Work came back because acceptance criteria were unclear", "On-call shifts interrupted planned work",
 	}
 	demoEnglishKudosTexts = [...]string{
 		"Thanks for the quick reply", "You helped me understand the tests", "You kept the release calm", "Thanks for covering on-call",
@@ -371,23 +372,50 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 			recipients = append(recipients, kudos.RecipientMemberID)
 		}
 	}
+	if len(members) >= 5 {
+		demoVoteCounts := [...]int{5, 4, 3, 2, 1}
+		for _, column := range board.Columns {
+			if column.Kind != domain.ColumnRegular {
+				continue
+			}
+			items := itemsByColumn[column.ID]
+			for itemIndex, voteCount := range demoVoteCounts {
+				if itemIndex >= len(items) {
+					break
+				}
+				for voteIndex := 0; voteIndex < voteCount; voteIndex++ {
+					member := members[(itemIndex*3+voteIndex)%len(members)]
+					if err := s.retros.SeedDemoVote(ctx, teamID, retroID, member.ID, items[itemIndex], true); err != nil {
+						return fmt.Errorf("cast demo column vote: %w", err)
+					}
+				}
+			}
+		}
+	} else {
+		for memberIndex := range members {
+			member := &members[memberIndex]
+			if memberIndex >= 6 {
+				break
+			}
+			for columnIndex, column := range board.Columns {
+				if column.Kind != domain.ColumnRegular || (memberIndex+columnIndex)%2 != 0 {
+					continue
+				}
+				items := itemsByColumn[column.ID]
+				if len(items) == 0 {
+					continue
+				}
+				entry := items[(memberIndex+columnIndex)%len(items)]
+				if err := s.retros.SeedDemoVote(ctx, teamID, retroID, member.ID, entry, true); err != nil {
+					return fmt.Errorf("cast demo column vote: %w", err)
+				}
+			}
+		}
+	}
 	for memberIndex := range members {
 		member := &members[memberIndex]
 		if memberIndex >= 6 {
 			break
-		}
-		for columnIndex, column := range board.Columns {
-			if column.Kind != domain.ColumnRegular || (memberIndex+columnIndex)%2 != 0 {
-				continue
-			}
-			items := itemsByColumn[column.ID]
-			if len(items) == 0 {
-				continue
-			}
-			entry := items[(memberIndex+columnIndex)%len(items)]
-			if err := s.retros.SeedDemoVote(ctx, teamID, retroID, member.ID, entry, true); err != nil {
-				return fmt.Errorf("cast demo column vote: %w", err)
-			}
 		}
 		if len(recipients) > 0 && memberIndex%2 == 0 {
 			for offset := range recipients {
@@ -420,7 +448,7 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 			member := &members[memberIndex]
 			for kudosIndex := range discussionBoard.Kudos {
 				kudos := &discussionBoard.Kudos[kudosIndex]
-				if (memberIndex+kudosIndex)%4 != 0 || member.ID == kudos.RecipientMemberID {
+				if (memberIndex*3+kudosIndex)%5 != 0 || member.ID == kudos.RecipientMemberID {
 					continue
 				}
 				kind := reactionKinds[(memberIndex+kudosIndex)%len(reactionKinds)]
@@ -458,6 +486,13 @@ func (s DemoTeamService) seedGrouping(ctx context.Context, teamID, retroID, colu
 			cards = append(cards, card)
 		}
 	}
+	russianTitles := [...]string{"Надёжная поставка", "Рост команды", "Полезные улучшения"}
+	englishTitles := [...]string{"Reliable delivery", "Team growth", "Helpful improvements"}
+	titles := russianTitles[:]
+	if language == "en" {
+		titles = englishTitles[:]
+	}
+	groupIndex := 0
 	for index := 0; index+1 < len(cards) && index < 6; index += 2 {
 		if err := s.retros.Group(ctx, teamID, retroID,
 			GroupingEntry{Kind: GroupingCard, ID: cards[index].ID},
@@ -465,41 +500,44 @@ func (s DemoTeamService) seedGrouping(ctx context.Context, teamID, retroID, colu
 		); err != nil {
 			return fmt.Errorf("create demo group: %w", err)
 		}
-		if index == 0 {
-			groupedBoard, err := s.retros.Board(ctx, teamID, retroID)
-			if err != nil {
-				return fmt.Errorf("find demo group for title: %w", err)
-			}
-			var groupID domain.ID
-			for _, theme := range groupedBoard.Themes {
-				for _, card := range theme.Cards {
-					if card.ID == cards[index].ID {
-						groupID = theme.ID
-						break
-					}
+		groupedBoard, err := s.retros.Board(ctx, teamID, retroID)
+		if err != nil {
+			return fmt.Errorf("find demo group for title: %w", err)
+		}
+		var groupID domain.ID
+		for _, theme := range groupedBoard.Themes {
+			for _, card := range theme.Cards {
+				if card.ID == cards[index].ID {
+					groupID = theme.ID
+					break
 				}
 			}
-			if groupID == "" {
-				return ErrNotFound
-			}
-			if err := s.retros.UpdateGroupTitle(ctx, teamID, retroID, groupID, localizedDemoText(language, "Упростили релизный процесс", "Simplified the release process")); err != nil {
-				return fmt.Errorf("name demo group: %w", err)
-			}
 		}
+		if groupID == "" {
+			return ErrNotFound
+		}
+		if err := s.retros.UpdateGroupTitle(ctx, teamID, retroID, groupID, titles[groupIndex%len(titles)]); err != nil {
+			return fmt.Errorf("name demo group: %w", err)
+		}
+		groupIndex++
 	}
 	return nil
 }
 
 func (s DemoTeamService) seedPastRetro(ctx context.Context, retroID domain.ID, columns []domain.RetroColumn, kudosColumn domain.ID, members []Member, random *mathrand.Rand, cardTexts, kudosTexts []string) (map[domain.ID]string, error) {
 	stableOrder := make(map[domain.ID]string)
-	textIndex := 0
-	for _, column := range columns {
+	for columnIndex, column := range columns {
 		order := random.Perm(len(members))
 		count := min(10, len(order))
-		for _, memberIndex := range order[:count] {
+		columnTexts := cardTexts
+		if len(columns) > 1 {
+			start := columnIndex * len(cardTexts) / len(columns)
+			end := (columnIndex + 1) * len(cardTexts) / len(columns)
+			columnTexts = cardTexts[start:end]
+		}
+		for textIndex, memberIndex := range order[:count] {
 			member := members[memberIndex]
-			body := cardTexts[textIndex%len(cardTexts)]
-			textIndex++
+			body := columnTexts[textIndex%len(columnTexts)]
 			card, err := s.retros.AddCard(ctx, PersonalKey{}, member.ID, retroID, column.ID, body)
 			if err != nil {
 				return nil, fmt.Errorf("add card in column %s: %w", column.ID, err)
@@ -569,10 +607,21 @@ func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID
 	if activeCount == 0 {
 		return nil
 	}
-	textIndex := 0
+	columnTextIndexes := make([]int, len(columns))
 	for index := range active {
 		member := &active[index]
-		column := columns[index%len(columns)]
+		columnIndex := index % len(columns)
+		column := columns[columnIndex]
+		columnTexts := cardTexts
+		if len(columns) > 1 {
+			perColumn := len(cardTexts) / len(columns)
+			start := columnIndex * perColumn
+			end := start + perColumn
+			if columnIndex == len(columns)-1 {
+				end = len(cardTexts)
+			}
+			columnTexts = cardTexts[start:end]
+		}
 		cardCount := 1
 		if index == 1 {
 			cardCount = MaxCardsPerMemberPerColumn
@@ -581,10 +630,10 @@ func (s DemoTeamService) seedCurrentRetro(ctx context.Context, retroID domain.ID
 			cardCount = 0
 		}
 		for count := 0; count < cardCount; count++ {
-			if _, err := s.retros.AddCard(ctx, PersonalKey{}, member.ID, retroID, column.ID, cardTexts[textIndex%len(cardTexts)]); err != nil {
+			if _, err := s.retros.AddCard(ctx, PersonalKey{}, member.ID, retroID, column.ID, columnTexts[columnTextIndexes[columnIndex]%len(columnTexts)]); err != nil {
 				return fmt.Errorf("add current card: %w", err)
 			}
-			textIndex++
+			columnTextIndexes[columnIndex]++
 		}
 	}
 	if activeCount == 1 {

@@ -65,6 +65,12 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	assert.Zero(t, discussionVotes, "discussion retro should remove source vote rows")
 	assert.Zero(t, missingCardTotals, "discussion retro should save every card total")
 	assert.Zero(t, missingThemeTotals, "discussion retro should save every group total")
+	var distinctVoteCounts int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT count(DISTINCT vote_count) FROM (
+		SELECT vote_count FROM cards WHERE retro_id=?
+		UNION ALL SELECT vote_count FROM themes WHERE retro_id=?
+	) WHERE vote_count > 0`, seeded[4].id, seeded[4].id).Scan(&distinctVoteCounts))
+	assert.Equal(t, 5, distinctVoteCounts, "discussion demo should have varied results from one to five votes")
 	discussionBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[4].id))
 	require.NoError(t, err)
 	assert.NotEmpty(t, discussionBoard.Themes, "discussion demo retro should show groups")
@@ -89,7 +95,7 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 			namedGroups++
 		}
 	}
-	assert.Equal(t, 1, namedGroups, "one demo group should have a title while the rest use the placeholder")
+	assert.Equal(t, len(groupingBoard.Themes), namedGroups, "every demo group should have a useful title")
 
 	for _, past := range seeded[:2] {
 		var regularColumns, totalKudos, recipientCount, maxRecipientKudos int
@@ -236,6 +242,31 @@ func TestEnglishDemoTeamUsesEnglishSeedContent(t *testing.T) {
 	for _, kudos := range board.Kudos {
 		assert.NotRegexp(t, `[А-Яа-яЁё]`, kudos.Message)
 	}
+	var improvementColumn domain.ID
+	regularColumnIndex := 0
+	for _, column := range board.Columns {
+		if column.Kind != domain.ColumnRegular {
+			continue
+		}
+		if regularColumnIndex == 1 {
+			improvementColumn = column.ID
+		}
+		regularColumnIndex++
+	}
+	require.NotEmpty(t, improvementColumn)
+	var improvementCards []string
+	for _, card := range board.Cards {
+		if card.ColumnID == improvementColumn {
+			improvementCards = append(improvementCards, card.Body)
+		}
+	}
+	assert.NotEmpty(t, improvementCards)
+	for _, body := range improvementCards {
+		assert.NotContains(t, body, "onboarding", "positive examples belong in the well-done column")
+		assert.NotContains(t, body, "smoothly", "positive examples belong in the well-done column")
+		assert.NotContains(t, body, "shorter", "positive examples belong in the well-done column")
+	}
+	assert.Contains(t, improvementCards, "Reviews of large changes took several days")
 }
 
 func retroIDByTitle(t *testing.T, db *sql.DB, teamID domain.ID, title string) domain.ID {
