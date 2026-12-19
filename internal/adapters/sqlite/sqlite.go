@@ -20,9 +20,10 @@ import (
 
 var (
 	//go:embed migrations/*.sql schema/schema.sql
-	embeddedFiles           embed.FS
-	ErrIntegrityCheckFailed = errors.New("SQLite integrity check failed")
-	ErrPreReleaseDatabase   = errors.New("database was created by a pre-v0.1.0 test build; recreate it, data cannot be migrated")
+	embeddedFiles              embed.FS
+	ErrIntegrityCheckFailed    = errors.New("SQLite integrity check failed")
+	ErrPreReleaseDatabase      = errors.New("database was created by a pre-v0.1.0 test build; recreate it, data cannot be migrated")
+	ErrUnfinishedRetroConflict = errors.New("multiple unfinished retrospectives exist for a team")
 )
 
 // Open открывает SQLite с WAL, внешними ключами и ограничением на соединения.
@@ -111,6 +112,9 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		if err := verifySchemaRelease(ctx, db); err != nil {
 			return err
 		}
+		if err := checkUnfinishedRetroConflicts(ctx, db); err != nil {
+			return err
+		}
 	}
 	if pristine {
 		if err := initializeFromSchema(ctx, db, provider); err != nil {
@@ -122,6 +126,41 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 
 	if err := verifySchemaRelease(ctx, db); err != nil {
 		return err
+	}
+	return nil
+}
+
+func checkUnfinishedRetroConflicts(ctx context.Context, db *sql.DB) error {
+	var hasRetrospectives bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='retrospectives')`).Scan(&hasRetrospectives); err != nil {
+		return fmt.Errorf("check retrospective table before migrations: %w", err)
+	}
+	if !hasRetrospectives {
+		return nil
+	}
+	rows, err := db.QueryContext(ctx, `SELECT t.name, count(*)
+		FROM retrospectives r JOIN teams t ON t.id=r.team_id
+		WHERE r.phase <> 'results'
+		GROUP BY r.team_id HAVING count(*) > 1
+		ORDER BY t.name, t.id`)
+	if err != nil {
+		return fmt.Errorf("check unfinished retrospective conflicts: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var conflicts []string
+	for rows.Next() {
+		var teamName string
+		var count int
+		if err := rows.Scan(&teamName, &count); err != nil {
+			return fmt.Errorf("read unfinished retrospective conflict: %w", err)
+		}
+		conflicts = append(conflicts, fmt.Sprintf("%s: %d retrospectives", teamName, count))
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate unfinished retrospective conflicts: %w", err)
+	}
+	if len(conflicts) > 0 {
+		return fmt.Errorf("%w: %s. Finish or safely resolve the extra retrospectives before upgrading; the migration does not change them", ErrUnfinishedRetroConflict, strings.Join(conflicts, "; "))
 	}
 	return nil
 }

@@ -28,6 +28,160 @@ func (q *Queries) ClaimRetrospectiveForReveal(ctx context.Context, arg ClaimRetr
 	return result.RowsAffected()
 }
 
+const countActionItemsForRetro = `-- name: CountActionItemsForRetro :one
+SELECT count(*) FROM action_items WHERE retro_id=?1
+`
+
+func (q *Queries) CountActionItemsForRetro(ctx context.Context, retroID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActionItemsForRetro, retroID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteRetroCardsForDeletion = `-- name: DeleteRetroCardsForDeletion :exec
+DELETE FROM cards WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroCardsForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroCardsForDeletion, retroID)
+	return err
+}
+
+const deleteRetroColumnsForDeletion = `-- name: DeleteRetroColumnsForDeletion :exec
+DELETE FROM retro_columns WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroColumnsForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroColumnsForDeletion, retroID)
+	return err
+}
+
+const deleteRetroEntryQuotaForDeletion = `-- name: DeleteRetroEntryQuotaForDeletion :exec
+DELETE FROM entry_quota WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroEntryQuotaForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroEntryQuotaForDeletion, retroID)
+	return err
+}
+
+const deleteRetroKudosForDeletion = `-- name: DeleteRetroKudosForDeletion :exec
+DELETE FROM kudos WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroKudosForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroKudosForDeletion, retroID)
+	return err
+}
+
+const deleteRetroKudosPairsForDeletion = `-- name: DeleteRetroKudosPairsForDeletion :exec
+DELETE FROM kudos_pair WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroKudosPairsForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroKudosPairsForDeletion, retroID)
+	return err
+}
+
+const deleteRetroKudosReactionTotalsForDeletion = `-- name: DeleteRetroKudosReactionTotalsForDeletion :exec
+DELETE FROM kudos_reaction_totals WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroKudosReactionTotalsForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroKudosReactionTotalsForDeletion, retroID)
+	return err
+}
+
+const deleteRetroKudosReactionsForDeletion = `-- name: DeleteRetroKudosReactionsForDeletion :exec
+DELETE FROM kudos_reactions WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroKudosReactionsForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroKudosReactionsForDeletion, retroID)
+	return err
+}
+
+const deleteRetroKudosVoteTotalsForDeletion = `-- name: DeleteRetroKudosVoteTotalsForDeletion :exec
+DELETE FROM kudos_vote_totals WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroKudosVoteTotalsForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroKudosVoteTotalsForDeletion, retroID)
+	return err
+}
+
+const deleteRetroKudosVotesForDeletion = `-- name: DeleteRetroKudosVotesForDeletion :exec
+DELETE FROM kudos_votes WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroKudosVotesForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroKudosVotesForDeletion, retroID)
+	return err
+}
+
+const deleteRetroMemberKeysForDeletion = `-- name: DeleteRetroMemberKeysForDeletion :exec
+DELETE FROM retro_member_keys WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroMemberKeysForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroMemberKeysForDeletion, retroID)
+	return err
+}
+
+const deleteRetroThemeCardsForDeletion = `-- name: DeleteRetroThemeCardsForDeletion :exec
+DELETE FROM theme_cards WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroThemeCardsForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroThemeCardsForDeletion, retroID)
+	return err
+}
+
+const deleteRetroThemesForDeletion = `-- name: DeleteRetroThemesForDeletion :exec
+DELETE FROM themes WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroThemesForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroThemesForDeletion, retroID)
+	return err
+}
+
+const deleteRetroVotesForDeletion = `-- name: DeleteRetroVotesForDeletion :exec
+DELETE FROM votes WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroVotesForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroVotesForDeletion, retroID)
+	return err
+}
+
+const deleteRetroVotingDoneForDeletion = `-- name: DeleteRetroVotingDoneForDeletion :exec
+DELETE FROM voting_done WHERE retro_id=?1
+`
+
+func (q *Queries) DeleteRetroVotingDoneForDeletion(ctx context.Context, retroID string) error {
+	_, err := q.db.ExecContext(ctx, deleteRetroVotingDoneForDeletion, retroID)
+	return err
+}
+
+const deleteRetrospectiveRowForDeletion = `-- name: DeleteRetrospectiveRowForDeletion :execrows
+DELETE FROM retrospectives WHERE team_id=?1 AND id=?2
+`
+
+type DeleteRetrospectiveRowForDeletionParams struct {
+	TeamID  string
+	RetroID string
+}
+
+func (q *Queries) DeleteRetrospectiveRowForDeletion(ctx context.Context, arg DeleteRetrospectiveRowForDeletionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteRetrospectiveRowForDeletion, arg.TeamID, arg.RetroID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getRetroMemberKeyCheck = `-- name: GetRetroMemberKeyCheck :one
 SELECT key_check FROM retro_member_keys
 WHERE retro_id = ?1 AND member_id = ?2
@@ -112,6 +266,18 @@ func (q *Queries) GetRetrospectivePhase(ctx context.Context, arg GetRetrospectiv
 	return phase, err
 }
 
+const getVoteCountForRetro = `-- name: GetVoteCountForRetro :one
+SELECT (SELECT count(*) FROM votes WHERE votes.retro_id=?1)
+     + (SELECT count(*) FROM kudos_votes WHERE kudos_votes.retro_id=?1)
+`
+
+func (q *Queries) GetVoteCountForRetro(ctx context.Context, voteRetroID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getVoteCountForRetro, voteRetroID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getVotingMemberKeyCheck = `-- name: GetVotingMemberKeyCheck :one
 SELECT k.key_check
 FROM retro_member_keys k
@@ -132,6 +298,38 @@ func (q *Queries) GetVotingMemberKeyCheck(ctx context.Context, arg GetVotingMemb
 	var key_check string
 	err := row.Scan(&key_check)
 	return key_check, err
+}
+
+const guardRetrospectiveDeletion = `-- name: GuardRetrospectiveDeletion :execrows
+UPDATE retrospectives SET phase=retrospectives.phase
+WHERE retrospectives.team_id=?1 AND retrospectives.id=?2 AND retrospectives.phase IN ('collect','grouping')
+  AND NOT EXISTS (SELECT 1 FROM votes WHERE votes.retro_id=retrospectives.id)
+  AND NOT EXISTS (SELECT 1 FROM kudos_votes WHERE kudos_votes.retro_id=retrospectives.id)
+  AND NOT EXISTS (SELECT 1 FROM action_items WHERE action_items.retro_id=retrospectives.id)
+`
+
+type GuardRetrospectiveDeletionParams struct {
+	TeamID  string
+	RetroID string
+}
+
+func (q *Queries) GuardRetrospectiveDeletion(ctx context.Context, arg GuardRetrospectiveDeletionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, guardRetrospectiveDeletion, arg.TeamID, arg.RetroID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const hasUnfinishedRetrospective = `-- name: HasUnfinishedRetrospective :one
+SELECT EXISTS (SELECT 1 FROM retrospectives WHERE team_id = ?1 AND phase <> 'results')
+`
+
+func (q *Queries) HasUnfinishedRetrospective(ctx context.Context, teamID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasUnfinishedRetrospective, teamID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const insertRetroColumn = `-- name: InsertRetroColumn :exec
@@ -266,31 +464,53 @@ func (q *Queries) ListRetroColumns(ctx context.Context, retroID string) ([]Retro
 
 const listRetrospectives = `-- name: ListRetrospectives :many
 SELECT r.id, r.team_id, r.title, r.phase, r.facilitator_member_id, r.created_at,
+       CAST(COALESCE(card_counts.card_count, 0) AS INTEGER) AS card_count,
+       CAST(COALESCE(kudos_counts.kudos_count, 0) AS INTEGER) AS kudos_count,
+       CAST(COALESCE(vote_counts.vote_count, 0) AS INTEGER) AS vote_count,
+       CAST(COALESCE(action_counts.action_item_count, 0) AS INTEGER) AS action_item_count,
+       CAST(COALESCE(action_counts.completed_count, 0) AS INTEGER) AS completed_action_item_count,
        m.id AS member_id, m.team_id AS member_team_id, m.account_id, m.display_name,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at, m.is_admin,
        CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at
 FROM retrospectives r
 JOIN team_members m ON m.team_id = r.team_id AND m.id = r.facilitator_member_id
 LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
+LEFT JOIN (SELECT retro_id, count(*) AS card_count FROM cards GROUP BY retro_id) card_counts ON card_counts.retro_id = r.id
+LEFT JOIN (SELECT retro_id, count(*) AS kudos_count FROM kudos GROUP BY retro_id) kudos_counts ON kudos_counts.retro_id = r.id
+LEFT JOIN (
+    SELECT retro_id, sum(vote_count) AS vote_count
+    FROM (
+        SELECT retro_id, count(*) AS vote_count FROM votes GROUP BY retro_id
+        UNION ALL
+        SELECT retro_id, count(*) AS vote_count FROM kudos_votes GROUP BY retro_id
+    )
+    GROUP BY retro_id
+) vote_counts ON vote_counts.retro_id = r.id
+LEFT JOIN (SELECT retro_id, count(*) AS action_item_count, sum(completed) AS completed_count FROM action_items GROUP BY retro_id) action_counts ON action_counts.retro_id = r.id
 WHERE r.team_id = ?1 ORDER BY r.created_at DESC, r.id
 `
 
 type ListRetrospectivesRow struct {
-	ID                  string
-	TeamID              string
-	Title               string
-	Phase               string
-	FacilitatorMemberID string
-	CreatedAt           string
-	MemberID            string
-	MemberTeamID        string
-	AccountID           string
-	DisplayName         string
-	AvatarColor         string
-	Position            int64
-	ArchivedAt          sql.NullString
-	IsAdmin             int64
-	AvatarUpdatedAt     string
+	ID                       string
+	TeamID                   string
+	Title                    string
+	Phase                    string
+	FacilitatorMemberID      string
+	CreatedAt                string
+	CardCount                int64
+	KudosCount               int64
+	VoteCount                int64
+	ActionItemCount          int64
+	CompletedActionItemCount int64
+	MemberID                 string
+	MemberTeamID             string
+	AccountID                string
+	DisplayName              string
+	AvatarColor              string
+	Position                 int64
+	ArchivedAt               sql.NullString
+	IsAdmin                  int64
+	AvatarUpdatedAt          string
 }
 
 func (q *Queries) ListRetrospectives(ctx context.Context, teamID string) ([]ListRetrospectivesRow, error) {
@@ -309,6 +529,11 @@ func (q *Queries) ListRetrospectives(ctx context.Context, teamID string) ([]List
 			&i.Phase,
 			&i.FacilitatorMemberID,
 			&i.CreatedAt,
+			&i.CardCount,
+			&i.KudosCount,
+			&i.VoteCount,
+			&i.ActionItemCount,
+			&i.CompletedActionItemCount,
 			&i.MemberID,
 			&i.MemberTeamID,
 			&i.AccountID,

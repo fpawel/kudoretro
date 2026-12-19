@@ -2,25 +2,6 @@
 <section aria-labelledby="all-retros-title">
   <header class="retro-list-heading">
     <h1 id="all-retros-title">{{text $.Language "retros.all"}}</h1>
-    {{if .CanManageTeam}}
-      <a
-        class="compact-icon-link retro-create-button secondary outline"
-        role="button"
-        href="/retrospectives/new"
-        aria-label="{{text $.Language "retros.create"}}"
-        {{hintAttrs $.Language "retro-create"}}
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path
-            d="M12 5v14M5 12h14"
-            fill="none"
-            stroke="currentColor"
-            stroke-linecap="round"
-            stroke-width="2"
-          />
-        </svg>
-      </a>
-    {{end}}
   </header>
   {{if .Retros}}
     <div class="retro-table-wrap">
@@ -30,7 +11,8 @@
             <th scope="col">{{text $.Language "retros.title"}}</th>
             <th scope="col">{{text $.Language "current_retro.facilitator"}}</th>
             <th scope="col">{{text $.Language "retros.created"}}</th>
-            <th scope="col">{{text $.Language "retros.phase"}}</th>
+            <th scope="col">{{text $.Language "retros.activity"}}</th>
+            {{if .CanManageTeam}}<th scope="col"><span class="visually-hidden">{{text $.Language "retros.delete"}}</span></th>{{end}}
           </tr>
         </thead>
         <tbody>
@@ -39,6 +21,9 @@
             <tr>
               <th scope="row">
                 <a href="/retrospectives/{{.Retro.ID}}">{{.Retro.Title}}</a>
+                {{if ne .Retro.Phase "results"}}
+                  {{with phase .Retro.Phase $.Language}}<span class="phase-badge {{.Class}}" {{hintAttrs $.Language "retro-phase"}}>{{.Label}}</span>{{end}}
+                {{end}}
               </th>
               <td>
                 <span class="retro-list-facilitator{{if .Facilitator.ArchivedAt}} retro-list-facilitator--archived{{end}}">
@@ -47,11 +32,23 @@
                 </span>
               </td>
               <td>{{dateOnly .Retro.CreatedAt $.Language}}</td>
-              <td>
-                {{with phase .Retro.Phase $.Language}}
-                  <span class="phase-badge {{.Class}}" {{hintAttrs $.Language "retro-phase"}}>{{.Label}}</span>
-                {{end}}
+              <td class="retro-list-counts">
+                <span>{{text $.Language "retros.cards"}} {{.CardCount}}</span>
+                <span>{{text $.Language "retros.kudos"}} {{.KudosCount}}</span>
+                <span>{{text $.Language "retros.action_items"}} {{printf (text $.Language "retros.action_item_progress") .CompletedActionItemCount .ActionItemCount}}</span>
               </td>
+              {{if $.CanManageTeam}}
+                <td>
+                  {{if and (or (eq .Retro.Phase "collect") (eq .Retro.Phase "grouping")) (eq .VoteCount 0) (eq .ActionItemCount 0)}}
+                    <form method="post" action="/retrospectives/{{.Retro.ID}}/delete" class="retro-delete-form" hx-post="/retrospectives/{{.Retro.ID}}/delete" hx-confirm="{{printf (text $.Language "retros.delete_confirm") .Retro.Title}}" hx-target="body" hx-swap="none">
+                      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                      <button class="compact-icon-button secondary outline" type="submit" aria-label="{{text $.Language "retros.delete"}}" {{hintAttrs $.Language "retro-delete"}}>
+                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"/></svg>
+                      </button>
+                    </form>
+                  {{end}}
+                </td>
+              {{end}}
             </tr>
           {{end}}
         </tbody>

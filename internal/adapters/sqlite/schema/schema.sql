@@ -94,6 +94,7 @@ CREATE TABLE retrospectives (
 ) WITHOUT ROWID;
 
 CREATE INDEX retrospectives_by_team_created ON retrospectives (team_id, created_at DESC, id);
+CREATE UNIQUE INDEX retrospectives_one_unfinished_per_team ON retrospectives (team_id) WHERE phase <> 'results';
 
 CREATE TABLE retro_member_keys (
     retro_id TEXT NOT NULL,

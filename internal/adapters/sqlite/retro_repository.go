@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 
+	modernsqlite "modernc.org/sqlite"
+
 	"github.com/fpawel/kudoretro/internal/adapters/sqlite/sqlcgen"
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/domain"
@@ -37,6 +39,9 @@ func (r RetroRepository) CreateRetrospective(ctx context.Context, retro *domain.
 		Phase: string(retro.Phase), FacilitatorMemberID: string(retro.FacilitatorMemberID),
 		CreatedAt: formatTime(retro.CreatedAt),
 	})
+	if isUnfinishedRetroConflict(err) {
+		return app.ErrUnfinishedRetro
+	}
 	if operationErr := requireAffectedRow(rowsAffected, err); operationErr != nil {
 		return fmt.Errorf("insert retrospective: %w", operationErr)
 	}
@@ -52,6 +57,90 @@ func (r RetroRepository) CreateRetrospective(ctx context.Context, retro *domain.
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit retrospective creation: %w", err)
+	}
+	return nil
+}
+
+func (r RetroRepository) HasUnfinishedRetrospective(ctx context.Context, teamID domain.ID) (bool, error) {
+	exists, err := sqlcgen.New(r.db).HasUnfinishedRetrospective(ctx, string(teamID))
+	if err != nil {
+		return false, fmt.Errorf("check unfinished retrospective: %w", err)
+	}
+	return exists, nil
+}
+
+func isUnfinishedRetroConflict(err error) bool {
+	var sqliteErr *modernsqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code() == 2067
+}
+
+func (r RetroRepository) DeleteRetrospective(ctx context.Context, teamID, retroID domain.ID) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin retrospective deletion: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	affected, err := q.GuardRetrospectiveDeletion(ctx, sqlcgen.GuardRetrospectiveDeletionParams{TeamID: string(teamID), RetroID: string(retroID)})
+	if err != nil {
+		return fmt.Errorf("read retrospective deletion validation: %w", err)
+	}
+	if affected == 0 {
+		row, err := q.GetRetrospective(ctx, sqlcgen.GetRetrospectiveParams{TeamID: string(teamID), RetroID: string(retroID)})
+		if errors.Is(err, sql.ErrNoRows) {
+			return app.ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("load retrospective before deletion: %w", err)
+		}
+		if row.Phase != string(domain.PhaseCollect) && row.Phase != string(domain.PhaseGrouping) {
+			return app.ErrRetroDeletionUnavailable
+		}
+		voteCount, err := q.GetVoteCountForRetro(ctx, string(retroID))
+		if err != nil {
+			return fmt.Errorf("check retrospective votes before deletion: %w", err)
+		}
+		if voteCount > 0 {
+			return app.ErrRetroHasVotes
+		}
+		actionItemCount, err := q.CountActionItemsForRetro(ctx, string(retroID))
+		if err != nil {
+			return fmt.Errorf("check retrospective action items before deletion: %w", err)
+		}
+		if actionItemCount > 0 {
+			return app.ErrRetroHasActionItems
+		}
+		return app.ErrRetroDeletionUnavailable
+	}
+
+	deletions := []struct {
+		name string
+		call func() error
+	}{
+		{"votes", func() error { return q.DeleteRetroVotesForDeletion(ctx, string(retroID)) }},
+		{"kudos votes", func() error { return q.DeleteRetroKudosVotesForDeletion(ctx, string(retroID)) }},
+		{"kudos vote totals", func() error { return q.DeleteRetroKudosVoteTotalsForDeletion(ctx, string(retroID)) }},
+		{"voting completion", func() error { return q.DeleteRetroVotingDoneForDeletion(ctx, string(retroID)) }},
+		{"member keys", func() error { return q.DeleteRetroMemberKeysForDeletion(ctx, string(retroID)) }},
+		{"reactions", func() error { return q.DeleteRetroKudosReactionsForDeletion(ctx, string(retroID)) }},
+		{"reaction totals", func() error { return q.DeleteRetroKudosReactionTotalsForDeletion(ctx, string(retroID)) }},
+		{"theme cards", func() error { return q.DeleteRetroThemeCardsForDeletion(ctx, string(retroID)) }},
+		{"themes", func() error { return q.DeleteRetroThemesForDeletion(ctx, string(retroID)) }},
+		{"cards", func() error { return q.DeleteRetroCardsForDeletion(ctx, string(retroID)) }},
+		{"kudos", func() error { return q.DeleteRetroKudosForDeletion(ctx, string(retroID)) }},
+		{"entry quotas", func() error { return q.DeleteRetroEntryQuotaForDeletion(ctx, string(retroID)) }},
+		{"kudos pairs", func() error { return q.DeleteRetroKudosPairsForDeletion(ctx, string(retroID)) }},
+		{"columns", func() error { return q.DeleteRetroColumnsForDeletion(ctx, string(retroID)) }},
+	}
+	for _, deletion := range deletions {
+		if err := deletion.call(); err != nil {
+			return fmt.Errorf("delete retrospective %s: %w", deletion.name, err)
+		}
+	}
+	if _, err := q.DeleteRetrospectiveRowForDeletion(ctx, sqlcgen.DeleteRetrospectiveRowForDeletionParams{TeamID: string(teamID), RetroID: string(retroID)}); err != nil {
+		return fmt.Errorf("delete retrospective row: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit retrospective deletion: %w", err)
 	}
 	return nil
 }
@@ -73,7 +162,12 @@ func (r RetroRepository) ListRetrospectives(ctx context.Context, teamID domain.I
 		if err != nil {
 			return nil, fmt.Errorf("map retrospective facilitator: %w", err)
 		}
-		retros = append(retros, app.RetrospectiveListItem{Retro: retro, Facilitator: facilitator})
+		retros = append(retros, app.RetrospectiveListItem{
+			Retro: retro, Facilitator: facilitator,
+			CardCount: int(row.CardCount), KudosCount: int(row.KudosCount),
+			VoteCount:       int(row.VoteCount),
+			ActionItemCount: int(row.ActionItemCount), CompletedActionItemCount: int(row.CompletedActionItemCount),
+		})
 	}
 	return retros, nil
 }

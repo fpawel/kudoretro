@@ -25,6 +25,12 @@ type textTestRepository struct {
 func (*textTestRepository) CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error {
 	return nil
 }
+func (*textTestRepository) HasUnfinishedRetrospective(context.Context, domain.ID) (bool, error) {
+	return false, nil
+}
+func (*textTestRepository) DeleteRetrospective(context.Context, domain.ID, domain.ID) error {
+	return nil
+}
 func (*textTestRepository) ListRetrospectives(context.Context, domain.ID) ([]RetrospectiveListItem, error) {
 	return nil, nil
 }

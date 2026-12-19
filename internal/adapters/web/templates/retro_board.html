@@ -8,6 +8,7 @@
     hx-trigger="sse:board-change, kudos-reaction-changed"
     hx-swap="none"
   >
+    <span class="retro-delete-event" sse-swap="retro-deleted" hidden></span>
     <header class="board-heading">
       <div class="board-phase-leader">
         {{template "retro-phase-steps" .Data}}
@@ -21,6 +22,7 @@
     {{template "grouping-submit" .Data}}
   </div>
   <script src="/static/board-tabs.js" defer></script>
+  <script src="/static/retro-delete-event.js" defer></script>
   <script src="/static/board-form-errors.js" defer></script>
   <script src="/static/action-item-completion.js" defer></script>
   <script src="/static/board-grouping.js" defer></script>

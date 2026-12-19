@@ -73,8 +73,9 @@ try {
   const context = await browser.newContext({
     locale: "en-US",
     colorScheme: "light",
-    viewport: { width: 1200, height: 780 },
+    viewport: { width: 1200, height: 900 },
     deviceScaleFactor: 1,
+    recordVideo: { dir: videoDir, size: { width: 1200, height: 900 } },
   });
   await context.addInitScript(() => localStorage.setItem("kudoretro-theme", "light"));
   const page = await context.newPage();
@@ -86,9 +87,8 @@ try {
   await expect(page).toHaveURL(/\/team(?:\?|$)/);
 
   await page.goto(`${baseURL}/retrospectives`);
-  await page.getByRole("link", { name: "Sprint 3", exact: true }).click();
+  await page.getByRole("link", { name: "Sprint 5", exact: true }).click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
-  const collectionURL = page.url();
   const collectionColumnID = await page.locator('#board-tab-list [role="tab"][data-column-id]').first().getAttribute("data-column-id");
   assert.ok(collectionColumnID, "demo board should have a regular collection column");
   await page.locator(`#tab-${collectionColumnID}`).click();
@@ -107,38 +107,9 @@ try {
   }
   await page.screenshot({ path: path.join(screenshotDir, "collection.png"), fullPage: true, animations: "disabled" });
 
-  await page.goto(`${baseURL}/retrospectives`);
-  await page.getByRole("link", { name: "Sprint 5", exact: true }).click();
-  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
-  await page.getByRole("tab", { name: /Kudos/ }).click();
-  await expect(page.locator("#panel-kudos .kudos-recipient")).toHaveCount(4);
-  await expect(page.locator("#panel-kudos .kudos-reaction-pill").first()).toBeVisible();
-  await page.screenshot({ path: path.join(screenshotDir, "kudos.png"), fullPage: true, animations: "disabled" });
-  await page.getByRole("button", { name: "Finish discussion" }).click();
-  await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
-  await page.getByRole("tab", { name: /Results/ }).click();
-  await expect(page.locator("#panel-results .retro-results-highlights li").first()).toBeVisible();
-  await expect(page.locator("#panel-results")).toContainText("Sprint kudos");
-  await page.screenshot({ path: path.join(screenshotDir, "results.png"), fullPage: true, animations: "disabled" });
-
-  const storageState = path.join(tempDir, "storage-state.json");
-  await context.storageState({ path: storageState });
-  await context.close();
-
-  const videoContext = await browser.newContext({
-    locale: "en-US",
-    colorScheme: "light",
-    viewport: { width: 1200, height: 900 },
-    recordVideo: { dir: videoDir, size: { width: 1200, height: 900 } },
-    storageState,
-  });
-  await videoContext.addInitScript(() => localStorage.setItem("kudoretro-theme", "light"));
-  const videoPage = await videoContext.newPage();
-  videoPage.on("dialog", dialog => dialog.accept());
-  await videoPage.goto(collectionURL);
-  await expect(videoPage.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+  const videoPage = page;
   await videoPage.mouse.move(1190, 710);
-  await pause(1900);
+  await pause(1100);
 
   await videoPage.getByRole("button", { name: "Reveal cards" }).click();
   await expect(videoPage.locator("#retro-phase-live")).toHaveAttribute("data-phase", "grouping");
@@ -156,7 +127,7 @@ try {
   await groupTitle.fill("Release reliability");
   await groupTitle.press("Enter");
   await expect(groupTitle).toHaveAttribute("data-saved-title", "Release reliability");
-  await pause(1800);
+  await pause(900);
 
   await videoPage.locator("#voting-budget").selectOption("3");
   await videoPage.getByRole("button", { name: "Start voting" }).click();
@@ -170,30 +141,46 @@ try {
     await videoPage.mouse.move(1190, 710);
   }
   await videoPage.locator("#tab-kudos").click();
-  await videoPage.locator("#panel-kudos .kudos-vote-control button:not(:disabled)").first().click();
+  const kudosVoteButton = videoPage.locator("#panel-kudos .kudos-vote-control button:not(:disabled)").first();
+  await expect(kudosVoteButton).toBeVisible();
+  await kudosVoteButton.click();
   await videoPage.mouse.move(1190, 710);
-  await pause(1900);
+  await pause(1200);
 
   await videoPage.getByRole("button", { name: "Finish voting" }).click();
   await expect(videoPage.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
   await videoPage.mouse.move(1190, 710);
+  const firstKudosMessage = videoPage.locator("#panel-kudos .kudos-messages li").first();
+  await firstKudosMessage.locator(".kudos-reaction-picker > summary").click();
+  await firstKudosMessage.locator(".kudos-reaction-picker-options button").first().click();
+  await expect(firstKudosMessage.locator(".kudos-reaction-pill")).toBeVisible();
+  await videoPage.getByRole("tab", { name: /Kudos/ }).click();
+  await page.screenshot({ path: path.join(screenshotDir, "kudos.png"), fullPage: true, animations: "disabled" });
   await videoPage.locator("#tab-action-items").click();
-  await videoPage.locator("#action-item-new-body").fill("Share release notes before launch");
+  const actionItemBody = videoPage.locator("#action-item-new-body");
+  await actionItemBody.fill("Share release notes before launch");
   await videoPage.locator("#action-item-new-responsible").selectOption({ index: 1 });
-  await videoPage.locator("#action-item-new-body").press("Control+Enter");
+  await pause(700);
+  await actionItemBody.press("Control+Enter");
   await videoPage.getByRole("tab", { name: /Action items/ }).click();
-  await expect(videoPage.locator(".retro-action-item-body").filter({ hasText: "Share release notes before launch" })).toBeVisible();
-  await expect(videoPage.locator(".retro-action-item-body").filter({ hasText: "Share release notes before launch" }).locator("xpath=..")).toContainText("Owner:");
-  await pause(1900);
+  const addedActionItem = videoPage.locator(".retro-action-item-body").filter({ hasText: "Share release notes before launch" });
+  await expect(addedActionItem).toBeVisible();
+  await expect(addedActionItem.locator("xpath=..")).toContainText("Owner:");
+  await addedActionItem.scrollIntoViewIfNeeded();
+  await pause(1300);
 
   await videoPage.getByRole("button", { name: "Finish discussion" }).click();
   await expect(videoPage.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
   await videoPage.mouse.move(1190, 710);
   await videoPage.getByRole("tab", { name: /Results/ }).click();
+  await expect(videoPage.locator("#panel-results .retro-results-highlights li").first()).toBeVisible();
+  await expect(videoPage.locator("#panel-results")).toContainText("Sprint kudos");
+  await expect(videoPage.locator("#panel-results")).toContainText("Share release notes before launch");
+  await page.screenshot({ path: path.join(screenshotDir, "results.png"), fullPage: true, animations: "disabled" });
   await pause(2000);
   const video = videoPage.video();
   await videoPage.close();
-  await videoContext.close();
+  await context.close();
   const videoPath = await video.path();
   const gifPath = path.join(screenshotDir, "retrospective-walkthrough.gif");
   await mkdir(screenshotDir, { recursive: true });

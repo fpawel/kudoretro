@@ -150,12 +150,14 @@ func TestHintBearingPagesRender(t *testing.T) {
 		"/retrospectives", "/action-items", "/profile", "/admin/members", "/admin/members/new",
 		"/admin/members/" + string(h.member.ID) + "/archive/confirm",
 		"/admin/members/" + string(h.member.ID) + "/archive/confirm",
-		"/retrospectives/new?after=" + string(retro.ID),
 		"/retrospectives/" + string(retro.ID),
 	} {
 		response := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{admin})
 		require.Equal(t, http.StatusOK, response.Code, "%s: %s", path, response.Body.String())
 	}
+	newPage := serve(t, h.handler, http.MethodGet, "/retrospectives/new?after="+string(retro.ID), "", []*http.Cookie{admin})
+	require.Equal(t, http.StatusSeeOther, newPage.Code)
+	assert.Equal(t, "/retrospectives/"+string(retro.ID), newPage.Header().Get("Location"))
 }
 
 func TestPrivacyPageExplainsServiceOperatorLimit(t *testing.T) {
@@ -235,24 +237,28 @@ func TestEnglishGuestPagesUseSelectedLanguage(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, selectedTeam.Code)
 	memberCookie := findCookie(t, selectedTeam)
 
-	var retroIDs []domain.ID
-	for index, phase := range []string{"collect", "grouping", "voting", "discussion", "results"} {
-		retro, err := h.retros.Create(ctx, h.team.ID, fmt.Sprintf("Release retrospective %d", index+1), h.admin.ID)
-		require.NoError(t, err)
-		retroIDs = append(retroIDs, retro.ID)
-		if phase != "collect" {
-			require.NoError(t, h.retros.Reveal(ctx, h.team.ID, retro.ID))
-		}
-		if phase == "voting" || phase == "discussion" || phase == "results" {
-			require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, retro.ID, 3))
-		}
-		if phase == "discussion" || phase == "results" {
-			require.NoError(t, h.retros.FinishVoting(ctx, h.team.ID, retro.ID))
-		}
-		if phase == "results" {
-			require.NoError(t, h.retros.FinishDiscussion(ctx, h.team.ID, retro.ID))
-		}
+	retro, err := h.retros.Create(ctx, h.team.ID, "Release retrospective", h.admin.ID)
+	require.NoError(t, err)
+	retroIDs := []domain.ID{retro.ID}
+	board, err := h.retros.Board(ctx, h.team.ID, retro.ID)
+	require.NoError(t, err)
+	_, err = h.retros.AddCard(ctx, app.PersonalKey{}, h.admin.ID, retro.ID, board.Columns[0].ID, "Test card")
+	require.NoError(t, err)
+	phasePages := map[string]string{}
+	readBoard := func() string {
+		page := serveWithHeaders(t, h.handler, http.MethodGet, "/retrospectives/"+string(retro.ID), "", []*http.Cookie{memberCookie, {Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}}, http.Header{"Accept-Language": []string{"ru"}})
+		require.Equal(t, http.StatusOK, page.Code)
+		return page.Body.String()
 	}
+	phasePages["collect"] = readBoard()
+	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, retro.ID))
+	phasePages["grouping"] = readBoard()
+	require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, retro.ID, 3))
+	phasePages["voting"] = readBoard()
+	require.NoError(t, h.retros.FinishVoting(ctx, h.team.ID, retro.ID))
+	phasePages["discussion"] = readBoard()
+	require.NoError(t, h.retros.FinishDiscussion(ctx, h.team.ID, retro.ID))
+	phasePages["results"] = readBoard()
 	paths := []string{
 		"/retrospectives", "/retrospectives/new", "/admin/members", "/admin/members/new",
 		"/admin/members/" + string(h.member.ID) + "/archive/confirm", "/profile", "/action-items", "/privacy",
@@ -279,6 +285,9 @@ func TestEnglishGuestPagesUseSelectedLanguage(t *testing.T) {
 		require.Equal(t, http.StatusOK, recorder.Code, retroID)
 		assert.Contains(t, recorder.Body.String(), `<html lang="en">`, retroID)
 		assert.NotRegexp(t, `[А-Яа-яЁё]`, recorder.Body.String(), retroID)
+	}
+	for phase, body := range phasePages {
+		assert.NotRegexp(t, `[А-Яа-яЁё]`, body, "English %s board contains Russian UI text", phase)
 	}
 	invalidEmailConfirmation := serveWithHeaders(t, h.handler, http.MethodGet, "/profile/email/confirm?token=invalid", "", []*http.Cookie{memberCookie, {Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}}, http.Header{"Accept-Language": []string{"ru"}})
 	assert.Equal(t, http.StatusBadRequest, invalidEmailConfirmation.Code)
@@ -401,6 +410,14 @@ func TestStandardRetroColumnsFollowViewingLanguageAndCopyKeys(t *testing.T) {
 	require.Equal(t, http.StatusOK, russianBoard.Code)
 	assert.Contains(t, russianBoard.Body.String(), "Что прошло хорошо?")
 	assert.Contains(t, russianBoard.Body.String(), "Что можно улучшить?")
+	for _, transition := range []func() error{
+		func() error { return h.retros.Reveal(ctx, h.team.ID, retroID) },
+		func() error { return h.retros.StartVoting(ctx, h.team.ID, retroID, 3) },
+		func() error { return h.retros.FinishVoting(ctx, h.team.ID, retroID) },
+		func() error { return h.retros.FinishDiscussion(ctx, h.team.ID, retroID) },
+	} {
+		require.NoError(t, transition())
+	}
 	copiedRetro, err := h.retros.CreateWithColumns(ctx, h.team.ID, "Copied columns", h.admin.ID, board.Columns)
 	require.NoError(t, err)
 	copiedBoard, err := h.retros.Board(ctx, h.team.ID, copiedRetro.ID)
@@ -409,14 +426,6 @@ func TestStandardRetroColumnsFollowViewingLanguageAndCopyKeys(t *testing.T) {
 	for index := range board.Columns {
 		assert.Equal(t, board.Columns[index].TitleKey, copiedBoard.Columns[index].TitleKey)
 		assert.Equal(t, board.Columns[index].Title, copiedBoard.Columns[index].Title)
-	}
-	for _, transition := range []func() error{
-		func() error { return h.retros.Reveal(ctx, h.team.ID, retroID) },
-		func() error { return h.retros.StartVoting(ctx, h.team.ID, retroID, 3) },
-		func() error { return h.retros.FinishVoting(ctx, h.team.ID, retroID) },
-		func() error { return h.retros.FinishDiscussion(ctx, h.team.ID, retroID) },
-	} {
-		require.NoError(t, transition())
 	}
 	englishExport := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(retroID)+"/export.md", "", cookies)
 	require.Equal(t, http.StatusOK, englishExport.Code)

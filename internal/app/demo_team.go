@@ -132,6 +132,7 @@ type DemoRetroService interface {
 	Vote(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	ChangeKudosReaction(context.Context, PersonalKey, domain.ID, domain.ID, domain.ID, domain.ID, KudosReactionKind, bool) (domain.RetroPhase, error)
 	AddActionItem(context.Context, domain.ID, domain.ID, string, domain.ID) (domain.ActionItem, error)
+	SetActionItemCompleted(context.Context, domain.ID, domain.ID, bool) error
 	// SeedDemoVote нужен только для заполнения синтетических голосов демо-ретро.
 	SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
@@ -313,7 +314,7 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 				regularColumns = append(regularColumns, column)
 			}
 		}
-		if index < 2 || index >= 3 {
+		if index < len(titles)-1 {
 			stableOrder, err := s.seedPastRetro(ctx, retro.ID, regularColumns, kudosColumn, members, random, cardTexts, kudosTexts)
 			if err != nil {
 				return fmt.Errorf("fill %s: %w", title, err)
@@ -321,23 +322,16 @@ func (s DemoTeamService) seedRetrospectives(ctx context.Context, teamID domain.I
 			if err := s.retros.RevealWithSeed(ctx, teamID, retro.ID, demoRandomSeed+int64(index), stableOrder); err != nil {
 				return fmt.Errorf("reveal %s: %w", title, err)
 			}
-			if (index == 1 || index == 4) && len(regularColumns) > 0 {
+			if len(regularColumns) > 0 {
 				if err := s.seedGrouping(ctx, teamID, retro.ID, regularColumns[0].ID, language); err != nil {
 					return fmt.Errorf("group cards in %s: %w", title, err)
 				}
 			}
-			if index >= 3 {
-				if err := s.seedVoting(ctx, teamID, retro.ID, members, index == 4, language); err != nil {
-					return fmt.Errorf("seed voting in %s: %w", title, err)
-				}
+			if err := s.seedVoting(ctx, teamID, retro.ID, members, true, language); err != nil {
+				return fmt.Errorf("seed results in %s: %w", title, err)
 			}
-			if index == 0 {
-				if err := s.seedVoting(ctx, teamID, retro.ID, members, true, language); err != nil {
-					return fmt.Errorf("seed results in %s: %w", title, err)
-				}
-				if err := s.retros.FinishDiscussion(ctx, teamID, retro.ID); err != nil {
-					return fmt.Errorf("finish demo discussion in %s: %w", title, err)
-				}
+			if err := s.retros.FinishDiscussion(ctx, teamID, retro.ID); err != nil {
+				return fmt.Errorf("finish demo discussion in %s: %w", title, err)
 			}
 			continue
 		}
@@ -467,7 +461,7 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 			}
 		}
 		if len(members) > 0 {
-			for _, item := range []struct {
+			for index, item := range []struct {
 				body          string
 				responsibleID domain.ID
 			}{
@@ -475,8 +469,14 @@ func (s DemoTeamService) seedVoting(ctx context.Context, teamID, retroID domain.
 				{body: localizedDemoText(language, "Добавить короткую проверку восстановления после выкладки", "Add a short recovery check after deployment")},
 				{body: localizedDemoText(language, "Обсудить новый формат дежурств на планировании", "Discuss a new on-call rotation during planning"), responsibleID: members[2%len(members)].ID},
 			} {
-				if _, err := s.retros.AddActionItem(ctx, teamID, retroID, item.body, item.responsibleID); err != nil {
+				actionItem, err := s.retros.AddActionItem(ctx, teamID, retroID, item.body, item.responsibleID)
+				if err != nil {
 					return fmt.Errorf("seed discussion action item: %w", err)
+				}
+				if index == 0 {
+					if err := s.retros.SetActionItemCompleted(ctx, teamID, actionItem.ID, true); err != nil {
+						return fmt.Errorf("complete demo action item: %w", err)
+					}
 				}
 			}
 		}

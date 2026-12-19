@@ -1,5 +1,7 @@
 # Deployment and HTTPS
 
+Each team can have one retrospective outside the `results` phase. When adding the partial unique index, startup checks existing data first. If a team has multiple unfinished retros, the migration stops and lists each team and its count without changing data. Back up the database, then finish the extra retrospectives through the app so reveal and vote cleanup run normally. Do not change their phases or delete their rows directly. Start the new version after every team has at most one unfinished retro.
+
 The Docker image listens on unprivileged container ports `8080` for HTTP and `8443` for HTTPS. Compose publishes them as host ports `80` and `443` by default (`HTTP_PORT` and `HTTPS_PORT` can change the host ports). The process runs as a non-root user, so it does not bind privileged ports inside the container.
 
 ## Configuration

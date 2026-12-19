@@ -2361,6 +2361,35 @@ button.nav-logout-link:hover {
   white-space: nowrap;
 }
 
+.current-retro--empty {
+  min-height: 5rem;
+}
+
+.current-retro--empty > p {
+  margin: 0;
+}
+
+.retro-list-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.65rem;
+  white-space: nowrap;
+}
+
+.retro-list-counts > span {
+  color: var(--pico-muted-color);
+}
+
+.retro-delete-form {
+  display: flex;
+  justify-content: center;
+  margin: 0;
+}
+
+.retro-delete-form button {
+  margin: 0;
+}
+
 .retro-table {
   min-width: 0;
   width: 100%;

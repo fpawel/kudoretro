@@ -35,6 +35,7 @@ type retrospectivesPageData struct {
 	FacilitatorName  string
 	TitleError       string
 	FacilitatorError string
+	Notice           string
 }
 
 type boardPageData struct {
@@ -278,14 +279,13 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 	data.UserName = participantName
 
 	if current != nil {
-		board, boardErr := h.retros.Board(r.Context(), sess.TeamID, current.Retro.ID)
-		if boardErr != nil {
-			internalError(w, r, "Failed to load current retrospective", boardErr)
-			return
-		}
-		for _, count := range board.CardCounts {
-			data.CurrentCardCount += count
-		}
+		data.CurrentCardCount = current.CardCount
+	}
+	switch r.URL.Query().Get("notice") {
+	case "retro-deleted":
+		data.Notice = text(pageLanguage(r), "current_retro.deleted")
+	case "retro-unfinished":
+		data.Notice = text(pageLanguage(r), "error.unfinished_retro")
 	}
 	h.renderWithSession(r.Context(), w, "retrospectives.html", data, &sess)
 }
@@ -296,17 +296,25 @@ func (h *Handler) newRetrospectivePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	afterID := domain.ID(r.URL.Query().Get("after"))
-	data := retrospectivesPageData{TeamName: sess.TeamName, CanManageTeam: canManageTeam(&sess.Member), Language: pageLanguage(r), CSRF: sess.CSRF, New: true, AfterID: afterID}
 	retrospectives, err := h.retros.List(r.Context(), sess.TeamID)
 	if err != nil {
 		internalError(w, r, "Failed to load retrospectives for title suggestion", err)
 		return
 	}
+	for i := range retrospectives {
+		if retrospectives[i].Retro.Phase == domain.PhaseResults {
+			continue
+		}
+		h.setBoardFlash(w, r, retrospectives[i].Retro.ID, "unfinished-retro")
+		http.Redirect(w, r, "/retrospectives/"+string(retrospectives[i].Retro.ID), http.StatusSeeOther) //nolint:gosec // ID comes from the team's retro list.
+		return
+	}
+	data := retrospectivesPageData{TeamName: sess.TeamName, CanManageTeam: canManageTeam(&sess.Member), Language: pageLanguage(r), CSRF: sess.CSRF, New: true, AfterID: afterID}
 	retroValues := make([]domain.Retrospective, 0, len(retrospectives))
 	for i := range retrospectives {
 		retroValues = append(retroValues, retrospectives[i].Retro)
 	}
-	data.TitleDraft = app.SuggestedRetroTitle(retroValues)
+	data.TitleDraft = app.SuggestedRetroTitle(retroValues, text(pageLanguage(r), "retro.suggested_prefix"))
 	if !canManageTeam(&sess.Member) {
 		if afterID == "" {
 			writeNotFound(w, r)
@@ -406,6 +414,17 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w, r)
 		return
 	}
+	retrospectives, listErr := h.retros.List(r.Context(), sess.TeamID)
+	if listErr != nil {
+		internalError(w, r, "Failed to check unfinished retrospective before creation", listErr)
+		return
+	}
+	for i := range retrospectives {
+		if retrospectives[i].Retro.Phase != domain.PhaseResults {
+			h.renderRetrospectivesConflict(w, r, &sess)
+			return
+		}
+	}
 	var retro domain.Retrospective
 	var err error
 	if len(sourceColumns) == 0 {
@@ -420,6 +439,20 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 			titleError = text(pageLanguage(r), "error.title_length")
 		case errors.Is(err, app.ErrFacilitatorUnavailable):
 			facilitatorError = text(pageLanguage(r), "error.facilitator_required")
+		case errors.Is(err, app.ErrUnfinishedRetro):
+			retrospectives, listErr := h.retros.List(r.Context(), sess.TeamID)
+			if listErr != nil {
+				internalError(w, r, "Failed to reload retrospectives after create conflict", listErr)
+				return
+			}
+			for i := range retrospectives {
+				if retrospectives[i].Retro.Phase != domain.PhaseResults {
+					h.renderRetrospectivesConflict(w, r, &sess)
+					return
+				}
+			}
+			internalError(w, r, "Unfinished retrospective conflict without current retro", err)
+			return
 		default:
 			internalError(w, r, "Failed to create retrospective", err)
 			return
@@ -445,6 +478,64 @@ func (h *Handler) createRetrospective(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/retrospectives/"+string(retro.ID), http.StatusSeeOther)
+}
+
+func (h *Handler) renderRetrospectivesConflict(w http.ResponseWriter, r *http.Request, sess *session) {
+	retros, err := h.retros.List(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to render retrospective conflict", err)
+		return
+	}
+	var current *app.RetrospectiveListItem
+	for i := range retros {
+		if retros[i].Retro.Phase != domain.PhaseResults {
+			current = &retros[i]
+			break
+		}
+	}
+	data := retrospectivesPageData{
+		TeamName: sess.TeamName, CanManageTeam: canManageTeam(&sess.Member), Language: pageLanguage(r),
+		UserName: sess.Member.DisplayName, UserAvatar: sess.Member, Retros: retros, CurrentRetro: current,
+		CSRF: sess.CSRF, Notice: text(pageLanguage(r), "error.unfinished_retro"),
+	}
+	if current != nil {
+		data.CurrentCardCount = current.CardCount
+	}
+	h.renderStatusWithSession(r.Context(), w, "retrospectives.html", data, http.StatusConflict, sess)
+}
+
+func (h *Handler) deleteRetrospective(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeAuthenticatedMemberPost(w, r)
+	if !ok {
+		return
+	}
+	if !canManageTeam(&sess.Member) {
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	if err := h.retros.Delete(r.Context(), sess.TeamID, retroID); err != nil {
+		switch {
+		case errors.Is(err, app.ErrNotFound):
+			writeNotFound(w, r)
+		case errors.Is(err, app.ErrRetroDeletionUnavailable):
+			http.Error(w, text(pageLanguage(r), "error.retro_delete_phase"), http.StatusConflict)
+		case errors.Is(err, app.ErrRetroHasVotes):
+			http.Error(w, text(pageLanguage(r), "error.retro_delete_votes"), http.StatusConflict)
+		case errors.Is(err, app.ErrRetroHasActionItems):
+			http.Error(w, text(pageLanguage(r), "error.retro_delete_action_items"), http.StatusConflict)
+		default:
+			internalError(w, r, "Failed to delete retrospective", err)
+		}
+		return
+	}
+	h.events.PublishRetroDeleted(r.Context(), retroID)
+	if r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("HX-Redirect", "/retrospectives?notice=retro-deleted")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, "/retrospectives?notice=retro-deleted", http.StatusSeeOther)
 }
 
 func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
@@ -1241,6 +1332,13 @@ func (h *Handler) refreshAfterDeleteError(w http.ResponseWriter, r *http.Request
 	return true
 }
 
+func (h *Handler) setBoardFlash(w http.ResponseWriter, r *http.Request, retroID domain.ID, messageKey string) {
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // Flash-cookie ограничена доской и защищена HttpOnly, SameSite и Secure.
+		Name: boardFlashCookieName, Value: messageKey, Path: "/retrospectives/" + string(retroID), MaxAge: 60,
+		HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode,
+	})
+}
+
 func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retroID domain.ID) string {
 	cookie, err := r.Cookie(boardFlashCookieName)
 	if err != nil {
@@ -1251,6 +1349,8 @@ func (h *Handler) consumeBoardFlash(w http.ResponseWriter, r *http.Request, retr
 		MaxAge: -1, HttpOnly: true, Secure: h.secureCookie || r.TLS != nil, SameSite: http.SameSiteLaxMode,
 	})
 	switch cookie.Value {
+	case "unfinished-retro":
+		return text(pageLanguage(r), "error.unfinished_retro")
 	case "entry-not-found":
 		return text(pageLanguage(r), "error.entry_unavailable")
 	case "entry-conflict":

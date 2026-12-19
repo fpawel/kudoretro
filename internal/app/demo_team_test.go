@@ -76,6 +76,9 @@ func (*demoTestRetros) ChangeKudosReaction(context.Context, PersonalKey, domain.
 func (*demoTestRetros) AddActionItem(_ context.Context, teamID, retroID domain.ID, body string, responsibleID domain.ID) (domain.ActionItem, error) {
 	return domain.ActionItem{ID: domain.NewID(), TeamID: teamID, RetroID: retroID, Body: body, ResponsibleMemberID: responsibleID}, nil
 }
+func (*demoTestRetros) SetActionItemCompleted(context.Context, domain.ID, domain.ID, bool) error {
+	return nil
+}
 func (*demoTestRetros) SeedDemoVote(context.Context, domain.ID, domain.ID, domain.ID, VoteEntry, bool) error {
 	return nil
 }
@@ -216,9 +219,9 @@ func TestDemoTeamCreatesMembersAndRejectsDuplicateName(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result.Members, memberCount)
 	require.Len(t, retros.retrospectives, 5)
-	assert.Equal(t, []domain.RetroPhase{domain.PhaseResults, domain.PhaseGrouping, domain.PhaseCollect, domain.PhaseVoting, domain.PhaseDiscussion}, []domain.RetroPhase{
+	assert.Equal(t, []domain.RetroPhase{domain.PhaseResults, domain.PhaseResults, domain.PhaseResults, domain.PhaseResults, domain.PhaseCollect}, []domain.RetroPhase{
 		retros.retrospectives[0].Phase, retros.retrospectives[1].Phase, retros.retrospectives[2].Phase, retros.retrospectives[3].Phase, retros.retrospectives[4].Phase,
-	}, "demo has one retrospective in each active phase and one results retrospective")
+	}, "demo keeps one active retrospective and puts the previous ones in results")
 	seenNames := make(map[string]bool)
 	seenEmails := make(map[string]bool)
 	for index, memberLogin := range result.Members {
