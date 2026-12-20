@@ -52,6 +52,36 @@ func (r *memberNameTestRepository) UpdateMemberName(_ context.Context, teamID, m
 	return ErrNotFound
 }
 
+func (r *memberNameTestRepository) FindActiveMember(_ context.Context, teamID, memberID domain.ID) (Member, error) {
+	for i := range r.members {
+		member := &r.members[i]
+		if member.TeamID == teamID && member.ID == memberID && member.ArchivedAt == nil {
+			return *member, nil
+		}
+	}
+	return Member{}, ErrNotFound
+}
+
+func (r *memberNameTestRepository) UpdateMemberJobTitle(_ context.Context, teamID, memberID domain.ID, title string) error {
+	for i := range r.members {
+		if r.members[i].TeamID == teamID && r.members[i].ID == memberID && r.members[i].ArchivedAt == nil {
+			r.members[i].JobTitle = title
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (r *memberNameTestRepository) UpdateMemberAbout(_ context.Context, teamID, memberID domain.ID, about string) error {
+	for i := range r.members {
+		if r.members[i].TeamID == teamID && r.members[i].ID == memberID && r.members[i].ArchivedAt == nil {
+			r.members[i].About = about
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
 func TestMemberDisplayNameRuneLimit(t *testing.T) {
 	t.Parallel()
 	repository := &memberNameTestRepository{}
@@ -85,4 +115,28 @@ func TestMemberDisplayNamesAreUniqueAcrossActiveRoster(t *testing.T) {
 	archivedAt := time.Now().UTC()
 	repository.members = append(repository.members, Member{ID: "archived", TeamID: "team", DisplayName: "Иван Петров", ArchivedAt: &archivedAt})
 	assert.NotNil(t, repository.members[2].ArchivedAt)
+}
+
+func TestMemberProfileFieldsPermissionsAndNormalization(t *testing.T) {
+	t.Parallel()
+	repository := &memberNameTestRepository{members: []Member{
+		{ID: "admin", TeamID: "one", IsAdmin: true},
+		{ID: "person", TeamID: "one"},
+		{ID: "person", TeamID: "two", JobTitle: "Other team"},
+	}}
+	service := NewTeamService(repository)
+	ctx := context.Background()
+	require.NoError(t, service.UpdateMemberJobTitle(ctx, "one", "admin", "admin", "Team lead"))
+	assert.Equal(t, "Team lead", repository.members[0].JobTitle)
+	require.NoError(t, service.UpdateMemberJobTitle(ctx, "one", "admin", "person", "  Senior\nEngineer\t "))
+	assert.Equal(t, "Senior Engineer", repository.members[1].JobTitle)
+	require.ErrorIs(t, service.UpdateMemberJobTitle(ctx, "one", "person", "person", "Writer"), ErrMemberProfileForbidden)
+	require.ErrorIs(t, service.UpdateMemberJobTitle(ctx, "one", "admin", "person", strings.Repeat("x", MaxMemberJobTitleRunes+1)), ErrInvalidMemberJobTitle)
+	require.NoError(t, service.UpdateMemberAbout(ctx, "one", "person", "person", "  Likes\ncoffee  "))
+	assert.Equal(t, "Likes coffee", repository.members[1].About)
+	require.ErrorIs(t, service.UpdateMemberAbout(ctx, "one", "admin", "person", "write this"), ErrMemberProfileForbidden)
+	require.NoError(t, service.UpdateMemberAbout(ctx, "one", "admin", "person", "  "))
+	require.ErrorIs(t, service.UpdateMemberAbout(ctx, "one", "person", "person", strings.Repeat("x", MaxMemberAboutRunes+1)), ErrInvalidMemberAbout)
+	assert.Equal(t, "Other team", repository.members[2].JobTitle)
+	assert.Empty(t, repository.members[2].About)
 }

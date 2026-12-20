@@ -117,7 +117,12 @@ func (r TeamRepository) FindActiveAccountMembership(ctx context.Context, account
 	if err != nil {
 		return app.Member{}, fmt.Errorf("query active account membership: %w", err)
 	}
-	return mapAccountMembership(row.ID, row.TeamID, row.AccountID, row.TeamName, row.TeamLanguage, row.DisplayName, row.IsAdmin, row.Email, row.EmailConfirmedAt, row.AccountLanguage, row.AuthVersion, row.AvatarColor, row.Position, sql.NullString{}, row.AvatarUpdatedAt)
+	member, err := mapAccountMembership(row.ID, row.TeamID, row.AccountID, row.TeamName, row.TeamLanguage, row.DisplayName, row.IsAdmin, row.Email, row.EmailConfirmedAt, row.AccountLanguage, row.AuthVersion, row.AvatarColor, row.Position, sql.NullString{}, row.AvatarUpdatedAt)
+	if err != nil {
+		return app.Member{}, err
+	}
+	member.JobTitle, member.About = row.JobTitle, row.About
+	return member, nil
 }
 
 func (r TeamRepository) ListActiveAccountMemberships(ctx context.Context, accountID domain.ID) ([]app.Member, error) {
@@ -132,6 +137,7 @@ func (r TeamRepository) ListActiveAccountMemberships(ctx context.Context, accoun
 		if mapErr != nil {
 			return nil, mapErr
 		}
+		member.JobTitle, member.About = row.JobTitle, row.About
 		members = append(members, member)
 	}
 	return members, nil

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/fpawel/kudoretro/internal/domain"
@@ -22,8 +23,12 @@ import (
 
 const passwordIterations = 600_000
 
-// MaxMemberNameRunes ограничивает длину отображаемого имени участника в рунах.
-const MaxMemberNameRunes = 100
+const (
+	// MaxMemberNameRunes ограничивает длину отображаемого имени участника в рунах.
+	MaxMemberNameRunes     = 100
+	MaxMemberJobTitleRunes = 60
+	MaxMemberAboutRunes    = 200
+)
 
 // Team описывает команду.
 type Team struct {
@@ -104,6 +109,8 @@ type Member struct {
 	TeamID           domain.ID
 	AccountID        domain.ID
 	DisplayName      string
+	JobTitle         string
+	About            string
 	TeamName         string
 	Email            string
 	EmailConfirmedAt string
@@ -125,6 +132,8 @@ type TeamRepository interface {
 	MemberEmailExists(context.Context, domain.ID, string) (bool, error)
 	CreateMember(context.Context, *Member) error
 	UpdateMemberName(context.Context, domain.ID, domain.ID, string) error
+	UpdateMemberJobTitle(context.Context, domain.ID, domain.ID, string) error
+	UpdateMemberAbout(context.Context, domain.ID, domain.ID, string) error
 	ArchiveMember(context.Context, domain.ID, domain.ID, time.Time) error
 	SetMemberAdmin(context.Context, domain.ID, domain.ID, bool) error
 	FindActiveMember(context.Context, domain.ID, domain.ID) (Member, error)
@@ -215,6 +224,53 @@ func (s TeamService) UpdateMemberName(ctx context.Context, teamID, memberID doma
 		return fmt.Errorf("update team member name: %w", err)
 	}
 	return nil
+}
+
+func (s TeamService) UpdateMemberJobTitle(ctx context.Context, teamID, actorID, memberID domain.ID, jobTitle string) error {
+	actor, err := s.repository.FindActiveMember(ctx, teamID, actorID)
+	if err != nil {
+		return err
+	}
+	if !actor.IsAdmin {
+		return ErrMemberProfileForbidden
+	}
+	jobTitle = normalizeMemberProfileText(jobTitle)
+	if utf8.RuneCountInString(jobTitle) > MaxMemberJobTitleRunes {
+		return ErrInvalidMemberJobTitle
+	}
+	if _, err := s.repository.FindActiveMember(ctx, teamID, memberID); err != nil {
+		return err
+	}
+	return s.repository.UpdateMemberJobTitle(ctx, teamID, memberID, jobTitle)
+}
+
+func (s TeamService) UpdateMemberAbout(ctx context.Context, teamID, actorID, memberID domain.ID, about string) error {
+	actor, err := s.repository.FindActiveMember(ctx, teamID, actorID)
+	if err != nil {
+		return err
+	}
+	_, err = s.repository.FindActiveMember(ctx, teamID, memberID)
+	if err != nil {
+		return err
+	}
+	about = normalizeMemberProfileText(about)
+	if utf8.RuneCountInString(about) > MaxMemberAboutRunes {
+		return ErrInvalidMemberAbout
+	}
+	if actorID != memberID && (!actor.IsAdmin || about != "") {
+		return ErrMemberProfileForbidden
+	}
+	return s.repository.UpdateMemberAbout(ctx, teamID, memberID, about)
+}
+
+func normalizeMemberProfileText(value string) string {
+	value = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, value)
+	return normalizeEntryText(value)
 }
 
 func (s TeamService) ensureDisplayNameAvailable(ctx context.Context, teamID, exceptID domain.ID, displayName string) error {

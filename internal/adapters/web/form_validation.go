@@ -45,6 +45,10 @@ func formTextLimit(name string) int {
 		return maxGroupTitleRunes
 	case "member-name":
 		return app.MaxMemberNameRunes
+	case "member-job-title":
+		return app.MaxMemberJobTitleRunes
+	case "member-about":
+		return app.MaxMemberAboutRunes
 	default:
 		return 0
 	}

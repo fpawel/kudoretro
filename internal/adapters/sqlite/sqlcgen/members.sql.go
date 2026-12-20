@@ -76,7 +76,8 @@ const findActiveMember = `-- name: FindActiveMember :one
 SELECT m.id, m.team_id, m.account_id, m.display_name, a.email,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
-       m.position, m.is_admin, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at
+       m.position, m.is_admin, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at,
+       m.job_title, m.about
 FROM team_members m JOIN accounts a ON a.id = m.account_id
 LEFT JOIN member_avatars mv ON mv.team_id = m.team_id AND mv.member_id = m.id
 WHERE m.team_id = ?1 AND m.id = ?2 AND m.archived_at IS NULL
@@ -98,6 +99,8 @@ type FindActiveMemberRow struct {
 	Position         int64
 	IsAdmin          int64
 	AvatarUpdatedAt  string
+	JobTitle         string
+	About            string
 }
 
 func (q *Queries) FindActiveMember(ctx context.Context, arg FindActiveMemberParams) (FindActiveMemberRow, error) {
@@ -114,6 +117,8 @@ func (q *Queries) FindActiveMember(ctx context.Context, arg FindActiveMemberPara
 		&i.Position,
 		&i.IsAdmin,
 		&i.AvatarUpdatedAt,
+		&i.JobTitle,
+		&i.About,
 	)
 	return i, err
 }
@@ -155,7 +160,9 @@ const listMembers = `-- name: ListMembers :many
 SELECT m.id, m.team_id, m.account_id, m.display_name, accounts.email,
        CAST(COALESCE(accounts.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at, m.is_admin,
-       CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at
+       CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at,
+       CASE WHEN m.archived_at IS NULL THEN m.job_title ELSE '' END AS job_title,
+       CASE WHEN m.archived_at IS NULL THEN m.about ELSE '' END AS about
 FROM team_members m JOIN accounts ON accounts.id = m.account_id
 LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
 WHERE m.team_id = ?1 ORDER BY m.position, m.id
@@ -173,6 +180,8 @@ type ListMembersRow struct {
 	ArchivedAt       sql.NullString
 	IsAdmin          int64
 	AvatarUpdatedAt  string
+	JobTitle         string
+	About            string
 }
 
 func (q *Queries) ListMembers(ctx context.Context, teamID string) ([]ListMembersRow, error) {
@@ -196,6 +205,8 @@ func (q *Queries) ListMembers(ctx context.Context, teamID string) ([]ListMembers
 			&i.ArchivedAt,
 			&i.IsAdmin,
 			&i.AvatarUpdatedAt,
+			&i.JobTitle,
+			&i.About,
 		); err != nil {
 			return nil, err
 		}
@@ -242,6 +253,44 @@ type SetMemberAdminParams struct {
 
 func (q *Queries) SetMemberAdmin(ctx context.Context, arg SetMemberAdminParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setMemberAdmin, arg.IsAdmin, arg.TeamID, arg.MemberID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateMemberAbout = `-- name: UpdateMemberAbout :execrows
+UPDATE team_members SET about = ?1
+WHERE team_id = ?2 AND id = ?3 AND archived_at IS NULL
+`
+
+type UpdateMemberAboutParams struct {
+	About    string
+	TeamID   string
+	MemberID string
+}
+
+func (q *Queries) UpdateMemberAbout(ctx context.Context, arg UpdateMemberAboutParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateMemberAbout, arg.About, arg.TeamID, arg.MemberID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateMemberJobTitle = `-- name: UpdateMemberJobTitle :execrows
+UPDATE team_members SET job_title = ?1
+WHERE team_id = ?2 AND id = ?3 AND archived_at IS NULL
+`
+
+type UpdateMemberJobTitleParams struct {
+	JobTitle string
+	TeamID   string
+	MemberID string
+}
+
+func (q *Queries) UpdateMemberJobTitle(ctx context.Context, arg UpdateMemberJobTitleParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateMemberJobTitle, arg.JobTitle, arg.TeamID, arg.MemberID)
 	if err != nil {
 		return 0, err
 	}

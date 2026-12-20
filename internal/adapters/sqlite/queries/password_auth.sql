@@ -29,7 +29,8 @@ SELECT m.id, m.team_id, m.account_id, t.name AS team_name, t.language AS team_la
        CAST(COALESCE(a.language, '') AS TEXT) AS account_language,
        a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
        m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
-       CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
+       CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at,
+       m.job_title, m.about
 FROM team_members m
 JOIN accounts a ON a.id = m.account_id
 JOIN teams t ON t.id = m.team_id
@@ -43,7 +44,8 @@ SELECT m.id, m.team_id, m.account_id, t.name AS team_name, t.language AS team_la
        CAST(COALESCE(a.language, '') AS TEXT) AS account_language,
        a.auth_version, CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
        m.position, CAST(COALESCE(m.archived_at, '') AS TEXT) AS archived_at,
-       CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at
+       CAST(COALESCE(av.updated_at, '') AS TEXT) AS avatar_updated_at,
+       m.job_title, m.about
 FROM team_members m
 JOIN accounts a ON a.id = m.account_id
 JOIN teams t ON t.id = m.team_id

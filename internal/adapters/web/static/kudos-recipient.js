@@ -27,8 +27,9 @@ const enhanceRecipientSelect = (select) => {
   const empty = combobox?.querySelector("[data-recipient-empty]");
   const selectedAvatar = combobox?.querySelector("[data-recipient-selected-avatar]");
   const selectedName = combobox?.querySelector("[data-recipient-selected-name]");
+  const selectedJobTitle = combobox?.querySelector("[data-recipient-selected-job-title]");
   const error = control?.querySelector(".recipient-select-error");
-  if (!control || !combobox || !trigger || !popup || !search || !listbox || !empty || !selectedAvatar || !selectedName || !error) return;
+  if (!control || !combobox || !trigger || !popup || !search || !listbox || !empty || !selectedAvatar || !selectedName || !selectedJobTitle || !error) return;
 
   const rows = new Map();
   let activeOption = null;
@@ -51,11 +52,13 @@ const enhanceRecipientSelect = (select) => {
     if (!option?.value) {
       selectedName.textContent = (uiText.recipientPlaceholder || "Choose someone to recognize");
       selectedName.classList.add("recipient-placeholder");
+      selectedJobTitle.textContent = "";
       trigger.setAttribute("aria-valuetext", selectedName.textContent);
       trigger.removeAttribute("aria-activedescendant");
       return;
     }
     selectedName.textContent = option.dataset.name || option.textContent.trim();
+    selectedJobTitle.textContent = option.dataset.jobTitle || "";
     selectedName.classList.remove("recipient-placeholder");
     trigger.setAttribute("aria-valuetext", selectedName.textContent);
     selectedAvatar.append(renderRecipientAvatar(option));
@@ -132,6 +135,12 @@ const enhanceRecipientSelect = (select) => {
     name.className = "recipient-listbox-option-name";
     name.textContent = option.dataset.name || option.textContent.trim();
     row.append(name);
+    if (option.dataset.jobTitle) {
+      const title = document.createElement("small");
+      title.className = "recipient-listbox-option-job-title";
+      title.textContent = option.dataset.jobTitle;
+      row.append(title);
+    }
     if (option.disabled) {
       const note = document.createElement("small");
       note.textContent = (uiText.recipientNoted || "already recognized");

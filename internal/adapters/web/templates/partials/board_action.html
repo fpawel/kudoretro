@@ -35,7 +35,9 @@
               <span class="voting-not-done-avatars" aria-hidden="true">
                 {{range $index, $member := .VotingNotDone}}
                   {{if lt $index 5}}
+                    {{if or $member.JobTitle $member.About}}<span class="member-profile-trigger" {{hintAttrs $.Language "member-profile" $member}}>{{end}}
                     {{template "member-avatar" (avatar $member "sm" "")}}
+                    {{if or $member.JobTitle $member.About}}</span>{{end}}
                   {{end}}
                 {{end}}
                 {{if gt .VotingNotDoneMore 0}}<span class="voting-not-done-more">+{{.VotingNotDoneMore}}</span>{{end}}
@@ -46,8 +48,10 @@
               <ul class="voting-not-done-list" {{if gt (len .VotingNotDone) 8}}data-scroll="true"{{end}}>
                 {{range $member := .VotingNotDone}}
                   <li>
+                    {{if or $member.JobTitle $member.About}}<span class="member-profile-trigger" tabindex="0" {{hintAttrs $.Language "member-profile" $member}}>{{end}}
                     {{template "member-avatar" (avatar $member "sm" "")}}
                     <span>{{$member.DisplayName}}</span>
+                    {{if or $member.JobTitle $member.About}}</span>{{end}}
                   </li>
                 {{end}}
               </ul>

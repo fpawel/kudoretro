@@ -276,6 +276,13 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   text-overflow: ellipsis;
 }
 
+.roster-member-job-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pico-muted-color);
+  text-overflow: ellipsis;
+}
+
 .roster-admin-badge {
   flex: 0 0 auto;
   padding: 0.08rem 0.32rem;
@@ -386,9 +393,28 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   margin: 0;
 }
 
+.admin-member-name-form {
+  width: 100%;
+}
+
 .admin-member-name-form input {
   min-width: 0;
   flex: 1 1 auto;
+  margin: 0;
+}
+
+.admin-member-about-controls {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.form-card .admin-member-name-form {
+  margin: 0;
+}
+
+.form-card .admin-member-about-clear {
   margin: 0;
 }
 
@@ -1090,6 +1116,20 @@ img.member-avatar {
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
+}
+
+.recipient-listbox-option-job-title,
+.recipient-selected-job-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pico-muted-color);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recipient-listbox-option-job-title {
+  flex: 0 1 auto;
+  max-width: 12rem;
 }
 
 .recipient-combobox-trigger .member-avatar--sm,
@@ -2238,6 +2278,52 @@ button.nav-logout-link:hover {
   grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
   margin: 0.75rem 0 0;
+}
+
+.profile-about-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem;
+  margin: 0.25rem 0 0;
+}
+
+.profile-about-form .profile-field-label {
+  margin: 0;
+}
+
+.profile-about-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.65rem;
+}
+
+.profile-about-control textarea,
+.profile-about-control button {
+  margin: 0;
+}
+
+.profile-about-form textarea {
+  min-height: 5rem;
+}
+
+.admin-member-about-value {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.member-profile-trigger {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: var(--pico-border-radius);
+}
+
+.member-profile-trigger:focus-visible {
+  outline: 2px solid var(--pico-primary);
+  outline-offset: 2px;
 }
 
 .profile-email-change-form input,
@@ -3916,6 +4002,12 @@ button.nav-logout-link:hover {
   align-items: baseline;
 }
 
+.kudos-recipient-identity > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
 .kudos-recipient .member-avatar {
   flex-basis: 2.25rem;
   width: 2.25rem;
@@ -4461,6 +4553,7 @@ button.nav-logout-link:hover {
 
 .control-hint-title,
 .control-hint-text {
+  white-space: pre-line;
   display: block;
 }
 

@@ -33,6 +33,8 @@ CREATE TABLE team_members (
     position INTEGER NOT NULL CHECK (position >= 0),
     archived_at TEXT,
     is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
+    job_title TEXT NOT NULL DEFAULT '' CHECK (length(job_title) <= 60),
+    about TEXT NOT NULL DEFAULT '' CHECK (length(about) <= 200),
     UNIQUE (team_id, id),
     FOREIGN KEY (team_id) REFERENCES teams (id),
     FOREIGN KEY (account_id) REFERENCES accounts (id)
