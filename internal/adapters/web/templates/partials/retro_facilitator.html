@@ -5,8 +5,10 @@
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   <span {{hintAttrs $.Language "facilitator"}}>{{text $.Language "current_retro.facilitator"}}</span>
-  {{template "member-avatar" (avatar .Facilitator "sm" "")}}
-  <span class="retro-facilitator-name" title="{{.FacilitatorName}}">{{.FacilitatorName}}</span>
+  {{if or .Facilitator.JobTitle .Facilitator.About}}<span class="member-profile-trigger" tabindex="0" {{hintAttrs $.Language "member-profile" .Facilitator}}>{{end}}
+    {{template "member-avatar" (avatar .Facilitator "sm" "")}}
+    <span class="retro-facilitator-name" title="{{.FacilitatorName}}">{{.FacilitatorName}}</span>
+  {{if or .Facilitator.JobTitle .Facilitator.About}}</span>{{end}}
   {{if .CanReassignFacilitator}}
     <div class="facilitator-reassignment">
       <button

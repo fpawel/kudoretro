@@ -1198,7 +1198,7 @@ func TestAdminMemberPageAccessAndRoleRedirects(t *testing.T) {
 	memberCookie, _ := participantSession(t, &h, h.team.ID, h.member.ID)
 	memberPath := "/admin/members/" + string(h.member.ID)
 	require.Equal(t, http.StatusOK, serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie}).Code)
-	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{memberCookie}).Code)
+	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{memberCookie}).Code)
 
 	otherTeam, err := h.teams.CreateTeam(context.Background(), "Other Admin Team")
 	require.NoError(t, err)
@@ -1241,6 +1241,41 @@ func TestAdminMemberPageAccessAndRoleRedirects(t *testing.T) {
 	rosterAfterArchive := serve(t, h.handler, http.MethodGet, archived.Header().Get("Location"), "", []*http.Cookie{adminCookie})
 	assert.Contains(t, rosterAfterArchive.Body.String(), "Участник архивирован")
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie}).Code)
+}
+
+func TestMemberTitleAndAboutPermissions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	admin := loginAdmin(t, h.handler, h.adminPassword)
+	memberCookie, memberCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	memberPath := "/admin/members/" + string(h.member.ID)
+	adminCSRF := csrfFrom(t, h.handler, admin)
+	title := serve(t, h.handler, http.MethodPost, memberPath+"/job-title", url.Values{
+		"csrf": {adminCSRF}, "job_title": {"  QA\nEngineer  "},
+	}.Encode(), []*http.Cookie{admin})
+	require.Equal(t, http.StatusSeeOther, title.Code)
+	memberPage := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{admin})
+	assert.Contains(t, memberPage.Body.String(), "QA Engineer")
+	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{memberCookie}).Code)
+	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, memberPath+"/job-title", url.Values{
+		"csrf": {memberCSRF}, "job_title": {"Writer"},
+	}.Encode(), []*http.Cookie{memberCookie}).Code)
+	about := serve(t, h.handler, http.MethodPost, "/profile/about", url.Values{
+		"csrf": {memberCSRF}, "about": {"  I like\nclear notes.  "},
+	}.Encode(), []*http.Cookie{memberCookie})
+	require.Equal(t, http.StatusSeeOther, about.Code)
+	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{memberCookie})
+	assert.Contains(t, profile.Body.String(), "I like clear notes.")
+	assert.Contains(t, profile.Body.String(), "QA Engineer")
+	adminWriteAbout := serve(t, h.handler, http.MethodPost, memberPath+"/about/clear", url.Values{
+		"csrf": {adminCSRF}, "about": {"must not be accepted"},
+	}.Encode(), []*http.Cookie{admin})
+	assert.Equal(t, http.StatusForbidden, adminWriteAbout.Code)
+	clearAbout := serve(t, h.handler, http.MethodPost, memberPath+"/about/clear", url.Values{"csrf": {adminCSRF}}.Encode(), []*http.Cookie{admin})
+	require.Equal(t, http.StatusSeeOther, clearAbout.Code)
+	assert.Equal(t, "about-cleared", strings.TrimPrefix(clearAbout.Header().Get("Location"), memberPath+"?notice="))
+	cleared := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{admin})
+	assert.Contains(t, cleared.Body.String(), "Не указано")
 }
 
 func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {

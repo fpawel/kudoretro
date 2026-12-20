@@ -159,6 +159,8 @@ type TeamMember struct {
 	Position    int64
 	ArchivedAt  sql.NullString
 	IsAdmin     int64
+	JobTitle    string
+	About       string
 }
 
 type Theme struct {

@@ -3,18 +3,20 @@
 {{$group := .Group}}
 <article class="kudos-recipient">
   <header>
-    {{template "member-avatar" (avatar $group.Avatar "md" "")}}
-    <div>
-      <h3>{{$group.Name}}</h3>
-      <span class="recipient-kudos-count" {{hintAttrs $.Data.Language "kudos-messages"}}>{{kudosCount $group.Count $data.Language}}</span>
-      {{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $group.VoteCount 0)}}
-        <span class="recipient-vote-total" aria-label="{{text $.Data.Language "board.vote_count"}}" {{hintAttrs $.Data.Language "vote-count"}}>
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />
-          </svg>
-          {{$group.VoteCount}}
-        </span>
-      {{end}}
+    <div class="kudos-recipient-identity{{if or $group.Avatar.JobTitle $group.Avatar.About}} member-profile-trigger{{end}}" {{if or $group.Avatar.JobTitle $group.Avatar.About}}tabindex="0" {{hintAttrs $.Data.Language "member-profile" $group.Avatar}}{{end}}>
+      {{template "member-avatar" (avatar $group.Avatar "md" "")}}
+      <div>
+        <h3>{{$group.Name}}</h3>
+        <span class="recipient-kudos-count" {{hintAttrs $.Data.Language "kudos-messages"}}>{{kudosCount $group.Count $data.Language}}</span>
+        {{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $group.VoteCount 0)}}
+          <span class="recipient-vote-total" aria-label="{{text $.Data.Language "board.vote_count"}}" {{hintAttrs $.Data.Language "vote-count"}}>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />
+            </svg>
+            {{$group.VoteCount}}
+          </span>
+        {{end}}
+      </div>
     </div>
     {{template "kudos-vote-controls" (kudosRecipientCard $data $group)}}
   </header>

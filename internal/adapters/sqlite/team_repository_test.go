@@ -65,3 +65,27 @@ func TestConcurrentAdministratorDemotionsKeepOneActiveAdmin(t *testing.T) {
 	}
 	assert.Equal(t, 1, activeAdmins)
 }
+
+func TestListMembersHidesProfileTextForArchivedMembership(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, t.TempDir()+"/archived-profile.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, Migrate(ctx, db))
+	repo := NewTeamRepository(db)
+	teams := app.NewTeamService(repo)
+	team, err := teams.CreateTeam(ctx, "Profile team")
+	require.NoError(t, err)
+	member, err := teams.AddMember(ctx, team.ID, "Example", "example@example.test")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE team_members SET job_title='Engineer', about='Likes tests' WHERE id=?`, string(member.ID))
+	require.NoError(t, err)
+	require.NoError(t, teams.ArchiveMember(ctx, team.ID, member.ID))
+	members, err := teams.ListMembers(ctx, team.ID)
+	require.NoError(t, err)
+	require.Len(t, members, 1)
+	assert.NotNil(t, members[0].ArchivedAt)
+	assert.Empty(t, members[0].JobTitle)
+	assert.Empty(t, members[0].About)
+}
