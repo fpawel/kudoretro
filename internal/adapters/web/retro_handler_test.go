@@ -308,13 +308,11 @@ func TestFacilitatorReassignmentRefreshesPermissionsAndRejectsParticipants(t *te
 func TestArchiveConfirmationListsOnlyNonResultsRetrosLedByMember(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
-	groupingRetro, err := h.retros.Create(context.Background(), h.team.ID, "Still active retro", h.member.ID)
-	require.NoError(t, err)
 	resultsRetro, err := h.retros.Create(context.Background(), h.team.ID, "Finished retro", h.member.ID)
 	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'grouping' WHERE id = ?`, groupingRetro.ID)
-	require.NoError(t, err)
 	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, resultsRetro.ID)
+	require.NoError(t, err)
+	_, err = h.retros.Create(context.Background(), h.team.ID, "Still active retro", h.member.ID)
 	require.NoError(t, err)
 	adminCookie, _ := participantSession(t, &h, h.team.ID, h.admin.ID)
 	response := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/archive/confirm", "", []*http.Cookie{adminCookie})
@@ -375,17 +373,13 @@ func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
 	h := newHarness(t, nil)
 	archivedFacilitator, err := h.teams.AddMember(context.Background(), h.team.ID, "Archived Facilitator", "archived-facilitator@example.test")
 	require.NoError(t, err)
-	older, err := h.retros.Create(context.Background(), h.team.ID, "Older voting", archivedFacilitator.ID)
+	older, err := h.retros.Create(context.Background(), h.team.ID, "Older results", archivedFacilitator.ID)
 	require.NoError(t, err)
-	newest, err := h.retros.Create(context.Background(), h.team.ID, "Newest results", h.admin.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3, created_at = ? WHERE id = ?`, "2025-01-01T10:00:00.000000000Z", older.ID)
 	require.NoError(t, err)
-	collect, err := h.retros.Create(context.Background(), h.team.ID, "Collect retro", h.admin.ID)
+	newest, err := h.retros.Create(context.Background(), h.team.ID, "Newest collecting", h.admin.ID)
 	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'voting', votes_per_column = 3, created_at = ? WHERE id = ?`, "2025-01-01T10:00:00.000000000Z", older.ID)
-	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3, created_at = ? WHERE id = ?`, "2025-01-02T10:00:00.000000000Z", newest.ID)
-	require.NoError(t, err)
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET created_at = ? WHERE id = ?`, "2025-01-03T10:00:00.000000000Z", collect.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET created_at = ? WHERE id = ?`, "2025-01-03T10:00:00.000000000Z", newest.ID)
 	require.NoError(t, err)
 	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, archivedFacilitator.ID))
 
@@ -399,21 +393,171 @@ func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
 	assert.Contains(t, body, "03.01.2025")
 	assert.NotContains(t, body, "10:00")
 	assert.Contains(t, body, `class="current-retro"`)
-	assert.Contains(t, body, "Collect retro")
-	assert.Contains(t, body, `href="/retrospectives/`+string(collect.ID)+`?focus=kudos#tab-kudos"`)
+	assert.Contains(t, body, "Newest collecting")
+	assert.Contains(t, body, `class="current-retro-title-link" href="/retrospectives/`+string(newest.ID)+`"`)
 
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, collect.ID)
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, newest.ID)
 	require.NoError(t, err)
 	page = serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, page.Code)
-	assert.Contains(t, page.Body.String(), "Older voting", "the newest retro outside results is current")
+	assert.NotContains(t, page.Body.String(), "class=\"current-retro\"", "all-results teams have no current retrospective")
 	assert.NotContains(t, page.Body.String(), "Отправить kudos", "kudos action only appears while collecting")
 
-	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, older.ID)
-	require.NoError(t, err)
 	page = serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.NotContains(t, page.Body.String(), `class="current-retro"`)
+}
+
+func TestOnlyOneUnfinishedRetroAndCreationResumesAfterResults(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	first, err := h.retros.Create(ctx, h.team.ID, "Current retro", h.admin.ID)
+	require.NoError(t, err)
+	_, err = h.retros.Create(ctx, h.team.ID, "Duplicate retro", h.admin.ID)
+	require.ErrorIs(t, err, app.ErrUnfinishedRetro)
+
+	cookie, csrf := participantSession(t, &h, h.team.ID, h.admin.ID)
+	post := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
+		"csrf": {csrf}, "title": {"Duplicate retro"}, "facilitator_member_id": {string(h.admin.ID)},
+	}.Encode(), []*http.Cookie{cookie})
+	require.Equal(t, http.StatusConflict, post.Code)
+	require.Contains(t, post.Body.String(), "Сначала завершите текущее ретро.")
+	englishPost := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
+		"csrf": {csrf}, "title": {"Duplicate retro"}, "facilitator_member_id": {string(h.admin.ID)},
+	}.Encode(), []*http.Cookie{cookie, {Name: "kudoretro_language", Value: "en", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}})
+	require.Equal(t, http.StatusConflict, englishPost.Code)
+	require.Contains(t, englishPost.Body.String(), "Finish the current retro before starting another one.")
+
+	for _, query := range []string{"", "?after=" + string(first.ID)} {
+		response := serve(t, h.handler, http.MethodGet, "/retrospectives/new"+query, "", []*http.Cookie{cookie})
+		require.Equal(t, http.StatusSeeOther, response.Code)
+		require.Equal(t, "/retrospectives/"+string(first.ID), response.Header().Get("Location"))
+	}
+	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, first.ID))
+	require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, first.ID, 1))
+	require.NoError(t, h.retros.FinishVoting(ctx, h.team.ID, first.ID))
+	require.NoError(t, h.retros.FinishDiscussion(ctx, h.team.ID, first.ID))
+
+	created := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
+		"csrf": {csrf}, "title": {"Next retro"}, "facilitator_member_id": {string(h.admin.ID)},
+	}.Encode(), []*http.Cookie{cookie})
+	require.Equal(t, http.StatusSeeOther, created.Code, "creation should work once the previous retro reaches results")
+}
+
+func TestRetrospectiveDeletionPermissionsPhasesAndCleanup(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	facilitator, err := h.teams.AddMember(ctx, h.team.ID, "Facilitator", "facilitator@example.test")
+	require.NoError(t, err)
+	participant, err := h.teams.AddMember(ctx, h.team.ID, "Participant", "participant@example.test")
+	require.NoError(t, err)
+	adminCookie, adminCSRF := participantSession(t, &h, h.team.ID, h.admin.ID)
+	facilitatorCookie, facilitatorCSRF := participantSession(t, &h, h.team.ID, facilitator.ID)
+	participantCookie, participantCSRF := participantSession(t, &h, h.team.ID, participant.ID)
+
+	create := func(title string, facilitatorID domain.ID) domain.Retrospective {
+		t.Helper()
+		retro, createErr := h.retros.Create(ctx, h.team.ID, title, facilitatorID)
+		require.NoError(t, createErr)
+		return retro
+	}
+	removeRetro := func(retroID domain.ID, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+		t.Helper()
+		return serve(t, h.handler, http.MethodPost, "/retrospectives/"+string(retroID)+"/delete", url.Values{"csrf": {csrf}}.Encode(), []*http.Cookie{cookie})
+	}
+	collect := create("Collect delete", h.admin.ID)
+	assert.Equal(t, http.StatusForbidden, removeRetro(collect.ID, facilitatorCookie, facilitatorCSRF).Code, "non-admin facilitator cannot delete")
+	assert.Equal(t, http.StatusForbidden, removeRetro(collect.ID, participantCookie, participantCSRF).Code, "ordinary participant cannot delete")
+	allowed := removeRetro(collect.ID, adminCookie, adminCSRF)
+	require.Equal(t, http.StatusSeeOther, allowed.Code, allowed.Body.String())
+	assertRetroRowsRemoved(t, h.db, collect.ID)
+
+	grouping := create("Grouping delete", h.admin.ID)
+	groupingBoard, err := h.retros.Board(ctx, h.team.ID, grouping.ID)
+	require.NoError(t, err)
+	personalKey := personalKeyForTest(t, &h, h.admin.ID)
+	cardA, err := h.retros.AddCard(ctx, personalKey, h.admin.ID, grouping.ID, groupingBoard.Columns[0].ID, "First card")
+	require.NoError(t, err)
+	h.advance(3 * time.Second)
+	cardB, err := h.retros.AddCard(ctx, personalKey, h.admin.ID, grouping.ID, groupingBoard.Columns[0].ID, "Second card")
+	require.NoError(t, err)
+	h.advance(3 * time.Second)
+	kudos, err := h.retros.AddKudos(ctx, personalKey, h.admin.ID, grouping.ID, groupingBoard.Columns[2].ID, participant.ID, "Thanks")
+	require.NoError(t, err)
+	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, grouping.ID))
+	require.NoError(t, h.retros.Group(ctx, h.team.ID, grouping.ID,
+		app.GroupingEntry{Kind: app.GroupingCard, ID: cardA.ID}, app.GroupingEntry{Kind: app.GroupingCard, ID: cardB.ID}))
+	_, err = h.db.ExecContext(ctx, `INSERT INTO retro_member_keys (retro_id, member_id, key_check) VALUES (?, ?, 'test-key')`, grouping.ID, h.admin.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(ctx, `INSERT INTO kudos_reactions (retro_id, kudos_id, kind, reaction_key) VALUES (?, ?, 'heart', 'reaction-key')`, grouping.ID, kudos.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(ctx, `INSERT INTO kudos_reaction_totals (retro_id, kudos_id, kind, reaction_count) VALUES (?, ?, 'heart', 1)`, grouping.ID, kudos.ID)
+	require.NoError(t, err)
+	allowed = removeRetro(grouping.ID, adminCookie, adminCSRF)
+	require.Equal(t, http.StatusSeeOther, allowed.Code, allowed.Body.String())
+	assertRetroRowsRemoved(t, h.db, grouping.ID)
+
+	for _, phase := range []string{"voting", "discussion", "results"} {
+		retro := create("Cannot delete "+phase, h.admin.ID)
+		_, execErr := h.db.ExecContext(ctx, `UPDATE retrospectives SET phase=?, votes_per_column=1 WHERE id=?`, phase, retro.ID)
+		require.NoError(t, execErr)
+		response := removeRetro(retro.ID, adminCookie, adminCSRF)
+		require.Equal(t, http.StatusConflict, response.Code, phase)
+		require.NotEmpty(t, response.Body.String(), phase)
+		_, err = h.db.ExecContext(ctx, `UPDATE retrospectives SET phase='results' WHERE id=?`, retro.ID)
+		require.NoError(t, err)
+	}
+
+	withActionItem := create("Action item prevents delete", h.admin.ID)
+	_, err = h.db.ExecContext(ctx, `INSERT INTO action_items (id, team_id, retro_id, body, created_at) VALUES (?, ?, ?, 'Keep this', ?)`, domain.NewID(), h.team.ID, withActionItem.ID, time.Now().UTC().Format(time.RFC3339Nano))
+	require.NoError(t, err)
+	blocked := removeRetro(withActionItem.ID, adminCookie, adminCSRF)
+	require.Equal(t, http.StatusConflict, blocked.Code)
+	require.Contains(t, blocked.Body.String(), "Сначала удалите договорённости")
+	_, err = h.db.ExecContext(ctx, `DELETE FROM action_items WHERE retro_id=?`, withActionItem.ID)
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(ctx, `UPDATE retrospectives SET phase='results', votes_per_column=1 WHERE id=?`, withActionItem.ID)
+	require.NoError(t, err)
+
+	withVote := create("Vote prevents delete", h.admin.ID)
+	voteBoard, err := h.retros.Board(ctx, h.team.ID, withVote.ID)
+	require.NoError(t, err)
+	votedCard, err := h.retros.AddCard(ctx, personalKey, h.admin.ID, withVote.ID, voteBoard.Columns[0].ID, "Voted card")
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, card_id) VALUES (?, 'voter-key', ?, ?)`, withVote.ID, voteBoard.Columns[0].ID, votedCard.ID)
+	require.NoError(t, err)
+	blocked = removeRetro(withVote.ID, adminCookie, adminCSRF)
+	require.Equal(t, http.StatusConflict, blocked.Code)
+	require.Contains(t, blocked.Body.String(), "Нельзя удалить ретро, в котором уже есть голоса.")
+	_, err = h.db.ExecContext(ctx, `UPDATE retrospectives SET phase='results', votes_per_column=1 WHERE id=?`, withVote.ID)
+	require.NoError(t, err)
+
+	withKudosVote := create("Kudos vote prevents delete", h.admin.ID)
+	_, err = h.db.ExecContext(ctx, `INSERT INTO kudos_votes (retro_id, voter_key, recipient_member_id) VALUES (?, 'kudos-voter-key', ?)`, withKudosVote.ID, participant.ID)
+	require.NoError(t, err)
+	blocked = removeRetro(withKudosVote.ID, adminCookie, adminCSRF)
+	require.Equal(t, http.StatusConflict, blocked.Code)
+	require.Contains(t, blocked.Body.String(), "Нельзя удалить ретро, в котором уже есть голоса.")
+}
+
+func assertRetroRowsRemoved(t *testing.T, db *sql.DB, retroID domain.ID) {
+	t.Helper()
+	var retroCount int
+	err := db.QueryRowContext(context.Background(), "SELECT count(*) FROM retrospectives WHERE id=?", retroID).Scan(&retroCount)
+	require.NoError(t, err)
+	assert.Zero(t, retroCount, "retrospectives")
+	for _, table := range []string{
+		"retro_columns", "cards", "themes", "theme_cards", "kudos", "votes", "kudos_votes",
+		"kudos_vote_totals", "voting_done", "retro_member_keys", "kudos_reactions", "kudos_reaction_totals",
+		"entry_quota", "kudos_pair", "action_items",
+	} {
+		var count int
+		err := db.QueryRowContext(context.Background(), "SELECT count(*) FROM "+table+" WHERE retro_id=?", retroID).Scan(&count)
+		require.NoError(t, err, table)
+		assert.Zero(t, count, table)
+	}
 }
 
 func TestActionItemsRequireFacilitatorAndFinishDiscussion(t *testing.T) {
@@ -872,11 +1016,13 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	_, err = h.retros.AddCard(ctx, oldAccount.PersonalKey, h.admin.ID, collecting.ID, columnID, "before reset")
 	require.NoError(t, err)
 	h.advance(3 * time.Second)
-	collectingKudos, err := h.retros.AddKudos(ctx, oldAccount.PersonalKey, h.admin.ID, collecting.ID, collectingBoard.Columns[2].ID, h.member.ID, "before reset")
+	_, err = h.retros.AddKudos(ctx, oldAccount.PersonalKey, h.admin.ID, collecting.ID, collectingBoard.Columns[2].ID, h.member.ID, "before reset")
 	require.NoError(t, err)
 	var keyRows int
 	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", collecting.ID).Scan(&keyRows))
 	assert.Zero(t, keyRows, "collection actions must not create personal key rows")
+	_, err = h.db.ExecContext(ctx, `UPDATE retrospectives SET phase='results', votes_per_column=3 WHERE id=?`, collecting.ID)
+	require.NoError(t, err)
 
 	grouping, err := h.retros.Create(ctx, h.team.ID, "Grouping key check", h.admin.ID)
 	require.NoError(t, err)
@@ -886,6 +1032,8 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	require.Equal(t, http.StatusOK, groupingPage.Code)
 	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", grouping.ID).Scan(&keyRows))
 	assert.Zero(t, keyRows, "grouping board opens must not create personal key rows")
+	_, err = h.db.ExecContext(ctx, `UPDATE retrospectives SET phase='results', votes_per_column=3 WHERE id=?`, grouping.ID)
+	require.NoError(t, err)
 
 	voting, err := h.retros.Create(ctx, h.team.ID, "Vote reset", h.admin.ID)
 	require.NoError(t, err)
@@ -917,40 +1065,6 @@ func TestPasswordRecoveryRotatesPersonalKeyForCurrentRound(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, changed, "the key recorded when the board was opened must differ after password reset")
 	newSession := loginPassword(t, h.handler, h.admin.Email, "Replacement-Password-2026!")
-	collectingPage := serve(t, h.handler, http.MethodGet, "/retrospectives/"+string(collecting.ID), "", []*http.Cookie{newSession})
-	require.Equal(t, http.StatusOK, collectingPage.Code)
-	assert.NotContains(t, collectingPage.Body.String(), testPersonalKeyChangedMessage)
-	require.NoError(t, h.db.QueryRowContext(ctx, "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", collecting.ID).Scan(&keyRows))
-	assert.Zero(t, keyRows, "opening a collection board must not create personal key rows")
-	h.advance(3 * time.Second)
-	newCard, err := h.retros.AddCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, columnID, "after reset")
-	require.NoError(t, err)
-	h.advance(3 * time.Second)
-	newKudos, err := h.retros.AddKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingBoard.Columns[2].ID, h.member.ID, "after reset")
-	require.NoError(t, err)
-	ownedCards, err := h.retros.OwnCards(ctx, oldAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
-	require.NoError(t, err)
-	require.Len(t, ownedCards, 1)
-	require.ErrorIs(t, h.retros.UpdateOwnedCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, ownedCards[0].ID, "changed"), app.ErrNotFound)
-	require.ErrorIs(t, h.retros.DeleteOwnedCard(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, ownedCards[0].ID), app.ErrNotFound)
-	require.ErrorIs(t, h.retros.UpdateOwnedKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingKudos.ID, h.member.ID, "changed"), app.ErrNotFound)
-	require.ErrorIs(t, h.retros.DeleteOwnedKudos(ctx, newAccount.PersonalKey, h.admin.ID, collecting.ID, collectingKudos.ID), app.ErrNotFound)
-	newOwnedCards, err := h.retros.OwnCards(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
-	require.NoError(t, err)
-	require.Len(t, newOwnedCards, 1)
-	assert.Equal(t, []domain.ID{newCard.ID}, []domain.ID{newOwnedCards[0].ID})
-	newOwnedKudos, err := h.retros.OwnKudos(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
-	require.NoError(t, err)
-	require.Len(t, newOwnedKudos, 1)
-	assert.Equal(t, []domain.ID{newKudos.ID}, []domain.ID{newOwnedKudos[0].ID})
-	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, collecting.ID))
-	require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, collecting.ID, 3))
-	changed, err = h.retros.EnsureVotingMemberKey(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID)
-	require.NoError(t, err)
-	assert.False(t, changed)
-	collectingVoteStatus, err := h.retros.VotingStatus(ctx, newAccount.PersonalKey, h.team.ID, collecting.ID, h.admin.ID, true, false)
-	require.NoError(t, err)
-	assert.Equal(t, 3, collectingVoteStatus.Budget, "password reset during collection must leave a full voting budget")
 
 	require.ErrorIs(t, h.retros.Vote(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, false), app.ErrPersonalKeyChanged)
 	require.ErrorIs(t, h.retros.Vote(ctx, newAccount.PersonalKey, h.team.ID, voting.ID, h.admin.ID, app.VoteEntry{Kind: app.VoteCard, ID: card.ID}, true), app.ErrPersonalKeyChanged)
@@ -1557,10 +1671,8 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	require.NotContains(t, facilitatorBoard.Body.String(), "href=\"/retrospectives/new?after=", "board should not offer creation of the next retrospective: %s", facilitatorBoard.Body.String())
 	require.Contains(t, facilitatorBoard.Body.String(), `id="retro-board-action"`, "board action slot should remain present for phase-specific controls")
 	newRetroPage := serve(t, h.handler, http.MethodGet, "/retrospectives/new?after="+id, "", []*http.Cookie{facilitator})
-	require.Contains(t, newRetroPage.Body.String(), `name="facilitator_member_id" value="`+string(h.member.ID)+`"`, "new retrospective form did not default to the previous facilitator")
-	require.Contains(t, newRetroPage.Body.String(), `class="retro-copy-columns"`, "new retrospective form did not show copied columns")
-	require.Contains(t, newRetroPage.Body.String(), "Ведущий", "new retrospective form did not default to the previous facilitator")
-	require.NotContains(t, newRetroPage.Body.String(), "Фасилитатор", "new retrospective form did not default to the previous facilitator")
+	require.Equal(t, http.StatusSeeOther, newRetroPage.Code, "creation must return to the unfinished retro")
+	require.Equal(t, "/retrospectives/"+id, newRetroPage.Header().Get("Location"))
 	for _, test := range []struct {
 		cookie *http.Cookie
 		csrf   string
@@ -1571,20 +1683,8 @@ func TestFacilitatorCanRevealButOrdinaryParticipantCannot(t *testing.T) {
 	nextRetro := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
 		"csrf": {facilitatorCSRF}, "title": {"Facilitator next retro"}, "after": {id},
 	}.Encode(), []*http.Cookie{facilitator})
-	require.Equal(t, http.StatusSeeOther, nextRetro.Code, "facilitator should create a follow-up retro: %s", nextRetro.Body.String())
-	nextRetroID := strings.TrimPrefix(nextRetro.Header().Get("Location"), "/retrospectives/")
-	nextRetroBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+nextRetroID, "", []*http.Cookie{facilitator})
-	assert.Equal(t, http.StatusOK, nextRetroBoard.Code, "facilitator-created retro should open")
-	previousBoard, err := h.retros.Board(context.Background(), h.team.ID, domain.ID(id))
-	require.NoError(t, err)
-	createdBoard, err := h.retros.Board(context.Background(), h.team.ID, domain.ID(nextRetroID))
-	require.NoError(t, err)
-	require.Len(t, createdBoard.Columns, len(previousBoard.Columns))
-	for index := range previousBoard.Columns {
-		assert.Equal(t, previousBoard.Columns[index].Title, createdBoard.Columns[index].Title)
-		assert.Equal(t, previousBoard.Columns[index].TitleKey, createdBoard.Columns[index].TitleKey)
-		assert.Equal(t, previousBoard.Columns[index].Kind, createdBoard.Columns[index].Kind)
-	}
+	require.Equal(t, http.StatusConflict, nextRetro.Code, "facilitator cannot create another retro before finishing the current one")
+	assert.Contains(t, nextRetro.Body.String(), "Сначала завершите текущее ретро.")
 }
 
 func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
@@ -1689,6 +1789,8 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	assert.NotContains(t, board.Body.String(), `data-group-drop="theme"`, "a one-card group should collapse into a standalone card")
 	assert.Contains(t, board.Body.String(), "First grouped card", "removed card should be standalone after singleton cleanup")
 	assert.Contains(t, board.Body.String(), "Second grouped card", "remaining card should be standalone after singleton cleanup")
+	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='results', votes_per_column=3 WHERE id=?`, retroID)
+	require.NoError(t, err)
 
 	collectCreated := serve(t, h.handler, http.MethodPost, "/retrospectives", url.Values{
 		"csrf": {csrfFrom(t, h.handler, admin)}, "title": {"Still collecting"}, "facilitator_member_id": {string(h.member.ID)},
@@ -2225,7 +2327,10 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 		require.Equal(t, http.StatusSeeOther, response.Code, "create %s: %d %s", title, response.Code, response.Body.String())
 		return strings.TrimPrefix(response.Header().Get("Location"), "/retrospectives/")
 	}
-	older, newer := create("Older"), create("Newer")
+	older := create("Older")
+	_, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase='results', votes_per_column=3 WHERE id=?`, older)
+	require.NoError(t, err)
+	newer := create("Newer")
 	if _, err := h.db.ExecContext(context.Background(), `UPDATE retrospectives SET created_at='2026-01-01T00:00:00Z' WHERE id=?`, older); err != nil {
 		require.NoError(t, err)
 	}
@@ -2242,13 +2347,11 @@ func TestParticipantKudosActionUsesCurrentCollectingRetroCard(t *testing.T) {
 		require.NoError(t, err)
 	}
 	page = serve(t, h.handler, http.MethodGet, "/team", "", []*http.Cookie{participant})
-	require.Contains(t, page.Body.String(), "href=\"/retrospectives/"+older+"?focus=kudos#tab-kudos\"", "current retro card did not link to the earliest collecting retro's kudos form: %s", page.Body.String())
-	require.Contains(t, page.Body.String(), `class="current-retro-actions"`, "current retro card should contain the kudos action and the header should not")
-	require.NotContains(t, page.Body.String(), `class="kudos-nav-action`, "current retro card should contain the kudos action and the header should not")
-	board := serve(t, h.handler, http.MethodGet, "/retrospectives/"+older, "", []*http.Cookie{participant})
-	require.Regexp(t, `(?s)<div\s+id="kudos-entry"\s+class="recipient-select-control".*?<select\s+id="kudos-entry-select"\s+name="recipient_member_id"`, board.Body.String(), "current retro kudos link should target the recipient field")
+	require.NotContains(t, page.Body.String(), `class="current-retro"`, "all-results teams have no current retro")
+	require.Contains(t, page.Body.String(), "Сейчас нет ретро в работе")
+	require.NotContains(t, page.Body.String(), `class="current-retro-actions"`)
 	adminPage := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{admin})
-	require.Contains(t, adminPage.Body.String(), "Отправить kudos", "administrator should see the normal participant kudos action")
+	require.Contains(t, adminPage.Body.String(), "Начать новое ретро", "administrator should be offered creation when no retro is active")
 }
 
 func TestRetroBoardAndSSERequireTeamSession(t *testing.T) {

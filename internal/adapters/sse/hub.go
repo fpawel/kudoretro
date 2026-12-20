@@ -132,6 +132,14 @@ func (h *Hub) PublishBoardChanged(ctx context.Context, retroID domain.ID) {
 	}
 }
 
+func (h *Hub) PublishRetroDeleted(ctx context.Context, retroID domain.ID) {
+	message := &gosse.Message{Type: gosse.Type("retro-deleted")}
+	message.AppendData("deleted")
+	if err := h.server.Publish(message, Topic(retroID)); err != nil {
+		slog.WarnContext(ctx, "Failed to publish retrospective deletion event", "reason", err)
+	}
+}
+
 type heartbeatProvider struct {
 	provider gosse.Provider
 	interval time.Duration

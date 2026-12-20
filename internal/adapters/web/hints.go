@@ -27,7 +27,7 @@ var (
 		"theme":                {"nav.theme", "hint.theme"},
 		"language":             {"nav.language", "hint.language"},
 		"team-switcher":        {"nav.teams", "hint.team_switcher"},
-		"retro-create":         {"retros.create", "hint.retro_create"},
+		"retro-delete":         {"retros.delete", "hint.retro_delete"},
 		"phase-steps":          {"phase.steps", "hint.phase_steps"},
 		"facilitator":          {"facilitator.label", "hint.facilitator"},
 		"facilitator-change":   {"facilitator.change", "hint.facilitator_change"},

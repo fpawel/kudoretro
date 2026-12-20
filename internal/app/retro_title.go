@@ -7,7 +7,7 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
-func SuggestedRetroTitle(retros []domain.Retrospective) string {
+func SuggestedRetroTitle(retros []domain.Retrospective, prefix string) string {
 	used := make(map[string]struct{}, len(retros))
 	var latest domain.Retrospective
 	for index, retro := range retros {
@@ -17,7 +17,7 @@ func SuggestedRetroTitle(retros []domain.Retrospective) string {
 		}
 	}
 	if len(retros) == 0 {
-		return "Ретро 1"
+		return fmt.Sprintf("%s 1", prefix)
 	}
 
 	if next, ok := incrementTitleSuffix(latest.Title); ok {
@@ -27,7 +27,7 @@ func SuggestedRetroTitle(retros []domain.Retrospective) string {
 	}
 
 	for number := len(retros) + 1; ; number++ {
-		candidate := fmt.Sprintf("Ретро %d", number)
+		candidate := fmt.Sprintf("%s %d", prefix, number)
 		if _, exists := used[candidate]; !exists {
 			return candidate
 		}

@@ -16,7 +16,7 @@
     if (focus) tab.focus({ preventScroll: true });
   };
 
-  const syncFromHash = (focusKudos = false) => {
+  const syncFromHash = () => {
     const allTabs = tabs();
     const requested = window.location.hash.slice(1);
     const tab =
@@ -24,11 +24,6 @@
       allTabs.find((candidate) => candidate.getAttribute("aria-selected") === "true") ||
       allTabs[0];
     selectTab(tab);
-    if (focusKudos && requested === "tab-kudos") {
-      const recipient = document.querySelector("#kudos-entry [data-recipient-trigger]") ||
-        document.querySelector("#kudos-entry select[name='recipient_member_id']");
-      (recipient || document.getElementById("kudos-entry"))?.focus({ preventScroll: true });
-    }
   };
 
   document.addEventListener("click", (event) => {
@@ -73,12 +68,6 @@
     }
   });
   document.addEventListener("DOMContentLoaded", () => {
-    const url = new URL(window.location.href);
-    const focusKudos = url.hash === "#tab-kudos" && url.searchParams.get("focus") === "kudos";
-    syncFromHash(focusKudos);
-    if (focusKudos) {
-      url.searchParams.delete("focus");
-      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-    }
+    syncFromHash();
   });
 })();

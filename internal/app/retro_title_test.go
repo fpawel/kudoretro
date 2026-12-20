@@ -52,7 +52,13 @@ func TestSuggestedRetroTitle(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, test.want, SuggestedRetroTitle(test.retros))
+			assert.Equal(t, test.want, SuggestedRetroTitle(test.retros, "Ретро"))
 		})
 	}
+}
+
+func TestSuggestedRetroTitleUsesLocalizedFallbackPrefix(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "Retro 1", SuggestedRetroTitle(nil, "Retro"))
+	assert.Equal(t, "Retro 2", SuggestedRetroTitle([]domain.Retrospective{{Title: "Planning"}}, "Retro"))
 }

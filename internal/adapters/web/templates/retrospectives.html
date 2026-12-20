@@ -5,6 +5,7 @@
     {{template "new-retro-form" .Data}}
   {{else}}
     {{template "current-retro" .Data}}
+    {{if .Data.Notice}}<article class="feedback feedback--notice" role="status">{{.Data.Notice}}</article>{{end}}
     {{template "retro-list" .Data}}
   {{end}}
   {{template "layout-end" .}}

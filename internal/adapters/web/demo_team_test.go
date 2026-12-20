@@ -50,13 +50,19 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	}
 	require.Len(t, seeded, 5)
 	assert.Equal(t, []string{"Спринт 1", "Спринт 2", "Спринт 3", "Спринт 4", "Спринт 5"}, []string{seeded[0].title, seeded[1].title, seeded[2].title, seeded[3].title, seeded[4].title})
-	assert.Equal(t, []string{string(domain.PhaseResults), string(domain.PhaseGrouping), string(domain.PhaseCollect), string(domain.PhaseVoting), string(domain.PhaseDiscussion)}, []string{seeded[0].phase, seeded[1].phase, seeded[2].phase, seeded[3].phase, seeded[4].phase})
+	assert.Equal(t, []string{string(domain.PhaseResults), string(domain.PhaseResults), string(domain.PhaseResults), string(domain.PhaseResults), string(domain.PhaseCollect)}, []string{seeded[0].phase, seeded[1].phase, seeded[2].phase, seeded[3].phase, seeded[4].phase})
+	var unfinishedCount int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM retrospectives WHERE team_id=? AND phase <> 'results'", result.Team.ID).Scan(&unfinishedCount))
+	assert.Equal(t, 1, unfinishedCount)
+	require.NoError(t, retros.Reveal(context.Background(), result.Team.ID, domain.ID(seeded[4].id)))
+	require.NoError(t, retros.StartVoting(context.Background(), result.Team.ID, domain.ID(seeded[4].id), 3))
+	require.NoError(t, retros.FinishVoting(context.Background(), result.Team.ID, domain.ID(seeded[4].id)))
 	var partialVotes, completedVoters, seededKeyChecks int
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", seeded[3].id).Scan(&partialVotes))
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM voting_done WHERE retro_id=?", seeded[3].id).Scan(&completedVoters))
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM retro_member_keys WHERE retro_id=?", seeded[3].id).Scan(&seededKeyChecks))
-	assert.Positive(t, partialVotes, "voting demo retro should contain partial votes")
-	assert.Equal(t, 2, completedVoters, "voting demo retro should contain some completion marks")
+	assert.Zero(t, partialVotes, "finished voting must not keep source vote rows")
+	assert.Zero(t, completedVoters, "finished voting must not keep completion marks")
 	assert.Zero(t, seededKeyChecks, "seeded votes do not imply that members opened the voting board")
 	var discussionVotes, missingCardTotals, missingThemeTotals int
 	require.NoError(t, h.db.QueryRowContext(context.Background(), "SELECT count(*) FROM votes WHERE retro_id=?", seeded[4].id).Scan(&discussionVotes))
@@ -69,11 +75,11 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT count(DISTINCT vote_count) FROM (
 		SELECT vote_count FROM cards WHERE retro_id=?
 		UNION ALL SELECT vote_count FROM themes WHERE retro_id=?
-	) WHERE vote_count > 0`, seeded[4].id, seeded[4].id).Scan(&distinctVoteCounts))
-	assert.Equal(t, 5, distinctVoteCounts, "discussion demo should have varied results from one to five votes")
-	discussionBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[4].id))
+	) WHERE vote_count > 0`, seeded[0].id, seeded[0].id).Scan(&distinctVoteCounts))
+	assert.GreaterOrEqual(t, distinctVoteCounts, 4, "demo results should show several vote totals")
+	resultsBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[0].id))
 	require.NoError(t, err)
-	assert.NotEmpty(t, discussionBoard.Themes, "discussion demo retro should show groups")
+	assert.NotEmpty(t, resultsBoard.Themes, "completed demo retro should show groups")
 	groupingBoard, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[1].id))
 	require.NoError(t, err, "load demo grouping board")
 	require.Len(t, groupingBoard.Themes, 3, "demo grouping retro should contain three groups")
@@ -82,12 +88,10 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 	const demoPassword = "VotingE2E-Password-123" //nolint:gosec // Локальные учётные данные нужны для проверки входа в демо-команду.
 	require.NoError(t, h.passwordAuth.ConfigureDemoTeamCredentials(context.Background(), result.Team.ID, seededMembers[0].ID, demoPassword))
 	adminCookie := loginPassword(t, h.handler, seededMembers[0].Email, demoPassword)
-	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+seeded[1].id, "", []*http.Cookie{adminCookie})
+	adminBoard := serve(t, h.handler, http.MethodGet, "/retrospectives/"+seeded[4].id, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, adminBoard.Code, "administrator should view the demo grouping board")
-	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should be able to edit group titles as a participant")
-	assert.Contains(t, adminBoard.Body.String(), `data-group-drop=`, "administrator should use the normal grouping controls")
-	assert.Contains(t, adminBoard.Body.String(), `data-group-drag=`, "administrator should use the normal grouping controls")
-	assert.Contains(t, adminBoard.Body.String(), `class="board-theme-title-form"`, "administrator should use the normal grouping controls")
+	assert.Contains(t, adminBoard.Body.String(), `id="tab-action-items"`, "active demo board should include the action items tab")
+	assert.Contains(t, adminBoard.Body.String(), `class="retro-previous-action-items"`, "discussion demo should show open action items from previous retros")
 	var namedGroups int
 	for _, theme := range groupingBoard.Themes {
 		assert.GreaterOrEqual(t, len(theme.Cards), 2, "demo group must contain multiple cards")
@@ -142,46 +146,13 @@ func TestDemoTeamSeedContainsPastAndVotingRetros(t *testing.T) {
 		}()
 	}
 
-	progress, err := retros.CollectionProgress(context.Background(), domain.ID(seeded[2].id))
-	if err != nil {
-		require.NoError(t, err)
-	}
-	assert.Equal(t, 6, progress.Contributors)
-	assert.Equal(t, 10, progress.Participants)
-	board, err := retros.Board(context.Background(), result.Team.ID, domain.ID(seeded[2].id))
-	if err != nil {
-		require.NoError(t, err)
-	}
-	var kudosColumn domain.ID
-	var regularColumns []domain.ID
-	for _, column := range board.Columns {
-		if column.Kind == domain.ColumnKudos {
-			kudosColumn = column.ID
-		} else {
-			regularColumns = append(regularColumns, column.ID)
-		}
-	}
-	members, err := h.teams.ListMembers(context.Background(), result.Team.ID)
-	if err != nil {
-		require.NoError(t, err)
-	}
-	var fullKudosQuota, fullCardQuota bool
-	for _, member := range members {
-		usage, usageErr := retros.QuotaUsage(context.Background(), app.PersonalKey{}, domain.ID(seeded[2].id), member.ID)
-		if usageErr != nil {
-			require.NoError(t, usageErr)
-		}
-		fullKudosQuota = fullKudosQuota || usage[kudosColumn] == app.MaxKudosPerMember
-		for _, columnID := range regularColumns {
-			fullCardQuota = fullCardQuota || usage[columnID] == app.MaxCardsPerMemberPerColumn
-		}
-	}
-	assert.True(t, fullKudosQuota, "seeded retro should show an exhausted kudos quota")
-	assert.True(t, fullCardQuota, "seeded retro should show an exhausted card quota")
-	var activeEntryKeys int
-	queryErr := h.db.QueryRowContext(context.Background(), `SELECT count(DISTINCT owner_key) FROM entry_quota WHERE retro_id=? AND used > 0`, seeded[2].id).Scan(&activeEntryKeys)
-	require.NoError(t, queryErr)
-	assert.Equal(t, 6, activeEntryKeys)
+	var doneItems, openItems int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT sum(completed), count(*)-sum(completed) FROM action_items WHERE retro_id=?`, seeded[0].id).Scan(&doneItems, &openItems))
+	assert.Positive(t, doneItems, "finished demo retros should include completed action items")
+	assert.Positive(t, openItems, "finished demo retros should include open action items")
+	var previousOpenItems int
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT count(*) FROM action_items a JOIN retrospectives r ON r.id=a.retro_id WHERE a.team_id=? AND a.completed=0 AND r.phase='results'`, result.Team.ID).Scan(&previousOpenItems))
+	assert.Positive(t, previousOpenItems, "active discussion should have open action items from previous retros")
 
 	secondResult, err := app.NewDemoTeamService(h.teams, app.NewAvatarService(h.teams, sqlite.NewTeamRepository(h.db)), retros).Create(
 		context.Background(), "Seeded Demo 2", 10,
@@ -218,15 +189,16 @@ func TestEnglishDemoTeamUsesEnglishSeedContent(t *testing.T) {
 	items, err := retros.List(context.Background(), result.Team.ID)
 	require.NoError(t, err)
 	require.NotEmpty(t, items)
-	var discussionID domain.ID
+	var latestID domain.ID
 	for _, item := range items {
 		if item.Retro.Title == "Sprint 5" {
-			discussionID = item.Retro.ID
+			latestID = item.Retro.ID
+			assert.Equal(t, domain.PhaseCollect, item.Retro.Phase)
 			break
 		}
 	}
-	require.NotEmpty(t, discussionID)
-	board, err := retros.Board(context.Background(), result.Team.ID, discussionID)
+	require.NotEmpty(t, latestID)
+	board, err := retros.Board(context.Background(), result.Team.ID, retroIDByTitle(t, h.db, result.Team.ID, "Sprint 1"))
 	require.NoError(t, err)
 	require.Len(t, board.Columns, 3)
 	for index, key := range []string{"column.went_well", "column.improve", "column.kudos"} {

@@ -100,12 +100,19 @@ type VotingStatus struct {
 }
 
 type RetrospectiveListItem struct {
-	Retro       domain.Retrospective
-	Facilitator Member
+	Retro                    domain.Retrospective
+	Facilitator              Member
+	CardCount                int
+	KudosCount               int
+	VoteCount                int
+	ActionItemCount          int
+	CompletedActionItemCount int
 }
 
 type RetroRepository interface {
 	CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error
+	HasUnfinishedRetrospective(context.Context, domain.ID) (bool, error)
+	DeleteRetrospective(context.Context, domain.ID, domain.ID) error
 	ListRetrospectives(context.Context, domain.ID) ([]RetrospectiveListItem, error)
 	GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
 	ReassignFacilitator(context.Context, domain.ID, domain.ID, domain.ID) (domain.ID, error)
@@ -183,6 +190,13 @@ func (s RetroService) create(ctx context.Context, teamID domain.ID, title string
 	if _, err := s.teams.ValidateMemberSession(ctx, teamID, facilitatorID); err != nil {
 		return domain.Retrospective{}, fmt.Errorf("%w: %w", ErrInvalidRetro, ErrFacilitatorUnavailable)
 	}
+	unfinished, err := s.repository.HasUnfinishedRetrospective(ctx, teamID)
+	if err != nil {
+		return domain.Retrospective{}, fmt.Errorf("check unfinished retrospective: %w", err)
+	}
+	if unfinished {
+		return domain.Retrospective{}, ErrUnfinishedRetro
+	}
 	now := time.Now().UTC()
 	retro := domain.Retrospective{ID: domain.NewID(), TeamID: teamID, Title: title, Phase: domain.PhaseCollect, FacilitatorMemberID: facilitatorID, CreatedAt: now}
 	columns := sourceColumns
@@ -200,6 +214,10 @@ func (s RetroService) create(ctx context.Context, teamID domain.ID, title string
 		return domain.Retrospective{}, fmt.Errorf("create retrospective: %w", err)
 	}
 	return retro, nil
+}
+
+func (s RetroService) Delete(ctx context.Context, teamID, retroID domain.ID) error {
+	return s.repository.DeleteRetrospective(ctx, teamID, retroID)
 }
 
 func (s RetroService) List(ctx context.Context, teamID domain.ID) ([]RetrospectiveListItem, error) {

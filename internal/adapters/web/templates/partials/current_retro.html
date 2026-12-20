@@ -3,7 +3,7 @@
   <article class="current-retro">
     <div>
       <small>{{text $.Language "current_retro.title"}}</small>
-      <h2>{{.CurrentRetro.Retro.Title}}</h2>
+      <h2><a class="current-retro-title-link" href="/retrospectives/{{.CurrentRetro.Retro.ID}}">{{.CurrentRetro.Retro.Title}}</a></h2>
       <p class="current-retro-status">
         {{with phase .CurrentRetro.Retro.Phase $.Language}}
           <span class="phase-badge {{.Class}}">{{.Label}}</span>
@@ -16,20 +16,15 @@
         </span>
       </p>
     </div>
-    <div class="current-retro-actions">
-      <a
-        class="primary"
-        role="button"
-        href="/retrospectives/{{.CurrentRetro.Retro.ID}}"
-      >{{text $.Language "current_retro.open_board"}}</a>
-      {{if and .UserName (eq .CurrentRetro.Retro.Phase "collect")}}
-        <a
-          class="secondary outline"
-          role="button"
-          href="/retrospectives/{{.CurrentRetro.Retro.ID}}?focus=kudos#tab-kudos"
-        >{{text $.Language "kudos.send"}}</a>
-      {{end}}
-    </div>
+  </article>
+{{else}}
+  <article class="current-retro current-retro--empty">
+    <div><p>{{text $.Language "current_retro.none_active"}}</p></div>
+    {{if .CanManageTeam}}
+      <div class="current-retro-actions">
+        <a class="primary" role="button" href="/retrospectives/new">{{text $.Language "current_retro.start"}}</a>
+      </div>
+    {{end}}
   </article>
 {{end}}
 {{end}}
