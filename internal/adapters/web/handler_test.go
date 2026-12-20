@@ -31,6 +31,7 @@ import (
 	webadapter "github.com/fpawel/kudoretro/internal/adapters/web"
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/domain"
+	"github.com/fpawel/kudoretro/internal/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -908,7 +909,7 @@ func TestHeaderShowsProfileAndLogoutWithoutDropdown(t *testing.T) {
 			if test.name == "participant" {
 				assert.Contains(t, body, `class="site-user-name" href="/profile" title="Alice"`, "participant name should link to the profile")
 				assert.Contains(t, body, "Alice</a>", "participant name should link to the profile")
-				assert.Contains(t, body, "Все ретро", "/team should render the retro catalog directly")
+				assert.Contains(t, body, `<h1 class="visually-hidden">`+i18n.Text("ru", "retros.page_title")+`</h1>`, "/team should render the retro catalog directly")
 				assert.NotContains(t, body, "Вход выполнен. Доски ретро появятся здесь")
 			}
 			if test.name == "admin" {
