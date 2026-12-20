@@ -6,6 +6,15 @@
   {{if .Retros}}
     <div class="retro-table-wrap">
       <table class="retro-table">
+        <colgroup>
+          <col class="retro-table-title">
+          <col class="retro-table-facilitator">
+          <col class="retro-table-date">
+          <col class="retro-table-count retro-table-cards">
+          <col class="retro-table-count retro-table-kudos">
+          <col class="retro-table-count retro-table-action-items">
+          {{if .CanManageTeam}}<col class="retro-table-delete">{{end}}
+        </colgroup>
         <thead>
           <tr>
             <th scope="col" class="retro-table-title">{{text $.Language "retros.title"}}</th>
@@ -44,8 +53,8 @@
                   {{if and (or (eq .Retro.Phase "collect") (eq .Retro.Phase "grouping")) (eq .VoteCount 0) (eq .ActionItemCount 0)}}
                     <form method="post" action="/retrospectives/{{.Retro.ID}}/delete" class="retro-delete-form" hx-post="/retrospectives/{{.Retro.ID}}/delete" hx-confirm="{{printf (text $.Language "retros.delete_confirm") .Retro.Title}}" hx-target="body" hx-swap="none">
                       <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                      <button class="compact-icon-button secondary outline" type="submit" aria-label="{{text $.Language "retros.delete"}}" {{hintAttrs $.Language "retro-delete"}}>
-                        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"/></svg>
+                      <button class="owned-icon-button owned-delete retro-table-delete-button" type="submit" aria-label="{{text $.Language "retros.delete"}}" {{hintAttrs $.Language "retro-delete"}}>
+                        <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>
                       </button>
                     </form>
                   {{end}}

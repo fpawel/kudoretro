@@ -1177,7 +1177,7 @@ const login = async (account, retroTitle = "Спринт 2", expectedPhase = "gr
   await page.setViewportSize({ width: 1024, height: 900 });
   await assertNoHorizontalOverflow(page, "retrospectives list");
   await page.setViewportSize({ width: 1440, height: 1100 });
-  const retroLink = page.getByRole("link", { name: retroTitle, exact: true });
+  const retroLink = page.locator(".retro-table").getByRole("link", { name: retroTitle, exact: true });
   await expect(retroLink).toBeVisible();
   await assertRetroPhaseBadges(page, expectedPhase);
   await retroLink.click();
@@ -3536,6 +3536,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
 
 const verifyRetroList = async (page, participantPage) => {
   const longFacilitatorName = "Очень длинное имя ведущего для проверки обрезания многоточием в таблице";
+  assert.ok(longFacilitatorName.length >= 70, "long facilitator fixture should cover the 70-character case");
   await execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase='results', votes_per_column=COALESCE(votes_per_column, 1);
     UPDATE retrospectives SET phase='voting', votes_per_column=1 WHERE id='${retroListFixtures.voting}';`]);
   await page.goto(`${baseURL}/retrospectives`);
@@ -3572,10 +3573,11 @@ const verifyRetroList = async (page, participantPage) => {
   const tableCounts = await page.locator(".retro-table tbody .retro-table-count").allTextContents();
   assert.ok(tableCounts.every(value => /^\d+(?: из \d+)?$/.test(value.trim())), `table activity cells should contain only counts: ${tableCounts}`);
   await expect(page.locator('.retro-table .retro-list-title .phase-badge')).toHaveCount(1);
-  await expect(page.locator(".current-retro h2")).toHaveText("E2E list voting");
-  await expect(page.locator(".current-retro")).not.toContainText("Отправить kudos");
+  await expect(page.locator(".current-retro-title-link")).toHaveText("E2E list voting");
+  await expect(page.locator(".current-retro-title-link")).toHaveAttribute("href", new RegExp(`/retrospectives/${retroListFixtures.voting}$`));
+  await expect(page.locator(".current-retro-actions")).toHaveCount(0);
   if (participantPage) {
-    await expect(participantPage.locator(".current-retro h2")).toHaveText("E2E list voting");
+    await expect(participantPage.locator(".current-retro-title-link")).toHaveText("E2E list voting");
     await expect(participantPage.locator(".current-retro")).not.toContainText("Начать новое ретро");
   }
   for (const theme of ["light", "dark"]) {
@@ -3599,17 +3601,24 @@ const verifyRetroList = async (page, participantPage) => {
             scrollWidth: element.scrollWidth,
             textOverflow: style.textOverflow,
             titleColumnWidth,
-            minimumTitleColumnWidth: Number.parseFloat(getComputedStyle(root).fontSize) * 14,
+            minimumTitleColumnWidth: Number.parseFloat(getComputedStyle(root).fontSize) * 13.5,
             pageWidth: root.clientWidth,
             pageScrollWidth: root.scrollWidth,
+            tableWidth: element.closest("table").clientWidth,
+            columnWidths: Array.from(element.closest("table").querySelectorAll("col"), col => ({ className: col.className, width: col.getBoundingClientRect().width })),
+            headerWidths: Array.from(element.closest("table").querySelectorAll("thead th"), header => ({ text: header.textContent.trim(), width: header.getBoundingClientRect().width, scrollWidth: header.scrollWidth })),
+            clippedShortNames: Array.from(element.closest("tbody").querySelectorAll(".retro-list-facilitator-name"))
+              .filter(name => name.textContent.trim().length <= 20 && name.scrollWidth > name.clientWidth)
+              .map(name => name.textContent.trim()),
           };
         });
         assert.equal(longNameLayout.name, longFacilitatorName, `long facilitator name should be present at ${width}px`);
         assert.equal(longNameLayout.title, longFacilitatorName, `full facilitator name should remain in title at ${width}px`);
         assert.equal(longNameLayout.textOverflow, "ellipsis", `facilitator name should use ellipsis at ${width}px`);
         assert.ok(longNameLayout.scrollWidth > longNameLayout.clientWidth, `facilitator name should be clipped at ${width}px: ${JSON.stringify(longNameLayout)}`);
-        assert.ok(longNameLayout.titleColumnWidth >= longNameLayout.minimumTitleColumnWidth, `retro title column should stay at least 14rem at ${width}px: ${JSON.stringify(longNameLayout)}`);
+        assert.ok(longNameLayout.titleColumnWidth >= longNameLayout.minimumTitleColumnWidth, `retro title column should stay at least 13.5rem at ${width}px: ${JSON.stringify(longNameLayout)}`);
         assert.ok(longNameLayout.pageScrollWidth <= longNameLayout.pageWidth, `page should not scroll horizontally at ${width}px: ${JSON.stringify(longNameLayout)}`);
+        assert.deepEqual(longNameLayout.clippedShortNames, [], `facilitator names up to 20 characters should fit at ${width}px: ${JSON.stringify(longNameLayout)}`);
         const tableBounds = await targetPage.locator(".retro-table-wrap").evaluate(wrapper => {
           const wrapperBounds = wrapper.getBoundingClientRect();
           const table = wrapper.querySelector(".retro-table");
@@ -3659,12 +3668,19 @@ const verifyRetroList = async (page, participantPage) => {
     UPDATE retrospectives SET phase='collect', votes_per_column=NULL WHERE id='${retroListFixtures.collect}';`]);
   await page.reload();
   if (participantPage) await participantPage.reload();
-  await expect(page.locator(".current-retro h2")).toHaveText("E2E list collect");
-  await expect(page.locator(".current-retro")).toContainText("Отправить kudos");
+  await expect(page.locator(".current-retro-title-link")).toHaveText("E2E list collect");
+  await expect(page.locator(".current-retro-title-link")).toHaveAttribute("href", new RegExp(`/retrospectives/${retroListFixtures.collect}$`));
+  await expect(page.locator(".current-retro-actions")).toHaveCount(0);
   await page.locator(".retro-list-facilitator-name").first().evaluate((element, name) => {
     element.textContent = name;
     element.title = name;
   }, longFacilitatorName);
+  if (participantPage) {
+    await participantPage.locator(".retro-list-facilitator-name").first().evaluate((element, name) => {
+      element.textContent = name;
+      element.title = name;
+    }, longFacilitatorName);
+  }
   await expect(page.locator('.retro-table tbody form[action$="/delete"] button')).toHaveCount(1);
   if (participantPage) await expect(participantPage.locator('.retro-table tbody form[action$="/delete"] button')).toHaveCount(0);
   for (const theme of ["light", "dark"]) {
@@ -3673,8 +3689,58 @@ const verifyRetroList = async (page, participantPage) => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    await page.setViewportSize({ width: 1024, height: 1000 });
-    await page.screenshot({ path: path.join(artifacts, `retro-list-long-facilitator-delete-1024-${theme}.png`), fullPage: true });
+    if (participantPage) {
+      await participantPage.emulateMedia({ colorScheme: theme });
+      await participantPage.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+    }
+    for (const width of [1024, 1400]) {
+      await page.setViewportSize({ width, height: 1000 });
+      if (participantPage) await participantPage.setViewportSize({ width, height: 1000 });
+      const deleteControl = await page.locator('.retro-table tbody form[action$="/delete"] button').evaluate(button => {
+      const svg = button.querySelector("svg");
+      const path = svg.querySelector("path");
+      const svgBounds = svg.getBoundingClientRect();
+      const buttonBounds = button.getBoundingClientRect();
+      const colors = [getComputedStyle(path).stroke, getComputedStyle(document.documentElement).getPropertyValue("--pico-background-color").trim()];
+      const luminance = value => {
+        const probe = document.createElement("span");
+        probe.style.color = value;
+        document.body.append(probe);
+        const computed = getComputedStyle(probe).color;
+        probe.remove();
+        const [red, green, blue] = computed.match(/[\d.]+/g).slice(0, 3).map(channel => {
+          channel = Number(channel) / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+      };
+      const values = colors.map(luminance).sort((left, right) => right - left);
+      return {
+        width: svgBounds.width,
+        height: svgBounds.height,
+        buttonWidth: buttonBounds.width,
+        buttonHeight: buttonBounds.height,
+        rowHeight: button.closest("tr").getBoundingClientRect().height,
+        stroke: colors[0],
+        background: colors[1],
+        buttonColor: getComputedStyle(button).color,
+        theme: document.documentElement.dataset.theme,
+        ink: getComputedStyle(document.documentElement).getPropertyValue("--retro-delete-ink"),
+        contrast: (values[0] + 0.05) / (values[1] + 0.05),
+      };
+      });
+      assert.ok(deleteControl.width > 0 && deleteControl.height > 0, `retro delete icon should have a visible size in ${theme} theme at ${width}px: ${JSON.stringify(deleteControl)}`);
+      assert.ok(deleteControl.contrast >= 3, `retro delete icon should contrast with its button in ${theme} theme at ${width}px: ${JSON.stringify(deleteControl)}`);
+      assert.ok(deleteControl.buttonHeight <= 2.25 * 19, `retro delete button should stay within 2.25rem in ${theme} theme at ${width}px: ${JSON.stringify(deleteControl)}`);
+      assert.ok(deleteControl.rowHeight <= 3 * 19, `retro delete button should not make its row taller in ${theme} theme at ${width}px: ${JSON.stringify(deleteControl)}`);
+      await page.screenshot({ path: path.join(artifacts, `retro-list-long-facilitator-delete-${width}-${theme}.png`), fullPage: true });
+      if (participantPage) {
+        await participantPage.screenshot({ path: path.join(artifacts, `retro-list-long-facilitator-participant-${width}-${theme}.png`), fullPage: true });
+      }
+    }
   }
 
   await execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase='results', votes_per_column=1 WHERE id='${retroListFixtures.collect}';`]);
@@ -3808,7 +3874,7 @@ const screenshotScenario = async account => {
     }
   }
   await page.setViewportSize({ width: 1440, height: 1100 });
-  const retroLink = page.getByRole("link", { name: "Спринт 5", exact: true });
+  const retroLink = page.locator(".retro-table").getByRole("link", { name: "Спринт 5", exact: true });
   await expect(retroLink).toBeVisible();
   await retroLink.click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");

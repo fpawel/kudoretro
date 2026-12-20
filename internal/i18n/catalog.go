@@ -94,7 +94,6 @@ var (
 		{Key: "retro.suggested_prefix", Russian: "Ретро", English: "Retro"},
 		{Key: "current_retro.collected", Russian: "Собрано", English: "Collected"},
 		{Key: "current_retro.facilitator", Russian: "Ведёт", English: "Facilitator"},
-		{Key: "current_retro.open_board", Russian: "Открыть доску", English: "Open board"},
 		{Key: "current_retro.start", Russian: "Начать новое ретро", English: "Start a new retro"},
 		{Key: "current_retro.none_active", Russian: "Сейчас нет ретро в работе", English: "No retro is in progress"},
 		{Key: "current_retro.deleted", Russian: "Ретро удалено.", English: "The retro was deleted."},

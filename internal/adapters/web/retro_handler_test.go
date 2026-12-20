@@ -394,7 +394,7 @@ func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
 	assert.NotContains(t, body, "10:00")
 	assert.Contains(t, body, `class="current-retro"`)
 	assert.Contains(t, body, "Newest collecting")
-	assert.Contains(t, body, `href="/retrospectives/`+string(newest.ID)+`?focus=kudos#tab-kudos"`)
+	assert.Contains(t, body, `class="current-retro-title-link" href="/retrospectives/`+string(newest.ID)+`"`)
 
 	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, newest.ID)
 	require.NoError(t, err)
