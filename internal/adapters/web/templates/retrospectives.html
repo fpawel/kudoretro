@@ -4,6 +4,7 @@
     {{template "page-heading" (heading (text $.Language "board.new_retro_title") "" "")}}
     {{template "new-retro-form" .Data}}
   {{else}}
+    <h1 class="visually-hidden">{{text $.Language "retros.page_title"}}</h1>
     {{template "current-retro" .Data}}
     {{if .Data.Notice}}<article class="feedback feedback--notice" role="status">{{.Data.Notice}}</article>{{end}}
     {{template "retro-list" .Data}}

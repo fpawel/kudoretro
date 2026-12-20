@@ -98,7 +98,7 @@ try {
   await page.screenshot({ path: path.join(screenshotDir, "results.png"), fullPage: true, animations: "disabled" });
 
   await page.goto(`${baseURL}/retrospectives`);
-  await page.getByRole("link", { name: "Sprint 5", exact: true }).click();
+  await page.locator(".current-retro-title-link").click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   const collectionColumnID = await page.locator('#board-tab-list [role="tab"][data-column-id]').first().getAttribute("data-column-id");
   assert.ok(collectionColumnID, "demo board should have a regular collection column");

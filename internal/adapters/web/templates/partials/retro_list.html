@@ -1,77 +1,48 @@
 {{define "retro-list"}}
-<section aria-labelledby="all-retros-title">
-  <header class="retro-list-heading">
-    <h1 id="all-retros-title">{{text $.Language "retros.all"}}</h1>
-  </header>
-  {{if .Retros}}
-    <div class="retro-table-wrap">
-      <table class="retro-table">
-        <colgroup>
-          <col class="retro-table-title">
-          <col class="retro-table-facilitator">
-          <col class="retro-table-date">
-          <col class="retro-table-count retro-table-cards">
-          <col class="retro-table-count retro-table-kudos">
-          <col class="retro-table-count retro-table-action-items">
-          {{if .CanManageTeam}}<col class="retro-table-delete">{{end}}
-        </colgroup>
-        <thead>
+{{if .Retros}}
+  <div class="retro-table-wrap">
+    <table class="retro-table">
+      <caption class="visually-hidden">{{text $.Language "retros.past"}}</caption>
+      <colgroup>
+        <col class="retro-table-title">
+        <col class="retro-table-facilitator">
+        <col class="retro-table-date">
+        <col class="retro-table-count retro-table-cards">
+        <col class="retro-table-count retro-table-kudos">
+        <col class="retro-table-count retro-table-action-items">
+      </colgroup>
+      <thead>
+        <tr>
+          <th scope="col" class="retro-table-title">{{text $.Language "retros.title"}}</th>
+          <th scope="col" class="retro-table-facilitator">{{text $.Language "current_retro.facilitator"}}</th>
+          <th scope="col" class="retro-table-date">{{text $.Language "retros.created"}}</th>
+          <th scope="col" class="retro-table-count retro-table-cards">{{text $.Language "retros.cards"}}</th>
+          <th scope="col" class="retro-table-count retro-table-kudos">{{text $.Language "retros.kudos"}}</th>
+          <th scope="col" class="retro-table-count retro-table-action-items">{{text $.Language "retros.action_items"}}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Retros}}
           <tr>
-            <th scope="col" class="retro-table-title">{{text $.Language "retros.title"}}</th>
-            <th scope="col" class="retro-table-facilitator">{{text $.Language "current_retro.facilitator"}}</th>
-            <th scope="col" class="retro-table-date">{{text $.Language "retros.created"}}</th>
-            <th scope="col" class="retro-table-count retro-table-cards">{{text $.Language "retros.cards"}}</th>
-            <th scope="col" class="retro-table-count retro-table-kudos">{{text $.Language "retros.kudos"}}</th>
-            <th scope="col" class="retro-table-count retro-table-action-items">{{text $.Language "retros.action_items"}}</th>
-            {{if .CanManageTeam}}<th scope="col" class="retro-table-delete"><span class="visually-hidden">{{text $.Language "retros.delete"}}</span></th>{{end}}
+            <th scope="row" class="retro-table-title">
+              <div class="retro-list-title">
+                <a href="/retrospectives/{{.Retro.ID}}">{{.Retro.Title}}</a>
+              </div>
+            </th>
+            <td class="retro-table-facilitator">
+              <span class="retro-list-facilitator{{if .Facilitator.ArchivedAt}} retro-list-facilitator--archived{{end}}">
+                {{template "member-avatar" (avatar .Facilitator "sm" "")}}
+                <span class="retro-list-facilitator-name" title="{{.Facilitator.DisplayName}}">{{.Facilitator.DisplayName}}</span>
+              </span>
+            </td>
+            <td class="retro-table-date">{{dateOnly .Retro.CreatedAt $.Language}}</td>
+            <td class="retro-table-count retro-table-cards">{{.CardCount}}</td>
+            <td class="retro-table-count retro-table-kudos">{{.KudosCount}}</td>
+            <td class="retro-table-count retro-table-action-items">{{if eq .ActionItemCount 0}}0{{else}}{{printf (text $.Language "retros.action_item_progress") .CompletedActionItemCount .ActionItemCount}}{{end}}</td>
           </tr>
-        </thead>
-        <tbody>
-          {{range .Retros}}
-            {{$retro := .}}
-            <tr>
-              <th scope="row" class="retro-table-title">
-                <div class="retro-list-title">
-                  <a href="/retrospectives/{{.Retro.ID}}">{{.Retro.Title}}</a>
-                  {{if ne .Retro.Phase "results"}}
-                    {{with phase .Retro.Phase $.Language}}<span class="phase-badge {{.Class}}" {{hintAttrs $.Language "retro-phase"}}>{{.Label}}</span>{{end}}
-                  {{end}}
-                </div>
-              </th>
-              <td class="retro-table-facilitator">
-                <span class="retro-list-facilitator{{if .Facilitator.ArchivedAt}} retro-list-facilitator--archived{{end}}">
-                  {{template "member-avatar" (avatar .Facilitator "sm" "")}}
-                  <span class="retro-list-facilitator-name" title="{{.Facilitator.DisplayName}}">{{.Facilitator.DisplayName}}</span>
-                </span>
-              </td>
-              <td class="retro-table-date">{{dateOnly .Retro.CreatedAt $.Language}}</td>
-              <td class="retro-table-count retro-table-cards">{{.CardCount}}</td>
-              <td class="retro-table-count retro-table-kudos">{{.KudosCount}}</td>
-              <td class="retro-table-count retro-table-action-items">{{if eq .ActionItemCount 0}}0{{else}}{{printf (text $.Language "retros.action_item_progress") .CompletedActionItemCount .ActionItemCount}}{{end}}</td>
-              {{if $.CanManageTeam}}
-                <td class="retro-table-delete">
-                  {{if and (or (eq .Retro.Phase "collect") (eq .Retro.Phase "grouping")) (eq .VoteCount 0) (eq .ActionItemCount 0)}}
-                    <form method="post" action="/retrospectives/{{.Retro.ID}}/delete" class="retro-delete-form" hx-post="/retrospectives/{{.Retro.ID}}/delete" hx-confirm="{{printf (text $.Language "retros.delete_confirm") .Retro.Title}}" hx-target="body" hx-swap="none">
-                      <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                      <button class="owned-icon-button owned-delete retro-table-delete-button" type="submit" aria-label="{{text $.Language "retros.delete"}}" {{hintAttrs $.Language "retro-delete"}}>
-                        <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>
-                      </button>
-                    </form>
-                  {{end}}
-                </td>
-              {{end}}
-            </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-  {{else}}
-    <article class="empty-state">
-      <p>{{text $.Language "retros.none"}}</p>
-      {{if not .CanManageTeam}}
-        <span>{{text $.Language "retros.ask_admin"}}</span>
-      {{end}}
-    </article>
-  {{end}}
-</section>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+{{end}}
 {{end}}

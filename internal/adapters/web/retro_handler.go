@@ -24,6 +24,7 @@ type retrospectivesPageData struct {
 	Retros           []app.RetrospectiveListItem
 	CurrentRetro     *app.RetrospectiveListItem
 	CurrentCardCount int
+	CanDeleteCurrent bool
 	Members          []app.Member
 	CSRF             string
 	Messages         []string
@@ -269,17 +270,23 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var current *app.RetrospectiveListItem
+	completed := make([]app.RetrospectiveListItem, 0, len(retros))
 	for i := range retros {
-		if retros[i].Retro.Phase != domain.PhaseResults {
+		if retros[i].Retro.Phase == domain.PhaseResults {
+			completed = append(completed, retros[i])
+			continue
+		}
+		if current == nil {
 			current = &retros[i]
-			break
 		}
 	}
-	data := retrospectivesPageData{TeamName: sess.TeamName, CanManageTeam: canManageTeam(&sess.Member), Language: pageLanguage(r), Retros: retros, CurrentRetro: current, CSRF: sess.CSRF, UserAvatar: participantAvatar}
+	canManage := canManageTeam(&sess.Member)
+	data := retrospectivesPageData{TeamName: sess.TeamName, CanManageTeam: canManage, Language: pageLanguage(r), Retros: completed, CurrentRetro: current, CSRF: sess.CSRF, UserAvatar: participantAvatar}
 	data.UserName = participantName
 
 	if current != nil {
 		data.CurrentCardCount = current.CardCount
+		data.CanDeleteCurrent = canManage && (current.Retro.Phase == domain.PhaseCollect || current.Retro.Phase == domain.PhaseGrouping) && current.VoteCount == 0 && current.ActionItemCount == 0
 	}
 	switch r.URL.Query().Get("notice") {
 	case "retro-deleted":

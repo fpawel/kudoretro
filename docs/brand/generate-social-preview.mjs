@@ -71,7 +71,7 @@ try {
   await page.locator('form[action="/login"] button[type="submit"]').click();
   await expect(page).toHaveURL(/\/team(?:\?|$)/);
   await page.goto(`${baseURL}/retrospectives`);
-  await page.getByRole("link", { name: "Sprint 5", exact: true }).click();
+  await page.locator(".current-retro-title-link").click();
   await expect(page).toHaveURL(/\/retrospectives\/[0-9a-f-]+$/);
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   await page.getByRole("button", { name: "Reveal cards" }).click();
