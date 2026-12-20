@@ -4321,11 +4321,30 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
       card: getComputedStyle(document.documentElement).getPropertyValue("--pico-card-background-color").trim(),
       field: getComputedStyle(document.documentElement).getPropertyValue("--pico-form-element-background-color").trim(),
       fieldBorder: getComputedStyle(document.documentElement).getPropertyValue("--pico-form-element-border-color").trim(),
+      bodyBackgroundImage: getComputedStyle(document.body).backgroundImage,
+      bodyBackgroundSize: getComputedStyle(document.body).backgroundSize,
+      bodyBackgroundAttachment: getComputedStyle(document.body).backgroundAttachment,
+      bodyBackgroundRepeat: getComputedStyle(document.body).backgroundRepeat,
+      transparentSurfaces: Array.from(document.querySelectorAll(".site-header, table, article, .board-column, .board-card, .board-theme, .owned-item, input:not([type=hidden]), textarea, select, dialog[open], .retro-popover-surface, .control-hint"))
+        .filter(element => {
+          const bounds = element.getBoundingClientRect();
+          return bounds.width > 0 && bounds.height > 0;
+        })
+        .filter(element => {
+          const background = getComputedStyle(element).backgroundColor;
+          return background === "transparent" || Number(background.match(/[\d.]+\)$/)?.[0] ?? 1) === 0;
+        })
+        .map(element => `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).trim().replaceAll(/\s+/g, ".")}` : ""}`),
     }));
     const expected = selectedTheme === "light"
       ? { page: "#f3f4f6", card: "#fff", field: "rgb(251, 251.5, 252.25)", fieldBorder: "#cfd5e2" }
       : { page: "#10141c", card: "#27313f", field: "rgb(21, 28, 39)", fieldBorder: "#8091a8" };
-    assert.deepEqual(surfaces, expected, `page and card surfaces should match the ${selectedTheme} palette`);
+    assert.deepEqual({ page: surfaces.page, card: surfaces.card, field: surfaces.field, fieldBorder: surfaces.fieldBorder }, expected, `shared surfaces should match the ${selectedTheme} palette`);
+    assert.ok(surfaces.bodyBackgroundImage.startsWith('url("data:image/svg+xml,'), `page background should be a local inline SVG: ${surfaces.bodyBackgroundImage.slice(0, 80)}`);
+    assert.equal(surfaces.bodyBackgroundSize, "cover");
+    assert.equal(surfaces.bodyBackgroundAttachment, "fixed");
+    assert.equal(surfaces.bodyBackgroundRepeat, "no-repeat");
+    assert.deepEqual(surfaces.transparentSurfaces, [], `visible panels, tables, fields, and overlays should have solid backgrounds: ${JSON.stringify(surfaces.transparentSurfaces)}`);
     if (selectedTheme === "dark") {
       const ratios = await page.evaluate(() => {
         const probe = document.createElement("span");
@@ -4446,6 +4465,14 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
         assert.equal(response?.status(), 200, `${pathname} should render for the signed-in member`);
         await assertBrandSurfaces(memberPage, theme);
         await memberPage.screenshot({ path: path.join(artifacts, `brand-${label}-${width}-${theme}.png`), fullPage: true });
+        if (pathname === "/action-items" && theme === "dark" && width === 1400) {
+          const scroll = await memberPage.evaluate(() => {
+            window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+            return { y: window.scrollY, max: document.documentElement.scrollHeight - window.innerHeight };
+          });
+          assert.ok(Math.abs(scroll.y - scroll.max) <= 1, `action items page should scroll to its bottom: ${JSON.stringify(scroll)}`);
+          await memberPage.screenshot({ path: path.join(artifacts, "action-items-bottom-dark-1440.png") });
+        }
       }
 
       await setPageTheme(adminPage);
