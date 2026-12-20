@@ -276,6 +276,13 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   text-overflow: ellipsis;
 }
 
+.roster-member-job-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pico-muted-color);
+  text-overflow: ellipsis;
+}
+
 .roster-admin-badge {
   flex: 0 0 auto;
   padding: 0.08rem 0.32rem;
@@ -360,7 +367,7 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 
 .admin-member-detail-row {
   display: grid;
-  grid-template-columns: 12rem minmax(0, 1fr);
+  grid-template-columns: 12rem minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.75rem;
 }
@@ -1090,6 +1097,20 @@ img.member-avatar {
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
+}
+
+.recipient-listbox-option-job-title,
+.recipient-selected-job-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--pico-muted-color);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recipient-listbox-option-job-title {
+  flex: 0 1 auto;
+  max-width: 12rem;
 }
 
 .recipient-combobox-trigger .member-avatar--sm,
@@ -2238,6 +2259,43 @@ button.nav-logout-link:hover {
   grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
   margin: 0.75rem 0 0;
+}
+
+.profile-about-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem 0.65rem;
+  margin: 0.25rem 0 0;
+}
+
+.profile-about-form label,
+.profile-about-form textarea {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.profile-about-form textarea {
+  min-height: 5rem;
+}
+
+.admin-member-about-value {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.member-profile-trigger {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: var(--pico-border-radius);
+}
+
+.member-profile-trigger:focus-visible {
+  outline: 2px solid var(--pico-primary);
+  outline-offset: 2px;
 }
 
 .profile-email-change-form input,
@@ -4461,6 +4519,7 @@ button.nav-logout-link:hover {
 
 .control-hint-title,
 .control-hint-text {
+  white-space: pre-line;
   display: block;
 }
 

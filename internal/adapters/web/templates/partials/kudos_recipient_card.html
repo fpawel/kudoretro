@@ -3,9 +3,11 @@
 {{$group := .Group}}
 <article class="kudos-recipient">
   <header>
+    {{if or $group.Avatar.JobTitle $group.Avatar.About}}<span class="member-profile-trigger" tabindex="0" {{hintAttrs $.Data.Language "member-profile" $group.Avatar}}>{{end}}
     {{template "member-avatar" (avatar $group.Avatar "md" "")}}
+    {{if or $group.Avatar.JobTitle $group.Avatar.About}}</span>{{end}}
     <div>
-      <h3>{{$group.Name}}</h3>
+      <h3{{if or $group.Avatar.JobTitle $group.Avatar.About}} class="member-profile-trigger" tabindex="0" {{hintAttrs $.Data.Language "member-profile" $group.Avatar}}{{end}}>{{$group.Name}}</h3>
       <span class="recipient-kudos-count" {{hintAttrs $.Data.Language "kudos-messages"}}>{{kudosCount $group.Count $data.Language}}</span>
       {{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $group.VoteCount 0)}}
         <span class="recipient-vote-total" aria-label="{{text $.Data.Language "board.vote_count"}}" {{hintAttrs $.Data.Language "vote-count"}}>

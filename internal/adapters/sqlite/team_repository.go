@@ -70,9 +70,25 @@ func (r TeamRepository) ListMembers(ctx context.Context, teamID domain.ID) ([]ap
 		if err != nil {
 			return nil, err
 		}
+		member.JobTitle = row.JobTitle
+		member.About = row.About
 		members = append(members, member)
 	}
 	return members, nil
+}
+
+func (r TeamRepository) UpdateMemberJobTitle(ctx context.Context, teamID, memberID domain.ID, jobTitle string) error {
+	count, err := sqlcgen.New(r.db).UpdateMemberJobTitle(ctx, sqlcgen.UpdateMemberJobTitleParams{
+		JobTitle: jobTitle, TeamID: string(teamID), MemberID: string(memberID),
+	})
+	return requireAffectedRow(count, err)
+}
+
+func (r TeamRepository) UpdateMemberAbout(ctx context.Context, teamID, memberID domain.ID, about string) error {
+	count, err := sqlcgen.New(r.db).UpdateMemberAbout(ctx, sqlcgen.UpdateMemberAboutParams{
+		About: about, TeamID: string(teamID), MemberID: string(memberID),
+	})
+	return requireAffectedRow(count, err)
 }
 
 func (r TeamRepository) MemberEmailExists(ctx context.Context, teamID domain.ID, email string) (bool, error) {
@@ -221,8 +237,14 @@ func (r TeamRepository) FindActiveMember(ctx context.Context, teamID, memberID d
 	if err != nil {
 		return app.Member{}, fmt.Errorf("query active team member: %w", err)
 	}
-	return mapMember(row.ID, row.TeamID, row.AccountID, row.DisplayName, row.Email, row.EmailConfirmedAt, row.AvatarColor,
+	member, err := mapMember(row.ID, row.TeamID, row.AccountID, row.DisplayName, row.Email, row.EmailConfirmedAt, row.AvatarColor,
 		row.Position, sql.NullString{}, row.IsAdmin, row.AvatarUpdatedAt)
+	if err != nil {
+		return app.Member{}, err
+	}
+	member.JobTitle = row.JobTitle
+	member.About = row.About
+	return member, nil
 }
 
 func mapTeam(id, name, language, createdAt string) (app.Team, error) {

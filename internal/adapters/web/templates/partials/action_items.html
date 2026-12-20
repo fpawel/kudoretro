@@ -84,9 +84,12 @@
                     <small class="retro-action-item-responsible">
                       {{text $.Language "common.owner"}}:
                       {{if $item.ResponsibleMemberID}}
+                        {{$responsible := index $data.ActionItemMemberAvatars $item.ResponsibleMemberID}}
+                        {{if or $responsible.JobTitle $responsible.About}}<span class="member-profile-trigger" tabindex="0" {{hintAttrs $.Language "member-profile" $responsible}}>{{end}}
                         {{template "member-avatar" (avatar (index $data.ActionItemMemberAvatars $item.ResponsibleMemberID) "sm" "")}}
+                        {{if or $responsible.JobTitle $responsible.About}}</span>{{end}}
                       {{end}}
-                      <span>{{$item.ResponsibleName}}</span>
+                      {{if $item.ResponsibleMemberID}}{{$responsible := index $data.ActionItemMemberAvatars $item.ResponsibleMemberID}}{{if or $responsible.JobTitle $responsible.About}}<span class="member-profile-trigger" tabindex="0" {{hintAttrs $.Language "member-profile" $responsible}}>{{$item.ResponsibleName}}</span>{{else}}<span>{{$item.ResponsibleName}}</span>{{end}}{{else}}<span>{{$item.ResponsibleName}}</span>{{end}}
                     </small>
                   {{end}}
                   {{if or $data.CanManageActionItems (index $data.ActionItemToggleAllowed $item.ID)}}

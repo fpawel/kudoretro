@@ -22,6 +22,26 @@
       </div>
 
       <div class="admin-member-detail-row">
+        <label class="admin-member-detail-label" for="admin-member-job-title">{{text $.Language "profile.job_title"}}</label>
+        <form class="admin-member-name-form" method="post" action="/admin/members/{{$member.ID}}/job-title">
+          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+          <input id="admin-member-job-title" name="job_title" value="{{$member.JobTitle}}" maxlength="{{formTextLimit "member-job-title"}}">
+          <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "roster.save_job_title"}}" {{hintAttrs $.Language "member-job-title-save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+        </form>
+      </div>
+
+      <div class="admin-member-detail-row">
+        <span class="admin-member-detail-label">{{text $.Language "profile.about"}}</span>
+        <span class="admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>
+        {{if $member.About}}
+          <form class="admin-member-inline-action" method="post" action="/admin/members/{{$member.ID}}/about/clear" hx-post="/admin/members/{{$member.ID}}/about/clear" hx-swap="none" hx-confirm="{{text $.Language "hint.member_about_clear_confirm"}}">
+            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+            <button class="owned-icon-button owned-delete" type="submit" aria-label="{{text $.Language "profile.about_clear"}}" {{hintAttrs $.Language "member-about-clear"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg></button>
+          </form>
+        {{end}}
+      </div>
+
+      <div class="admin-member-detail-row">
         <span class="admin-member-detail-label">{{text $.Language "roster.admin_role"}}</span>
         <form class="admin-member-inline-action" method="post" action="/admin/members/{{$member.ID}}/admin" hx-post="/admin/members/{{$member.ID}}/admin" hx-target="body" hx-swap="none" {{if not $lastAdmin}}hx-confirm="{{if $member.IsAdmin}}{{printf (text $.Language "roster.admin_revoke_confirm") $member.DisplayName}}{{else}}{{printf (text $.Language "roster.admin_grant_confirm") $member.DisplayName}}{{end}}"{{end}}>
           <input type="hidden" name="csrf" value="{{.Data.CSRF}}">

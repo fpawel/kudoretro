@@ -9,6 +9,7 @@ import (
 
 	"uuid"
 
+	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
@@ -45,6 +46,10 @@ func formTextLimit(name string) int {
 		return maxGroupTitleRunes
 	case "member-name":
 		return maxMemberNameRunes
+	case "member-job-title":
+		return app.MaxMemberJobTitleRunes
+	case "member-about":
+		return app.MaxMemberAboutRunes
 	default:
 		return 0
 	}

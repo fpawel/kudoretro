@@ -203,7 +203,8 @@ try {
     "-loop", "0", gifPath,
   ], { stdio: "ignore" });
   convert(7, 128);
-  if ((await stat(gifPath)).size > 3_000_000) convert(5, 80);
+  if ((await stat(gifPath)).size > 3_000_000) convert(4, 64);
+  if ((await stat(gifPath)).size > 3_000_000) convert(3, 48);
   const gifSize = (await stat(gifPath)).size;
   assert.ok(gifSize <= 3_000_000, `walkthrough GIF must be under 3 MB, got ${gifSize}`);
   const duration = Number(execFileSync(ffprobe, [

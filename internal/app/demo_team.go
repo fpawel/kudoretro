@@ -251,6 +251,7 @@ func (s DemoTeamService) CreateWithLanguage(ctx context.Context, name string, me
 	}
 	result := DemoTeamResult{Team: team, Members: make([]DemoMemberLogin, 0, memberCount)}
 	members := make([]Member, 0, memberCount)
+	var adminMemberID domain.ID
 	for index := 0; index < memberCount; index++ {
 		memberName := demoMemberNames[index]
 		if language == "en" {
@@ -266,6 +267,21 @@ func (s DemoTeamService) CreateWithLanguage(ctx context.Context, name string, me
 				return DemoTeamResult{}, fmt.Errorf("make first demo member administrator: %w", err)
 			}
 			member.IsAdmin = true
+			adminMemberID = member.ID
+		}
+		jobTitle := []string{"Facilitator", "Product designer", "Backend developer", "QA engineer", "Product manager"}[index%5]
+		about := []string{"Keeps the team focused on useful outcomes.", "Enjoys turning feedback into clear next steps.", "Likes small changes and reliable tests."}[index%3]
+		if language != "en" {
+			jobTitle = []string{"Ведущий ретро", "Дизайнер продукта", "Разработчик", "Инженер по тестированию", "Менеджер продукта"}[index%5]
+			about = []string{"Помогает команде двигаться к результату.", "Превращает обратную связь в понятные шаги.", "Ценит небольшие изменения и надёжные тесты."}[index%3]
+		}
+		if err := s.teams.UpdateMemberJobTitle(ctx, team.ID, adminMemberID, member.ID, jobTitle); err != nil {
+			return DemoTeamResult{}, fmt.Errorf("set demo member job title: %w", err)
+		}
+		if index%3 != 2 {
+			if err := s.teams.UpdateMemberAbout(ctx, team.ID, member.ID, member.ID, about); err != nil {
+				return DemoTeamResult{}, fmt.Errorf("set demo member about text: %w", err)
+			}
 		}
 		result.Members = append(result.Members, DemoMemberLogin{Name: member.DisplayName, Email: member.Email})
 		members = append(members, member)

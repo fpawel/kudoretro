@@ -1245,6 +1245,11 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
   const page = rosterAdminPage;
   const rowSelector = `#roster-member-${memberID}`;
 
+  await page.goto(`${baseURL}/admin/members/${memberID}`);
+  await page.locator('input[name="job_title"]').fill("Quality engineer");
+  await page.locator('form[action$="/job-title"] button[type="submit"]').click();
+  await expect(page.getByRole("status")).toContainText("Должность обновлена");
+
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.evaluate(selectedTheme => {
@@ -1261,10 +1266,10 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
       await expect(page.locator(".admin-member-name-form input[name=display_name]")).toBeVisible();
       if (theme === "light" && width === 1024) {
         await page.locator(".admin-member-name-form input[name=display_name]").fill("   ");
-        await page.locator(".admin-member-name-form button[type=submit]").click();
+        await page.locator('form[action$="/name"] button[type="submit"]').click();
         await expect(page.getByRole("alert")).toContainText("Имя должно содержать от 1 до 100 символов");
         await page.locator(".admin-member-name-form input[name=display_name]").fill("Alice Updated E2E");
-        await page.locator(".admin-member-name-form button[type=submit]").click();
+        await page.locator('form[action$="/name"] button[type="submit"]').click();
         assert.equal(new URL(page.url()).pathname, `/admin/members/${memberID}`);
         assert.equal(new URL(page.url()).searchParams.get("notice"), "name-updated");
         await expect(page.locator("h1")).toContainText("Alice Updated E2E");
@@ -1274,6 +1279,9 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
 
   const profilePage = await loginDirect(account);
   await profilePage.goto(`${baseURL}/profile`);
+  await profilePage.locator('#profile-about').fill("Writes clear notes and likes small, reliable changes.");
+  await profilePage.locator('.profile-about-form button[type="submit"]').click();
+  await expect(profilePage.getByRole("status")).toContainText("Сведения «О себе» обновлены");
   await expect(profilePage.locator('form[action="/profile/email"]')).toBeVisible();
   for (const theme of ["light", "dark"]) {
     await profilePage.emulateMedia({ colorScheme: theme });
@@ -1285,9 +1293,58 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
       await profilePage.setViewportSize({ width, height: 900 });
       await profilePage.locator(".profile-avatar-picker").hover();
       await profilePage.screenshot({ path: path.join(artifacts, `profile-email-change-${width}-${theme}.png`), fullPage: true });
+      await expect(profilePage.locator("#profile-job-title")).toContainText("Quality engineer");
+      await expect(profilePage.locator("#profile-about")).toHaveValue("Writes clear notes and likes small, reliable changes.");
     }
   }
 
+  let activeRetroID = execFileSync("sqlite3", [databasePath, `SELECT id FROM retrospectives WHERE team_id='${e2eTeamID}' AND phase <> 'results' ORDER BY created_at DESC LIMIT 1;`], { encoding: "utf8" }).trim();
+  if (!activeRetroID) {
+    await page.goto(`${baseURL}/retrospectives/new`);
+    await page.locator("#title").fill(`Member profile card ${Date.now()}`);
+    await page.locator("#facilitator").selectOption(memberID);
+    await page.locator('#new-retro-form button[type="submit"]').click();
+    await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+    activeRetroID = new URL(page.url()).pathname.split("/").at(-1);
+  }
+  if (activeRetroID) {
+    execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET facilitator_member_id='${memberID}' WHERE id='${activeRetroID}';`]);
+    for (const theme of ["light", "dark"]) {
+      await profilePage.emulateMedia({ colorScheme: theme });
+      await profilePage.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+      await profilePage.setViewportSize({ width: 1024, height: 900 });
+      await profilePage.goto(`${baseURL}/retrospectives/${activeRetroID}`);
+      const profileTrigger = profilePage.locator(".retro-facilitator .member-profile-trigger").first();
+      await expect(profileTrigger).toBeVisible();
+      await profileTrigger.hover();
+      await expect(profilePage.locator("#control-hint")).toBeVisible({ timeout: 300 });
+      await expect(profilePage.locator("#control-hint")).toContainText("Quality engineer");
+      await expect(profilePage.locator("#control-hint")).toContainText("Writes clear notes");
+      await profilePage.screenshot({ path: path.join(artifacts, `member-profile-card-board-1024-${theme}.png`), fullPage: true });
+      await profilePage.keyboard.press("Escape");
+      await expect(profilePage.locator("#control-hint")).toBeHidden();
+      await profilePage.locator("body").click({ position: { x: 2, y: 2 } });
+      for (let tab = 0; tab < 20; tab++) {
+        if (await profilePage.evaluate(() => document.activeElement?.classList.contains("member-profile-trigger"))) break;
+        await profilePage.keyboard.press("Tab");
+      }
+      await expect(profileTrigger).toBeFocused();
+      await expect(profilePage.locator("#control-hint")).toBeVisible({ timeout: 300 });
+      await profilePage.keyboard.press("Escape");
+      await expect(profilePage.locator("#control-hint")).toBeHidden();
+    }
+  }
+  await page.goto(`${baseURL}/admin/members/${memberID}`);
+  const clearAboutButton = page.locator('form[action$="/about/clear"] button[type="submit"]');
+  await expect(clearAboutButton).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await clearAboutButton.click();
+  await expect(page.getByRole("status")).toContainText("Сведения «О себе» очищены");
+
+  await profilePage.goto(`${baseURL}/profile`);
   await profilePage.setViewportSize({ width: 1400, height: 900 });
   const emailForm = profilePage.locator('form[action="/profile/email"]');
   const changedEmail = account.email.replace("@", ".changed@");
@@ -2409,7 +2466,7 @@ const editEntriesAndCheckActionAlignment = async (account, recipientName, update
   const kudosForm = page.locator('form[aria-label="Отправить kudos"]');
   await kudosForm.locator("[data-recipient-trigger]").click();
   await kudosForm.locator("[data-recipient-search]").fill(recipientName);
-  await kudosForm.getByRole("listbox", { name: "Участники" }).getByRole("option", { name: recipientName, exact: true }).click();
+  await kudosForm.getByRole("listbox", { name: "Участники" }).getByRole("option", { name: recipientName, exact: false }).click();
   const message = `E2E кнопки kudos ${Date.now()}`;
   await kudosForm.locator('textarea[name="message"]').fill(message);
   await expect.poll(() => Date.now() - cardSubmissionStartedAt, { timeout: 3000 }).toBeGreaterThan(2000);
@@ -3680,7 +3737,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.locator("#tab-kudos").click();
   const kudosForm = admin.locator('#panel-kudos form.column-entry[aria-label="Отправить kudos"]');
   await kudosForm.locator("[data-recipient-trigger]").click();
-  await kudosForm.locator("[data-recipient-listbox]").getByRole("option", { name: recipientName, exact: true }).click();
+  await kudosForm.locator("[data-recipient-listbox]").getByRole("option", { name: recipientName, exact: false }).click();
   await kudosForm.locator('textarea[name="message"]').fill(kudosBody);
   await kudosForm.getByRole("button", { name: "Отправить kudos" }).click();
   await expect(admin.locator(".owned-item").filter({ hasText: kudosBody })).toBeVisible();

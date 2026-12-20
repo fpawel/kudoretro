@@ -20,12 +20,13 @@
       <option
         value="{{$member.ID}}"
         data-name="{{$member.DisplayName}}"
+        data-job-title="{{$member.JobTitle}}"
         data-avatar-url="{{$avatar.URL}}"
         data-avatar-initials="{{$avatar.Initials}}"
         data-avatar-color="{{$avatar.Color}}"
         {{if eq $member.ID $.Selected}}selected{{end}}
         {{if $disabled}}disabled{{end}}
-      >{{$member.DisplayName}}{{if $disabled}} ({{text $.Data.Language "js.recipient_already_noted"}}){{end}}</option>
+      >{{$member.DisplayName}}{{if $member.JobTitle}} · {{$member.JobTitle}}{{end}}{{if $disabled}} ({{text $.Data.Language "js.recipient_already_noted"}}){{end}}</option>
     {{end}}
   </select>
   <div class="recipient-combobox" data-recipient-combobox hidden>
@@ -43,6 +44,7 @@
     >
       <span data-recipient-selected-avatar></span>
       <span id="{{$fieldID}}-selected-name" class="recipient-placeholder" data-recipient-selected-name>{{text $.Data.Language "kudos.choose_recipient"}}</span>
+      <small class="recipient-selected-job-title" data-recipient-selected-job-title></small>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="m6 9 6 6 6-6" />
       </svg>

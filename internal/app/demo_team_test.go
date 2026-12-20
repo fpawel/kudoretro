@@ -185,6 +185,12 @@ func (*demoTestRepository) UpdateMember(context.Context, domain.ID, domain.ID, s
 func (*demoTestRepository) UpdateMemberName(context.Context, domain.ID, domain.ID, string) error {
 	return nil
 }
+func (*demoTestRepository) UpdateMemberJobTitle(context.Context, domain.ID, domain.ID, string) error {
+	return nil
+}
+func (*demoTestRepository) UpdateMemberAbout(context.Context, domain.ID, domain.ID, string) error {
+	return nil
+}
 func (*demoTestRepository) RestoreMember(context.Context, domain.ID, domain.ID, string, string) error {
 	return nil
 }

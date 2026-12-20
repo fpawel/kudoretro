@@ -23,6 +23,7 @@
       <span class="roster-member-label">
         <span class="roster-member-name-text">{{$member.DisplayName}}</span>
         {{if $member.IsAdmin}}<span class="roster-admin-badge" {{hintAttrs $.Language "admin-badge"}}>{{text $.Language "roster.admin"}}</span>{{end}}
+        {{if $member.JobTitle}}<span class="roster-member-job-title" title="{{$member.JobTitle}}">{{$member.JobTitle}}</span>{{end}}
       </span>
     </a>
   </th>

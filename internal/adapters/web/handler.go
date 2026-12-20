@@ -119,17 +119,21 @@ type profileNotice struct {
 }
 
 type profilePageData struct {
-	Language     string
-	TeamName     string
-	Member       app.Member
-	NameDraft    string
-	HasNameDraft bool
-	CSRF         string
-	Messages     []profileNotice
-	NameError    string
-	AvatarError  string
-	NewEmail     string
-	EmailError   string
+	Language         string
+	TeamName         string
+	Member           app.Member
+	NameDraft        string
+	HasNameDraft     bool
+	CSRF             string
+	Messages         []profileNotice
+	NameError        string
+	AvatarError      string
+	NewEmail         string
+	EmailError       string
+	HasMultipleTeams bool
+	AboutError       string
+	AboutDraft       string
+	HasAboutDraft    bool
 }
 
 type emailChangeConfirmPageData struct {
@@ -430,6 +434,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /language", handler.setLanguage)
 	mux.HandleFunc("GET /profile", handler.profilePage)
 	mux.HandleFunc("POST /profile/email", handler.requestProfileEmailChange)
+	mux.HandleFunc("POST /profile/about", handler.updateProfileAbout)
 	mux.HandleFunc("GET /profile/email/confirm", handler.confirmProfileEmailChange)
 	mux.HandleFunc("POST /profile/email/confirm", handler.postConfirmProfileEmailChange)
 	mux.HandleFunc("POST /profile/avatar", handler.uploadAvatar)
@@ -441,6 +446,8 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /admin/members/new", handler.newMemberPage)
 	mux.HandleFunc("POST /admin/members", handler.addMembers)
 	mux.HandleFunc("POST /admin/members/{id}/name", handler.updateMemberName)
+	mux.HandleFunc("POST /admin/members/{id}/job-title", handler.updateMemberJobTitle)
+	mux.HandleFunc("POST /admin/members/{id}/about/clear", handler.clearMemberAbout)
 	mux.HandleFunc("POST /admin/members/{id}/activation", handler.resendActivation)
 	mux.HandleFunc("POST /admin/members/{id}/admin", handler.setMemberAdmin)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
@@ -746,17 +753,49 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF}
+	memberships, err := h.passwordAuth.ActiveMemberships(r.Context(), sess.AccountID)
+	if err != nil {
+		internalError(w, r, "Failed to load profile memberships", err)
+		return
+	}
+	data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, HasMultipleTeams: len(memberships) > 1}
 	switch r.URL.Query().Get("message") {
 	case "email-change-requested":
 		data.Messages = append(data.Messages, profileNotice{Text: text(pageLanguage(r), "status.email_change_sent")})
 	case "email-updated":
 		data.Messages = append(data.Messages, profileNotice{Text: text(pageLanguage(r), "common.email_changed")})
+	case "about-updated":
+		data.Messages = append(data.Messages, profileNotice{Text: text(pageLanguage(r), "status.about_updated")})
 	}
 	if message := avatarMessage(r); message != "" {
 		data.Messages = append(data.Messages, profileNotice{Text: message})
 	}
 	h.renderWithSession(r.Context(), w, "profile.html", data, &sess)
+}
+
+func (h *Handler) updateProfileAbout(w http.ResponseWriter, r *http.Request) {
+	sess, member, ok := h.authorizeProfilePost(w, r)
+	if !ok {
+		return
+	}
+	about, valid := requireFormTextAllowEmpty(w, r, "about", formTextLimit("member-about"))
+	if !valid {
+		return
+	}
+	if err := h.teams.UpdateMemberAbout(r.Context(), sess.TeamID, member.ID, member.ID, about); err != nil {
+		if errors.Is(err, app.ErrInvalidMemberAbout) {
+			data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, AboutError: text(pageLanguage(r), "error.about_length"), AboutDraft: about, HasAboutDraft: true}
+			h.renderStatusWithSession(r.Context(), w, "profile.html", data, http.StatusBadRequest, &sess)
+			return
+		}
+		if errors.Is(err, app.ErrNotFound) {
+			writeNotFound(w, r)
+			return
+		}
+		internalError(w, r, "Failed to update member about text", err)
+		return
+	}
+	http.Redirect(w, r, "/profile?message=about-updated", http.StatusSeeOther)
 }
 
 func (h *Handler) requestProfileEmailChange(w http.ResponseWriter, r *http.Request) {
@@ -908,11 +947,15 @@ func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) adminMemberPage(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeTeamManager(w, r)
+	sess, ok := h.authorizeMember(w, r)
 	if !ok {
 		return
 	}
-	member, ok := h.rosterMember(w, r, &sess, false)
+	if !canManageTeam(&sess.Member) {
+		writeNotFound(w, r)
+		return
+	}
+	member, ok := h.rosterMember(w, r, &sess)
 	if !ok {
 		return
 	}
@@ -924,8 +967,68 @@ func (h *Handler) adminMemberPage(w http.ResponseWriter, r *http.Request) {
 		message = "status.admin_granted"
 	case "admin-removed":
 		message = "status.admin_removed"
+	case "job-title-updated":
+		message = "status.job_title_updated"
+	case "about-cleared":
+		message = "status.about_cleared"
 	}
 	h.renderAdminMemberPage(w, r, &sess, &member, message, http.StatusOK)
+}
+
+func (h *Handler) updateMemberJobTitle(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeTeamManagerPost(w, r)
+	if !ok {
+		return
+	}
+	member, ok := h.rosterMember(w, r, &sess)
+	if !ok {
+		return
+	}
+	jobTitle, valid := requireFormTextAllowEmpty(w, r, "job_title", formTextLimit("member-job-title"))
+	if !valid {
+		return
+	}
+	if err := h.teams.UpdateMemberJobTitle(r.Context(), sess.TeamID, sess.MemberID, member.ID, jobTitle); err != nil {
+		switch {
+		case errors.Is(err, app.ErrMemberProfileForbidden):
+			http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
+		case errors.Is(err, app.ErrInvalidMemberJobTitle):
+			h.renderAdminMemberPage(w, r, &sess, &member, "error.job_title_length", http.StatusBadRequest)
+		case errors.Is(err, app.ErrNotFound):
+			writeNotFound(w, r)
+		default:
+			internalError(w, r, "Failed to update member job title", err)
+		}
+		return
+	}
+	redirectAfterHTMX(w, r, "/admin/members/"+string(member.ID)+"?notice=job-title-updated")
+}
+
+func (h *Handler) clearMemberAbout(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeTeamManagerPost(w, r)
+	if !ok {
+		return
+	}
+	member, ok := h.rosterMember(w, r, &sess)
+	if !ok {
+		return
+	}
+	about, valid := optionalFormText(w, r, "about", formTextLimit("member-about"))
+	if !valid {
+		return
+	}
+	if err := h.teams.UpdateMemberAbout(r.Context(), sess.TeamID, sess.MemberID, member.ID, about); err != nil {
+		switch {
+		case errors.Is(err, app.ErrMemberProfileForbidden):
+			http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
+		case errors.Is(err, app.ErrNotFound):
+			writeNotFound(w, r)
+		default:
+			internalError(w, r, "Failed to clear member about text", err)
+		}
+		return
+	}
+	redirectAfterHTMX(w, r, "/admin/members/"+string(member.ID)+"?notice=about-cleared")
 }
 
 func (h *Handler) renderAdminMemberPage(w http.ResponseWriter, r *http.Request, sess *session, member *app.Member, messageKey string, status int) {
@@ -960,7 +1063,7 @@ func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
 	h.renderAdmin(w, r, &sess, &adminPageData{NewMember: true})
 }
 
-func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *session, archived bool) (app.Member, bool) {
+func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *session) (app.Member, bool) {
 	memberID, valid := requirePathID(w, r, "id")
 	if !valid {
 		return app.Member{}, false
@@ -972,7 +1075,7 @@ func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *ses
 	}
 	for i := range members {
 		member := &members[i]
-		if member.ID == memberID && (member.ArchivedAt != nil) == archived {
+		if member.ID == memberID && member.ArchivedAt == nil {
 			return *member, true
 		}
 	}
@@ -985,7 +1088,7 @@ func (h *Handler) updateMemberName(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	member, ok := h.rosterMember(w, r, &sess, false)
+	member, ok := h.rosterMember(w, r, &sess)
 	if !ok {
 		return
 	}
@@ -1138,7 +1241,7 @@ func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	member, ok := h.rosterMember(w, r, &sess, false)
+	member, ok := h.rosterMember(w, r, &sess)
 	if !ok {
 		return
 	}

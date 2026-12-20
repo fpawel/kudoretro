@@ -64,6 +64,30 @@ func TestSchemaBootstrapMarksMigrationsAndIsIdempotent(t *testing.T) {
 	require.Empty(t, diff, "restart changed Goose migration state (-before +after)")
 }
 
+func TestMemberTitleAboutMigrationPreservesExistingMembershipData(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := openTestDatabase(t, "member-profile-migration.db")
+	provider, err := newMigrationProvider(db)
+	require.NoError(t, err)
+	_, err = provider.UpTo(ctx, 2)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `
+INSERT INTO teams (id, name, created_at) VALUES ('team', 'Team', '2026-01-01T00:00:00Z');
+INSERT INTO accounts (id, email, key_salt, created_at) VALUES ('account', 'a@example.test', zeroblob(32), '2026-01-01T00:00:00Z');
+INSERT INTO team_members (id, team_id, account_id, display_name, position, is_admin) VALUES ('member', 'team', 'account', 'Alex', 0, 1);`)
+	require.NoError(t, err)
+	_, err = provider.Up(ctx)
+	require.NoError(t, err)
+	var name, jobTitle, about string
+	var admin int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT display_name, is_admin, job_title, about FROM team_members WHERE id = 'member'`).Scan(&name, &admin, &jobTitle, &about))
+	assert.Equal(t, "Alex", name)
+	assert.Equal(t, 1, admin)
+	assert.Empty(t, jobTitle)
+	assert.Empty(t, about)
+}
+
 func TestSchemaComparatorIgnoresColumnDDLOrder(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
