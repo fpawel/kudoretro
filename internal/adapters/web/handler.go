@@ -84,6 +84,22 @@ type adminPageData struct {
 	RosterDraft      string
 }
 
+type adminMemberPageData struct {
+	Language         string
+	TeamName         string
+	Member           app.Member
+	CurrentMemberID  domain.ID
+	ActiveAdminCount int
+	CSRF             string
+	Message          string
+	MessageIsError   bool
+}
+
+type rosterMemberRowData struct {
+	Language string
+	Member   app.Member
+}
+
 type adminNotice struct {
 	Text    string
 	IsError bool
@@ -126,14 +142,6 @@ type emailChangeConfirmPageData struct {
 type errorPageData struct {
 	Language string
 	Message  string
-}
-
-type rosterRowData struct {
-	Language         string
-	Member           app.Member
-	CurrentMemberID  domain.ID
-	ActiveAdminCount int
-	CSRF             string
 }
 
 type loginPageData struct {
@@ -382,8 +390,8 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		"avatar": func(member app.Member, size, alt string) avatarView {
 			return avatarTemplateData(&member, size, alt)
 		},
-		"rosterRow": func(locale string, member app.Member, currentMemberID domain.ID, activeAdminCount int, csrf string) rosterRowData {
-			return rosterRowData{Language: locale, Member: member, CurrentMemberID: currentMemberID, ActiveAdminCount: activeAdminCount, CSRF: csrf}
+		"rosterMemberRow": func(locale string, member app.Member) rosterMemberRowData {
+			return rosterMemberRowData{Language: locale, Member: member}
 		},
 		"cardsInColumn": func(cards []domain.Card, columnID domain.ID) []domain.Card {
 			var result []domain.Card
@@ -429,6 +437,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /avatars/{file}", handler.avatarImage)
 	mux.HandleFunc("GET /admin", handler.adminRoster)
 	mux.HandleFunc("GET /admin/members", handler.adminRoster)
+	mux.HandleFunc("GET /admin/members/{id}", handler.adminMemberPage)
 	mux.HandleFunc("GET /admin/members/new", handler.newMemberPage)
 	mux.HandleFunc("POST /admin/members", handler.addMembers)
 	mux.HandleFunc("POST /admin/members/{id}/name", handler.updateMemberName)
@@ -891,7 +900,56 @@ func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.renderAdmin(w, r, &sess, &adminPageData{})
+	data := &adminPageData{}
+	if r.URL.Query().Get("notice") == "member-archived" {
+		data.Messages = []adminNotice{{Text: text(pageLanguage(r), "status.member_archived")}}
+	}
+	h.renderAdmin(w, r, &sess, data)
+}
+
+func (h *Handler) adminMemberPage(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeTeamManager(w, r)
+	if !ok {
+		return
+	}
+	member, ok := h.rosterMember(w, r, &sess, false)
+	if !ok {
+		return
+	}
+	message := ""
+	switch r.URL.Query().Get("notice") {
+	case "name-updated":
+		message = "status.member_name_updated"
+	case "admin-granted":
+		message = "status.admin_granted"
+	case "admin-removed":
+		message = "status.admin_removed"
+	}
+	h.renderAdminMemberPage(w, r, &sess, &member, message, http.StatusOK)
+}
+
+func (h *Handler) renderAdminMemberPage(w http.ResponseWriter, r *http.Request, sess *session, member *app.Member, messageKey string, status int) {
+	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load team member details", err)
+		return
+	}
+	adminCount := 0
+	for i := range members {
+		if members[i].ArchivedAt == nil && members[i].IsAdmin {
+			adminCount++
+		}
+	}
+	message := ""
+	if messageKey != "" {
+		message = text(pageLanguage(r), messageKey)
+	}
+	data := adminMemberPageData{
+		TeamName: sess.TeamName, Member: *member, CurrentMemberID: sess.MemberID,
+		ActiveAdminCount: adminCount, CSRF: sess.CSRF,
+		Message: message, MessageIsError: status >= http.StatusBadRequest,
+	}
+	h.renderStatusWithSession(r.Context(), w, "admin_member.html", data, status, sess)
 }
 
 func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -938,9 +996,9 @@ func (h *Handler) updateMemberName(w http.ResponseWriter, r *http.Request) {
 	if err := h.teams.UpdateMemberName(r.Context(), sess.TeamID, member.ID, displayName); err != nil {
 		switch {
 		case errors.Is(err, app.ErrDisplayNameTaken):
-			http.Error(w, text(pageLanguage(r), "error.name_taken"), http.StatusConflict)
+			h.renderAdminMemberPage(w, r, &sess, &member, "error.name_taken", http.StatusConflict)
 		case errors.Is(err, app.ErrInvalidDisplayName):
-			http.Error(w, text(pageLanguage(r), "error.name_length"), http.StatusBadRequest)
+			h.renderAdminMemberPage(w, r, &sess, &member, "error.name_length", http.StatusBadRequest)
 		case errors.Is(err, app.ErrNotFound):
 			http.Error(w, text(pageLanguage(r), "error.member_missing"), http.StatusNotFound)
 		default:
@@ -948,27 +1006,7 @@ func (h *Handler) updateMemberName(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	members, err := h.teams.ListMembers(r.Context(), sess.TeamID)
-	if err != nil {
-		internalError(w, r, "Failed to reload team roster", err)
-		return
-	}
-	for i := range members {
-		if members[i].ID == member.ID {
-			member = members[i]
-			break
-		}
-	}
-	adminCount := 0
-	for i := range members {
-		if members[i].ArchivedAt == nil && members[i].IsAdmin {
-			adminCount++
-		}
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := h.page.ExecuteTemplate(w, "active-roster-row-response", rosterRowData{Language: pageLanguage(r), Member: member, CurrentMemberID: sess.MemberID, ActiveAdminCount: adminCount, CSRF: sess.CSRF}); err != nil {
-		slog.ErrorContext(r.Context(), "Failed to render updated roster row", "reason", err)
-	}
+	redirectAfterHTMX(w, r, "/admin/members/"+string(member.ID)+"?notice=name-updated")
 }
 
 func (h *Handler) addMembers(w http.ResponseWriter, r *http.Request) {
@@ -1092,7 +1130,7 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.events.CloseMembership(sess.TeamID, memberID)
-	h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "status.member_archived"), http.StatusOK)
+	redirectAfterHTMX(w, r, "/admin/members?notice=member-archived")
 }
 
 func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
@@ -1100,10 +1138,11 @@ func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	memberID, valid := requirePathID(w, r, "id")
-	if !valid {
+	member, ok := h.rosterMember(w, r, &sess, false)
+	if !ok {
 		return
 	}
+	memberID := member.ID
 	isAdmin, valid := requireFormBool(w, r, "is_admin")
 	if !valid {
 		return
@@ -1111,7 +1150,7 @@ func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
 	if err := h.teams.SetMemberAdmin(r.Context(), sess.TeamID, memberID, isAdmin); err != nil {
 		switch {
 		case errors.Is(err, app.ErrLastActiveAdministrator):
-			h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "common.last_admin"), http.StatusConflict)
+			h.renderAdminMemberPage(w, r, &sess, &member, "common.last_admin", http.StatusConflict)
 		case errors.Is(err, app.ErrNotFound):
 			writeNotFound(w, r)
 		default:
@@ -1119,11 +1158,15 @@ func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	message := text(pageLanguage(r), "status.admin_removed")
+	message := "admin-removed"
 	if isAdmin {
-		message = text(pageLanguage(r), "status.admin_granted")
+		message = "admin-granted"
 	}
-	h.renderAdminStatus(w, r, &sess, message, http.StatusOK)
+	location := "/admin/members/" + string(memberID) + "?notice=" + message
+	if memberID == sess.MemberID {
+		location = "/team?notice=" + message
+	}
+	redirectAfterHTMX(w, r, location)
 }
 
 func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -1673,6 +1716,12 @@ func (h *Handler) renderStatusWithSession(ctx context.Context, w http.ResponseWr
 
 func makePageView(name string, data any, status int, locale string) pageView {
 	switch page := data.(type) {
+	case *adminMemberPageData:
+		page.Language = locale
+		data = *page
+	case adminMemberPageData:
+		page.Language = locale
+		data = page
 	case *adminPageData:
 		page.Language = locale
 		data = *page
@@ -1747,6 +1796,10 @@ func makePageView(name string, data any, status int, locale string) pageView {
 		view.Messages = append(view.Messages, message)
 	}
 	switch page := data.(type) {
+	case adminMemberPageData:
+		view.Title, view.TeamName, view.CSRF, view.CSRFMeta = text(locale, "page.title_member"), page.TeamName, page.CSRF, page.CSRF
+		view.ActiveNav, view.HasSession, view.CanManageTeam, view.WithHTMX = "members", true, true, true
+		addMessage(page.Message, page.MessageIsError)
 	case adminPageData:
 		view.Title, view.TeamName = text(locale, "page.title_members"), page.TeamName
 		view.CSRF = page.CSRF

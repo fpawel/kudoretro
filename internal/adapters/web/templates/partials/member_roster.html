@@ -24,15 +24,13 @@
         <thead>
           <tr>
             <th scope="col">{{text $.Language "profile.name"}}</th>
-            <th scope="col">Email</th>
-            <th scope="col">{{text $.Language "roster.actions"}}</th>
+            <th scope="col">{{text $.Language "roster.status"}}</th>
           </tr>
         </thead>
         <tbody>
           {{range .ArchivedMembers}}
             <tr>
               <th scope="row">{{.DisplayName}}</th>
-              <td>—</td>
               <td>{{text $.Language "roster.account_archived"}}</td>
             </tr>
           {{end}}

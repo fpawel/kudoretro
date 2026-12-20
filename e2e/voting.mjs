@@ -1255,24 +1255,19 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${baseURL}/admin/members`);
       const row = page.locator(rowSelector);
-      await expect(row).toBeVisible();
-      await row.locator("[data-roster-name-open]").click();
-      const popover = row.locator("[data-roster-name-popover]");
-      await expect(popover).toBeVisible();
-      await page.screenshot({ path: path.join(artifacts, `roster-name-popover-${width}-${theme}.png`), fullPage: true });
+      await expect(row.locator(`a.roster-member-link[href="/admin/members/${memberID}"]`)).toBeVisible();
+      await row.locator(`a.roster-member-link[href="/admin/members/${memberID}"]`).click();
+      await expect(page).toHaveURL(new RegExp(`/admin/members/${memberID}$`));
+      await expect(page.locator(".admin-member-name-form input[name=display_name]")).toBeVisible();
       if (theme === "light" && width === 1024) {
-        await page.keyboard.press("Escape");
-        await expect(page.locator(rowSelector).locator("[data-roster-name-popover]")).toBeHidden();
-        await page.reload();
-        const freshRow = page.locator(rowSelector);
-        await freshRow.locator("[data-roster-name-open]").click();
-        const emptyInput = freshRow.locator("[data-roster-name-input]");
-        await emptyInput.fill("");
-        await emptyInput.press("Enter");
-        await expect(freshRow.locator("[data-roster-name-error]")).toContainText("Имя должно содержать от 1 до 100 символов");
-        await emptyInput.fill("Alice Updated E2E");
-        await emptyInput.press("Enter");
-        await expect(page.locator(rowSelector)).toContainText("Alice Updated E2E");
+        await page.locator(".admin-member-name-form input[name=display_name]").fill("   ");
+        await page.locator(".admin-member-name-form button[type=submit]").click();
+        await expect(page.getByRole("alert")).toContainText("Имя должно содержать от 1 до 100 символов");
+        await page.locator(".admin-member-name-form input[name=display_name]").fill("Alice Updated E2E");
+        await page.locator(".admin-member-name-form button[type=submit]").click();
+        assert.equal(new URL(page.url()).pathname, `/admin/members/${memberID}`);
+        assert.equal(new URL(page.url()).searchParams.get("notice"), "name-updated");
+        await expect(page.locator("h1")).toContainText("Alice Updated E2E");
       }
     }
   }
@@ -3452,8 +3447,10 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const recipientName = [...memberLogins.keys()].find(name => name !== adminName);
   assert.ok(recipientName, "the fixture needs a kudos recipient other than the administrator");
   const recipientRow = admin.locator(".roster-table tbody tr").filter({ hasText: recipientName });
-  const recipientID = (await recipientRow.getAttribute("id")).replace("roster-member-", "");
+  const recipientID = new URL(await recipientRow.locator("a.roster-member-link").getAttribute("href"), baseURL).pathname.split("/").at(-1);
+  const ownMemberID = execFileSync("sqlite3", [databasePath, `SELECT id FROM team_members WHERE account_id=(SELECT id FROM accounts WHERE email='${adminAccount.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim();
   for (const theme of ["light", "dark"]) {
+    await admin.goto(`${baseURL}/admin/members`);
     await admin.emulateMedia({ colorScheme: theme });
     await admin.evaluate(selectedTheme => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
@@ -3465,70 +3462,93 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
       const rosterLayout = await admin.evaluate(() => {
         const table = document.querySelector(".roster-table");
         const rows = [...table.querySelectorAll("tbody tr")];
-        const rowHeights = rows.map(row => row.getBoundingClientRect().height);
-        const actionWidths = rows.map(row => row.querySelector(".roster-actions-cell").getBoundingClientRect().width);
-        const rowCenters = rows.map(row => {
-          const nameBounds = row.querySelector(".roster-member-label").getBoundingClientRect();
-          const emailCell = row.querySelector(".roster-email");
-          const emailRange = document.createRange();
-          emailRange.selectNodeContents(emailCell);
-          const emailBounds = emailRange.getBoundingClientRect();
-          const iconCenters = [...row.querySelectorAll(".roster-icon-button")].map(button => {
-            const bounds = button.getBoundingClientRect();
-            return bounds.top + bounds.height / 2;
-          });
-          return {
-            name: nameBounds.top + nameBounds.height / 2,
-            email: emailBounds.top + emailBounds.height / 2,
-            icons: iconCenters,
-          };
-        });
         return {
           documentWidth: document.documentElement.scrollWidth,
           viewportWidth: innerWidth,
           tableWidth: table.scrollWidth,
           tableClientWidth: table.clientWidth,
-          rowHeights,
-          actionWidths,
-          rowCenters,
-          iconButtons: [...document.querySelectorAll(".roster-icon-button")].map(button => ({
-            width: button.getBoundingClientRect().width,
-            height: button.getBoundingClientRect().height,
-            disabled: button.disabled,
-            title: button.title,
-          })),
+          rowHeights: rows.map(row => row.getBoundingClientRect().height),
+          links: rows.map(row => row.querySelector("a.roster-member-link")?.getAttribute("href")),
+          legacy: [...document.querySelectorAll(".roster-email, .roster-actions-cell, .roster-name-popover, .roster-table form")].length,
+          emails: [...document.querySelectorAll(".roster-table")].some(tableNode => tableNode.textContent.includes("@example.test")),
+          rowActions: rows.map(row => row.querySelectorAll("button, form, [role=button]").length),
         };
       });
       assert.ok(rosterLayout.documentWidth <= rosterLayout.viewportWidth, `roster overflows at ${width}px ${theme}: ${JSON.stringify(rosterLayout)}`);
       assert.ok(rosterLayout.tableWidth <= rosterLayout.tableClientWidth, `roster table overflows at ${width}px ${theme}: ${JSON.stringify(rosterLayout)}`);
-      assert.ok(rosterLayout.rowHeights.every(height => height === rosterLayout.rowHeights[0]), `roster rows have different heights: ${JSON.stringify(rosterLayout.rowHeights)}`);
-      assert.ok(rosterLayout.actionWidths.every(widthValue => widthValue === rosterLayout.actionWidths[0]), `roster action columns have different widths: ${JSON.stringify(rosterLayout.actionWidths)}`);
-      assert.ok(rosterLayout.rowCenters.every(row => [row.name, ...row.icons].every(center => Math.abs(center - row.email) <= 2)), `roster row content is not vertically aligned: ${JSON.stringify(rosterLayout.rowCenters)}`);
-      assert.ok(rosterLayout.iconButtons.every(button => button.width === 28 && button.height === 28), `roster icon buttons must be 28px: ${JSON.stringify(rosterLayout.iconButtons)}`);
-      if (width === 1024) {
-        await admin.locator(".roster-table-wrap").screenshot({ path: path.join(artifacts, `roster-members-1024-${theme}.png`) });
-        const activeAdminToggle = recipientRow.locator('button[data-hint-key="admin-toggle"]');
-        const activeTooltip = await assertHintVisible(admin, activeAdminToggle, `active admin toggle ${theme}`, path.join(artifacts, `control-hint-roster-admin-toggle-1024-${theme}.png`));
-        await expect(activeTooltip.locator(".control-hint-title")).toHaveText("Права администратора");
-        await admin.mouse.move(2, 2);
-        await expect(admin.locator("#control-hint")).toBeHidden();
-        const lastAdminToggle = admin.locator('.roster-actions .hint-disabled-control[data-hint-key="last-admin"]');
-        const lastAdminTooltip = await assertHintVisible(admin, lastAdminToggle, `last admin toggle ${theme}`, path.join(artifacts, `control-hint-roster-last-admin-1024-${theme}.png`));
-        await expect(lastAdminTooltip.locator(".control-hint-title")).toHaveText("Последний администратор");
-        await admin.mouse.move(2, 2);
-        await expect(admin.locator("#control-hint")).toBeHidden();
-        const disabledArchive = admin.locator('.hint-disabled-control[data-hint-key="archive-self"]');
-        await assertHintVisible(admin, disabledArchive, `disabled roster action ${theme}`, path.join(artifacts, `control-hint-roster-disabled-1024-${theme}.png`));
-        await admin.mouse.move(2, 2);
-        await expect(admin.locator("#control-hint")).toBeHidden();
+      assert.ok(Math.max(...rosterLayout.rowHeights) - Math.min(...rosterLayout.rowHeights) <= 1, `roster rows should have the same visible height: ${JSON.stringify(rosterLayout.rowHeights)}`);
+      assert.ok(rosterLayout.links.every(href => /^\/admin\/members\/[0-9a-f-]+$/.test(href)), `each active row should link to its member page: ${JSON.stringify(rosterLayout.links)}`);
+      assert.equal(rosterLayout.legacy, 0, `old row controls remain on roster: ${JSON.stringify(rosterLayout)}`);
+      assert.equal(rosterLayout.emails, false, `emails should not appear on active roster: ${JSON.stringify(rosterLayout)}`);
+      assert.ok(rosterLayout.rowActions.every(count => count === 0), `active roster rows should only link to member pages: ${JSON.stringify(rosterLayout.rowActions)}`);
+      if (width === 1024) await admin.locator(".roster-table-wrap").screenshot({ path: path.join(artifacts, `roster-members-1024-${theme}.png`) });
+    }
+
+    for (const [memberLabel, memberID] of [["self", ownMemberID], ["other", recipientID]]) {
+      if (!memberID) continue;
+      for (const width of [1024, 1400]) {
+        await admin.setViewportSize({ width, height: 900 });
+        await admin.goto(`${baseURL}/admin/members/${memberID}`);
+        await expect(admin.locator(".admin-member-page")).toBeVisible();
+        await expect(admin.locator('.site-header .site-user-nav a[href="/admin/members"]')).toHaveAttribute("aria-current", "page");
+        const memberPageLayout = await admin.locator(".admin-member-page").evaluate(page => {
+          const heading = page.querySelector(".admin-member-heading").getBoundingClientRect();
+          const card = page.querySelector(".admin-member-card").getBoundingClientRect();
+          const rows = [...page.querySelectorAll(".admin-member-detail-row")].map(row => {
+            const rowRect = row.getBoundingClientRect();
+            const labelRect = row.querySelector(".admin-member-detail-label").getBoundingClientRect();
+            const action = row.querySelector(".owned-icon-button");
+            const actionRect = action?.getBoundingClientRect();
+            return { row: { top: rowRect.top, bottom: rowRect.bottom }, label: { top: labelRect.top, bottom: labelRect.bottom }, action: actionRect ? { top: actionRect.top, bottom: actionRect.bottom, width: actionRect.width } : null };
+          });
+          return {
+            left: [heading.left, card.left],
+            widths: [heading.width, card.width],
+            rows,
+            buttons: [...page.querySelectorAll("button, [role=button]")].map(button => ({ width: button.getBoundingClientRect().width, text: button.getAttribute("aria-label") })).filter(button => button.width > 0),
+            backLinks: page.querySelectorAll(".admin-member-back").length,
+          };
+        });
+        assert.ok(Math.max(...memberPageLayout.left) - Math.min(...memberPageLayout.left) <= 2, `member heading and card should share a left edge: ${JSON.stringify(memberPageLayout)}`);
+        assert.ok(Math.max(...memberPageLayout.widths) - Math.min(...memberPageLayout.widths) <= 2, `member heading and card should have the same width: ${JSON.stringify(memberPageLayout)}`);
+        assert.equal(memberPageLayout.backLinks, 0, "member page should not render a separate back link");
+        assert.ok(memberPageLayout.buttons.every(button => button.width <= 40), `member actions should use compact icon buttons: ${JSON.stringify(memberPageLayout.buttons)}`);
+        assert.ok(memberPageLayout.rows.filter(row => row.action).every(row => row.action.top >= row.row.top - 1 && row.action.top <= row.label.bottom + 1 && row.action.bottom <= row.row.bottom + 1), `each action button should stay on its label row: ${JSON.stringify(memberPageLayout.rows)}`);
+        const pagePrimaryCount = await admin.locator(".admin-member-page .primary:visible").count();
+        assert.ok(pagePrimaryCount <= 1, `member page has more than one primary action: ${memberLabel}`);
+        if (width === 1024) await admin.screenshot({ path: path.join(artifacts, `roster-member-${memberLabel}-1024-${theme}.png`), fullPage: true });
+        if (memberLabel === "self") {
+          await expect(admin.locator('.admin-member-page [data-hint-key="last-admin"] button')).toBeDisabled();
+          await expect(admin.locator('.admin-member-page [data-hint-key="archive-self"] button')).toBeDisabled();
+        }
       }
     }
   }
-  const ownRow = admin.locator(".roster-table tbody tr").filter({ hasText: adminName });
-  await expect(ownRow.locator('button[aria-label^="Снять права администратора"]')).toBeDisabled();
-  await expect(ownRow.locator('.hint-disabled-control[data-hint-key="last-admin"]')).toHaveAttribute("data-hint-text", "Сначала назначьте другого администратора, затем снимайте права.");
-  await expect(ownRow.locator('button[aria-label^="Архивировать"]')).toBeDisabled();
-  await expect(ownRow.locator('.hint-disabled-control[data-hint-key="archive-self"]')).toHaveAttribute("data-hint-text", "Нельзя архивировать свою учётную запись.");
+  await admin.goto(`${baseURL}/admin/members`);
+  const ownDetail = admin.locator(`a.roster-member-link[href="/admin/members/${ownMemberID}"]`);
+  await expect(ownDetail).toBeVisible();
+  const ownMemberPage = await admin.goto(`${baseURL}/admin/members/${ownMemberID}`);
+  assert.equal(ownMemberPage.status(), 200);
+  await expect(admin.locator('.admin-member-page [data-hint-key="last-admin"] button')).toBeDisabled();
+  await expect(admin.locator('.admin-member-page [data-hint-key="archive-self"] button')).toBeDisabled();
+  await admin.goto(`${baseURL}/admin/members`);
+  const addMemberPage = await admin.goto(`${baseURL}/admin/members/new`);
+  assert.equal(addMemberPage.status(), 200);
+  const archiveCandidateName = `Archive Candidate ${Date.now()}`;
+  const archiveCandidateEmail = `archive-candidate-${Date.now()}@example.test`;
+  await admin.locator('textarea[name="members"]').fill(`${archiveCandidateName} <${archiveCandidateEmail}>`);
+  await admin.locator('form[action="/admin/members"] button[type="submit"]').click();
+  await expect(admin.getByRole("status")).toContainText(/Members added: 1|Добавлено участников: 1/);
+  const archiveCandidateID = execFileSync("sqlite3", [databasePath, `SELECT tm.id FROM team_members tm JOIN accounts a ON a.id=tm.account_id WHERE a.email='${archiveCandidateEmail}' AND tm.archived_at IS NULL;`], { encoding: "utf8" }).trim();
+  assert.ok(archiveCandidateID, "new archive candidate should be active");
+  await admin.goto(`${baseURL}/admin/members/${archiveCandidateID}/archive/confirm`);
+  await admin.locator('form[action$="/archive"] button[type="submit"]').click();
+  assert.equal(new URL(admin.url()).pathname, "/admin/members", "archiving a member should return to the roster");
+  assert.equal(new URL(admin.url()).searchParams.get("notice"), "member-archived");
+  await expect(admin.getByRole("status")).toContainText("Участник архивирован");
+  await expect(admin.locator(".archive-list")).toContainText(archiveCandidateName);
+  await expect(admin.locator(`#roster-member-${archiveCandidateID}`)).toHaveCount(0);
+
   await admin.goto(`${baseURL}/retrospectives/new`);
   const facilitatorRetroTitle = `Facilitator collect ${Date.now()}`;
   await admin.locator("#title").fill(facilitatorRetroTitle);
@@ -3737,21 +3757,21 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.getByRole("button", { name: "Завершить обсуждение" }).click();
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
   await assertPhasePanelAcrossThemes(admin, "admin", "results");
-  await admin.goto(`${baseURL}/admin/members`);
-  const adminRow = admin.locator(".roster-table tbody tr").filter({ hasText: adminName });
-  await expect(adminRow.getByRole("button", { name: "Снять права администратора" })).toBeDisabled();
-  const lastAdminCSRF = await adminRow.locator('input[name="csrf"]').first().inputValue();
-  const lastAdminStatus = await admin.evaluate(async ({ adminName, csrf }) => {
-    const row = [...document.querySelectorAll(".roster-table tbody tr")].find(item => item.textContent.includes(adminName));
-    const path = row.querySelector('form[action$="/admin"]')?.getAttribute("action");
-    return (await fetch(path, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf, is_admin: "false" }) })).status;
-  }, { adminName, csrf: lastAdminCSRF });
+  await admin.goto(`${baseURL}/admin/members/${ownMemberID}`);
+  await expect(admin.locator('.admin-member-page [data-hint-key="last-admin"] button')).toBeDisabled();
+  const lastAdminCSRF = await admin.locator('.admin-member-page form[action$="/admin"] input[name="csrf"]').inputValue();
+  const lastAdminStatus = await admin.evaluate(async ({ ownMemberID, csrf }) => {
+    const response = await fetch(`/admin/members/${ownMemberID}/admin`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ csrf, is_admin: "false" }) });
+    return response.status;
+  }, { ownMemberID, csrf: lastAdminCSRF });
   assert.equal(lastAdminStatus, 409, "server must reject demoting the last active administrator");
 
-  const participantRow = admin.locator(".roster-table tbody tr").filter({ hasText: recipientName });
+  await admin.goto(`${baseURL}/admin/members/${recipientID}`);
   admin.once("dialog", dialog => dialog.accept());
-  await participantRow.getByRole("button", { name: "Сделать администратором" }).click();
-  await expect(participantRow.getByRole("button", { name: "Снять права администратора" })).toBeVisible();
+  await admin.getByRole("button", { name: "Сделать администратором" }).click();
+  await expect(admin.getByRole("status")).toContainText("Права администратора выданы");
+  await expect(admin.locator(".admin-member-heading .roster-admin-badge")).toBeVisible();
+  await expect(admin.getByRole("button", { name: "Снять права администратора" })).toHaveAttribute("data-hint-key", "admin-revoke");
 
   await admin.goto(`${baseURL}/retrospectives/new`);
   const delegatedRetroTitle = `Delegated facilitator ${Date.now()}`;
@@ -3761,12 +3781,21 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await expect(admin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   const delegatedRetroID = new URL(admin.url()).pathname.split("/").at(-1);
 
-  await admin.goto(`${baseURL}/admin/members`);
-  admin.removeAllListeners("dialog");
-  admin.once("dialog", dialog => dialog.accept());
-  await admin.locator(".roster-table tbody tr").filter({ hasText: adminName })
-    .getByRole("button", { name: "Снять права администратора" }).click();
-  await expect(admin.getByText("Права администратора сняты")).toBeVisible();
+  await admin.goto(`${baseURL}/admin/members/${ownMemberID}`);
+  const selfDemotionButton = admin.getByRole("button", { name: "Снять права администратора" });
+  await expect(admin.locator('.admin-member-page form[action$="/admin"]')).toHaveAttribute("hx-confirm", /Снять права администратора/);
+  const dialogPromise = admin.waitForEvent("dialog");
+  const selfDemotionClick = selfDemotionButton.click();
+  const selfDemotionDialog = await dialogPromise;
+  assert.equal(selfDemotionDialog.type(), "confirm", "self-demotion should require confirmation");
+  assert.match(selfDemotionDialog.message(), /Снять права администратора/);
+  await selfDemotionDialog.accept();
+  await selfDemotionClick;
+  await expect.poll(() => {
+    const currentURL = new URL(admin.url());
+    return `${currentURL.pathname}${currentURL.search}`;
+  }).toBe("/team?notice=admin-removed");
+  await expect(admin.getByRole("status")).toContainText("Права администратора сняты");
   const staleCSRF = await staleAdminSession.locator('meta[name="csrf-token"]').getAttribute("content");
   assert.ok(staleCSRF, "the already-open administrator session should keep its CSRF token");
   const staleStatus = await staleAdminSession.evaluate(async ({ delegatedRetroID, staleCSRF }) => {
@@ -5043,7 +5072,7 @@ try {
   console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
   console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);
   console.log("Brand screenshots: e2e/artifacts/brand-{board-{collect,grouping,voting,discussion,results},retrospectives,action-items,roster,profile,login}-{1024,1400}-{light,dark}.png");
-  console.log("Email/name screenshots: e2e/artifacts/roster-name-popover-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-change-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-confirm-{1024,1400}-{light,dark}.png");
+  console.log("Email/name screenshots: e2e/artifacts/roster-member-other-1024-{light,dark}.png, roster-member-self-1024-{light,dark}.png, e2e/artifacts/profile-email-change-{1024,1400}-{light,dark}.png, e2e/artifacts/profile-email-confirm-{1024,1400}-{light,dark}.png");
   console.log("English screenshots: e2e/artifacts/english-*.png");
 } catch (error) {
   await mkdir(artifacts, { recursive: true });

@@ -293,6 +293,8 @@ func (h *Handler) retrospectivesPage(w http.ResponseWriter, r *http.Request) {
 		data.Notice = text(pageLanguage(r), "current_retro.deleted")
 	case "retro-unfinished":
 		data.Notice = text(pageLanguage(r), "error.unfinished_retro")
+	case "admin-removed":
+		data.Notice = text(pageLanguage(r), "status.admin_removed")
 	}
 	h.renderWithSession(r.Context(), w, "retrospectives.html", data, &sess)
 }
