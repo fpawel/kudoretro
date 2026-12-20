@@ -3816,6 +3816,14 @@ const verifyRetroList = async (page, participantPage) => {
       await expect(targetPage.locator(".current-retro-title-link")).toHaveAttribute("aria-label", `${labels.current}: E2E list voting`);
       await expect(targetPage.locator(".current-retro-title-link")).toHaveAttribute("data-hint-title", labels.current);
       await expect(targetPage.locator(".current-retro-main .phase-badge")).toHaveText(labels.phase);
+      await expect(targetPage.locator(".current-retro-main .phase-badge")).toHaveAttribute("data-hint-title", language === "ru" ? "Фаза ретро" : "Retrospective phase");
+      await expect(targetPage.locator(".current-retro-main .phase-badge")).toHaveAttribute("data-hint-text", language === "ru" ? "Показывает, на каком этапе находится это ретро." : "Shows the current stage of this retrospective.");
+      const shortTitleGap = await targetPage.locator(".current-retro-main").evaluate(main => {
+        const title = main.querySelector(".current-retro-title-link").getBoundingClientRect();
+        const badge = main.querySelector(".phase-badge").getBoundingClientRect();
+        return { actual: badge.left - title.right, allowed: Number.parseFloat(getComputedStyle(main).columnGap) };
+      });
+      assert.ok(shortTitleGap.actual <= shortTitleGap.allowed + 1, `short current title should end within one banner gap of its phase badge: ${JSON.stringify(shortTitleGap)}`);
       await assertRetroPhaseBadges(targetPage, "voting");
       await expect(targetPage.locator(".current-retro-delete-form")).toHaveCount(0, "voting retros cannot be deleted");
       if (targetPage === page) await expect(targetPage.locator(".retro-table tbody tr")).not.toHaveCount(0);

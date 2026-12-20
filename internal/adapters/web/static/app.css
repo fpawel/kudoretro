@@ -1624,11 +1624,6 @@ img.member-avatar {
   overflow-wrap: anywhere;
 }
 
-.retro-list-title .phase-badge {
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
-
 .retro-list-facilitator--archived .retro-list-facilitator-name {
   color: var(--pico-muted-color);
 }
@@ -2412,8 +2407,8 @@ button.nav-logout-link:hover {
 
 .current-retro-title-link {
   display: block;
-  flex: 1 1 14rem;
-  min-width: 4rem;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--current-retro-title-color);
   font-size: 1.125rem;

@@ -4,7 +4,7 @@
     <div class="current-retro-main">
       <a class="current-retro-title-link" href="/retrospectives/{{.CurrentRetro.Retro.ID}}" aria-label="{{text $.Language "current_retro.title"}}: {{.CurrentRetro.Retro.Title}}" {{hintAttrs $.Language "current-retro"}}>{{.CurrentRetro.Retro.Title}}</a>
       {{with phase .CurrentRetro.Retro.Phase $.Language}}
-        <span class="phase-badge {{.Class}}">{{.Label}}</span>
+        <span class="phase-badge {{.Class}}" {{hintAttrs $.Language "retro-phase"}}>{{.Label}}</span>
       {{end}}
       <span class="current-retro-collected">{{text $.Language "current_retro.collected"}} {{count .CurrentCardCount $.Language}}</span>
       <span class="current-retro-facilitator">
