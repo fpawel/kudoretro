@@ -3587,8 +3587,48 @@ const verifyRetroList = async (page, participantPage) => {
         localStorage.setItem("kudoretro-theme", selectedTheme);
         document.documentElement.dataset.theme = selectedTheme;
       }, theme);
+      await targetPage.waitForTimeout(250);
+      const currentTitleContrast = await targetPage.locator(".current-retro-title-link").evaluate(link => {
+        const parseColor = value => {
+          const probe = document.createElement("span");
+          probe.style.color = value;
+          document.body.append(probe);
+          const channels = getComputedStyle(probe).color.match(/[\d.]+/g).slice(0, 3).map(Number);
+          probe.remove();
+          return channels.map(channel => {
+            channel /= 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+        };
+        const luminance = value => {
+          const [red, green, blue] = parseColor(value);
+          return red * 0.2126 + green * 0.7152 + blue * 0.0722;
+        };
+        const foreground = luminance(getComputedStyle(link).color);
+        const background = luminance(getComputedStyle(link.closest("article")).backgroundColor);
+        const [lighter, darker] = [foreground, background].sort((a, b) => b - a);
+        return {
+          ratio: (lighter + 0.05) / (darker + 0.05),
+          foreground: getComputedStyle(link).color,
+          background: getComputedStyle(link.closest("article")).backgroundColor,
+          theme: document.documentElement.dataset.theme,
+        };
+      });
+      assert.ok(currentTitleContrast.ratio >= 4.5, `current retro title should contrast with its banner in ${theme} theme: ${JSON.stringify(currentTitleContrast)}`);
       for (const width of [1024, 1400]) {
         await targetPage.setViewportSize({ width, height: 1000 });
+        if (width === 1024) {
+          const headingGap = await targetPage.locator(".retro-table thead").evaluate(header => {
+            const textBounds = selector => {
+              const cell = header.querySelector(selector);
+              const range = document.createRange();
+              range.selectNodeContents(cell);
+              return range.getBoundingClientRect();
+            };
+            return textBounds(".retro-table-cards").right - textBounds(".retro-table-kudos").left;
+          });
+          assert.ok(headingGap <= -6, `Cards and Kudos headings should have a visible gap at 1024px: ${headingGap}`);
+        }
         const longNameLayout = await targetPage.locator(".retro-list-facilitator-name").first().evaluate(element => {
           const titleColumn = element.closest("tr").querySelector(".retro-table-title");
           const titleColumnWidth = titleColumn.getBoundingClientRect().width;

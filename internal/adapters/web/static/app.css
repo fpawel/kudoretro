@@ -1,5 +1,6 @@
 :root {
   --brand-accent: var(--pico-primary);
+  --current-retro-title-color: var(--pico-h2-color);
   --language-toggle-color: var(--pico-color);
   --language-toggle-border: var(--pico-muted-border-color);
   --language-toggle-hover: var(--brand-accent);
@@ -1542,9 +1543,9 @@ img.member-avatar {
   border-spacing: 0;
 }
 
-.retro-table col.retro-table-date { width: 5.35rem; }
-.retro-table col.retro-table-cards { width: 4.9rem; }
-.retro-table col.retro-table-kudos { width: 3.35rem; }
+.retro-table col.retro-table-date { width: 5.05rem; }
+.retro-table col.retro-table-cards { width: 5.05rem; }
+.retro-table col.retro-table-kudos { width: 3.5rem; }
 .retro-table col.retro-table-action-items { width: 8.9rem; }
 .retro-table col.retro-table-delete { width: 2rem; }
 
@@ -1566,6 +1567,9 @@ img.member-avatar {
   white-space: nowrap;
   padding-inline: 0.2rem;
 }
+
+.retro-table-cards { padding-inline-end: 0.35rem; }
+.retro-table-kudos { padding-inline-start: 0.35rem; }
 
 .retro-table-delete {
   white-space: nowrap;
@@ -2395,8 +2399,8 @@ button.nav-logout-link:hover {
   margin-block: 0 0.75rem;
 }
 
-.current-retro-title-link {
-  color: inherit;
+.current-retro h2 > .current-retro-title-link {
+  color: var(--current-retro-title-color);
   text-decoration: none;
 }
 
