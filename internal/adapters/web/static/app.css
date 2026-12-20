@@ -367,7 +367,7 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 
 .admin-member-detail-row {
   display: grid;
-  grid-template-columns: 12rem minmax(0, 1fr) auto;
+  grid-template-columns: 12rem minmax(0, 1fr);
   align-items: center;
   gap: 0.75rem;
 }
@@ -393,9 +393,28 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   margin: 0;
 }
 
+.admin-member-name-form {
+  width: 100%;
+}
+
 .admin-member-name-form input {
   min-width: 0;
   flex: 1 1 auto;
+  margin: 0;
+}
+
+.admin-member-about-controls {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.form-card .admin-member-name-form {
+  margin: 0;
+}
+
+.form-card .admin-member-about-clear {
   margin: 0;
 }
 
@@ -2263,15 +2282,24 @@ button.nav-logout-link:hover {
 
 .profile-about-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.45rem 0.65rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.45rem;
   margin: 0.25rem 0 0;
 }
 
-.profile-about-form label,
-.profile-about-form textarea {
-  grid-column: 1 / -1;
+.profile-about-form .profile-field-label {
+  margin: 0;
+}
+
+.profile-about-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.65rem;
+}
+
+.profile-about-control textarea,
+.profile-about-control button {
   margin: 0;
 }
 
@@ -3969,6 +3997,12 @@ button.nav-logout-link:hover {
 }
 
 .kudos-recipient > header > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
+.kudos-recipient-identity > div {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

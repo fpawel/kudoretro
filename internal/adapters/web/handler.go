@@ -778,8 +778,19 @@ func (h *Handler) updateProfileAbout(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	about, valid := requireFormTextAllowEmpty(w, r, "about", formTextLimit("member-about"))
+	about, valid := requireFormValue(w, r, "about")
 	if !valid {
+		return
+	}
+	about = strings.TrimSpace(about)
+	if !utf8.ValidString(about) || utf8.RuneCountInString(about) > app.MaxMemberAboutRunes {
+		memberships, err := h.passwordAuth.ActiveMemberships(r.Context(), sess.AccountID)
+		if err != nil {
+			internalError(w, r, "Failed to load profile memberships", err)
+			return
+		}
+		data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, HasMultipleTeams: len(memberships) > 1, AboutError: text(pageLanguage(r), "error.about_length"), AboutDraft: about, HasAboutDraft: true}
+		h.renderStatusWithSession(r.Context(), w, "profile.html", data, http.StatusBadRequest, &sess)
 		return
 	}
 	if err := h.teams.UpdateMemberAbout(r.Context(), sess.TeamID, member.ID, member.ID, about); err != nil {
@@ -984,8 +995,14 @@ func (h *Handler) updateMemberJobTitle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	jobTitle, valid := requireFormTextAllowEmpty(w, r, "job_title", formTextLimit("member-job-title"))
+	jobTitle, valid := requireFormValue(w, r, "job_title")
 	if !valid {
+		return
+	}
+	jobTitle = strings.TrimSpace(jobTitle)
+	if !utf8.ValidString(jobTitle) || utf8.RuneCountInString(jobTitle) > app.MaxMemberJobTitleRunes {
+		member.JobTitle = jobTitle
+		h.renderAdminMemberPage(w, r, &sess, &member, "error.job_title_length", http.StatusBadRequest)
 		return
 	}
 	if err := h.teams.UpdateMemberJobTitle(r.Context(), sess.TeamID, sess.MemberID, member.ID, jobTitle); err != nil {
@@ -993,6 +1010,7 @@ func (h *Handler) updateMemberJobTitle(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, app.ErrMemberProfileForbidden):
 			http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		case errors.Is(err, app.ErrInvalidMemberJobTitle):
+			member.JobTitle = jobTitle
 			h.renderAdminMemberPage(w, r, &sess, &member, "error.job_title_length", http.StatusBadRequest)
 		case errors.Is(err, app.ErrNotFound):
 			writeNotFound(w, r)

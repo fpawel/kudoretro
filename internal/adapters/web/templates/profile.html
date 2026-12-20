@@ -103,10 +103,12 @@
       <p id="profile-email" class="profile-readonly-value">{{.Data.Member.Email}}</p>
       <form class="profile-about-form" method="post" action="/profile/about">
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-        <label for="profile-about">{{text $.Language "profile.about"}}{{if .Data.HasMultipleTeams}} · {{printf (text $.Language "profile.about_team") .Data.TeamName}}{{end}}</label>
-        <textarea id="profile-about" name="about" maxlength="{{formTextLimit "member-about"}}" rows="3" {{if .Data.AboutError}}aria-invalid="true" aria-describedby="profile-about-error"{{end}}>{{if .Data.HasAboutDraft}}{{.Data.AboutDraft}}{{else}}{{.Data.Member.About}}{{end}}</textarea>
+        <label class="profile-field-label" for="profile-about">{{text $.Language "profile.about"}}{{if .Data.HasMultipleTeams}} · {{printf (text $.Language "profile.about_team") .Data.TeamName}}{{end}}</label>
+        <div class="profile-about-control">
+          <textarea id="profile-about" name="about" maxlength="{{formTextLimit "member-about"}}" rows="3" {{if .Data.AboutError}}aria-invalid="true" aria-describedby="profile-about-error"{{end}}>{{if .Data.HasAboutDraft}}{{.Data.AboutDraft}}{{else}}{{.Data.Member.About}}{{end}}</textarea>
+          <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "action_items.save"}}" {{hintAttrs $.Language "save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+        </div>
         {{if .Data.AboutError}}<small id="profile-about-error" class="field-error" role="alert">{{.Data.AboutError}}</small>{{end}}
-        <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "action_items.save"}}" {{hintAttrs $.Language "save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
       </form>
       <form class="profile-email-change-form" method="post" action="/profile/email">
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">

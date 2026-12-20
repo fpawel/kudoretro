@@ -32,13 +32,15 @@
 
       <div class="admin-member-detail-row">
         <span class="admin-member-detail-label">{{text $.Language "profile.about"}}</span>
-        <span class="admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>
-        {{if $member.About}}
-          <form class="admin-member-inline-action" method="post" action="/admin/members/{{$member.ID}}/about/clear" hx-post="/admin/members/{{$member.ID}}/about/clear" hx-swap="none" hx-confirm="{{text $.Language "hint.member_about_clear_confirm"}}">
-            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-            <button class="owned-icon-button owned-delete" type="submit" aria-label="{{text $.Language "profile.about_clear"}}" {{hintAttrs $.Language "member-about-clear"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg></button>
-          </form>
-        {{end}}
+        <div class="admin-member-about-controls">
+          <span class="admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>
+          {{if $member.About}}
+            <form class="admin-member-inline-action admin-member-about-clear" method="post" action="/admin/members/{{$member.ID}}/about/clear" hx-post="/admin/members/{{$member.ID}}/about/clear" hx-swap="none" hx-confirm="{{text $.Language "hint.member_about_clear_confirm"}}">
+              <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+              <button class="owned-icon-button owned-delete" type="submit" aria-label="{{text $.Language "profile.about_clear"}}" {{hintAttrs $.Language "member-about-clear"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg></button>
+            </form>
+          {{end}}
+        </div>
       </div>
 
       <div class="admin-member-detail-row">

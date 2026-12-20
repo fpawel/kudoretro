@@ -1249,6 +1249,14 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
   await page.locator('input[name="job_title"]').fill("Quality engineer");
   await page.locator('form[action$="/job-title"] button[type="submit"]').click();
   await expect(page.getByRole("status")).toContainText("Должность обновлена");
+  await page.locator('input[name="job_title"]').evaluate(input => input.removeAttribute("maxlength"));
+  await page.locator('input[name="job_title"]').fill("x".repeat(61));
+  await page.locator('form[action$="/job-title"] button[type="submit"]').click();
+  await expect(page.getByRole("alert")).toContainText("Должность должна содержать не больше 60 символов");
+  await expect(page.locator('input[name="job_title"]')).toHaveValue("x".repeat(61));
+  await page.locator('input[name="job_title"]').fill("Quality engineer");
+  await page.locator('form[action$="/job-title"] button[type="submit"]').click();
+  await expect(page.getByRole("status")).toContainText("Должность обновлена");
 
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
@@ -1282,6 +1290,15 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
   await profilePage.locator('#profile-about').fill("Writes clear notes and likes small, reliable changes.");
   await profilePage.locator('.profile-about-form button[type="submit"]').click();
   await expect(profilePage.getByRole("status")).toContainText("Сведения «О себе» обновлены");
+  await profilePage.locator('#profile-about').evaluate(textarea => textarea.removeAttribute("maxlength"));
+  await profilePage.locator('#profile-about').fill("x".repeat(201));
+  await profilePage.locator('.profile-about-form button[type="submit"]').click();
+  await expect(profilePage.getByRole("alert")).toContainText("Текст «О себе» должен содержать не больше 200 символов");
+  await expect(profilePage.locator('#profile-about')).toHaveValue("x".repeat(201));
+  await expect(profilePage.locator('.profile-about-form label')).toHaveClass(/profile-field-label/);
+  await profilePage.locator('#profile-about').fill("Writes clear notes and likes small, reliable changes.");
+  await profilePage.locator('.profile-about-form button[type="submit"]').click();
+  await expect(profilePage.getByRole("status")).toContainText("Сведения «О себе» обновлены");
   await expect(profilePage.locator('form[action="/profile/email"]')).toBeVisible();
   for (const theme of ["light", "dark"]) {
     await profilePage.emulateMedia({ colorScheme: theme });
@@ -1295,6 +1312,15 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
       await profilePage.screenshot({ path: path.join(artifacts, `profile-email-change-${width}-${theme}.png`), fullPage: true });
       await expect(profilePage.locator("#profile-job-title")).toContainText("Quality engineer");
       await expect(profilePage.locator("#profile-about")).toHaveValue("Writes clear notes and likes small, reliable changes.");
+      const aboutLayout = await profilePage.locator(".profile-about-form").evaluate(form => {
+        const label = form.querySelector("label").getBoundingClientRect();
+        const textarea = form.querySelector("textarea").getBoundingClientRect();
+        const save = form.querySelector("button[type=submit]").getBoundingClientRect();
+        return { labelClass: form.querySelector("label").className, textarea: { top: textarea.top, right: textarea.right }, save: { top: save.top, left: save.left } };
+      });
+      assert.match(aboutLayout.labelClass, /profile-field-label/);
+      assert.ok(Math.abs(aboutLayout.textarea.top - aboutLayout.save.top) <= 2, `about save button should align with textarea top: ${JSON.stringify(aboutLayout)}`);
+      assert.ok(aboutLayout.save.left >= aboutLayout.textarea.right - 1, `about save button should sit to the right of textarea: ${JSON.stringify(aboutLayout)}`);
     }
   }
 
@@ -4259,6 +4285,9 @@ const screenshotScenario = async account => {
     await expect(kudosPanel.locator(".recipient-vote-total--empty")).toHaveCount(0);
     await expect(kudosPanel.locator(".recipient-vote-total").filter({ hasText: /0/ })).toHaveCount(0);
     const recipientCard = kudosPanel.locator(".kudos-recipient").first();
+    const recipientTabStops = await kudosPanel.locator(".kudos-recipient").evaluateAll(cards => cards.map(card => card.querySelectorAll('.member-profile-trigger[tabindex="0"]').length));
+    assert.ok(recipientTabStops.every(count => count <= 1), `a kudos recipient should have at most one profile-card tab stop: ${JSON.stringify(recipientTabStops)}`);
+    await expect(kudosPanel.locator(".kudos-recipient h3[tabindex]")).toHaveCount(0);
     const kudosMessage = recipientCard.locator(".kudos-messages li").first();
     await expect(kudosMessage.locator(".kudos-message-marker[aria-hidden=\"true\"]")).toBeVisible();
     await assertEntryBoundary(recipientCard);
