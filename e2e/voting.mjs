@@ -3490,14 +3490,30 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
         await admin.setViewportSize({ width, height: 900 });
         await admin.goto(`${baseURL}/admin/members/${memberID}`);
         await expect(admin.locator(".admin-member-page")).toBeVisible();
+        await expect(admin.locator('.site-header .site-user-nav a[href="/admin/members"]')).toHaveAttribute("aria-current", "page");
         const memberPageLayout = await admin.locator(".admin-member-page").evaluate(page => {
-          const back = page.querySelector(".admin-member-back").getBoundingClientRect();
           const heading = page.querySelector(".admin-member-heading").getBoundingClientRect();
           const card = page.querySelector(".admin-member-card").getBoundingClientRect();
-          return { left: [back.left, heading.left, card.left], widths: [back.width, heading.width, card.width] };
+          const rows = [...page.querySelectorAll(".admin-member-detail-row")].map(row => {
+            const rowRect = row.getBoundingClientRect();
+            const labelRect = row.querySelector(".admin-member-detail-label").getBoundingClientRect();
+            const action = row.querySelector(".owned-icon-button");
+            const actionRect = action?.getBoundingClientRect();
+            return { row: { top: rowRect.top, bottom: rowRect.bottom }, label: { top: labelRect.top, bottom: labelRect.bottom }, action: actionRect ? { top: actionRect.top, bottom: actionRect.bottom, width: actionRect.width } : null };
+          });
+          return {
+            left: [heading.left, card.left],
+            widths: [heading.width, card.width],
+            rows,
+            buttons: [...page.querySelectorAll("button, [role=button]")].map(button => ({ width: button.getBoundingClientRect().width, text: button.getAttribute("aria-label") })).filter(button => button.width > 0),
+            backLinks: page.querySelectorAll(".admin-member-back").length,
+          };
         });
-        assert.ok(Math.max(...memberPageLayout.left) - Math.min(...memberPageLayout.left) <= 2, `member page sections should share a left edge: ${JSON.stringify(memberPageLayout)}`);
-        assert.ok(Math.max(...memberPageLayout.widths.slice(1)) - Math.min(...memberPageLayout.widths.slice(1)) <= 2, `member heading and card should have the same width: ${JSON.stringify(memberPageLayout)}`);
+        assert.ok(Math.max(...memberPageLayout.left) - Math.min(...memberPageLayout.left) <= 2, `member heading and card should share a left edge: ${JSON.stringify(memberPageLayout)}`);
+        assert.ok(Math.max(...memberPageLayout.widths) - Math.min(...memberPageLayout.widths) <= 2, `member heading and card should have the same width: ${JSON.stringify(memberPageLayout)}`);
+        assert.equal(memberPageLayout.backLinks, 0, "member page should not render a separate back link");
+        assert.ok(memberPageLayout.buttons.every(button => button.width <= 40), `member actions should use compact icon buttons: ${JSON.stringify(memberPageLayout.buttons)}`);
+        assert.ok(memberPageLayout.rows.filter(row => row.action).every(row => row.action.top >= row.row.top - 1 && row.action.top <= row.label.bottom + 1 && row.action.bottom <= row.row.bottom + 1), `each action button should stay on its label row: ${JSON.stringify(memberPageLayout.rows)}`);
         const pagePrimaryCount = await admin.locator(".admin-member-page .primary:visible").count();
         assert.ok(pagePrimaryCount <= 1, `member page has more than one primary action: ${memberLabel}`);
         if (width === 1024) await admin.screenshot({ path: path.join(artifacts, `roster-member-${memberLabel}-1024-${theme}.png`), fullPage: true });
@@ -3755,6 +3771,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.getByRole("button", { name: "Сделать администратором" }).click();
   await expect(admin.getByRole("status")).toContainText("Права администратора выданы");
   await expect(admin.locator(".admin-member-heading .roster-admin-badge")).toBeVisible();
+  await expect(admin.getByRole("button", { name: "Снять права администратора" })).toHaveAttribute("data-hint-key", "admin-revoke");
 
   await admin.goto(`${baseURL}/retrospectives/new`);
   const delegatedRetroTitle = `Delegated facilitator ${Date.now()}`;

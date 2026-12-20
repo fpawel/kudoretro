@@ -323,19 +323,6 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   width: min(100%, 38rem);
 }
 
-.admin-member-back {
-  display: inline-block;
-  margin-bottom: 0.9rem;
-  color: var(--pico-color);
-  text-decoration: none;
-}
-
-.admin-member-back:hover,
-.admin-member-back:focus-visible {
-  color: var(--brand-accent);
-  text-decoration: underline;
-}
-
 .member-edit-page {
   width: min(100%, 26.25rem);
 }
@@ -365,85 +352,44 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 }
 
 .admin-member-page > .admin-member-card {
+  display: grid;
+  gap: 1rem;
   width: 100%;
   margin-inline: 0;
 }
 
-.admin-member-email-label {
-  margin-block: 0 0.25rem;
-  color: var(--pico-muted-color);
-  font-size: 0.85rem;
+.admin-member-detail-row {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.admin-member-detail-label {
+  margin: 0;
+  color: var(--pico-color);
+  font-weight: 600;
 }
 
 .admin-member-email {
-  margin-block: 0 1.25rem;
+  min-width: 0;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
-.admin-member-name-form {
+.admin-member-name-form,
+.admin-member-inline-action {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0;
 }
 
 .admin-member-name-form input {
-  margin-bottom: 0.75rem;
-}
-
-.admin-member-name-form button,
-.admin-member-action-section button {
-  width: auto;
-  min-height: 2rem;
-  padding: 0.35rem 0.65rem;
-}
-
-.admin-member-action-section {
-  margin-top: 1.5rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--pico-muted-border-color);
-}
-
-.admin-member-action-section h2 {
-  margin-block: 0 0.65rem;
-  font-size: 1rem;
-}
-
-.admin-member-action-section form {
+  min-width: 0;
+  flex: 1 1 auto;
   margin: 0;
-}
-
-.admin-member-action-section svg {
-  width: 16px;
-  height: 16px;
-  margin-inline-end: 0.25rem;
-  vertical-align: middle;
-}
-
-.admin-member-archive-action {
-  display: inline-flex;
-  width: auto;
-  min-height: 2rem;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.35rem 0.65rem;
-  border: 1px solid var(--icon-button-border);
-  border-radius: var(--pico-border-radius);
-  background: var(--pico-card-background-color);
-  color: var(--pico-del-color);
-  text-decoration: none;
-}
-
-.admin-member-archive-action:hover,
-.admin-member-archive-action:focus-visible {
-  border-color: var(--pico-del-color);
-  background: var(--icon-button-hover-background);
-  color: var(--pico-del-color);
-}
-
-.admin-member-archive-action svg {
-  margin: 0;
-}
-
-.admin-member-archive-section .hint-disabled-control button {
-  width: auto;
 }
 
 .member-avatar-display {
