@@ -390,11 +390,26 @@ func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
 	assert.Contains(t, body, "retro-list-facilitator--archived")
 	assert.Contains(t, body, "Archived Facilitator")
 	assert.Contains(t, body, `class="member-avatar member-avatar--sm"`)
-	assert.Contains(t, body, "03.01.2025")
+	assert.Contains(t, body, "01.01.2025")
 	assert.NotContains(t, body, "10:00")
 	assert.Contains(t, body, `class="current-retro"`)
 	assert.Contains(t, body, "Newest collecting")
 	assert.Contains(t, body, `class="current-retro-title-link" href="/retrospectives/`+string(newest.ID)+`"`)
+	assert.Contains(t, body, `aria-label="Текущее ретро: Newest collecting"`)
+	assert.Contains(t, body, `data-hint-title="Текущее ретро"`)
+	assert.Contains(t, body, `current-retro-delete-form`)
+	tableMarkup := strings.SplitN(body, `<table class="retro-table">`, 2)
+	require.Len(t, tableMarkup, 2)
+	tableMarkup = strings.SplitN(tableMarkup[1], `</table>`, 2)
+	require.Len(t, tableMarkup, 2)
+	assert.Contains(t, tableMarkup[0], "Older results")
+	assert.NotContains(t, tableMarkup[0], "Newest collecting")
+	assert.Contains(t, tableMarkup[0], "Прошлые ретро")
+
+	memberCookie, _ := participantSession(t, &h, h.team.ID, h.member.ID)
+	memberPage := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{memberCookie})
+	require.Equal(t, http.StatusOK, memberPage.Code)
+	assert.NotContains(t, memberPage.Body.String(), `current-retro-delete-form`, "ordinary participants cannot delete the current retro")
 
 	_, err = h.db.ExecContext(context.Background(), `UPDATE retrospectives SET phase = 'results', votes_per_column = 3 WHERE id = ?`, newest.ID)
 	require.NoError(t, err)
@@ -406,6 +421,72 @@ func TestRetroListShowsFacilitatorsAndLatestNonResultsRetro(t *testing.T) {
 	page = serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{cookie})
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.NotContains(t, page.Body.String(), `class="current-retro"`)
+}
+
+func TestRetroListHidesPastRetrosTableWhenNothingIsFinished(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	_, err := h.retros.Create(context.Background(), h.team.ID, "Current only", h.admin.ID)
+	require.NoError(t, err)
+	cookie, _ := participantSession(t, &h, h.team.ID, h.admin.ID)
+	page := serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{cookie})
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), `<h1 class="visually-hidden">Ретроспективы</h1>`)
+	assert.NotContains(t, page.Body.String(), `class="retro-table"`)
+}
+
+func TestCurrentRetroDeleteButtonRequiresAdminAndEligibleRetro(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	retro, err := h.retros.Create(ctx, h.team.ID, "Current deletion visibility", h.admin.ID)
+	require.NoError(t, err)
+	adminCookie, _ := participantSession(t, &h, h.team.ID, h.admin.ID)
+	memberCookie, _ := participantSession(t, &h, h.team.ID, h.member.ID)
+	adminPage := func() *httptest.ResponseRecorder {
+		t.Helper()
+		return serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{adminCookie})
+	}
+	memberPage := func() *httptest.ResponseRecorder {
+		t.Helper()
+		return serve(t, h.handler, http.MethodGet, "/retrospectives", "", []*http.Cookie{memberCookie})
+	}
+	assertAdminCanDelete := func(expected bool) {
+		t.Helper()
+		page := adminPage()
+		require.Equal(t, http.StatusOK, page.Code)
+		button := strings.Contains(page.Body.String(), `class="owned-icon-button owned-delete"`)
+		assert.Equal(t, expected, button)
+		member := memberPage()
+		require.Equal(t, http.StatusOK, member.Code)
+		assert.NotContains(t, member.Body.String(), `class="owned-icon-button owned-delete"`)
+	}
+	assertAdminCanDelete(true)
+
+	_, err = h.db.ExecContext(ctx, `UPDATE retrospectives SET phase='grouping' WHERE id=?`, retro.ID)
+	require.NoError(t, err)
+	assertAdminCanDelete(true)
+
+	_, err = h.db.ExecContext(ctx, `UPDATE retrospectives SET phase='voting', votes_per_column=1 WHERE id=?`, retro.ID)
+	require.NoError(t, err)
+	assertAdminCanDelete(false)
+
+	_, err = h.db.ExecContext(ctx, `UPDATE retrospectives SET phase='collect', votes_per_column=NULL WHERE id=?`, retro.ID)
+	require.NoError(t, err)
+	board, err := h.retros.Board(ctx, h.team.ID, retro.ID)
+	require.NoError(t, err)
+	key := personalKeyForTest(t, &h, h.admin.ID)
+	card, err := h.retros.AddCard(ctx, key, h.admin.ID, retro.ID, board.Columns[0].ID, "Card with a vote")
+	require.NoError(t, err)
+	_, err = h.db.ExecContext(ctx, `INSERT INTO votes (retro_id, voter_key, column_id, card_id) VALUES (?, 'test-voter', ?, ?)`, retro.ID, board.Columns[0].ID, card.ID)
+	require.NoError(t, err)
+	assertAdminCanDelete(false)
+	_, err = h.db.ExecContext(ctx, `DELETE FROM votes WHERE retro_id=?`, retro.ID)
+	require.NoError(t, err)
+
+	_, err = h.db.ExecContext(ctx, `INSERT INTO action_items (id, team_id, retro_id, body, created_at) VALUES (?, ?, ?, 'Keep this', ?)`, domain.NewID(), h.team.ID, retro.ID, time.Now().UTC().Format(time.RFC3339Nano))
+	require.NoError(t, err)
+	assertAdminCanDelete(false)
 }
 
 func TestOnlyOneUnfinishedRetroAndCreationResumesAfterResults(t *testing.T) {

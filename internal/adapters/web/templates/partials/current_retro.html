@@ -1,25 +1,30 @@
 {{define "current-retro"}}
 {{if .CurrentRetro}}
   <article class="current-retro">
-    <div>
-      <small>{{text $.Language "current_retro.title"}}</small>
-      <h2><a class="current-retro-title-link" href="/retrospectives/{{.CurrentRetro.Retro.ID}}">{{.CurrentRetro.Retro.Title}}</a></h2>
-      <p class="current-retro-status">
-        {{with phase .CurrentRetro.Retro.Phase $.Language}}
-          <span class="phase-badge {{.Class}}">{{.Label}}</span>
-        {{end}}
-        <span>{{text $.Language "current_retro.collected"}} {{count .CurrentCardCount $.Language}}</span>
-        <span class="current-retro-facilitator">
-          <span>{{text $.Language "current_retro.facilitator"}}</span>
-          {{template "member-avatar" (avatar .CurrentRetro.Facilitator "sm" "")}}
-          <span title="{{.CurrentRetro.Facilitator.DisplayName}}">{{.CurrentRetro.Facilitator.DisplayName}}</span>
-        </span>
-      </p>
+    <div class="current-retro-main">
+      <a class="current-retro-title-link" href="/retrospectives/{{.CurrentRetro.Retro.ID}}" aria-label="{{text $.Language "current_retro.title"}}: {{.CurrentRetro.Retro.Title}}" {{hintAttrs $.Language "current-retro"}}>{{.CurrentRetro.Retro.Title}}</a>
+      {{with phase .CurrentRetro.Retro.Phase $.Language}}
+        <span class="phase-badge {{.Class}}">{{.Label}}</span>
+      {{end}}
+      <span class="current-retro-collected">{{text $.Language "current_retro.collected"}} {{count .CurrentCardCount $.Language}}</span>
+      <span class="current-retro-facilitator">
+        <span class="current-retro-facilitator-label">{{text $.Language "current_retro.facilitator"}}</span>
+        {{template "member-avatar" (avatar .CurrentRetro.Facilitator "sm" "")}}
+        <span class="current-retro-facilitator-name" title="{{.CurrentRetro.Facilitator.DisplayName}}">{{.CurrentRetro.Facilitator.DisplayName}}</span>
+      </span>
     </div>
+    {{if .CanDeleteCurrent}}
+      <form method="post" action="/retrospectives/{{.CurrentRetro.Retro.ID}}/delete" class="retro-delete-form current-retro-delete-form" hx-post="/retrospectives/{{.CurrentRetro.Retro.ID}}/delete" hx-confirm="{{printf (text $.Language "retros.delete_confirm") .CurrentRetro.Retro.Title}}" hx-target="body" hx-swap="none">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="owned-icon-button owned-delete" type="submit" aria-label="{{text $.Language "retros.delete"}}" {{hintAttrs $.Language "retro-delete"}}>
+          <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg>
+        </button>
+      </form>
+    {{end}}
   </article>
 {{else}}
   <article class="current-retro current-retro--empty">
-    <div><p>{{text $.Language "current_retro.none_active"}}</p></div>
+    <p>{{text $.Language "current_retro.none_active"}}</p>
     {{if .CanManageTeam}}
       <div class="current-retro-actions">
         <a class="primary" role="button" href="/retrospectives/new">{{text $.Language "current_retro.start"}}</a>
