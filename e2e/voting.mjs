@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -4319,11 +4319,79 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
     const surfaces = await page.evaluate(() => ({
       page: getComputedStyle(document.documentElement).getPropertyValue("--pico-background-color").trim(),
       card: getComputedStyle(document.documentElement).getPropertyValue("--pico-card-background-color").trim(),
+      field: getComputedStyle(document.documentElement).getPropertyValue("--pico-form-element-background-color").trim(),
+      fieldBorder: getComputedStyle(document.documentElement).getPropertyValue("--pico-form-element-border-color").trim(),
+      bodyBackgroundImage: getComputedStyle(document.body).backgroundImage,
+      bodyBackgroundSize: getComputedStyle(document.body).backgroundSize,
+      bodyBackgroundAttachment: getComputedStyle(document.body).backgroundAttachment,
+      bodyBackgroundRepeat: getComputedStyle(document.body).backgroundRepeat,
+      transparentSurfaces: Array.from(document.querySelectorAll(".site-header, table, article, .board-column, .board-card, .board-theme, .owned-item, input:not([type=hidden]), textarea, select, dialog[open], .retro-popover-surface, .control-hint"))
+        .filter(element => {
+          const bounds = element.getBoundingClientRect();
+          return bounds.width > 0 && bounds.height > 0;
+        })
+        .filter(element => {
+          const background = getComputedStyle(element).backgroundColor;
+          return background === "transparent" || Number(background.match(/[\d.]+\)$/)?.[0] ?? 1) === 0;
+        })
+        .map(element => `${element.tagName.toLowerCase()}${element.className ? `.${String(element.className).trim().replaceAll(/\s+/g, ".")}` : ""}`),
     }));
     const expected = selectedTheme === "light"
-      ? { page: "#f3f4f6", card: "#fff" }
-      : { page: "#13161e", card: "#1e232c" };
-    assert.deepEqual(surfaces, expected, `page and card surfaces should match the ${selectedTheme} palette`);
+      ? { page: "#f3f4f6", card: "#fff", field: "rgb(251, 251.5, 252.25)", fieldBorder: "#cfd5e2" }
+      : { page: "#10141c", card: "#27313f", field: "rgb(21, 28, 39)", fieldBorder: "#8091a8" };
+    assert.deepEqual({ page: surfaces.page, card: surfaces.card, field: surfaces.field, fieldBorder: surfaces.fieldBorder }, expected, `shared surfaces should match the ${selectedTheme} palette`);
+    assert.ok(surfaces.bodyBackgroundImage.startsWith('url("data:image/svg+xml,'), `page background should be a local inline SVG: ${surfaces.bodyBackgroundImage.slice(0, 80)}`);
+    assert.equal(surfaces.bodyBackgroundSize, "cover");
+    assert.equal(surfaces.bodyBackgroundAttachment, "fixed");
+    assert.equal(surfaces.bodyBackgroundRepeat, "no-repeat");
+    assert.deepEqual(surfaces.transparentSurfaces, [], `visible panels, tables, fields, and overlays should have solid backgrounds: ${JSON.stringify(surfaces.transparentSurfaces)}`);
+    if (selectedTheme === "dark") {
+      const ratios = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        const resolve = (property, destination) => {
+          probe.style.cssText = "";
+          if (destination === "border") probe.style.borderTopColor = `var(${property})`;
+          else probe.style[destination] = `var(${property})`;
+          document.body.append(probe);
+          const value = destination === "border" ? getComputedStyle(probe).borderTopColor : getComputedStyle(probe)[destination];
+          probe.remove();
+          probe.style.cssText = "";
+          return value;
+        };
+        const luminance = value => {
+          const hex = value.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+          const channels = hex
+            ? hex[1].length === 3 ? hex[1].split("").map(channel => Number.parseInt(channel + channel, 16)) : [0, 2, 4].map(index => Number.parseInt(hex[1].slice(index, index + 2), 16))
+            : value.match(/[\d.]+/g).slice(0, 3).map(Number);
+          const [red, green, blue] = channels.map(channel => {
+            channel /= 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        };
+        const page = resolve("--pico-background-color", "backgroundColor");
+        const panel = resolve("--pico-card-background-color", "backgroundColor");
+        const field = resolve("--pico-form-element-background-color", "backgroundColor");
+        const border = resolve("--pico-form-element-border-color", "border");
+        const text = resolve("--pico-color", "color");
+        const fieldText = resolve("--pico-form-element-color", "color");
+        const contrast = (first, second) => {
+          const values = [luminance(first), luminance(second)].sort((left, right) => right - left);
+          return (values[0] + 0.05) / (values[1] + 0.05);
+        };
+        return {
+          pagePanel: contrast(page, panel),
+          panelField: contrast(panel, field),
+          borderField: contrast(border, field),
+          textPage: contrast(text, page),
+          textPanel: contrast(text, panel),
+          textField: contrast(fieldText, field),
+        };
+      });
+      assert.ok(ratios.pagePanel >= 1.35 && ratios.panelField >= 1.25, `dark page, panel, and field should have distinct surface layers: ${JSON.stringify(ratios)}`);
+      assert.ok(ratios.borderField >= 3, `dark input border should reach 3:1 contrast: ${JSON.stringify(ratios)}`);
+      assert.ok([ratios.textPage, ratios.textPanel, ratios.textField].every(ratio => ratio >= 4.5), `dark surface text should meet AA contrast: ${JSON.stringify(ratios)}`);
+    }
   };
   const assetPaths = ["/static/favicon.svg", "/static/favicon-32.png", "/static/apple-touch-icon.png", "/static/site.webmanifest"];
   const responses = new Map();
@@ -4391,12 +4459,48 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
       await memberPage.goto(`${baseURL}/retrospectives`);
       await assertBrandSurfaces(memberPage, theme);
       await memberPage.screenshot({ path: path.join(artifacts, `brand-retrospectives-${width}-${theme}.png`), fullPage: true });
+      if (width === 1400) {
+        await memberPage.evaluate(() => {
+          document.body.style.paddingBottom = "1000px";
+          window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+        });
+        const sample = await memberPage.screenshot({ clip: { x: 40, y: 100, width: 400, height: 300 } });
+        await writeFile(path.join(artifacts, `page-background-sample-${theme}-1440.png`), sample);
+        const brightness = await memberPage.evaluate(async encoded => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${encoded}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          const values = [];
+          for (let index = 0; index < pixels.length; index += 4) {
+            values.push(0.2126 * pixels[index] + 0.7152 * pixels[index + 1] + 0.0722 * pixels[index + 2]);
+          }
+          values.sort((left, right) => left - right);
+          const percentile = rank => values[Math.floor((values.length - 1) * rank)];
+          return { p05: percentile(0.05), p95: percentile(0.95), spread: percentile(0.95) - percentile(0.05) };
+        }, sample.toString("base64"));
+        console.log(`Page background brightness spread (${theme}, 1440px): ${brightness.spread.toFixed(2)}`);
+        assert.ok(brightness.spread >= 5, `${theme} page background should remain visibly textured (5th to 95th percentile spread was ${brightness.spread.toFixed(2)})`);
+      }
       for (const [label, pathname] of [["action-items", "/action-items"], ["profile", "/profile"]]) {
         await setPageTheme(memberPage);
         const response = await memberPage.goto(`${baseURL}${pathname}`);
         assert.equal(response?.status(), 200, `${pathname} should render for the signed-in member`);
         await assertBrandSurfaces(memberPage, theme);
         await memberPage.screenshot({ path: path.join(artifacts, `brand-${label}-${width}-${theme}.png`), fullPage: true });
+        if (pathname === "/action-items" && theme === "dark" && width === 1400) {
+          const scroll = await memberPage.evaluate(() => {
+            window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+            return { y: window.scrollY, max: document.documentElement.scrollHeight - window.innerHeight };
+          });
+          assert.ok(Math.abs(scroll.y - scroll.max) <= 1, `action items page should scroll to its bottom: ${JSON.stringify(scroll)}`);
+          await memberPage.screenshot({ path: path.join(artifacts, "action-items-bottom-dark-1440.png") });
+        }
       }
 
       await setPageTheme(adminPage);

@@ -21,10 +21,12 @@
   --retro-vote-badge-empty-background: #d1d5db;
   --retro-vote-badge-empty-color: #4b5563;
   --retro-entry-surface: color-mix(in srgb, var(--pico-card-background-color) 96%, var(--pico-contrast));
+  --retro-input-surface: var(--pico-card-background-color);
   --retro-group-surface: color-mix(in srgb, var(--pico-card-background-color) 92%, var(--pico-contrast));
   --retro-entry-border: color-mix(in srgb, var(--pico-muted-border-color) 76%, var(--pico-contrast));
   --retro-positive-accent: #247846;
   --retro-improve-accent: #a45b00;
+  --page-background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000'%3E%3Cg fill='none' stroke='%2300638f' stroke-opacity='.2' stroke-width='1'%3E%3Cpath d='M-70 240 180 35 405 260 210 480-70 240Zm250-205 310 40 170 260-325-75L180 35Zm310 40 280-130 110 390-390 0Zm280-130 320 75 55 315-320 0Zm320 75 330-60 210 300-455 75Zm-670 565 325-245 295 245-160 365-350-65-110-300Zm325-245 390 0 210 245-305 300Zm390 0 320 0 240 250-350 165Zm320 0 455-75 235 390-450-65Z'/%3E%3C/g%3E%3Cg fill='%2300638f' fill-opacity='.06'%3E%3Cpath d='m-70 240 250-205 225 225-195 220Zm250-205 310 40 170 260-325-75Zm310 40 280-130 110 390-390 0Zm280-130 320 75 55 315-375 0Zm320 75 330-60 210 300-455 75ZM210 480l325-220 295 245-160 365-350-65Zm620 5 390 0 210 245-305 300Zm390 0h320l240 250-350 165Zm320 0 455-75 235 390-450-65Z'/%3E%3C/g%3E%3C/svg%3E");
   --phase-collect-color: #075985;
   --phase-collect-background: #e0f2fe;
   --phase-grouping-color: #166534;
@@ -44,16 +46,20 @@
 }
 
 :root[data-theme="dark"] {
-  --pico-background-color: #13161e;
-  --pico-card-background-color: #1e232c;
-  --pico-card-sectioning-background-color: #252b35;
+  --pico-background-color: #10141c;
+  --pico-card-background-color: #27313f;
+  --pico-card-sectioning-background-color: #303b4b;
+  --pico-form-element-background-color: rgb(21, 28, 39);
+  --pico-form-element-border-color: #8091a8;
+  --pico-form-element-color: #e0e3e7;
+  --retro-input-surface: var(--pico-form-element-background-color);
   --retro-accent: #d0a6ff;
   --icon-button-border: #94a3b8;
   --icon-button-color: #e2e8f0;
   --icon-button-hover-background: #374151;
   --icon-button-focus: #7dd3fc;
   --icon-button-disabled-border: #4b5563;
-  --retro-primary-contrast: #13161e;
+  --retro-primary-contrast: #10141c;
   --language-toggle-current-color: var(--retro-primary-contrast);
   --retro-like: #ff7593;
   --retro-vote-badge-background: #374151;
@@ -72,20 +78,25 @@
   --phase-discussion-background: #7c2d12;
   --phase-results-color: #cbd5e1;
   --phase-results-background: #334155;
+  --page-background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000'%3E%3Cg fill='none' stroke='%237fc5e6' stroke-opacity='.12' stroke-width='1.1'%3E%3Cpath d='M-70 240 180 35 405 260 210 480-70 240Zm250-205 310 40 170 260-325-75L180 35Zm310 40 280-130 110 390-390 0Zm280-130 320 75 55 315-320 0Zm320 75 330-60 210 300-455 75Zm-670 565 325-245 295 245-160 365-350-65-110-300Zm325-245 390 0 210 245-305 300Zm390 0 320 0 240 250-350 165Zm320 0 455-75 235 390-450-65Z'/%3E%3C/g%3E%3Cg fill='%237fc5e6' fill-opacity='.045'%3E%3Cpath d='m-70 240 250-205 225 225-195 220Zm250-205 310 40 170 260-325-75Zm310 40 280-130 110 390-390 0Zm280-130 320 75 55 315-375 0Zm320 75 330-60 210 300-455 75ZM210 480l325-220 295 245-160 365-350-65Zm620 5 390 0 210 245-305 300Zm390 0h320l240 250-350 165Zm320 0 455-75 235 390-450-65Z'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --pico-background-color: #13161e;
-    --pico-card-background-color: #1e232c;
-    --pico-card-sectioning-background-color: #252b35;
+    --pico-background-color: #10141c;
+    --pico-card-background-color: #27313f;
+    --pico-card-sectioning-background-color: #303b4b;
+    --pico-form-element-background-color: rgb(21, 28, 39);
+    --pico-form-element-border-color: #8091a8;
+    --pico-form-element-color: #e0e3e7;
+    --retro-input-surface: var(--pico-form-element-background-color);
     --retro-accent: #d0a6ff;
     --icon-button-border: #94a3b8;
     --icon-button-color: #e2e8f0;
     --icon-button-hover-background: #374151;
     --icon-button-focus: #7dd3fc;
     --icon-button-disabled-border: #4b5563;
-    --retro-primary-contrast: #13161e;
+    --retro-primary-contrast: #10141c;
     --language-toggle-current-color: var(--retro-primary-contrast);
     --retro-like: #ff7593;
     --retro-vote-badge-background: #374151;
@@ -104,6 +115,7 @@
     --phase-discussion-background: #7c2d12;
     --phase-results-color: #cbd5e1;
     --phase-results-background: #334155;
+    --page-background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000'%3E%3Cg fill='none' stroke='%237fc5e6' stroke-opacity='.12' stroke-width='1.1'%3E%3Cpath d='M-70 240 180 35 405 260 210 480-70 240Zm250-205 310 40 170 260-325-75L180 35Zm310 40 280-130 110 390-390 0Zm280-130 320 75 55 315-320 0Zm320 75 330-60 210 300-455 75Zm-670 565 325-245 295 245-160 365-350-65-110-300Zm325-245 390 0 210 245-305 300Zm390 0 320 0 240 250-350 165Zm320 0 455-75 235 390-450-65Z'/%3E%3C/g%3E%3Cg fill='%237fc5e6' fill-opacity='.045'%3E%3Cpath d='m-70 240 250-205 225 225-195 220Zm250-205 310 40 170 260-325-75Zm310 40 280-130 110 390-390 0Zm280-130 320 75 55 315-375 0Zm320 75 330-60 210 300-455 75ZM210 480l325-220 295 245-160 365-350-65Zm620 5 390 0 210 245-305 300Zm390 0h320l240 250-350 165Zm320 0 455-75 235 390-450-65Z'/%3E%3C/g%3E%3C/svg%3E");
   }
 }
 
@@ -112,6 +124,16 @@ body {
   flex-direction: column;
   min-height: 100vh;
   min-width: 1024px;
+  background-color: var(--pico-background-color);
+  background-image: var(--page-background-image);
+  background-position: center top;
+  background-attachment: fixed;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
+table {
+  background-color: var(--pico-card-background-color);
 }
 
 .container {
@@ -3776,7 +3798,7 @@ button.nav-logout-link:hover {
 }
 
 .column-entry :is(textarea, select) {
-	background-color: var(--pico-card-background-color);
+  background-color: var(--retro-input-surface);
 }
 
 .column-entry textarea {
@@ -4408,7 +4430,7 @@ button.nav-logout-link:hover {
 }
 
 .retro-action-items .action-item-compact-form :is(textarea, select) {
-  background-color: var(--pico-card-background-color);
+  background-color: var(--retro-input-surface);
   color: var(--pico-form-element-color);
   transition: none;
 }
