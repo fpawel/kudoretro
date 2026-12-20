@@ -253,9 +253,7 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 }
 
 .roster-table {
-  min-width: 42rem;
   width: 100%;
-  table-layout: fixed;
 }
 
 .roster-table th,
@@ -263,98 +261,11 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   vertical-align: middle;
 }
 
-.roster-table tbody tr {
-  height: 60px;
-}
-
-.roster-table th:first-child {
-  width: 30%;
-}
-
-.roster-table td.roster-email {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.roster-table .roster-actions-cell {
-  width: 126px;
-}
-
-.roster-member-name,
 .roster-member-label {
   display: inline-flex;
   min-width: 0;
   align-items: center;
   gap: 0.45rem;
-}
-
-.roster-member-name {
-  display: flex;
-  min-height: 28px;
-}
-
-.roster-name-editor {
-  position: relative;
-  display: inline-flex;
-  min-width: 0;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.roster-name-popover {
-  position: absolute;
-  z-index: 30;
-  inset-inline-start: 0;
-  inset-block-start: calc(100% + 0.35rem);
-  width: 18rem;
-  max-width: 24rem;
-  padding: 0.6rem;
-}
-
-.roster-name-popover[hidden] {
-  display: none;
-}
-
-.roster-name-popover form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0.4rem;
-  margin: 0;
-}
-
-.roster-name-popover input {
-  min-width: 0;
-  height: 32px;
-  min-height: 32px;
-  margin: 0;
-  padding: 0.25rem 0.5rem;
-}
-
-.roster-name-error {
-  grid-column: 1 / -1;
-  color: var(--pico-del-color);
-  font-size: 0.8rem;
-}
-
-.roster-name-actions {
-  display: flex;
-  gap: 0.25rem;
-}
-
-.roster-name-actions .owned-icon-button,
-.roster-name-editor > .roster-icon-button {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 5px;
-}
-
-.roster-member-label {
-  display: flex;
-  width: 100%;
   overflow: hidden;
   white-space: nowrap;
 }
@@ -377,34 +288,39 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   white-space: nowrap;
 }
 
-.roster-actions {
-  display: grid;
-  grid-template-columns: repeat(3, 28px);
-  justify-content: end;
-  gap: 6px;
+.roster-table tbody tr {
+  height: 60px;
 }
 
-.roster-actions > form {
-  display: contents;
-  margin: 0;
+.roster-member-link {
+  display: flex;
+  width: 100%;
+  min-height: 60px;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  color: var(--pico-color);
+  text-decoration: none;
 }
 
-.roster-icon-button {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 5px;
+.roster-member-cell {
+  padding: 0 !important;
 }
 
-.roster-icon-button svg {
-  width: 16px;
-  height: 16px;
+.roster-member-link:hover {
+  background: var(--pico-form-element-background-color);
+  color: var(--brand-accent);
 }
 
-.roster-icon-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.48;
+.roster-member-link:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--pico-primary);
+  outline-offset: -2px;
+}
+
+.admin-member-page {
+  width: min(100%, 38rem);
 }
 
 .member-edit-page {
@@ -418,6 +334,80 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 .member-edit-card {
   width: 100%;
   margin-inline: 0;
+}
+
+.admin-member-heading {
+  align-items: center;
+}
+
+.admin-member-heading h1 {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+.admin-member-card {
+  width: 100%;
+  margin-inline: 0;
+}
+
+.admin-member-email-label {
+  margin-block: 0 0.25rem;
+  color: var(--pico-muted-color);
+  font-size: 0.85rem;
+}
+
+.admin-member-email {
+  margin-block: 0 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-member-name-form {
+  margin: 0;
+}
+
+.admin-member-name-form input {
+  margin-bottom: 0.75rem;
+}
+
+.admin-member-name-form button,
+.admin-member-action-section button {
+  width: auto;
+  min-height: 2rem;
+  padding: 0.35rem 0.65rem;
+}
+
+.admin-member-action-section {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--pico-muted-border-color);
+}
+
+.admin-member-action-section h2 {
+  margin-block: 0 0.65rem;
+  font-size: 1rem;
+}
+
+.admin-member-action-section form {
+  margin: 0;
+}
+
+.admin-member-action-section svg {
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 0.25rem;
+  vertical-align: middle;
+}
+
+.admin-member-action-section .owned-icon-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 5px;
 }
 
 .member-avatar-display {
@@ -1047,12 +1037,6 @@ img.member-avatar {
   min-width: 0;
   min-height: 2.75rem;
   white-space: nowrap;
-}
-
-.roster-member-name {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
 }
 
 .retro-facilitator .member-avatar {

@@ -1,12 +1,13 @@
 {{define "active-roster-table"}}
 <div class="roster-table-wrap">
-  <table class="roster-table">
-    <thead>
-      <tr><th scope="col">{{text $.Language "profile.name"}}</th><th scope="col">{{text $.Language "profile.current_email"}}</th><th scope="col"><span class="visually-hidden">{{text $.Language "roster.actions"}}</span></th></tr>
+  <table class="roster-table" aria-label="{{text $.Language "nav.members"}}">
+    <caption class="visually-hidden">{{text $.Language "nav.members"}}</caption>
+    <thead class="visually-hidden">
+      <tr><th scope="col">{{text $.Language "profile.name"}}</th></tr>
     </thead>
     <tbody>
       {{range .ActiveMembers}}
-        {{template "active-roster-row" (rosterRow $.Language . $.CurrentMemberID $.ActiveAdminCount $.CSRF)}}
+        {{template "active-roster-row" (rosterMemberRow $.Language .)}}
       {{end}}
     </tbody>
   </table>
@@ -15,53 +16,15 @@
 
 {{define "active-roster-row"}}
 {{$member := .Member}}
-{{$lastAdmin := and (eq $member.ID .CurrentMemberID) $member.IsAdmin (eq .ActiveAdminCount 1)}}
 <tr id="roster-member-{{$member.ID}}">
-  <th scope="row">
-    <span class="roster-member-name">
+  <th class="roster-member-cell" scope="row">
+    <a class="roster-member-link" href="/admin/members/{{$member.ID}}">
       {{template "member-avatar" (avatar $member "sm" "")}}
-      <span class="roster-name-editor" data-roster-name-editor>
-        <span class="roster-member-label"><span class="roster-member-name-text">{{$member.DisplayName}}</span>{{if $member.IsAdmin}} <span class="roster-admin-badge" {{hintAttrs $.Language "admin-badge"}}>{{text $.Language "roster.admin"}}</span>{{end}}</span>
-        <button class="owned-icon-button roster-icon-button" type="button" data-roster-name-open aria-label="{{text $.Language "roster.edit_name"}} {{$member.DisplayName}}" {{hintAttrs $.Language "member-name-edit"}}>
-          <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16.5V20h3.5L19 8.5 15.5 5 4 16.5Z"/><path d="M20.7 6.8a1 1 0 0 0 0-1.4l-2.1-2.1a1 1 0 0 0-1.4 0l-1.7 1.7L19 8.5l1.7-1.7Z"/></svg>
-        </button>
-        <div class="roster-name-popover retro-popover-surface" data-roster-name-popover hidden>
-          <form method="post" action="/admin/members/{{$member.ID}}/name" hx-post="/admin/members/{{$member.ID}}/name" hx-target="#roster-member-{{$member.ID}}" hx-swap="outerHTML" data-roster-name-form>
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <label class="visually-hidden" for="roster-name-{{$member.ID}}">{{text $.Language "roster.member_name"}}</label>
-            <input id="roster-name-{{$member.ID}}" name="display_name" value="{{$member.DisplayName}}" maxlength="{{formTextLimit "member-name"}}" autocomplete="off" data-roster-name-input>
-            <div class="roster-name-error" data-roster-name-error role="alert" hidden></div>
-            <div class="roster-name-actions">
-              <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "roster.save_name"}}" {{hintAttrs $.Language "member-name-save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
-              <button class="owned-icon-button" type="button" data-roster-name-cancel aria-label="{{text $.Language "roster.cancel_name"}}" {{hintAttrs $.Language "member-name-cancel"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-            </div>
-          </form>
-        </div>
+      <span class="roster-member-label">
+        <span class="roster-member-name-text">{{$member.DisplayName}}</span>
+        {{if $member.IsAdmin}}<span class="roster-admin-badge" {{hintAttrs $.Language "admin-badge"}}>{{text $.Language "roster.admin"}}</span>{{end}}
       </span>
-    </span>
+    </a>
   </th>
-  <td class="roster-email">{{$member.Email}}</td>
-  <td class="roster-actions-cell">
-    <div class="roster-actions">
-      <form method="post" action="/admin/members/{{$member.ID}}/admin">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <input type="hidden" name="is_admin" value="{{if $member.IsAdmin}}false{{else}}true{{end}}">
-        {{if $lastAdmin}}<span class="hint-disabled-control" {{hintAttrs $.Language "last-admin"}}>{{end}}
-        <button class="owned-icon-button roster-icon-button" type="submit" aria-label="{{if $member.IsAdmin}}{{text $.Language "roster.revoke_admin"}}{{else}}{{text $.Language "roster.make_admin"}}{{end}}" hx-confirm="{{if $member.IsAdmin}}{{printf (text $.Language "roster.admin_revoke_confirm") $member.DisplayName}}{{else}}{{printf (text $.Language "roster.admin_grant_confirm") $member.DisplayName}}{{end}}" {{if $lastAdmin}}disabled{{else}}{{hintAttrs $.Language "admin-toggle"}}{{end}}>
-          <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.7-2.9 8-7 10-4.1-2-7-5.3-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
-        </button>
-        {{if $lastAdmin}}</span>{{end}}
-      </form>
-      {{if eq $member.ID .CurrentMemberID}}
-        <span class="hint-disabled-control" {{hintAttrs $.Language "archive-self"}}><button class="owned-icon-button roster-icon-button" type="button" disabled aria-label="{{text $.Language "roster.archive"}} {{$member.DisplayName}}"><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M12 11v5m-2-2 2 2 2-2"/></svg></button></span>
-      {{else}}
-        <a class="owned-icon-button roster-icon-button owned-delete" role="button" href="/admin/members/{{$member.ID}}/archive/confirm" aria-label="{{text $.Language "roster.archive"}} {{$member.DisplayName}}" {{hintAttrs $.Language "member-archive"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M12 11v5m-2-2 2 2 2-2"/></svg></a>
-      {{end}}
-    </div>
-  </td>
 </tr>
-{{end}}
-
-{{define "active-roster-row-response"}}
-<table><tbody>{{template "active-roster-row" .}}</tbody></table>
 {{end}}
