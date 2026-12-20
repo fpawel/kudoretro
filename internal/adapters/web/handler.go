@@ -900,7 +900,11 @@ func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.renderAdmin(w, r, &sess, &adminPageData{})
+	data := &adminPageData{}
+	if r.URL.Query().Get("notice") == "member-archived" {
+		data.Messages = []adminNotice{{Text: text(pageLanguage(r), "status.member_archived")}}
+	}
+	h.renderAdmin(w, r, &sess, data)
 }
 
 func (h *Handler) adminMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -1126,7 +1130,7 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.events.CloseMembership(sess.TeamID, memberID)
-	redirectAfterHTMX(w, r, "/admin/members")
+	redirectAfterHTMX(w, r, "/admin/members?notice=member-archived")
 }
 
 func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
@@ -1146,7 +1150,7 @@ func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
 	if err := h.teams.SetMemberAdmin(r.Context(), sess.TeamID, memberID, isAdmin); err != nil {
 		switch {
 		case errors.Is(err, app.ErrLastActiveAdministrator):
-			http.Error(w, text(pageLanguage(r), "common.last_admin"), http.StatusConflict)
+			h.renderAdminMemberPage(w, r, &sess, &member, "common.last_admin", http.StatusConflict)
 		case errors.Is(err, app.ErrNotFound):
 			writeNotFound(w, r)
 		default:
@@ -1154,21 +1158,15 @@ func (h *Handler) setMemberAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if memberID == sess.MemberID {
-		member.IsAdmin = isAdmin
-		sess.Member.IsAdmin = isAdmin
-		messageKey := "status.admin_removed"
-		if isAdmin {
-			messageKey = "status.admin_granted"
-		}
-		h.renderAdminMemberPage(w, r, &sess, &member, messageKey, http.StatusOK)
-		return
-	}
 	message := "admin-removed"
 	if isAdmin {
 		message = "admin-granted"
 	}
-	redirectAfterHTMX(w, r, "/admin/members/"+string(memberID)+"?notice="+message)
+	location := "/admin/members/" + string(memberID) + "?notice=" + message
+	if memberID == sess.MemberID {
+		location = "/team?notice=" + message
+	}
+	redirectAfterHTMX(w, r, location)
 }
 
 func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -1801,7 +1799,6 @@ func makePageView(name string, data any, status int, locale string) pageView {
 	case adminMemberPageData:
 		view.Title, view.TeamName, view.CSRF, view.CSRFMeta = text(locale, "page.title_member"), page.TeamName, page.CSRF, page.CSRF
 		view.ActiveNav, view.HasSession, view.CanManageTeam, view.WithHTMX = "members", true, true, true
-		view.UserName, view.UserAvatar = page.Member.DisplayName, page.Member
 		addMessage(page.Message, page.MessageIsError)
 	case adminPageData:
 		view.Title, view.TeamName = text(locale, "page.title_members"), page.TeamName

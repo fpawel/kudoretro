@@ -3490,6 +3490,14 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
         await admin.setViewportSize({ width, height: 900 });
         await admin.goto(`${baseURL}/admin/members/${memberID}`);
         await expect(admin.locator(".admin-member-page")).toBeVisible();
+        const memberPageLayout = await admin.locator(".admin-member-page").evaluate(page => {
+          const back = page.querySelector(".admin-member-back").getBoundingClientRect();
+          const heading = page.querySelector(".admin-member-heading").getBoundingClientRect();
+          const card = page.querySelector(".admin-member-card").getBoundingClientRect();
+          return { left: [back.left, heading.left, card.left], widths: [back.width, heading.width, card.width] };
+        });
+        assert.ok(Math.max(...memberPageLayout.left) - Math.min(...memberPageLayout.left) <= 2, `member page sections should share a left edge: ${JSON.stringify(memberPageLayout)}`);
+        assert.ok(Math.max(...memberPageLayout.widths.slice(1)) - Math.min(...memberPageLayout.widths.slice(1)) <= 2, `member heading and card should have the same width: ${JSON.stringify(memberPageLayout)}`);
         const pagePrimaryCount = await admin.locator(".admin-member-page .primary:visible").count();
         assert.ok(pagePrimaryCount <= 1, `member page has more than one primary action: ${memberLabel}`);
         if (width === 1024) await admin.screenshot({ path: path.join(artifacts, `roster-member-${memberLabel}-1024-${theme}.png`), fullPage: true });
@@ -3520,6 +3528,8 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.goto(`${baseURL}/admin/members/${archiveCandidateID}/archive/confirm`);
   await admin.locator('form[action$="/archive"] button[type="submit"]').click();
   assert.equal(new URL(admin.url()).pathname, "/admin/members", "archiving a member should return to the roster");
+  assert.equal(new URL(admin.url()).searchParams.get("notice"), "member-archived");
+  await expect(admin.getByRole("status")).toContainText("Участник архивирован");
   await expect(admin.locator(".archive-list")).toContainText(archiveCandidateName);
   await expect(admin.locator(`#roster-member-${archiveCandidateID}`)).toHaveCount(0);
 
@@ -3755,9 +3765,20 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const delegatedRetroID = new URL(admin.url()).pathname.split("/").at(-1);
 
   await admin.goto(`${baseURL}/admin/members/${ownMemberID}`);
-  await admin.getByRole("button", { name: "Снять права администратора" }).click();
+  const selfDemotionButton = admin.getByRole("button", { name: "Снять права администратора" });
+  await expect(admin.locator('.admin-member-page form[action$="/admin"]')).toHaveAttribute("hx-confirm", /Снять права администратора/);
+  const dialogPromise = admin.waitForEvent("dialog");
+  const selfDemotionClick = selfDemotionButton.click();
+  const selfDemotionDialog = await dialogPromise;
+  assert.equal(selfDemotionDialog.type(), "confirm", "self-demotion should require confirmation");
+  assert.match(selfDemotionDialog.message(), /Снять права администратора/);
+  await selfDemotionDialog.accept();
+  await selfDemotionClick;
+  await expect.poll(() => {
+    const currentURL = new URL(admin.url());
+    return `${currentURL.pathname}${currentURL.search}`;
+  }).toBe("/team?notice=admin-removed");
   await expect(admin.getByRole("status")).toContainText("Права администратора сняты");
-  await expect(admin.locator(".admin-member-heading .roster-admin-badge")).toHaveCount(0);
   const staleCSRF = await staleAdminSession.locator('meta[name="csrf-token"]').getAttribute("content");
   assert.ok(staleCSRF, "the already-open administrator session should keep its CSRF token");
   const staleStatus = await staleAdminSession.evaluate(async ({ delegatedRetroID, staleCSRF }) => {

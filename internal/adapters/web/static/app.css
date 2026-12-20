@@ -323,6 +323,19 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   width: min(100%, 38rem);
 }
 
+.admin-member-back {
+  display: inline-block;
+  margin-bottom: 0.9rem;
+  color: var(--pico-color);
+  text-decoration: none;
+}
+
+.admin-member-back:hover,
+.admin-member-back:focus-visible {
+  color: var(--brand-accent);
+  text-decoration: underline;
+}
+
 .member-edit-page {
   width: min(100%, 26.25rem);
 }
@@ -337,7 +350,9 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 }
 
 .admin-member-heading {
+  justify-content: flex-start;
   align-items: center;
+  margin-bottom: 1rem;
 }
 
 .admin-member-heading h1 {
@@ -349,7 +364,7 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   font-size: 1.35rem;
 }
 
-.admin-member-card {
+.admin-member-page > .admin-member-card {
   width: 100%;
   margin-inline: 0;
 }
@@ -402,12 +417,33 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   vertical-align: middle;
 }
 
-.admin-member-action-section .owned-icon-button {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 5px;
+.admin-member-archive-action {
+  display: inline-flex;
+  width: auto;
+  min-height: 2rem;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--icon-button-border);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  color: var(--pico-del-color);
+  text-decoration: none;
+}
+
+.admin-member-archive-action:hover,
+.admin-member-archive-action:focus-visible {
+  border-color: var(--pico-del-color);
+  background: var(--icon-button-hover-background);
+  color: var(--pico-del-color);
+}
+
+.admin-member-archive-action svg {
+  margin: 0;
+}
+
+.admin-member-archive-section .hint-disabled-control button {
+  width: auto;
 }
 
 .member-avatar-display {

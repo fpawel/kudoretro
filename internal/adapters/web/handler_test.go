@@ -1135,6 +1135,8 @@ func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 	require.Equal(t, http.StatusOK, roster.Code)
 	assert.Contains(t, roster.Body.String(), `<h1 id="active-roster-title">Активные участники (2)</h1>`)
 	assert.Contains(t, roster.Body.String(), `href="/admin/members/new"`)
+	assert.Contains(t, roster.Body.String(), `<caption class="visually-hidden">Участники</caption>`)
+	assert.NotContains(t, roster.Body.String(), `<table class="roster-table" aria-label=`)
 	assert.Contains(t, roster.Body.String(), `class="roster-admin-badge" data-hint-key="admin-badge" data-hint-title="Администратор"`)
 	assert.Contains(t, roster.Body.String(), `href="/admin/members/`+string(h.admin.ID)+`"`)
 	assert.Contains(t, roster.Body.String(), `href="/admin/members/`+string(h.member.ID)+`"`)
@@ -1158,7 +1160,11 @@ func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 	require.Equal(t, http.StatusOK, detail.Code)
 	assert.Contains(t, detail.Body.String(), `name="display_name" value="Alice"`)
 	assert.Contains(t, detail.Body.String(), `data-member-email>alice@example.test</p>`)
-	assert.Contains(t, detail.Body.String(), `href="/admin/members"`)
+	assert.Contains(t, detail.Body.String(), `href="/admin/members">← Участники</a>`)
+	assert.Contains(t, detail.Body.String(), `hx-post="`+detailPath+`/admin"`)
+	assert.Contains(t, detail.Body.String(), `hx-confirm="Назначить Alice администратором?"`)
+	assert.Contains(t, detail.Body.String(), `class="site-user-name" href="/profile" title="`+h.admin.DisplayName+`">`+h.admin.DisplayName+`</a>`)
+	assert.NotContains(t, detail.Body.String(), `class="site-user-name" href="/profile" title="Alice">Alice</a>`)
 	assert.Contains(t, detail.Body.String(), `action="`+detailPath+`/admin"`)
 	assert.Contains(t, detail.Body.String(), `action="`+detailPath+`/name"`)
 	form := url.Values{"csrf": {csrfValueFrom(t, detail.Body.String())}, "display_name": {"Alice Updated"}}
@@ -1223,10 +1229,15 @@ func TestAdminMemberPageAccessAndRoleRedirects(t *testing.T) {
 	}.Encode(), []*http.Cookie{adminCookie})
 	assert.Equal(t, http.StatusConflict, lastAdmin.Code)
 	assert.Contains(t, lastAdmin.Body.String(), "В команде должен остаться хотя бы один администратор")
+	assert.Contains(t, lastAdmin.Body.String(), `class="admin-member-page"`)
 	selfArchive := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.admin.ID)+"/archive", url.Values{"csrf": {csrf}}.Encode(), []*http.Cookie{adminCookie})
 	assert.Equal(t, http.StatusConflict, selfArchive.Code)
 
-	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, h.member.ID))
+	archived := serve(t, h.handler, http.MethodPost, memberPath+"/archive", url.Values{"csrf": {csrf}}.Encode(), []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusSeeOther, archived.Code)
+	assert.Equal(t, "/admin/members?notice=member-archived", archived.Header().Get("Location"))
+	rosterAfterArchive := serve(t, h.handler, http.MethodGet, archived.Header().Get("Location"), "", []*http.Cookie{adminCookie})
+	assert.Contains(t, rosterAfterArchive.Body.String(), "Участник архивирован")
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie}).Code)
 }
 
@@ -1638,6 +1649,10 @@ func TestTeamManagerPrivilegesFollowActiveMembershipAndKeepLastAdmin(t *testing.
 		"csrf": {adminCSRF}, "is_admin": {"true"},
 	}.Encode(), []*http.Cookie{adminSession})
 	require.Equal(t, http.StatusSeeOther, promote.Code)
+	ownMemberPage := serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.admin.ID), "", []*http.Cookie{adminSession})
+	require.Equal(t, http.StatusOK, ownMemberPage.Code)
+	assert.Contains(t, ownMemberPage.Body.String(), `hx-post="/admin/members/`+string(h.admin.ID)+`/admin"`)
+	assert.Contains(t, ownMemberPage.Body.String(), `hx-confirm="Снять права администратора у `+h.admin.DisplayName+`?"`)
 	selfArchive := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.admin.ID)+"/archive", url.Values{
 		"csrf": {adminCSRF},
 	}.Encode(), []*http.Cookie{adminSession})
@@ -1646,8 +1661,10 @@ func TestTeamManagerPrivilegesFollowActiveMembershipAndKeepLastAdmin(t *testing.
 	demote := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.admin.ID)+"/admin", url.Values{
 		"csrf": {adminCSRF}, "is_admin": {"false"},
 	}.Encode(), []*http.Cookie{adminSession})
-	require.Equal(t, http.StatusOK, demote.Code)
-	assert.Contains(t, demote.Body.String(), "Права администратора сняты")
+	require.Equal(t, http.StatusSeeOther, demote.Code)
+	assert.Equal(t, "/team?notice=admin-removed", demote.Header().Get("Location"))
+	teamPage := serve(t, h.handler, http.MethodGet, demote.Header().Get("Location"), "", []*http.Cookie{adminSession})
+	assert.Contains(t, teamPage.Body.String(), "Права администратора сняты")
 
 	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodGet, "/admin/members", "", []*http.Cookie{secondAdminSession}).Code,
 		"a second already-open session must lose team management access immediately")
