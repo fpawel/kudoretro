@@ -39,6 +39,8 @@ let applicationOutput = "";
 let baseURL;
 let e2eTeamID;
 const sessions = [];
+const passwordResetAccountEmails = new Set();
+const authenticatedAccountEmails = new Set();
 let collectFieldColors = {};
 const phasePanelHeights = new Map();
 
@@ -49,6 +51,14 @@ const availablePort = () => new Promise((resolve, reject) => {
     const address = server.address();
     server.close(error => error ? reject(error) : resolve(address.port));
   });
+});
+
+const waitForAnimations = locator => locator.evaluateAll(async elements => {
+  const animations = elements.flatMap(element => element.getAnimations()).filter(animation => {
+    const iterations = animation.effect?.getTiming().iterations;
+    return animation.playState === "running" && iterations !== Infinity;
+  });
+  await Promise.all(animations.map(animation => animation.finished.catch(() => {})));
 });
 
 const runDocker = args => execFileSync("docker", args, { encoding: "utf8", timeout: 20000 }).trim();
@@ -121,6 +131,8 @@ const resetParticipantPassword = async (page, account, retroURL, cardID) => {
   await page.getByLabel("Повторите пароль").fill(newPassword);
   await page.getByRole("button", { name: "Сохранить пароль" }).click();
   await page.waitForURL(url => !url.pathname.endsWith("/login"));
+  account.password = newPassword;
+  passwordResetAccountEmails.add(account.email);
 
   await page.goto(retroURL);
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");
@@ -350,6 +362,7 @@ const assertActionIconsStayInsideAndSeparate = async (container, selector, label
     const bounds = root.getBoundingClientRect();
     const icons = [...root.querySelectorAll(selectorValue)].filter(element => {
       const style = getComputedStyle(element);
+      const localVariables = getComputedStyle(element);
       return element.getClientRects().length > 0 && style.visibility !== "hidden" && style.display !== "none";
     }).map(element => {
       const rect = element.getBoundingClientRect();
@@ -946,6 +959,9 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 1100 });
       await assertIconButtonGeometry(page, `${label} ${width}px ${theme}`);
+      await page.mouse.move(2, 2);
+      await waitForAnimations(page.locator(".site-header-icon-link, .privacy-nav-link, .theme-toggle, .language-toggle-form, .team-switcher > summary"));
+      await assertHeaderIconStyles(page, `${label} ${width}px ${theme}`);
       const duplicateHints = await page.locator("[data-hint-title][title]").count();
       assert.equal(duplicateHints, 0, `${label} ${width}px ${theme}: hinted controls must not have a native title`);
       const state = await page.locator(".site-header").evaluate(header => {
@@ -1150,7 +1166,13 @@ const login = async (account, retroTitle = "Спринт 2", expectedPhase = "gr
   await page.locator("#email").fill(email);
   await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Войти" }).click();
-  await page.waitForURL(/\/(?:team|teams)(?:\?|$)/);
+  try {
+    await page.waitForURL(/\/(?:team|teams)(?:\?|$)/);
+  } catch (error) {
+    const messages = await page.locator('[role="alert"], .form-error, .form-error-message').allTextContents().catch(() => []);
+    throw new Error(`login did not reach team selection for ${email} (current URL: ${page.url()}, messages: ${messages.join(" | ") || "none"}): ${error.message}`);
+  }
+  if (typeof account !== "string") authenticatedAccountEmails.add(account.email);
   const escapedTitle = retroTitle.replaceAll("'", "''");
   if (new URL(page.url()).pathname === "/teams") {
     await expect(page.locator(".site-user-identity, .site-user-name")).toHaveCount(0, "team selection must not show a placeholder user in the header");
@@ -1202,6 +1224,7 @@ const loginDirect = async account => {
   await page.locator("#password").fill(account.password);
   await page.getByRole("button", { name: "Войти" }).click();
   await page.waitForURL(/\/team(?:\?|$)/);
+  authenticatedAccountEmails.add(account.email);
   return page;
 };
 
@@ -1293,6 +1316,9 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
   await profilePage.locator("#password").fill(account.password);
   await profilePage.getByRole("button", { name: "Войти" }).click();
   await profilePage.waitForURL(/\/team(?:\?|$)/);
+  if (passwordResetAccountEmails.delete(account.email)) passwordResetAccountEmails.add(changedEmail);
+  account.email = changedEmail;
+  authenticatedAccountEmails.add(changedEmail);
 };
 
 const sharedFormValidationScenario = async (memberLogins, page) => {
@@ -1496,6 +1522,7 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   await expect(participantBoard.locator(".phase-open-action-items-toggle, #phase-open-action-items-popup")).toHaveCount(0);
 
   await teamPage.goto(`${baseURL}/action-items`);
+  await participantBoard.goto(`${baseURL}/action-items`);
   await expect(teamPage.locator('.site-action-items-link[aria-current="page"]')).toBeVisible();
   await expect(teamPage.locator(".team-action-item-retro-group").filter({ hasText: "Review deployment checklist" }).first()).toBeVisible();
   assert.ok(await teamPage.locator(".team-action-item-retro-group").count() > 1, "team action items are grouped by retrospective");
@@ -1511,11 +1538,23 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
+    await participantBoard.emulateMedia({ colorScheme: theme });
+    await participantBoard.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
     for (const width of [1024, 1400]) {
       await teamPage.setViewportSize({ width, height: 900 });
+      await participantBoard.setViewportSize({ width, height: 900 });
       await expect.poll(() => teamPage.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(theme);
       if (theme === "light") await assertLightFormControlBackgrounds(teamPage, `team action items ${width}px`);
       await waitForActionItemCheckboxTheme(teamPage, theme, `team list ${width}px`);
+      const activeCheckbox = teamPage.locator('.team-action-item-list input[type="checkbox"]:not(:disabled)').first();
+      assert.ok(await activeCheckbox.count(), `admin should have an active action item checkbox at ${width}px ${theme}`);
+      const activeCheckboxStyle = await assertControlContrast(teamPage, activeCheckbox, `active team action item checkbox ${width}px ${theme}`);
+      const disabledCheckbox = participantBoard.locator('.team-action-item-list input[type="checkbox"]:disabled').first();
+      assert.ok(await disabledCheckbox.count(), `participant should have a disabled action item checkbox at ${width}px ${theme}`);
+      await assertControlContrast(participantBoard, disabledCheckbox, `disabled team action item checkbox ${width}px ${theme}`, { activeBorder: activeCheckboxStyle.border });
       const filterCounts = await assertActionItemsFilterTabs(teamPage, `team action items ${width}px ${theme}`);
       const checkboxStyle = await teamPage.locator('.team-action-item-list input[type="checkbox"]').first().evaluate(element => ({
         background: getComputedStyle(element).backgroundColor,
@@ -1533,10 +1572,14 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
       if (theme === "light") await assertLightFormControlBackgrounds(adminBoard, `action items board ${width}px`);
       await assertCompactBoardButtons(adminBoard, `action items phase header ${theme} ${width}px`);
       await teamPage.screenshot({ path: path.join(artifacts, `team-action-items-${width}-${theme}.png`), fullPage: true });
+      await teamPage.screenshot({ path: path.join(artifacts, `issue127-action-items-can-toggle-${width}-${theme}.png`), fullPage: true });
+      await participantBoard.screenshot({ path: path.join(artifacts, `issue127-action-items-cannot-toggle-${width}-${theme}.png`), fullPage: true });
       for (const route of ["/retrospectives", "/profile", "/admin/members", "/retrospectives/new"]) {
         await teamPage.goto(`${baseURL}${route}`);
         await assertActionItemsHeaderDoesNotOverlap(teamPage, `${route} ${width}px ${theme}`);
         if (theme === "light") await assertLightFormControlBackgrounds(teamPage, `${route} ${width}px`);
+        if (route === "/admin/members") await teamPage.screenshot({ path: path.join(artifacts, `issue127-members-${width}-${theme}.png`), fullPage: true });
+        if (route === "/profile") await teamPage.screenshot({ path: path.join(artifacts, `issue127-profile-${width}-${theme}.png`), fullPage: true });
       }
       await teamPage.goto(`${baseURL}/action-items`);
     }
@@ -1557,6 +1600,20 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
   await expect(completedTeamCheckbox).toBeChecked();
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=open"] .board-tab-count')).toHaveText(String(openBeforeToggle - 1));
   await expect(teamPage.locator('.team-action-item-filters a[href="/action-items?status=done"] .board-tab-count')).toHaveText(String(doneBeforeToggle + 1));
+  for (const theme of ["light", "dark"]) {
+    await teamPage.emulateMedia({ colorScheme: theme });
+    await teamPage.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1400]) {
+      await teamPage.setViewportSize({ width, height: 900 });
+      await expect(completedTeamCheckbox).toBeChecked();
+      await waitForAnimations(completedTeamCheckbox);
+      await assertCheckedActionItemCheckbox(completedTeamCheckbox, `checked action item checkbox ${width}px ${theme}`);
+      await teamPage.screenshot({ path: path.join(artifacts, `issue127-action-items-checked-${width}-${theme}.png`), fullPage: true });
+    }
+  }
   await teamPage.route("**/action-items/toggle", route => route.abort());
   await completedTeamCheckbox.uncheck();
   await expect(completedTeamCheckbox).toBeChecked();
@@ -1576,6 +1633,7 @@ const teamActionItemsScenario = async (memberLogins, adminBoard) => {
 
   await adminBoard.keyboard.press("Escape");
   await participantBoard.keyboard.press("Escape");
+  await participantBoard.goto(currentRetroURL);
 
   await adminBoard.locator("#voting-budget").selectOption("1");
   adminBoard.once("dialog", dialog => dialog.accept());
@@ -1827,6 +1885,171 @@ const assertIconButtonGeometry = async (page, label) => {
   await assertHintSourcesHaveBoxes(page, label);
 };
 
+const assertHeaderIconStyles = async (page, label) => {
+  const styles = await page.locator(".site-header").evaluate(header => {
+    const root = getComputedStyle(document.documentElement);
+    const resolveColor = value => {
+      const probe = document.createElement("span");
+      probe.style.color = value;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const resolveBorder = value => {
+      const probe = document.createElement("span");
+      probe.style.borderColor = value;
+      probe.style.borderStyle = "solid";
+      document.body.append(probe);
+      const color = getComputedStyle(probe).borderTopColor;
+      probe.remove();
+      return color;
+    };
+    const selectors = [".site-header-icon-link", ".privacy-nav-link", ".theme-toggle"];
+    const icons = selectors.flatMap(selector => [...header.querySelectorAll(selector)].map(element => {
+      const style = getComputedStyle(element);
+      const localVariables = getComputedStyle(element);
+      const icon = [...element.querySelectorAll("svg")].find(candidate => candidate.getClientRects().length > 0);
+      const iconStyle = icon && getComputedStyle(icon);
+      const expectedColor = resolveColor(element.matches('[aria-current="page"]') ? localVariables.getPropertyValue("--pico-primary").trim() : localVariables.getPropertyValue("--pico-muted-color").trim());
+      const colorDelta = style.color.match(/[\d.]+/g).slice(0, 3).map(Number).reduce((largest, channel, index) => Math.max(largest, Math.abs(channel - Number(expectedColor.match(/[\d.]+/g)[index]))), 0);
+      return {
+        selector,
+        width: element.getBoundingClientRect().width,
+        height: element.getBoundingClientRect().height,
+        borderWidth: style.borderTopWidth,
+        borderColor: style.borderTopColor,
+        background: style.backgroundColor,
+        color: style.color,
+        expectedColor,
+        colorDelta,
+        iconWidth: icon?.getBoundingClientRect().width,
+        iconHeight: icon?.getBoundingClientRect().height,
+        iconStrokeWidth: iconStyle?.strokeWidth,
+      };
+    }));
+    const language = header.querySelector(".language-toggle-form");
+    const switcher = header.querySelector(".team-switcher > summary");
+    return {
+      rem: Number.parseFloat(root.fontSize),
+      icons,
+      language: language && {
+        height: language.getBoundingClientRect().height,
+        borderWidth: getComputedStyle(language).borderTopWidth,
+        borderColor: getComputedStyle(language).borderTopColor,
+        expectedBorder: resolveBorder(root.getPropertyValue("--language-toggle-border").trim()),
+        segments: [...language.querySelectorAll(".language-toggle-segment")].map(segment => ({ width: segment.getBoundingClientRect().width, background: getComputedStyle(segment).backgroundColor })),
+      },
+      switcher: switcher && {
+        borderWidth: getComputedStyle(switcher).borderTopWidth,
+        background: getComputedStyle(switcher).backgroundColor,
+        color: getComputedStyle(switcher).color,
+        expectedColor: resolveColor(root.getPropertyValue("--pico-muted-color").trim()),
+        iconWidth: switcher.querySelector("svg")?.getBoundingClientRect().width,
+      },
+    };
+  });
+  assert.ok(styles.icons.length >= 2, `${label}: header icon links should be present`);
+  for (const icon of styles.icons) {
+    assert.equal(icon.width, styles.rem * 1.75, `${label}: ${icon.selector} keeps its 1.75rem header width`);
+    assert.equal(icon.height, styles.rem * 1.75, `${label}: ${icon.selector} keeps its 1.75rem header height`);
+    assert.equal(icon.borderWidth, "0px", `${label}: ${icon.selector} keeps its borderless header style`);
+    assert.equal(icon.background, "rgba(0, 0, 0, 0)", `${label}: ${icon.selector} keeps its transparent header background`);
+    assert.ok(icon.colorDelta <= 5, `${label}: ${icon.selector} keeps its Pico header color (delta ${icon.colorDelta}, ${icon.color} vs ${icon.expectedColor})`);
+    assert.equal(icon.iconWidth, 20, `${label}: ${icon.selector} keeps its 20px icon`);
+    assert.equal(icon.iconHeight, 20, `${label}: ${icon.selector} keeps its 20px icon`);
+    assert.equal(icon.iconStrokeWidth, "1.8px", `${label}: ${icon.selector} keeps its header stroke`);
+  }
+  if (styles.language) {
+    assert.equal(styles.language.height, styles.rem * 1.75, `${label}: language toggle keeps its 1.75rem header height`);
+    assert.equal(styles.language.borderWidth, "1px", `${label}: language toggle keeps its border`);
+    assert.equal(styles.language.borderColor, styles.language.expectedBorder, `${label}: language toggle keeps its theme border color`);
+    assert.ok(styles.language.segments.every(segment => segment.width === styles.rem * 2), `${label}: language toggle segments keep their 2rem width`);
+  }
+  if (styles.switcher) {
+    assert.equal(styles.switcher.borderWidth, "0px", `${label}: team switcher keeps its borderless style`);
+    assert.equal(styles.switcher.background, "rgba(0, 0, 0, 0)", `${label}: team switcher keeps its transparent background`);
+    assert.equal(styles.switcher.color, styles.switcher.expectedColor, `${label}: team switcher keeps its Pico header color`);
+    assert.equal(styles.switcher.iconWidth, 16, `${label}: team switcher keeps its 16px chevron`);
+  }
+};
+
+const assertControlContrast = async (page, locator, label, expectedDisabled) => {
+  await page.mouse.move(2, 2);
+  await waitForAnimations(locator);
+  const metrics = await locator.evaluate(element => {
+    const parse = value => {
+      const channels = value.match(/[\d.]+/g)?.map(Number) ?? [];
+      const alpha = channels.length > 3 ? channels[3] : 1;
+      const [red, green, blue] = channels.slice(0, 3).map(channel => {
+        channel /= 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return { luminance: red * 0.2126 + green * 0.7152 + blue * 0.0722, alpha };
+    };
+    const style = getComputedStyle(element);
+    const svg = element.matches("input[type=checkbox]") ? null : element.querySelector("svg");
+    const path = svg?.querySelector("path, circle, rect, polygon");
+    const pathStyle = path && getComputedStyle(path);
+    const foreground = pathStyle?.stroke && pathStyle.stroke !== "none" ? pathStyle.stroke : pathStyle?.fill && pathStyle.fill !== "none" ? pathStyle.fill : style.color;
+    const border = style.borderTopColor;
+    let backgroundElement = element;
+    let background = getComputedStyle(backgroundElement).backgroundColor;
+    while (parse(background).alpha < 1 && backgroundElement.parentElement) {
+      backgroundElement = backgroundElement.parentElement;
+      background = getComputedStyle(backgroundElement).backgroundColor;
+    }
+    const backgroundLuminance = parse(background).luminance;
+    const iconLuminance = parse(foreground).luminance;
+    const borderLuminance = parse(border).luminance;
+    const lighterIcon = [iconLuminance, backgroundLuminance].sort((left, right) => right - left);
+    const lighterBorder = [borderLuminance, backgroundLuminance].sort((left, right) => right - left);
+    return {
+      iconContrast: (lighterIcon[0] + 0.05) / (lighterIcon[1] + 0.05),
+      borderContrast: (lighterBorder[0] + 0.05) / (lighterBorder[1] + 0.05),
+      iconWidth: svg?.getBoundingClientRect().width ?? element.getBoundingClientRect().width,
+      iconHeight: svg?.getBoundingClientRect().height ?? element.getBoundingClientRect().height,
+      border: style.borderTopColor,
+      iconColor: foreground,
+      iconColorVariable: style.getPropertyValue("--icon-button-color"),
+      isHovered: element.matches(":hover"),
+      isCheckbox: element.matches("input[type=checkbox]"),
+      opacity: style.opacity,
+      cursor: style.cursor,
+      disabled: element.disabled ?? false,
+      background,
+    };
+  });
+  if (expectedDisabled === undefined || !expectedDisabled) {
+    assert.ok(metrics.borderContrast >= 3, `${label}: control border contrast is below 3:1: ${JSON.stringify(metrics)}`);
+    if (!metrics.isCheckbox) assert.ok(metrics.iconContrast >= 3, `${label}: icon contrast is below 3:1: ${JSON.stringify(metrics)}`);
+  } else {
+    assert.equal(metrics.disabled, true, `${label}: checkbox should be disabled`);
+    assert.equal(metrics.cursor, "not-allowed", `${label}: disabled checkbox should show an unavailable cursor`);
+    assert.ok(metrics.opacity < 1 || metrics.border !== expectedDisabled.activeBorder, `${label}: disabled checkbox should look different from an active checkbox: ${JSON.stringify(metrics)}`);
+    assert.ok(metrics.iconWidth > 0 && metrics.iconHeight > 0, `${label}: disabled checkbox should remain visible`);
+  }
+  return metrics;
+};
+
+const assertCheckedActionItemCheckbox = async (checkbox, label) => {
+  const colors = await checkbox.evaluate(element => ({
+    checked: element.checked,
+    border: getComputedStyle(element).borderTopColor,
+    accent: getComputedStyle(document.documentElement).getPropertyValue("--pico-primary-background").trim(),
+  }));
+  assert.equal(colors.checked, true, `${label}: checkbox should be checked`);
+  const accent = await checkbox.evaluate((element, value) => {
+    const probe = document.createElement("span");
+    probe.style.backgroundColor = value;
+    document.body.append(probe);
+    const resolved = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return resolved;
+  }, colors.accent);
+  assert.equal(colors.border, accent, `${label}: checked checkbox border should match its accent fill (${JSON.stringify(colors)})`);
+};
+
 const assertPhasePanelAcrossThemes = async (page, role, phase) => {
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
@@ -1836,8 +2059,16 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
     }, theme);
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 900 });
+      await waitForAnimations(page.locator("#retro-live .owned-icon-button, #retro-live .phase-icon-button, #retro-live .board-vote-controls button, #retro-live .kudos-vote-control button, #retro-live .kudos-reaction-picker > summary, #retro-live .group-card-actions button"));
       if (theme === "light") await assertLightFormControlBackgrounds(page, `${role} ${phase} board ${width}px`);
       await assertIconButtonGeometry(page, `${role} ${phase} ${width}px ${theme}`);
+      if (phase === "collect") {
+        const addButton = page.locator(".column-entry .owned-icon-button").first();
+        if (await addButton.count()) await assertControlContrast(page, addButton, `${role} collection add ${width}px ${theme}`);
+        const editButton = page.locator(".owned-entry-edit-actions .owned-icon-button").first();
+        if (await editButton.count()) await assertControlContrast(page, editButton, `${role} card edit ${width}px ${theme}`);
+      }
+      await page.locator("#retro-live").screenshot({ path: path.join(artifacts, `issue127-board-${phase}-${role}-${width}-${theme}.png`) });
       const panel = page.locator("#retro-board-action");
       if (phase === "results") {
         await expect(panel).toHaveCount(0);
@@ -1989,6 +2220,16 @@ const assertActionItemsTab = async (page, width, phase, label) => {
   await expect(actionPanel).toBeVisible();
   if (await actionPanel.locator(".retro-action-item-list > li").count() > 0) {
     await expect(actionPanel.locator(".retro-action-item-list > li").first().locator(".retro-action-item-number")).toHaveText("1.");
+  }
+  const actionCheckbox = actionPanel.locator('.action-item-completion-form input[type="checkbox"]').first();
+  if (await actionCheckbox.count()) {
+    const disabled = await actionCheckbox.isDisabled();
+    if (disabled) {
+      const activeBorder = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--icon-button-border").trim());
+      await assertControlContrast(page, actionCheckbox, `${label} ${phase} action item checkbox ${width}px`, { activeBorder });
+    } else {
+      await assertControlContrast(page, actionCheckbox, `${label} ${phase} action item checkbox ${width}px`);
+    }
   }
   const geometry = await actionPanel.evaluate(panel => {
     const bounds = panel.getBoundingClientRect();
@@ -3054,8 +3295,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
 const facilitatorReassignmentScenario = async (memberLogins, adminPage) => {
   const transferTeamID = e2eTeamID;
   const isAdminAccount = account => execFileSync("sqlite3", [databasePath, `SELECT is_admin FROM team_members WHERE team_id='${transferTeamID}' AND account_id=(SELECT id FROM accounts WHERE email='${account.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim() === "1";
-  const facilitatorAccount = [...memberLogins.values()].find(account => !isAdminAccount(account));
-  const nextFacilitatorAccount = [...memberLogins.values()].find(account => account !== facilitatorAccount && !isAdminAccount(account));
+  const facilitatorAccount = [...memberLogins.values()].find(account => !isAdminAccount(account) && authenticatedAccountEmails.has(account.email) && !passwordResetAccountEmails.has(account.email));
+  const nextFacilitatorAccount = [...memberLogins.values()].find(account => account !== facilitatorAccount && !isAdminAccount(account) && authenticatedAccountEmails.has(account.email) && !passwordResetAccountEmails.has(account.email));
   const adminAccount = [...memberLogins.values()].find(isAdminAccount);
   assert.ok(facilitatorAccount && nextFacilitatorAccount && adminAccount, "the fixture needs an admin and two participants");
   const facilitatorName = [...memberLogins.entries()].find(([, account]) => account.email === facilitatorAccount.email)?.[0];
@@ -3739,44 +3980,24 @@ const verifyRetroList = async (page, participantPage) => {
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 1000 });
       if (participantPage) await participantPage.setViewportSize({ width, height: 1000 });
+      await assertControlContrast(page, page.locator('.retro-table tbody form[action$="/delete"] button').first(), `retro delete button ${width}px ${theme}`);
       const deleteControl = await page.locator('.retro-table tbody form[action$="/delete"] button').evaluate(button => {
-      const svg = button.querySelector("svg");
-      const path = svg.querySelector("path");
-      const svgBounds = svg.getBoundingClientRect();
-      const buttonBounds = button.getBoundingClientRect();
-      const colors = [getComputedStyle(path).stroke, getComputedStyle(document.documentElement).getPropertyValue("--pico-background-color").trim()];
-      const luminance = value => {
-        const probe = document.createElement("span");
-        probe.style.color = value;
-        document.body.append(probe);
-        const computed = getComputedStyle(probe).color;
-        probe.remove();
-        const [red, green, blue] = computed.match(/[\d.]+/g).slice(0, 3).map(channel => {
-          channel = Number(channel) / 255;
-          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-        });
-        return red * 0.2126 + green * 0.7152 + blue * 0.0722;
-      };
-      const values = colors.map(luminance).sort((left, right) => right - left);
-      return {
-        width: svgBounds.width,
-        height: svgBounds.height,
-        buttonWidth: buttonBounds.width,
-        buttonHeight: buttonBounds.height,
-        rowHeight: button.closest("tr").getBoundingClientRect().height,
-        stroke: colors[0],
-        background: colors[1],
-        buttonColor: getComputedStyle(button).color,
-        theme: document.documentElement.dataset.theme,
-        ink: getComputedStyle(document.documentElement).getPropertyValue("--retro-delete-ink"),
-        contrast: (values[0] + 0.05) / (values[1] + 0.05),
-      };
+        const svg = button.querySelector("svg");
+        const svgBounds = svg.getBoundingClientRect();
+        const buttonBounds = button.getBoundingClientRect();
+        return {
+          width: svgBounds.width,
+          height: svgBounds.height,
+          buttonWidth: buttonBounds.width,
+          buttonHeight: buttonBounds.height,
+          rowHeight: button.closest("tr").getBoundingClientRect().height,
+        };
       });
       assert.ok(deleteControl.width > 0 && deleteControl.height > 0, `retro delete icon should have a visible size in ${theme} theme at ${width}px: ${JSON.stringify(deleteControl)}`);
-      assert.ok(deleteControl.contrast >= 3, `retro delete icon should contrast with its button in ${theme} theme at ${width}px: ${JSON.stringify(deleteControl)}`);
       assert.ok(deleteControl.buttonHeight <= 2.25 * 19, `retro delete button should stay within 2.25rem in ${theme} theme at ${width}px: ${JSON.stringify(deleteControl)}`);
       assert.ok(deleteControl.rowHeight <= 3 * 19, `retro delete button should not make its row taller in ${theme} theme at ${width}px: ${JSON.stringify(deleteControl)}`);
       await page.screenshot({ path: path.join(artifacts, `retro-list-long-facilitator-delete-${width}-${theme}.png`), fullPage: true });
+      await page.screenshot({ path: path.join(artifacts, `issue127-retro-list-delete-${width}-${theme}.png`), fullPage: true });
       if (participantPage) {
         await participantPage.screenshot({ path: path.join(artifacts, `retro-list-long-facilitator-participant-${width}-${theme}.png`), fullPage: true });
       }
