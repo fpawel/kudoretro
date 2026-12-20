@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -4459,6 +4459,34 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
       await memberPage.goto(`${baseURL}/retrospectives`);
       await assertBrandSurfaces(memberPage, theme);
       await memberPage.screenshot({ path: path.join(artifacts, `brand-retrospectives-${width}-${theme}.png`), fullPage: true });
+      if (width === 1400) {
+        await memberPage.evaluate(() => {
+          document.body.style.paddingBottom = "1000px";
+          window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+        });
+        const sample = await memberPage.screenshot({ clip: { x: 40, y: 100, width: 400, height: 300 } });
+        await writeFile(path.join(artifacts, `page-background-sample-${theme}-1440.png`), sample);
+        const brightness = await memberPage.evaluate(async encoded => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${encoded}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+          const values = [];
+          for (let index = 0; index < pixels.length; index += 4) {
+            values.push(0.2126 * pixels[index] + 0.7152 * pixels[index + 1] + 0.0722 * pixels[index + 2]);
+          }
+          values.sort((left, right) => left - right);
+          const percentile = rank => values[Math.floor((values.length - 1) * rank)];
+          return { p05: percentile(0.05), p95: percentile(0.95), spread: percentile(0.95) - percentile(0.05) };
+        }, sample.toString("base64"));
+        console.log(`Page background brightness spread (${theme}, 1440px): ${brightness.spread.toFixed(2)}`);
+        assert.ok(brightness.spread >= 5, `${theme} page background should remain visibly textured (5th to 95th percentile spread was ${brightness.spread.toFixed(2)})`);
+      }
       for (const [label, pathname] of [["action-items", "/action-items"], ["profile", "/profile"]]) {
         await setPageTheme(memberPage);
         const response = await memberPage.goto(`${baseURL}${pathname}`);
