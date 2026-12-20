@@ -1544,12 +1544,12 @@ img.member-avatar {
 }
 
 .retro-table-title {
-  min-width: 15rem;
+  min-width: 14rem;
 }
 
 .retro-table-facilitator {
-  min-width: 12rem;
-  max-width: 15rem;
+  min-width: 10rem;
+  max-width: 12rem;
 }
 
 .retro-table-date,
@@ -1596,7 +1596,7 @@ img.member-avatar {
   display: inline-block;
   min-width: 0;
   flex: 1 1 auto;
-  max-width: 15rem;
+  max-width: 12rem;
   contain: inline-size;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1617,7 +1617,8 @@ img.member-avatar {
 
 .retro-list-title .phase-badge {
   flex: 0 0 auto;
-  padding-inline: 0.35rem;
+  padding-inline: 0.25rem;
+  font-size: 0.75rem;
   white-space: nowrap;
 }
 

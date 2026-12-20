@@ -3599,7 +3599,7 @@ const verifyRetroList = async (page, participantPage) => {
             scrollWidth: element.scrollWidth,
             textOverflow: style.textOverflow,
             titleColumnWidth,
-            minimumTitleColumnWidth: Number.parseFloat(getComputedStyle(root).fontSize) * 15,
+            minimumTitleColumnWidth: Number.parseFloat(getComputedStyle(root).fontSize) * 14,
             pageWidth: root.clientWidth,
             pageScrollWidth: root.scrollWidth,
           };
@@ -3608,8 +3608,25 @@ const verifyRetroList = async (page, participantPage) => {
         assert.equal(longNameLayout.title, longFacilitatorName, `full facilitator name should remain in title at ${width}px`);
         assert.equal(longNameLayout.textOverflow, "ellipsis", `facilitator name should use ellipsis at ${width}px`);
         assert.ok(longNameLayout.scrollWidth > longNameLayout.clientWidth, `facilitator name should be clipped at ${width}px: ${JSON.stringify(longNameLayout)}`);
-        assert.ok(longNameLayout.titleColumnWidth >= longNameLayout.minimumTitleColumnWidth, `retro title column should stay at least 15rem at ${width}px: ${JSON.stringify(longNameLayout)}`);
+        assert.ok(longNameLayout.titleColumnWidth >= longNameLayout.minimumTitleColumnWidth, `retro title column should stay at least 14rem at ${width}px: ${JSON.stringify(longNameLayout)}`);
         assert.ok(longNameLayout.pageScrollWidth <= longNameLayout.pageWidth, `page should not scroll horizontally at ${width}px: ${JSON.stringify(longNameLayout)}`);
+        const tableBounds = await targetPage.locator(".retro-table-wrap").evaluate(wrapper => {
+          const wrapperBounds = wrapper.getBoundingClientRect();
+          const table = wrapper.querySelector(".retro-table");
+          const tableBounds = table.getBoundingClientRect();
+          const cellRightEdges = Array.from(table.querySelectorAll("th, td"), cell => cell.getBoundingClientRect().right);
+          return {
+            wrapperWidth: wrapper.clientWidth,
+            wrapperRight: wrapperBounds.right,
+            tableWidth: table.clientWidth,
+            tableScrollWidth: table.scrollWidth,
+            tableRight: tableBounds.right,
+            cellRightEdges,
+          };
+        });
+        assert.ok(tableBounds.tableScrollWidth <= tableBounds.wrapperWidth, `table content should fit its wrapper at ${width}px: ${JSON.stringify(tableBounds)}`);
+        assert.ok(tableBounds.tableRight <= tableBounds.wrapperRight + 1, `table should stay inside its wrapper at ${width}px: ${JSON.stringify(tableBounds)}`);
+        assert.ok(tableBounds.cellRightEdges.every(right => right <= tableBounds.wrapperRight + 1), `table cells should stay inside their wrapper at ${width}px: ${JSON.stringify(tableBounds)}`);
         const rowLayout = await targetPage.locator(".retro-table tbody tr").evaluateAll(rows => rows.map(row => {
           const title = row.querySelector(".retro-list-title > a");
           const titleStyle = getComputedStyle(title);
@@ -3644,6 +3661,21 @@ const verifyRetroList = async (page, participantPage) => {
   if (participantPage) await participantPage.reload();
   await expect(page.locator(".current-retro h2")).toHaveText("E2E list collect");
   await expect(page.locator(".current-retro")).toContainText("Отправить kudos");
+  await page.locator(".retro-list-facilitator-name").first().evaluate((element, name) => {
+    element.textContent = name;
+    element.title = name;
+  }, longFacilitatorName);
+  await expect(page.locator('.retro-table tbody form[action$="/delete"] button')).toHaveCount(1);
+  if (participantPage) await expect(participantPage.locator('.retro-table tbody form[action$="/delete"] button')).toHaveCount(0);
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await page.setViewportSize({ width: 1024, height: 1000 });
+    await page.screenshot({ path: path.join(artifacts, `retro-list-long-facilitator-delete-1024-${theme}.png`), fullPage: true });
+  }
 
   await execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase='results', votes_per_column=1 WHERE id='${retroListFixtures.collect}';`]);
   await page.reload();
