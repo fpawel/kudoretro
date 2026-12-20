@@ -91,7 +91,7 @@ var (
 		{Key: "kudos.reason_help", Russian: "За что отметить человека", English: "What would you like to recognize?"},
 		{Key: "kudos.limit", Russian: "Лимит kudos исчерпан", English: "Kudos limit reached"},
 		{Key: "current_retro.title", Russian: "Текущее ретро", English: "Current retrospective"},
-		{Key: "hint.current_retro", Russian: "Ретро, которое команда проводит сейчас. Нажми, чтобы открыть доску.", English: "The retro your team is running now. Click to open the board."},
+		{Key: "hint.current_retro", Russian: "Ретро, которое команда проводит сейчас. Нажмите, чтобы открыть доску.", English: "The retro your team is running now. Click to open the board."},
 		{Key: "retro.suggested_prefix", Russian: "Ретро", English: "Retro"},
 		{Key: "current_retro.collected", Russian: "Собрано", English: "Collected"},
 		{Key: "current_retro.facilitator", Russian: "Ведёт", English: "Facilitator"},
