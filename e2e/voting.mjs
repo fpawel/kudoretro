@@ -4319,11 +4319,60 @@ const brandPageScreenshotsScenario = async (memberPage, adminPage) => {
     const surfaces = await page.evaluate(() => ({
       page: getComputedStyle(document.documentElement).getPropertyValue("--pico-background-color").trim(),
       card: getComputedStyle(document.documentElement).getPropertyValue("--pico-card-background-color").trim(),
+      field: getComputedStyle(document.documentElement).getPropertyValue("--pico-form-element-background-color").trim(),
+      fieldBorder: getComputedStyle(document.documentElement).getPropertyValue("--pico-form-element-border-color").trim(),
     }));
     const expected = selectedTheme === "light"
-      ? { page: "#f3f4f6", card: "#fff" }
-      : { page: "#13161e", card: "#1e232c" };
+      ? { page: "#f3f4f6", card: "#fff", field: "rgb(251, 251.5, 252.25)", fieldBorder: "#cfd5e2" }
+      : { page: "#10141c", card: "#27313f", field: "rgb(21, 28, 39)", fieldBorder: "#8091a8" };
     assert.deepEqual(surfaces, expected, `page and card surfaces should match the ${selectedTheme} palette`);
+    if (selectedTheme === "dark") {
+      const ratios = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        const resolve = (property, destination) => {
+          probe.style.cssText = "";
+          if (destination === "border") probe.style.borderTopColor = `var(${property})`;
+          else probe.style[destination] = `var(${property})`;
+          document.body.append(probe);
+          const value = destination === "border" ? getComputedStyle(probe).borderTopColor : getComputedStyle(probe)[destination];
+          probe.remove();
+          probe.style.cssText = "";
+          return value;
+        };
+        const luminance = value => {
+          const hex = value.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+          const channels = hex
+            ? hex[1].length === 3 ? hex[1].split("").map(channel => Number.parseInt(channel + channel, 16)) : [0, 2, 4].map(index => Number.parseInt(hex[1].slice(index, index + 2), 16))
+            : value.match(/[\d.]+/g).slice(0, 3).map(Number);
+          const [red, green, blue] = channels.map(channel => {
+            channel /= 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        };
+        const page = resolve("--pico-background-color", "backgroundColor");
+        const panel = resolve("--pico-card-background-color", "backgroundColor");
+        const field = resolve("--pico-form-element-background-color", "backgroundColor");
+        const border = resolve("--pico-form-element-border-color", "border");
+        const text = resolve("--pico-color", "color");
+        const fieldText = resolve("--pico-form-element-color", "color");
+        const contrast = (first, second) => {
+          const values = [luminance(first), luminance(second)].sort((left, right) => right - left);
+          return (values[0] + 0.05) / (values[1] + 0.05);
+        };
+        return {
+          pagePanel: contrast(page, panel),
+          panelField: contrast(panel, field),
+          borderField: contrast(border, field),
+          textPage: contrast(text, page),
+          textPanel: contrast(text, panel),
+          textField: contrast(fieldText, field),
+        };
+      });
+      assert.ok(ratios.pagePanel >= 1.35 && ratios.panelField >= 1.25, `dark page, panel, and field should have distinct surface layers: ${JSON.stringify(ratios)}`);
+      assert.ok(ratios.borderField >= 3, `dark input border should reach 3:1 contrast: ${JSON.stringify(ratios)}`);
+      assert.ok([ratios.textPage, ratios.textPanel, ratios.textField].every(ratio => ratio >= 4.5), `dark surface text should meet AA contrast: ${JSON.stringify(ratios)}`);
+    }
   };
   const assetPaths = ["/static/favicon.svg", "/static/favicon-32.png", "/static/apple-touch-icon.png", "/static/site.webmanifest"];
   const responses = new Map();

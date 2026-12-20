@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KudoRetro page background options</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --page: #f3f4f6;
+      --panel: #fff;
+      --field: #fbfbfc;
+      --ink: #23262c;
+      --muted: #596273;
+      --line: #cfd5e2;
+      --accent: #0172ad;
+      --poly: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 180'%3E%3Cg fill='none' stroke='%230172ad' stroke-opacity='.12' stroke-width='1'%3E%3Cpath d='M0 0 105 53 0 102m0-102 160 0-55 53 110 48M105 53l105 40-50 87m0-180 110 0-60 93m60-93 55 60-55 42 55 78m-160 0 50-87 55 87'/%3E%3C/g%3E%3Cg fill='%230172ad' fill-opacity='.045'%3E%3Cpath d='m0 0h105L0 102zm105 53 105-53v93zm105 40 60-93v93zm-50 87 50-87 55 87z'/%3E%3C/g%3E%3C/svg%3E");
+      --wash: radial-gradient(ellipse at 12% 8%, rgb(1 114 173 / .11), transparent 40%), radial-gradient(ellipse at 91% 76%, rgb(63 127 171 / .09), transparent 38%);
+      --contours: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 180'%3E%3Cg fill='none' stroke='%230172ad' stroke-opacity='.13' stroke-width='1'%3E%3Cpath d='M-10 38c38-33 86-33 124 0s86 33 136 0M-10 52c38-33 86-33 124 0s86 33 136 0M-10 66c38-33 86-33 124 0s86 33 136 0M-10 118c38-33 86-33 124 0s86 33 136 0M-10 132c38-33 86-33 124 0s86 33 136 0M-10 146c38-33 86-33 124 0s86 33 136 0'/%3E%3C/g%3E%3C/svg%3E");
+      --bands: linear-gradient(118deg, transparent 0 43%, rgb(1 114 173 / .055) 43.1% 43.35%, transparent 43.45% 60%, rgb(1 114 173 / .04) 60.1% 60.35%, transparent 60.45%), radial-gradient(ellipse at 84% 12%, rgb(1 114 173 / .08), transparent 30%);
+      --current: var(--wash);
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --page: #10141c;
+      --panel: #27313f;
+      --field: #151c27;
+      --ink: #e0e3e7;
+      --muted: #a7b0be;
+      --line: #8091a8;
+      --current: var(--wash);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px 40px 48px; color: var(--ink); background: var(--page); font: 14px/1.45 system-ui, sans-serif; }
+    h1 { margin: 0; font-size: 26px; }
+    .intro { margin: 4px 0 24px; color: var(--muted); }
+    .theme-control { position: fixed; top: 24px; right: 40px; z-index: 3; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+    .option { margin: 0 0 24px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+    .option h2 { margin: 0 0 4px; font-size: 19px; }
+    .option p { margin: 0 0 12px; color: var(--muted); }
+    .previews { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .preview { min-width: 0; min-height: 184px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background-color: var(--page); background-image: var(--current); background-size: 320px 180px, auto, auto; padding: 12px; }
+    .preview h3 { margin: 0 0 9px; font-size: 13px; }
+    .mock-header { display: flex; align-items: center; gap: 9px; margin: -12px -12px 12px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-weight: 700; }
+    .mock-brand { color: var(--accent); }
+    .board-columns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .mock-column, .mock-login, .mock-table-wrap { padding: 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+    .mock-column strong { display: block; margin-bottom: 7px; font-size: 11px; }
+    .mock-entry { margin: 0 0 7px; padding: 7px; border: 1px solid var(--line); border-radius: 4px; background: color-mix(in srgb, var(--panel) 95%, var(--ink)); font-size: 10px; }
+    .mock-field { margin-top: 6px; padding: 7px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); color: var(--muted); font-size: 10px; }
+    .mock-table-wrap { margin-top: 8px; }
+    .mock-table { width: 100%; border-collapse: collapse; font-size: 10px; }
+    .mock-table th, .mock-table td { padding: 6px 5px; border-bottom: 1px solid var(--line); text-align: left; }
+    .mock-login { width: 72%; margin: 14px auto 0; padding: 12px; }
+    .mock-login strong { display: block; margin-bottom: 7px; }
+    .mock-button { display: inline-block; margin-top: 7px; padding: 5px 8px; border-radius: 4px; background: var(--accent); color: white; font-size: 10px; }
+    .low-poly { --current: var(--poly); }
+    .gradient-wash { --current: var(--wash); }
+    .contour-lines { --current: var(--contours); }
+    .quiet-bands { --current: var(--bands); }
+    @media (max-width: 900px) { .previews { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <h1>KudoRetro page background options</h1>
+  <p class="intro">Four quiet page backgrounds, each shown behind solid interface surfaces in light and dark themes.</p>
+  <button class="theme-control" type="button" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'">Switch preview theme</button>
+
+  <section class="option low-poly">
+    <h2>01. Soft low-poly</h2><p>Thin blue facets with very light fills.</p>
+    <div class="previews">
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span><span>Product team</span></div><h3>Board, collection</h3><div class="board-columns"><div class="mock-column"><strong>Went well</strong><div class="mock-entry">Release went smoothly</div><div class="mock-field">Add a card</div></div><div class="mock-column"><strong>Improve</strong><div class="mock-entry">Review took too long</div><div class="mock-field">Add a card</div></div><div class="mock-column"><strong>Kudos</strong><div class="mock-entry">Thanks for the help</div><div class="mock-field">Add kudos</div></div></div></article>
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span><span>Product team</span></div><h3>Retro list</h3><div class="mock-table-wrap"><table class="mock-table"><tr><th>Title</th><th>Facilitator</th><th>Cards</th></tr><tr><td>Sprint 5</td><td>Anna S.</td><td>18</td></tr><tr><td>Sprint 4</td><td>Alex V.</td><td>14</td></tr></table></div></article>
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span></div><h3>Sign in</h3><div class="mock-login"><strong>Welcome back</strong><div class="mock-field">Email address</div><div class="mock-field">Password</div><span class="mock-button">Sign in</span></div></article>
+    </div>
+  </section>
+
+  <section class="option gradient-wash">
+    <h2>02. Soft gradient wash</h2><p>Broad radial colour, without sharp shapes.</p>
+    <div class="previews">
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span><span>Product team</span></div><h3>Board, collection</h3><div class="board-columns"><div class="mock-column"><strong>Went well</strong><div class="mock-entry">Release went smoothly</div><div class="mock-field">Add a card</div></div><div class="mock-column"><strong>Improve</strong><div class="mock-entry">Review took too long</div><div class="mock-field">Add a card</div></div><div class="mock-column"><strong>Kudos</strong><div class="mock-entry">Thanks for the help</div><div class="mock-field">Add kudos</div></div></div></article>
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span><span>Product team</span></div><h3>Retro list</h3><div class="mock-table-wrap"><table class="mock-table"><tr><th>Title</th><th>Facilitator</th><th>Cards</th></tr><tr><td>Sprint 5</td><td>Anna S.</td><td>18</td></tr><tr><td>Sprint 4</td><td>Alex V.</td><td>14</td></tr></table></div></article>
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span></div><h3>Sign in</h3><div class="mock-login"><strong>Welcome back</strong><div class="mock-field">Email address</div><div class="mock-field">Password</div><span class="mock-button">Sign in</span></div></article>
+    </div>
+  </section>
+
+  <section class="option contour-lines">
+    <h2>03. Contour lines</h2><p>Low-contrast flowing lines, like a simple topographic map.</p>
+    <div class="previews">
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span><span>Product team</span></div><h3>Board, collection</h3><div class="board-columns"><div class="mock-column"><strong>Went well</strong><div class="mock-entry">Release went smoothly</div><div class="mock-field">Add a card</div></div><div class="mock-column"><strong>Improve</strong><div class="mock-entry">Review took too long</div><div class="mock-field">Add a card</div></div><div class="mock-column"><strong>Kudos</strong><div class="mock-entry">Thanks for the help</div><div class="mock-field">Add kudos</div></div></div></article>
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span><span>Product team</span></div><h3>Retro list</h3><div class="mock-table-wrap"><table class="mock-table"><tr><th>Title</th><th>Facilitator</th><th>Cards</th></tr><tr><td>Sprint 5</td><td>Anna S.</td><td>18</td></tr><tr><td>Sprint 4</td><td>Alex V.</td><td>14</td></tr></table></div></article>
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span></div><h3>Sign in</h3><div class="mock-login"><strong>Welcome back</strong><div class="mock-field">Email address</div><div class="mock-field">Password</div><span class="mock-button">Sign in</span></div></article>
+    </div>
+  </section>
+
+  <section class="option quiet-bands">
+    <h2>04. Quiet bands</h2><p>A couple of wide diagonal bands with a faint accent glow.</p>
+    <div class="previews">
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span><span>Product team</span></div><h3>Board, collection</h3><div class="board-columns"><div class="mock-column"><strong>Went well</strong><div class="mock-entry">Release went smoothly</div><div class="mock-field">Add a card</div></div><div class="mock-column"><strong>Improve</strong><div class="mock-entry">Review took too long</div><div class="mock-field">Add a card</div></div><div class="mock-column"><strong>Kudos</strong><div class="mock-entry">Thanks for the help</div><div class="mock-field">Add kudos</div></div></div></article>
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span><span>Product team</span></div><h3>Retro list</h3><div class="mock-table-wrap"><table class="mock-table"><tr><th>Title</th><th>Facilitator</th><th>Cards</th></tr><tr><td>Sprint 5</td><td>Anna S.</td><td>18</td></tr><tr><td>Sprint 4</td><td>Alex V.</td><td>14</td></tr></table></div></article>
+      <article class="preview"><div class="mock-header"><span class="mock-brand">✦ KudoRetro</span></div><h3>Sign in</h3><div class="mock-login"><strong>Welcome back</strong><div class="mock-field">Email address</div><div class="mock-field">Password</div><span class="mock-button">Sign in</span></div></article>
+    </div>
+  </section>
+  <script>if (new URLSearchParams(location.search).get("theme") === "dark") document.documentElement.dataset.theme = "dark";</script>
+</body>
+</html>

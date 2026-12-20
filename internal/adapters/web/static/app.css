@@ -21,6 +21,7 @@
   --retro-vote-badge-empty-background: #d1d5db;
   --retro-vote-badge-empty-color: #4b5563;
   --retro-entry-surface: color-mix(in srgb, var(--pico-card-background-color) 96%, var(--pico-contrast));
+  --retro-input-surface: var(--pico-card-background-color);
   --retro-group-surface: color-mix(in srgb, var(--pico-card-background-color) 92%, var(--pico-contrast));
   --retro-entry-border: color-mix(in srgb, var(--pico-muted-border-color) 76%, var(--pico-contrast));
   --retro-positive-accent: #247846;
@@ -44,16 +45,20 @@
 }
 
 :root[data-theme="dark"] {
-  --pico-background-color: #13161e;
-  --pico-card-background-color: #1e232c;
-  --pico-card-sectioning-background-color: #252b35;
+  --pico-background-color: #10141c;
+  --pico-card-background-color: #27313f;
+  --pico-card-sectioning-background-color: #303b4b;
+  --pico-form-element-background-color: rgb(21, 28, 39);
+  --pico-form-element-border-color: #8091a8;
+  --pico-form-element-color: #e0e3e7;
+  --retro-input-surface: var(--pico-form-element-background-color);
   --retro-accent: #d0a6ff;
   --icon-button-border: #94a3b8;
   --icon-button-color: #e2e8f0;
   --icon-button-hover-background: #374151;
   --icon-button-focus: #7dd3fc;
   --icon-button-disabled-border: #4b5563;
-  --retro-primary-contrast: #13161e;
+  --retro-primary-contrast: #10141c;
   --language-toggle-current-color: var(--retro-primary-contrast);
   --retro-like: #ff7593;
   --retro-vote-badge-background: #374151;
@@ -76,16 +81,20 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --pico-background-color: #13161e;
-    --pico-card-background-color: #1e232c;
-    --pico-card-sectioning-background-color: #252b35;
+    --pico-background-color: #10141c;
+    --pico-card-background-color: #27313f;
+    --pico-card-sectioning-background-color: #303b4b;
+    --pico-form-element-background-color: rgb(21, 28, 39);
+    --pico-form-element-border-color: #8091a8;
+    --pico-form-element-color: #e0e3e7;
+    --retro-input-surface: var(--pico-form-element-background-color);
     --retro-accent: #d0a6ff;
     --icon-button-border: #94a3b8;
     --icon-button-color: #e2e8f0;
     --icon-button-hover-background: #374151;
     --icon-button-focus: #7dd3fc;
     --icon-button-disabled-border: #4b5563;
-    --retro-primary-contrast: #13161e;
+    --retro-primary-contrast: #10141c;
     --language-toggle-current-color: var(--retro-primary-contrast);
     --retro-like: #ff7593;
     --retro-vote-badge-background: #374151;
@@ -3776,7 +3785,7 @@ button.nav-logout-link:hover {
 }
 
 .column-entry :is(textarea, select) {
-	background-color: var(--pico-card-background-color);
+  background-color: var(--retro-input-surface);
 }
 
 .column-entry textarea {
@@ -4408,7 +4417,7 @@ button.nav-logout-link:hover {
 }
 
 .retro-action-items .action-item-compact-form :is(textarea, select) {
-  background-color: var(--pico-card-background-color);
+  background-color: var(--retro-input-surface);
   color: var(--pico-form-element-color);
   transition: none;
 }
