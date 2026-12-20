@@ -23,6 +23,7 @@ import (
 	"github.com/fpawel/kudoretro/internal/domain"
 	"github.com/fpawel/kudoretro/internal/tlsserver"
 	"github.com/fpawel/lifecycle"
+	"github.com/fpawel/slogx/slogpretty"
 )
 
 var (
@@ -42,7 +43,7 @@ type discardRetroEvents struct{}
 func (discardRetroEvents) PublishBoardChanged(context.Context, domain.ID) {}
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	slog.SetDefault(slog.New(slogpretty.NewPrettyHandler().WithWriter(os.Stdout).WithLogLevel(slog.LevelInfo)))
 	var err error
 	if len(os.Args) > 1 {
 		err = runCommand(context.Background(), os.Args[1:])
