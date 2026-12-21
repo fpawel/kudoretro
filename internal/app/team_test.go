@@ -82,6 +82,23 @@ func (r *memberNameTestRepository) UpdateMemberAbout(_ context.Context, teamID, 
 	return ErrNotFound
 }
 
+func TestMemberDisplayNameRuneLimit(t *testing.T) {
+	t.Parallel()
+	repository := &memberNameTestRepository{}
+	service := NewTeamService(repository)
+	name := strings.Repeat("Я", MaxMemberNameRunes)
+	member, err := service.AddMember(t.Context(), "team", name, "first@example.com")
+	require.NoError(t, err)
+	assert.Equal(t, name, member.DisplayName)
+
+	_, err = service.AddMember(t.Context(), "team", name+"Я", "second@example.com")
+	require.ErrorIs(t, err, ErrInvalidDisplayName)
+	renamed := strings.Repeat("Ю", MaxMemberNameRunes)
+	require.NoError(t, service.UpdateMemberName(t.Context(), "team", member.ID, renamed))
+	require.ErrorIs(t, service.UpdateMemberName(t.Context(), "team", member.ID, renamed+"Ю"), ErrInvalidDisplayName)
+	assert.Equal(t, renamed, repository.members[0].DisplayName)
+}
+
 func TestMemberDisplayNamesAreUniqueAcrossActiveRoster(t *testing.T) {
 	t.Parallel()
 	repository := &memberNameTestRepository{}
@@ -94,7 +111,6 @@ func TestMemberDisplayNamesAreUniqueAcrossActiveRoster(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, service.UpdateMemberName(context.Background(), "team", second.ID, " иВАн пЕтРоВ "), ErrDisplayNameTaken)
 	require.ErrorIs(t, service.UpdateMemberName(context.Background(), "team", first.ID, " "), ErrInvalidDisplayName)
-	require.ErrorIs(t, service.UpdateMemberName(context.Background(), "team", first.ID, strings.Repeat("a", 101)), ErrInvalidDisplayName)
 
 	archivedAt := time.Now().UTC()
 	repository.members = append(repository.members, Member{ID: "archived", TeamID: "team", DisplayName: "Иван Петров", ArchivedAt: &archivedAt})

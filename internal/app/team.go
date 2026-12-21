@@ -24,6 +24,8 @@ import (
 const passwordIterations = 600_000
 
 const (
+	// MaxMemberNameRunes ограничивает длину отображаемого имени участника в рунах.
+	MaxMemberNameRunes     = 100
 	MaxMemberJobTitleRunes = 60
 	MaxMemberAboutRunes    = 200
 )
@@ -212,7 +214,7 @@ func (s TeamService) SetMemberAdmin(ctx context.Context, teamID, memberID domain
 
 func (s TeamService) UpdateMemberName(ctx context.Context, teamID, memberID domain.ID, displayName string) error {
 	displayName = strings.TrimSpace(displayName)
-	if displayName == "" || utf8.RuneCountInString(displayName) > 100 {
+	if displayName == "" || utf8.RuneCountInString(displayName) > MaxMemberNameRunes {
 		return ErrInvalidDisplayName
 	}
 	if err := s.ensureDisplayNameAvailable(ctx, teamID, memberID, displayName); err != nil {
@@ -287,7 +289,7 @@ func (s TeamService) ensureDisplayNameAvailable(ctx context.Context, teamID, exc
 
 func validateMemberDetails(displayName, email string) (normalizedName, normalizedEmail string, err error) {
 	displayName = strings.TrimSpace(displayName)
-	if displayName == "" || utf8.RuneCountInString(displayName) > 100 {
+	if displayName == "" || utf8.RuneCountInString(displayName) > MaxMemberNameRunes {
 		return "", "", ErrInvalidDisplayName
 	}
 	email = NormalizeEmail(email)
