@@ -93,3 +93,24 @@ func TestFreshDatabaseApplicationHelper(t *testing.T) {
 		os.Exit(1)
 	}
 }
+
+//nolint:paralleltest // Тест временно перенаправляет общий stdout.
+func TestVersionCommandPrintsBuildVersion(t *testing.T) {
+	previousVersion := version
+	version = "0.1.0-test"
+	t.Cleanup(func() { version = previousVersion })
+
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	previousStdout := os.Stdout
+	os.Stdout = writer
+	t.Cleanup(func() { os.Stdout = previousStdout })
+
+	require.NoError(t, runCommand(context.Background(), []string{"version"}))
+	require.NoError(t, writer.Close())
+	os.Stdout = previousStdout
+	output, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	require.Equal(t, "0.1.0-test\n", string(output))
+}

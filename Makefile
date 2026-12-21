@@ -1,4 +1,4 @@
-.PHONY: demo-team sqlc sqlc-check schema-check e2e-auth e2e-voting screenshots
+.PHONY: demo-team sqlc sqlc-check schema-check e2e-auth e2e-voting screenshots release release-snapshot
 
 demo-team:
 	docker compose exec kudoretro /usr/local/bin/kudoretro team seed-demo --name "$(or $(NAME),Demo Team)" --members "$(or $(MEMBERS),10)"
@@ -27,3 +27,9 @@ screenshots:
 	npm --prefix e2e ci --no-audit --no-fund
 	cd e2e && npx playwright install chromium
 	node e2e/readme-media.mjs
+
+release:
+	./scripts/release.sh publish
+
+release-snapshot:
+	./scripts/release.sh snapshot
