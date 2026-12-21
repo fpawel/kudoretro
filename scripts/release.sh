@@ -34,11 +34,12 @@ snapshot)
 	check_builder
 	goreleaser check
 	goreleaser release --snapshot --clean
+	version=$(git describe --tags --always --dirty)
 	mkdir -p dist
 	docker buildx build \
 		--platform linux/amd64,linux/arm64 \
-		--tag ghcr.io/fpawel/kudoretro:0.1.0-snapshot \
-		--build-arg VERSION=0.1.0-snapshot \
+		--tag "ghcr.io/fpawel/kudoretro:$version" \
+		--build-arg "VERSION=$version" \
 		--output type=oci,dest=dist/kudoretro-snapshot.oci.tar .
 	;;
 publish)
@@ -65,14 +66,15 @@ publish)
 	goreleaser check
 	version=${tag#v}
 	major_minor=$(printf '%s\n' "$version" | awk -F. '{ print $1 "." $2 }')
-	if [ "$tag" = "v0.1.0" ]; then
-		goreleaser release --clean --release-notes docs/release-notes-v0.1.0.md
+	release_notes="docs/release-notes-$tag.md"
+	if [ -f "$release_notes" ]; then
+		goreleaser release --clean --release-notes "$release_notes"
 	else
 		goreleaser release --clean
 	fi
 	docker buildx build \
 		--platform linux/amd64,linux/arm64 \
-		--tag "ghcr.io/fpawel/kudoretro:v$version" \
+		--tag "ghcr.io/fpawel/kudoretro:$version" \
 		--tag "ghcr.io/fpawel/kudoretro:$major_minor" \
 		--tag ghcr.io/fpawel/kudoretro:latest \
 		--build-arg "VERSION=$version" \

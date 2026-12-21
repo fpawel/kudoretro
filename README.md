@@ -55,7 +55,7 @@ docker compose run --rm kudoretro team create --name "Example Team" --admin-name
 docker compose up -d
 ```
 
-Compose serves HTTP at <http://localhost:8080>. It uses a named volume for the database and backups. Read the [deployment guide](docs/deployment.md) before enabling TLS or putting the service behind a proxy.
+Compose serves HTTP at <http://localhost:8080> and pulls `ghcr.io/fpawel/kudoretro:latest`. Releases also publish version tags such as `0.1.0` and `0.1`. It uses a named volume for the database and backups. Read the [deployment guide](docs/deployment.md) before enabling TLS or putting the service behind a proxy.
 
 ## Run a release binary
 
