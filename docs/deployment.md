@@ -44,18 +44,6 @@ docker compose -f docker-compose.yml -f docker-compose.tls.yml -f docker-compose
 
 The certificate files must be readable by the container's non-root user. The server reloads them after `SIGHUP` or when their modification time changes.
 
-### Existing VM with certificate files
-
-The VM installation uses the `kudoretro-local` Compose project, a database volume named `kudoretro-local_kudoretro-data`, and certificate files in `/home/ubuntu/kudoretro-tls/server`. After the release image has been published, update the checkout at `/home/ubuntu/kudoretro` and run these commands to pull `latest` and replace only the app container:
-
-```sh
-cd /home/ubuntu/kudoretro
-sudo env TLS_CERT_DIR=/home/ubuntu/kudoretro-tls/server docker compose -p kudoretro-local -f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.tls-files.yml pull kudoretro
-sudo env TLS_CERT_DIR=/home/ubuntu/kudoretro-tls/server docker compose -p kudoretro-local -f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.tls-files.yml up -d --no-deps kudoretro
-```
-
-The current container binds host ports 8080 and 443. This config changes the plain HTTP listener to public port 80 and leaves port 8080 on loopback. Do not add `docker-compose.dev.yml` for this deployment. The TLS files override mounts the existing external certificate directory read-only. `-p kudoretro-local` keeps the existing database volume attached.
-
 ## HTTP behind a proxy
 
 Leave `TLS_DOMAIN`, `TLS_CERT_FILE`, and `TLS_KEY_FILE` empty. Use the default Compose file, which exposes only `127.0.0.1:8080`, and set `BASE_URL` to the public HTTPS address. The proxy terminates TLS and forwards requests to `http://127.0.0.1:8080`.
