@@ -136,6 +136,14 @@ type profilePageData struct {
 	HasAboutDraft    bool
 }
 
+type memberSummaryPageData struct {
+	Language string
+	TeamName string
+	Member   app.Member
+	Summary  app.MemberSummary
+	CSRF     string
+}
+
 type emailChangeConfirmPageData struct {
 	Language    string
 	Token       string
@@ -433,6 +441,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /logout", handler.logout)
 	mux.HandleFunc("POST /language", handler.setLanguage)
 	mux.HandleFunc("GET /profile", handler.profilePage)
+	mux.HandleFunc("GET /profile/summary", handler.memberSummaryPage)
 	mux.HandleFunc("POST /profile/email", handler.requestProfileEmailChange)
 	mux.HandleFunc("POST /profile/about", handler.updateProfileAbout)
 	mux.HandleFunc("GET /profile/email/confirm", handler.confirmProfileEmailChange)
@@ -771,6 +780,25 @@ func (h *Handler) profilePage(w http.ResponseWriter, r *http.Request) {
 		data.Messages = append(data.Messages, profileNotice{Text: message})
 	}
 	h.renderWithSession(r.Context(), w, "profile.html", data, &sess)
+}
+
+func (h *Handler) memberSummaryPage(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeMember(w, r)
+	if !ok {
+		return
+	}
+	summary, err := h.retros.MemberSummary(r.Context(), sess.TeamID, sess.MemberID)
+	if errors.Is(err, app.ErrNotFound) {
+		writeNotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w, r, "Failed to load personal summary", err)
+		return
+	}
+	h.renderWithSession(r.Context(), w, "member_summary.html", memberSummaryPageData{
+		TeamName: sess.TeamName, Member: sess.Member, Summary: summary, CSRF: sess.CSRF,
+	}, &sess)
 }
 
 func (h *Handler) updateProfileAbout(w http.ResponseWriter, r *http.Request) {
@@ -1873,6 +1901,12 @@ func makePageView(name string, data any, status int, locale string) pageView {
 	case profilePageData:
 		page.Language = locale
 		data = page
+	case *memberSummaryPageData:
+		page.Language = locale
+		data = *page
+	case memberSummaryPageData:
+		page.Language = locale
+		data = page
 	case emailChangeConfirmPageData:
 		page.Language = locale
 		data = page
@@ -1974,6 +2008,9 @@ func makePageView(name string, data any, status int, locale string) pageView {
 		for _, message := range page.Messages {
 			addMessage(message.Text, message.IsError)
 		}
+	case memberSummaryPageData:
+		view.Title, view.TeamName, view.CSRF = text(locale, "page.title_member_summary"), page.TeamName, page.CSRF
+		view.ActiveNav, view.UserName, view.UserAvatar = "profile-summary", page.Member.DisplayName, page.Member
 	case emailChangeConfirmPageData:
 		view.Title = text(locale, "page.title_email_confirm")
 	case teamSelectionPageData:

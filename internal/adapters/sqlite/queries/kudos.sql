@@ -6,6 +6,15 @@ FROM kudos k JOIN team_members m ON m.team_id = sqlc.arg(team_id) AND m.id = k.r
 LEFT JOIN kudos_vote_totals v ON v.retro_id = k.retro_id AND v.recipient_member_id = k.recipient_member_id
 WHERE k.retro_id = sqlc.arg(retro_id) ORDER BY k.position, k.id;
 
+-- name: ListMemberSummaryKudos :many
+SELECT k.retro_id, r.title AS retro_title, r.created_at AS retro_created_at,
+       k.message, CAST(COUNT(*) OVER (PARTITION BY k.retro_id) AS INTEGER) AS retro_kudos_count
+FROM kudos k
+JOIN retrospectives r ON r.team_id = k.team_id AND r.id = k.retro_id
+WHERE k.team_id = sqlc.arg(team_id) AND k.recipient_member_id = sqlc.arg(member_id)
+  AND r.phase <> 'collect'
+ORDER BY r.created_at DESC, r.id DESC, k.position, k.id;
+
 -- name: KudosCollectionAllowed :one
 SELECT EXISTS(
     SELECT 1 FROM retrospectives r JOIN retro_columns c ON c.retro_id = r.id

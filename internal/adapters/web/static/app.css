@@ -2255,6 +2255,109 @@ button.nav-logout-link:hover {
   margin-block: 0;
 }
 
+.profile-summary-link {
+  display: flex;
+  width: min(100%, 26.25rem);
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 auto 0.75rem;
+}
+
+.profile-summary-link svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.member-summary-page {
+  width: min(100%, 56rem);
+  margin-inline: auto;
+}
+
+.member-summary-page h1 {
+  margin-bottom: 1rem;
+}
+
+.member-summary-section {
+  margin-top: 1.25rem;
+}
+
+.member-summary-section h2 {
+  margin-bottom: 0.35rem;
+  font-size: 1.15rem;
+}
+
+.member-summary-total {
+  margin: 0 0 0.75rem;
+  color: var(--pico-muted-color);
+}
+
+.member-summary-retro-list,
+.member-summary-action-list {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.member-summary-retro,
+.member-summary-action-list > li {
+  min-width: 0;
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+}
+
+.member-summary-retro-header {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+}
+
+.member-summary-retro-header a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.member-summary-retro-header time,
+.member-summary-action-retro {
+  color: var(--pico-muted-color);
+  font-size: 0.875rem;
+}
+
+.member-summary-retro-header .recipient-kudos-count {
+  margin-left: auto;
+}
+
+.member-summary-messages {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.45rem 0 0;
+  padding-left: 1.15rem;
+}
+
+.member-summary-action-body {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.member-summary-action-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  margin-top: 0.3rem;
+}
+
 .profile-details {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2662,6 +2765,10 @@ button.nav-logout-link:hover {
 
 .site-user-nav > li > a.site-header-icon-link {
   padding: 0;
+}
+
+.site-header:has(.site-retro-title) .site-user-nav > li:has(> a[href="/profile/summary"]) {
+  display: none;
 }
 
 .privacy-nav-link:hover,
@@ -4591,6 +4698,6 @@ button.nav-logout-link:hover {
   }
 
   .site-header .site-brand:has(.site-retro-title) > .site-team-name-item {
-    max-width: 6rem;
+    max-width: 5.5rem;
   }
 }

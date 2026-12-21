@@ -267,6 +267,7 @@ CREATE TABLE kudos_reaction_totals (
 ) WITHOUT ROWID;
 
 CREATE INDEX kudos_by_retro_position ON kudos (retro_id, position, id);
+CREATE INDEX kudos_by_recipient_retro ON kudos (recipient_member_id, retro_id);
 
 CREATE TABLE kudos_pair (
     retro_id TEXT NOT NULL,

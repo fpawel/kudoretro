@@ -177,6 +177,47 @@ func (r RetroRepository) ListRetrospectives(ctx context.Context, teamID domain.I
 	return retros, nil
 }
 
+func (r RetroRepository) MemberSummary(ctx context.Context, teamID, memberID domain.ID) (app.MemberSummary, error) {
+	q := sqlcgen.New(r.db)
+	kudos, err := q.ListMemberSummaryKudos(ctx, sqlcgen.ListMemberSummaryKudosParams{TeamID: string(teamID), MemberID: string(memberID)})
+	if err != nil {
+		return app.MemberSummary{}, fmt.Errorf("query member summary kudos: %w", err)
+	}
+	summary := app.MemberSummary{ReceivedKudos: make([]app.MemberSummaryKudos, 0), ActionItems: make([]app.MemberSummaryActionItem, 0)}
+	for _, item := range kudos {
+		createdAt, parseErr := parseTime(item.RetroCreatedAt)
+		if parseErr != nil {
+			return app.MemberSummary{}, fmt.Errorf("parse member summary retrospective date: %w", parseErr)
+		}
+		if len(summary.ReceivedKudos) == 0 || summary.ReceivedKudos[len(summary.ReceivedKudos)-1].RetroID != domain.ID(item.RetroID) {
+			summary.ReceivedKudos = append(summary.ReceivedKudos, app.MemberSummaryKudos{
+				RetroID: domain.ID(item.RetroID), RetroTitle: item.RetroTitle,
+				RetroCreatedAt: createdAt, Count: int(item.RetroKudosCount), Messages: make([]string, 0, int(item.RetroKudosCount)),
+			})
+		}
+		last := &summary.ReceivedKudos[len(summary.ReceivedKudos)-1]
+		last.Messages = append(last.Messages, item.Message)
+		summary.TotalKudos++
+	}
+	actionItems, err := q.ListMemberSummaryActionItems(ctx, sqlcgen.ListMemberSummaryActionItemsParams{
+		TeamID: string(teamID), MemberID: sql.NullString{String: string(memberID), Valid: true},
+	})
+	if err != nil {
+		return app.MemberSummary{}, fmt.Errorf("query member summary action items: %w", err)
+	}
+	for _, item := range actionItems {
+		createdAt, parseErr := parseTime(item.RetroCreatedAt)
+		if parseErr != nil {
+			return app.MemberSummary{}, fmt.Errorf("parse member action item retrospective date: %w", parseErr)
+		}
+		summary.ActionItems = append(summary.ActionItems, app.MemberSummaryActionItem{
+			Body: item.Body, Completed: item.Completed != 0, RetroID: domain.ID(item.RetroID),
+			RetroTitle: item.RetroTitle, RetroCreatedAt: createdAt,
+		})
+	}
+	return summary, nil
+}
+
 func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
 	q := sqlcgen.New(r.db)
 	row, err := q.GetRetrospective(ctx, sqlcgen.GetRetrospectiveParams{TeamID: string(teamID), RetroID: string(retroID)})
