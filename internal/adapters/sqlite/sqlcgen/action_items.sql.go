@@ -239,6 +239,56 @@ func (q *Queries) ListActionItems(ctx context.Context, arg ListActionItemsParams
 	return items, nil
 }
 
+const listMemberSummaryActionItems = `-- name: ListMemberSummaryActionItems :many
+SELECT ai.body, ai.completed, r.id AS retro_id, r.title AS retro_title, r.created_at AS retro_created_at
+FROM action_items ai
+JOIN retrospectives r ON r.team_id = ai.team_id AND r.id = ai.retro_id
+WHERE ai.team_id = ?1 AND ai.responsible_member_id = ?2
+ORDER BY ai.completed, r.created_at DESC, r.id DESC, ai.created_at, ai.id
+`
+
+type ListMemberSummaryActionItemsParams struct {
+	TeamID   string
+	MemberID sql.NullString
+}
+
+type ListMemberSummaryActionItemsRow struct {
+	Body           string
+	Completed      int64
+	RetroID        string
+	RetroTitle     string
+	RetroCreatedAt string
+}
+
+func (q *Queries) ListMemberSummaryActionItems(ctx context.Context, arg ListMemberSummaryActionItemsParams) ([]ListMemberSummaryActionItemsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMemberSummaryActionItems, arg.TeamID, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMemberSummaryActionItemsRow{}
+	for rows.Next() {
+		var i ListMemberSummaryActionItemsRow
+		if err := rows.Scan(
+			&i.Body,
+			&i.Completed,
+			&i.RetroID,
+			&i.RetroTitle,
+			&i.RetroCreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeamActionItems = `-- name: ListTeamActionItems :many
 WITH numbered AS (
     SELECT ai.id, ai.team_id, ai.retro_id, ai.body, ai.responsible_member_id, ai.completed, ai.created_at, CAST(ROW_NUMBER() OVER (PARTITION BY ai.retro_id ORDER BY ai.created_at, ai.id) AS INTEGER) AS item_number

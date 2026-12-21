@@ -24,6 +24,13 @@ WHERE (CAST(sqlc.arg(status) AS TEXT) = 'all' OR (CAST(sqlc.arg(status) AS TEXT)
   AND (CAST(sqlc.narg(exclude_retro_id) AS TEXT) IS NULL OR ai.retro_id <> CAST(sqlc.narg(exclude_retro_id) AS TEXT))
 ORDER BY r.created_at DESC, r.id, ai.completed, ai.item_number;
 
+-- name: ListMemberSummaryActionItems :many
+SELECT ai.body, ai.completed, r.id AS retro_id, r.title AS retro_title, r.created_at AS retro_created_at
+FROM action_items ai
+JOIN retrospectives r ON r.team_id = ai.team_id AND r.id = ai.retro_id
+WHERE ai.team_id = sqlc.arg(team_id) AND ai.responsible_member_id = sqlc.arg(member_id)
+ORDER BY ai.completed, r.created_at DESC, r.id DESC, ai.created_at, ai.id;
+
 -- name: GetTeamActionItem :one
 WITH numbered AS (
     SELECT ai.*, CAST(ROW_NUMBER() OVER (PARTITION BY ai.retro_id ORDER BY ai.created_at, ai.id) AS INTEGER) AS item_number

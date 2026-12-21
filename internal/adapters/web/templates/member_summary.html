@@ -1,0 +1,53 @@
+{{define "member_summary.html"}}
+  {{template "layout-start" .}}
+  <section class="member-summary-page">
+    <h1>{{text $.Language "profile.summary"}}</h1>
+    {{if and (eq (len .Data.Summary.ReceivedKudos) 0) (eq (len .Data.Summary.ActionItems) 0)}}
+      <p class="empty-state">{{text $.Language "profile.summary_empty"}}</p>
+    {{else}}
+      <section class="member-summary-section" aria-labelledby="member-summary-kudos-title">
+        <h2 id="member-summary-kudos-title">{{text $.Language "profile.summary_kudos"}}</h2>
+        <p class="member-summary-total">{{printf (text $.Language "profile.summary_kudos_total") .Data.Summary.TotalKudos}}</p>
+        {{if .Data.Summary.ReceivedKudos}}
+          <ul class="member-summary-retro-list">
+            {{range .Data.Summary.ReceivedKudos}}
+              <li class="member-summary-retro">
+                <header class="member-summary-retro-header">
+                  <a href="/retrospectives/{{.RetroID}}#tab-kudos">{{.RetroTitle}}</a>
+                  <time>{{dateOnly .RetroCreatedAt $.Language}}</time>
+                  <span class="recipient-kudos-count">{{kudosCount .Count $.Language}}</span>
+                </header>
+                <ul class="member-summary-messages">
+                  {{range .Messages}}<li>{{.}}</li>{{end}}
+                </ul>
+              </li>
+            {{end}}
+          </ul>
+        {{else}}
+          <p class="empty-state">{{text $.Language "profile.summary_empty_kudos"}}</p>
+        {{end}}
+      </section>
+      <section class="member-summary-section" aria-labelledby="member-summary-actions-title">
+        <h2 id="member-summary-actions-title">{{text $.Language "profile.summary_action_items"}}</h2>
+        {{if .Data.Summary.ActionItems}}
+          <ol class="member-summary-action-list">
+            {{range .Data.Summary.ActionItems}}
+              <li>
+                <p class="member-summary-action-body">{{.Body}}</p>
+                <div class="member-summary-action-meta">
+                  <a class="member-summary-action-retro" href="/retrospectives/{{.RetroID}}#tab-action-items">{{.RetroTitle}} · {{dateOnly .RetroCreatedAt $.Language}}</a>
+                  <span class="member-summary-action-status" aria-label="{{if .Completed}}{{text $.Language "action_items.done"}}{{else}}{{text $.Language "action_items.open"}}{{end}}">
+                    <input type="checkbox" disabled {{if .Completed}}checked{{end}} aria-label="{{if .Completed}}{{text $.Language "action_items.done"}}{{else}}{{text $.Language "action_items.open"}}{{end}}">
+                  </span>
+                </div>
+              </li>
+            {{end}}
+          </ol>
+        {{else}}
+          <p class="empty-state">{{text $.Language "profile.summary_empty_action_items"}}</p>
+        {{end}}
+      </section>
+    {{end}}
+  </section>
+  {{template "layout-end" .}}
+{{end}}

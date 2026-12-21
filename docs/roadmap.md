@@ -27,8 +27,7 @@ Stage 6, Discussion and results: facilitators can create, edit, and delete up to
 
 ## Stage 7: Kudos history
 
-- Add “My kudos” for participants.
-- Let administrators view each person's kudos and votes received for each retro, plus changes over a selected period.
+- Add a personal summary of received kudos and assigned action items for the signed-in member.
 - Do not add a public ranking.
 
 ## Stage 8: Polish for v0.1.0

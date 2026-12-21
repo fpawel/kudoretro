@@ -14,12 +14,24 @@ import (
 )
 
 type textTestRepository struct {
-	cardBody       string
-	kudosText      string
-	actionBody     string
-	reactionPhase  domain.RetroPhase
-	reactionChange bool
-	reactionKey    string
+	cardBody        string
+	kudosText       string
+	actionBody      string
+	memberSummary   MemberSummary
+	summaryTeamID   domain.ID
+	summaryMemberID domain.ID
+	reactionPhase   domain.RetroPhase
+	reactionChange  bool
+	reactionKey     string
+}
+
+type memberSummarySessionValidator struct {
+	member Member
+	err    error
+}
+
+func (v *memberSummarySessionValidator) ValidateMemberSession(context.Context, domain.ID, domain.ID) (Member, error) {
+	return v.member, v.err
 }
 
 func (*textTestRepository) CreateRetrospective(context.Context, *domain.Retrospective, []domain.RetroColumn) error {
@@ -33,6 +45,10 @@ func (*textTestRepository) DeleteRetrospective(context.Context, domain.ID, domai
 }
 func (*textTestRepository) ListRetrospectives(context.Context, domain.ID) ([]RetrospectiveListItem, error) {
 	return nil, nil
+}
+func (r *textTestRepository) MemberSummary(_ context.Context, teamID, memberID domain.ID) (MemberSummary, error) {
+	r.summaryTeamID, r.summaryMemberID = teamID, memberID
+	return r.memberSummary, nil
 }
 func (*textTestRepository) GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error) {
 	return domain.RetroBoard{}, nil
@@ -154,6 +170,28 @@ func (*textTestRepository) VotingStatus(context.Context, domain.ID, domain.ID, d
 type textTestEvents struct{}
 
 func (textTestEvents) PublishBoardChanged(context.Context, domain.ID) {}
+
+func TestRetroServiceMemberSummaryUsesOnlyValidatedSessionMember(t *testing.T) {
+	t.Parallel()
+	createdAt := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	repository := &textTestRepository{memberSummary: MemberSummary{
+		TotalKudos:    1,
+		ReceivedKudos: []MemberSummaryKudos{{RetroID: "retro", RetroTitle: "Sprint", RetroCreatedAt: createdAt, Count: 1, Messages: []string{"Thanks"}}},
+	}}
+	service := NewRetroService(repository, &memberSummarySessionValidator{member: Member{ID: "member", TeamID: "team"}}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+	summary, err := service.MemberSummary(context.Background(), "team", "member")
+	require.NoError(t, err)
+	assert.Equal(t, domain.ID("team"), repository.summaryTeamID)
+	assert.Equal(t, domain.ID("member"), repository.summaryMemberID)
+	assert.Equal(t, 1, summary.TotalKudos)
+	assert.Equal(t, []string{"Thanks"}, summary.ReceivedKudos[0].Messages)
+
+	deniedRepository := &textTestRepository{}
+	deniedService := NewRetroService(deniedRepository, &memberSummarySessionValidator{err: ErrNotFound}, textTestEvents{}, NewCreationRateLimiter(time.Now))
+	_, err = deniedService.MemberSummary(context.Background(), "team", "archived-member")
+	require.ErrorIs(t, err, ErrNotFound)
+	assert.Empty(t, deniedRepository.summaryTeamID, "summary repository is not called for an inactive session member")
+}
 
 func TestEntryTextIsNormalizedOnCreateAndUpdate(t *testing.T) {
 	t.Parallel()

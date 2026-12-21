@@ -115,6 +115,13 @@
                 </svg>
               </a>
             </li>
+            <li>
+              <a class="site-header-icon-link" href="/profile/summary" {{if eq .ActiveNav "profile-summary"}}aria-current="page"{{end}} aria-label="{{text $.Language "profile.summary"}}" {{hintAttrs $.Language "member-summary"}}>
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M4 19V5m0 14h17M8 15v-4m5 4V7m5 8v-6" />
+                </svg>
+              </a>
+            </li>
           {{end}}
           <li>
             <a

@@ -27,6 +27,7 @@ var (
 		"logout":                {"nav.logout", "hint.logout"},
 		"members":               {"nav.members", "hint.members"},
 		"action-items":          {"nav.action_items", "hint.action_items"},
+		"member-summary":        {"profile.summary", "hint.member_summary"},
 		"theme":                 {"nav.theme", "hint.theme"},
 		"language":              {"nav.language", "hint.language"},
 		"team-switcher":         {"nav.teams", "hint.team_switcher"},

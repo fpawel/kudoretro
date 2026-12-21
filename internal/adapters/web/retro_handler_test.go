@@ -21,6 +21,7 @@ import (
 	webadapter "github.com/fpawel/kudoretro/internal/adapters/web"
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/domain"
+	"github.com/fpawel/kudoretro/internal/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -94,6 +95,65 @@ func TestCollectionTabCountersShowOnlyCurrentMemberEntries(t *testing.T) {
 		assert.Contains(t, markup, `data-hint-title="Ваших записей: 1"`)
 		assert.NotContains(t, markup, `data-hint-title="Ваших записей: 2"`)
 	}
+}
+
+func TestPersonalSummaryUsesOnlySessionMemberAndRevealedTeamData(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	recipient, err := h.teams.AddMember(ctx, h.team.ID, "Carol Summary", "carol-summary@example.test")
+	require.NoError(t, err)
+	adminCookie, _ := participantSession(t, &h, h.team.ID, h.admin.ID)
+	adminEmpty := serve(t, h.handler, http.MethodGet, "/profile/summary?member_id="+string(recipient.ID), "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, adminEmpty.Code)
+	assert.Contains(t, adminEmpty.Body.String(), i18n.Text("ru", "profile.summary_empty"))
+	assert.NotContains(t, adminEmpty.Body.String(), string(recipient.ID))
+	assert.NotContains(t, adminEmpty.Body.String(), "member-summary-retro")
+
+	retro, err := h.retros.Create(ctx, h.team.ID, "Summary retro", h.admin.ID)
+	require.NoError(t, err)
+	board, err := h.retros.Board(ctx, h.team.ID, retro.ID)
+	require.NoError(t, err)
+	var kudosColumn domain.ID
+	for _, column := range board.Columns {
+		if column.Kind == domain.ColumnKudos {
+			kudosColumn = column.ID
+		}
+	}
+	adminKey := personalKeyForTest(t, &h, h.admin.ID)
+	memberKey := personalKeyForTest(t, &h, h.member.ID)
+	firstMessage, secondMessage := "Thanks for the clear plan", "Thanks for spotting the issue"
+	_, err = h.retros.AddKudos(ctx, adminKey, h.admin.ID, retro.ID, kudosColumn, recipient.ID, firstMessage)
+	require.NoError(t, err)
+	_, err = h.retros.AddKudos(ctx, memberKey, h.member.ID, retro.ID, kudosColumn, recipient.ID, secondMessage)
+	require.NoError(t, err)
+	recipientCookie, _ := participantSession(t, &h, h.team.ID, recipient.ID)
+	collectionSummary := serve(t, h.handler, http.MethodGet, "/profile/summary?member_id="+string(h.admin.ID), "", []*http.Cookie{recipientCookie})
+	require.Equal(t, http.StatusOK, collectionSummary.Code)
+	assert.NotContains(t, collectionSummary.Body.String(), firstMessage)
+	assert.NotContains(t, collectionSummary.Body.String(), secondMessage)
+	assert.Contains(t, collectionSummary.Body.String(), i18n.Text("ru", "profile.summary_empty"))
+
+	require.NoError(t, h.retros.Reveal(ctx, h.team.ID, retro.ID))
+	require.NoError(t, h.retros.StartVoting(ctx, h.team.ID, retro.ID, 1))
+	require.NoError(t, h.retros.FinishVoting(ctx, h.team.ID, retro.ID))
+	actionBody := "Prepare a rollout checklist"
+	_, err = h.retros.AddActionItem(ctx, h.team.ID, retro.ID, actionBody, recipient.ID)
+	require.NoError(t, err)
+	visibleSummary := serve(t, h.handler, http.MethodGet, "/profile/summary?member_id="+string(h.admin.ID), "", []*http.Cookie{recipientCookie})
+	require.Equal(t, http.StatusOK, visibleSummary.Code)
+	assert.Contains(t, visibleSummary.Body.String(), firstMessage)
+	assert.Contains(t, visibleSummary.Body.String(), secondMessage)
+	assert.Contains(t, visibleSummary.Body.String(), "2 kudos")
+	assert.Contains(t, visibleSummary.Body.String(), actionBody)
+	assert.Contains(t, visibleSummary.Body.String(), i18n.Text("ru", "action_items.open"))
+	assert.NotContains(t, visibleSummary.Body.String(), h.admin.DisplayName)
+	assert.NotContains(t, visibleSummary.Body.String(), h.member.DisplayName)
+	assert.NotContains(t, visibleSummary.Body.String(), "owner_tag")
+	assert.NotContains(t, visibleSummary.Body.String(), "name=\"member_id\"")
+
+	noOtherMemberRoute := serve(t, h.handler, http.MethodGet, "/profile/summary/"+string(h.admin.ID), "", []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusNotFound, noOtherMemberRoute.Code)
 }
 
 func TestPostHandlersReturnBadRequestForMalformedIDsAndNotFoundForMissingObjects(t *testing.T) {

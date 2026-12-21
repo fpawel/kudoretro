@@ -114,6 +114,7 @@ type RetroRepository interface {
 	HasUnfinishedRetrospective(context.Context, domain.ID) (bool, error)
 	DeleteRetrospective(context.Context, domain.ID, domain.ID) error
 	ListRetrospectives(context.Context, domain.ID) ([]RetrospectiveListItem, error)
+	MemberSummary(context.Context, domain.ID, domain.ID) (MemberSummary, error)
 	GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
 	ReassignFacilitator(context.Context, domain.ID, domain.ID, domain.ID) (domain.ID, error)
 	EnsureTeamRetrospective(context.Context, domain.ID, domain.ID) error
@@ -153,6 +154,28 @@ type RetroRepository interface {
 	SetVotingDone(context.Context, domain.ID, domain.ID, domain.ID, bool) error
 	FinishVoting(context.Context, domain.ID, domain.ID) error
 	VotingStatus(context.Context, domain.ID, domain.ID, domain.ID, string, bool) (VotingStatus, error)
+}
+
+type MemberSummaryKudos struct {
+	RetroID        domain.ID
+	RetroTitle     string
+	RetroCreatedAt time.Time
+	Count          int
+	Messages       []string
+}
+
+type MemberSummaryActionItem struct {
+	Body           string
+	Completed      bool
+	RetroID        domain.ID
+	RetroTitle     string
+	RetroCreatedAt time.Time
+}
+
+type MemberSummary struct {
+	ReceivedKudos []MemberSummaryKudos
+	TotalKudos    int
+	ActionItems   []MemberSummaryActionItem
 }
 
 type BoardEventPublisher interface {
@@ -226,6 +249,13 @@ func (s RetroService) List(ctx context.Context, teamID domain.ID) ([]Retrospecti
 
 func (s RetroService) Board(ctx context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
 	return s.repository.GetRetroBoard(ctx, teamID, retroID)
+}
+
+func (s RetroService) MemberSummary(ctx context.Context, teamID, memberID domain.ID) (MemberSummary, error) {
+	if _, err := s.teams.ValidateMemberSession(ctx, teamID, memberID); err != nil {
+		return MemberSummary{}, err
+	}
+	return s.repository.MemberSummary(ctx, teamID, memberID)
 }
 
 func (s RetroService) ReassignFacilitator(ctx context.Context, teamID, retroID, newFacilitatorID domain.ID) (domain.ID, bool, error) {

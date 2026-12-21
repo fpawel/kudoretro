@@ -501,6 +501,58 @@ func (q *Queries) ListKudosReactionTotals(ctx context.Context, arg ListKudosReac
 	return items, nil
 }
 
+const listMemberSummaryKudos = `-- name: ListMemberSummaryKudos :many
+SELECT k.retro_id, r.title AS retro_title, r.created_at AS retro_created_at,
+       k.message, CAST(COUNT(*) OVER (PARTITION BY k.retro_id) AS INTEGER) AS retro_kudos_count
+FROM kudos k
+JOIN retrospectives r ON r.team_id = k.team_id AND r.id = k.retro_id
+WHERE k.team_id = ?1 AND k.recipient_member_id = ?2
+  AND r.phase <> 'collect'
+ORDER BY r.created_at DESC, r.id DESC, k.position, k.id
+`
+
+type ListMemberSummaryKudosParams struct {
+	TeamID   string
+	MemberID string
+}
+
+type ListMemberSummaryKudosRow struct {
+	RetroID         string
+	RetroTitle      string
+	RetroCreatedAt  string
+	Message         string
+	RetroKudosCount int64
+}
+
+func (q *Queries) ListMemberSummaryKudos(ctx context.Context, arg ListMemberSummaryKudosParams) ([]ListMemberSummaryKudosRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMemberSummaryKudos, arg.TeamID, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMemberSummaryKudosRow{}
+	for rows.Next() {
+		var i ListMemberSummaryKudosRow
+		if err := rows.Scan(
+			&i.RetroID,
+			&i.RetroTitle,
+			&i.RetroCreatedAt,
+			&i.Message,
+			&i.RetroKudosCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwnKudosReactions = `-- name: ListOwnKudosReactions :many
 SELECT kr.kudos_id, CAST(kr.kind AS TEXT) AS kind, kr.reaction_key
 FROM kudos_reactions kr
