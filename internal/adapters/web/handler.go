@@ -1901,9 +1901,6 @@ func makePageView(name string, data any, status int, locale string) pageView {
 	case profilePageData:
 		page.Language = locale
 		data = page
-	case *memberSummaryPageData:
-		page.Language = locale
-		data = *page
 	case memberSummaryPageData:
 		page.Language = locale
 		data = page

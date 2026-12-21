@@ -3767,6 +3767,10 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
     }, theme);
     for (const width of [1024, 1400]) {
       await admin.setViewportSize({ width, height: 900 });
+      await expect(admin.locator('.site-user-nav a[href="/profile/summary"]')).toBeVisible();
+      await expect(admin.locator('.site-user-nav a[href="/profile/summary"] svg')).toBeVisible();
+      const summaryLinkIsAdjacent = await admin.locator(".site-action-items-link").evaluate(link => link.parentElement.nextElementSibling?.querySelector('a[href="/profile/summary"]') !== null);
+      assert.ok(summaryLinkIsAdjacent, "the summary icon should sit beside the action-items icon in the header navigation group");
       await admin.locator("#retro-live").screenshot({ path: path.join(artifacts, `admin-collect-${width}-${theme}.png`) });
     }
   }
@@ -3895,7 +3899,17 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await expect(admin.locator(".retro-action-item-list")).toContainText(summaryActionBody);
   await summaryTargetPage.goto(`${baseURL}/profile/summary`);
   const summaryAction = summaryTargetPage.locator(".member-summary-action-list > li").filter({ hasText: summaryActionBody });
-  await expect(summaryAction).toContainText("Открыта");
+  const summaryActionStatus = summaryAction.locator(".member-summary-action-status input[type=checkbox]");
+  await expect(summaryActionStatus).toBeDisabled();
+  await expect(summaryActionStatus).not.toBeChecked();
+  const summaryListMarkers = await summaryTargetPage.evaluate(() => ({
+    retros: getComputedStyle(document.querySelector(".member-summary-retro-list > li")).listStyleType,
+    actions: getComputedStyle(document.querySelector(".member-summary-action-list > li")).listStyleType,
+    messages: getComputedStyle(document.querySelector(".member-summary-messages > li")).listStyleType,
+  }));
+  assert.equal(summaryListMarkers.retros, "none", `received-kudos retro rows should not have outer list markers: ${JSON.stringify(summaryListMarkers)}`);
+  assert.equal(summaryListMarkers.actions, "none", `action-item rows should not have outer list markers: ${JSON.stringify(summaryListMarkers)}`);
+  assert.notEqual(summaryListMarkers.messages, "none", `kudos messages should keep their list markers: ${JSON.stringify(summaryListMarkers)}`);
   for (const theme of ["light", "dark"]) {
     await summaryTargetPage.emulateMedia({ colorScheme: theme });
     await summaryTargetPage.evaluate(selectedTheme => {
@@ -3912,7 +3926,9 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await summaryActionCheckbox.check();
   await expect(summaryActionCheckbox).toBeChecked();
   await summaryTargetPage.goto(`${baseURL}/profile/summary`);
-  await expect(summaryTargetPage.locator(".member-summary-action-list > li").filter({ hasText: summaryActionBody })).toContainText("Выполнено");
+  const completedSummaryAction = summaryTargetPage.locator(".member-summary-action-list > li").filter({ hasText: summaryActionBody });
+  await expect(completedSummaryAction.locator(".member-summary-action-status input[type=checkbox]")).toBeDisabled();
+  await expect(completedSummaryAction.locator(".member-summary-action-status input[type=checkbox]")).toBeChecked();
   await assertPhasePanelAcrossThemes(admin, "admin", "discussion");
   admin.once("dialog", dialog => dialog.accept());
   await admin.getByRole("button", { name: "Завершить обсуждение" }).click();

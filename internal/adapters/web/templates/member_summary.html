@@ -36,7 +36,9 @@
                 <p class="member-summary-action-body">{{.Body}}</p>
                 <div class="member-summary-action-meta">
                   <a class="member-summary-action-retro" href="/retrospectives/{{.RetroID}}#tab-action-items">{{.RetroTitle}} · {{dateOnly .RetroCreatedAt $.Language}}</a>
-                  <span>{{if .Completed}}{{text $.Language "action_items.done"}}{{else}}{{text $.Language "action_items.open"}}{{end}}</span>
+                  <span class="member-summary-action-status" aria-label="{{if .Completed}}{{text $.Language "action_items.done"}}{{else}}{{text $.Language "action_items.open"}}{{end}}">
+                    <input type="checkbox" disabled {{if .Completed}}checked{{end}} aria-label="{{if .Completed}}{{text $.Language "action_items.done"}}{{else}}{{text $.Language "action_items.open"}}{{end}}">
+                  </span>
                 </div>
               </li>
             {{end}}
