@@ -326,8 +326,8 @@ func requireCheckboxBool(w http.ResponseWriter, r *http.Request, name string) (r
 	return value, true
 }
 
-func requirePathID(w http.ResponseWriter, r *http.Request, name string) (domain.ID, bool) {
-	value := r.PathValue(name)
+func requirePathID(w http.ResponseWriter, r *http.Request) (domain.ID, bool) {
+	value := r.PathValue("id")
 	if !validDomainID(value) {
 		if r.Method == http.MethodPost {
 			writeFormError(w, r)

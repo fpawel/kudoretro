@@ -43,11 +43,12 @@
       <form
         class="board-theme-title-form"
         method="post"
-        action="/retrospectives/{{$data.Board.Retro.ID}}/groups/{{$theme.ID}}/title"
-        hx-post="/retrospectives/{{$data.Board.Retro.ID}}/groups/{{$theme.ID}}/title"
+        action="/retrospectives/{{$data.Board.Retro.ID}}/groups/title"
+        hx-post="/retrospectives/{{$data.Board.Retro.ID}}/groups/title"
         hx-swap="none"
       >
         <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+        <input type="hidden" name="theme_id" value="{{$theme.ID}}">
         <input
           class="board-theme-title"
           type="text"

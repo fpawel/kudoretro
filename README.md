@@ -83,6 +83,23 @@ Reading the database, backups, and logs does not identify authors of cards and k
 
 KudoRetro can get Let's Encrypt certificates when `TLS_DOMAIN` is set or use files from `TLS_CERT_FILE` and `TLS_KEY_FILE`. Built-in TLS is off by default in Compose. SMTP can send activation, recovery, and email-change messages. The app backs up SQLite on startup when needed and checks for a backup daily. See the [deployment guide](docs/deployment.md) and [database upgrade guide](docs/database-upgrades.md).
 
+To copy the automatic backups out of the Compose volume:
+
+```sh
+mkdir -p ./kudoretro-backups
+docker compose cp kudoretro:/data/backups/. ./kudoretro-backups
+```
+
+To restore one, stop the app, replace the database file, then start it again. Use the actual backup filename from `kudoretro-backups`:
+
+```sh
+docker compose stop kudoretro
+docker compose cp ./kudoretro-backups/kudoretro-YYYYMMDD-HHMMSS.db kudoretro:/data/kudoretro.db
+docker compose up -d kudoretro
+```
+
+Keep backups outside the server too. A restore replaces all changes made after that backup.
+
 ## Feedback and license
 
 Ask questions or share ideas in [Discussions](https://github.com/fpawel/kudoretro/discussions), report bugs in [Issues](https://github.com/fpawel/kudoretro/issues), and use [SECURITY.md](SECURITY.md) for security reports. KudoRetro is available under the [MIT License](LICENSE).

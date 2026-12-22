@@ -47,11 +47,13 @@
     <form
       class="compact-actions group-card-actions"
       method="post"
-      action="/retrospectives/{{$data.Board.Retro.ID}}/groups/{{.ThemeID}}/cards/{{$card.ID}}/remove"
-      hx-post="/retrospectives/{{$data.Board.Retro.ID}}/groups/{{.ThemeID}}/cards/{{$card.ID}}/remove"
+      action="/retrospectives/{{$data.Board.Retro.ID}}/groups/remove-card"
+      hx-post="/retrospectives/{{$data.Board.Retro.ID}}/groups/remove-card"
       hx-swap="none"
     >
       <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+      <input type="hidden" name="theme_id" value="{{.ThemeID}}">
+      <input type="hidden" name="card_id" value="{{$card.ID}}">
       <button
         class="owned-icon-button"
         type="submit"

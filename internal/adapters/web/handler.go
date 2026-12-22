@@ -505,8 +505,8 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives/{id}/kudos/update", handler.editRetroKudos)
 	mux.HandleFunc("POST /retrospectives/{id}/kudos/delete", handler.deleteRetroKudos)
 	mux.HandleFunc("POST /retrospectives/{id}/group", handler.groupRetroEntries)
-	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/title", handler.updateGroupTitle)
-	mux.HandleFunc("POST /retrospectives/{id}/groups/{theme_id}/cards/{card_id}/remove", handler.removeCardFromGroup)
+	mux.HandleFunc("POST /retrospectives/{id}/groups/title", handler.updateGroupTitle)
+	mux.HandleFunc("POST /retrospectives/{id}/groups/remove-card", handler.removeCardFromGroup)
 	mux.HandleFunc("GET /retrospectives/{id}/events", handler.retroEvents)
 	return handler.withRequestLanguage(handler.errorPages(validateFormSubmissions(mux))), nil
 }
@@ -1110,7 +1110,7 @@ func (h *Handler) newMemberPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) rosterMember(w http.ResponseWriter, r *http.Request, sess *session) (app.Member, bool) {
-	memberID, valid := requirePathID(w, r, "id")
+	memberID, valid := requirePathID(w, r)
 	if !valid {
 		return app.Member{}, false
 	}
@@ -1225,7 +1225,7 @@ func (h *Handler) resendActivation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	memberID, valid := requirePathID(w, r, "id")
+	memberID, valid := requirePathID(w, r)
 	if !valid {
 		return
 	}
@@ -1259,7 +1259,7 @@ func (h *Handler) archiveMember(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	memberID, valid := requirePathID(w, r, "id")
+	memberID, valid := requirePathID(w, r)
 	if !valid {
 		return
 	}
@@ -1323,7 +1323,7 @@ func (h *Handler) confirmArchiveMemberPage(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	memberID, valid := requirePathID(w, r, "id")
+	memberID, valid := requirePathID(w, r)
 	if !valid {
 		return
 	}

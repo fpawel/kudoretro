@@ -245,7 +245,7 @@ func TestFormValidationHelpers(t *testing.T) {
 		request := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", http.NoBody)
 		request.SetPathValue("id", "bad")
 		recorder := httptest.NewRecorder()
-		_, valid := requirePathID(recorder, request, "id")
+		_, valid := requirePathID(recorder, request)
 		assert.False(t, valid)
 		assert.Equal(t, http.StatusBadRequest, recorder.Code)
 		assert.NotEmpty(t, strings.TrimSpace(recorder.Body.String()))

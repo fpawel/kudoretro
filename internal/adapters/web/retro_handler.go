@@ -1731,11 +1731,11 @@ func (h *Handler) removeCardFromGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	themeID, valid := requirePathID(w, r, "theme_id")
+	themeID, valid := requireFormID(w, r, "theme_id")
 	if !valid {
 		return
 	}
-	cardID, valid := requirePathID(w, r, "card_id")
+	cardID, valid := requireFormID(w, r, "card_id")
 	if !valid {
 		return
 	}
@@ -1756,7 +1756,7 @@ func (h *Handler) updateGroupTitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retroID := domain.ID(r.PathValue("id"))
-	themeID, valid := requirePathID(w, r, "theme_id")
+	themeID, valid := requireFormID(w, r, "theme_id")
 	if !valid {
 		return
 	}
@@ -2260,7 +2260,7 @@ func (h *Handler) authorizeBoard(w http.ResponseWriter, r *http.Request) (sessio
 		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 		return session{}, false
 	}
-	retroID, valid := requirePathID(w, r, "id")
+	retroID, valid := requirePathID(w, r)
 	if !valid {
 		return session{}, false
 	}
