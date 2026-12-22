@@ -574,7 +574,7 @@ func TestMissingFormFieldsReturnVisibleValidationErrors(t *testing.T) {
 		{path: "/retrospectives/" + retroID + "/action-items/delete", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/action-items/toggle", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/entries/delete", form: url.Values{"csrf": {adminCSRF}}},
-		{path: "/retrospectives/" + retroID + "/groups/" + themeID + "/title", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/retrospectives/" + retroID + "/groups/title", form: url.Values{"csrf": {adminCSRF}, "theme_id": {themeID}}},
 		{path: "/retrospectives/" + retroID + "/group", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/cards", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/cards/edit", form: url.Values{"csrf": {adminCSRF}}},

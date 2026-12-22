@@ -175,6 +175,36 @@ func (worker *BackupWorker) createBackup(ctx context.Context) error {
 	return nil
 }
 
+func writeDatabaseSnapshot(ctx context.Context, sourcePath, destinationPath string) error {
+	db, err := openReadOnly(ctx, sourcePath)
+	if err != nil {
+		return err
+	}
+	if verifyErr := VerifyIntegrity(ctx, db); verifyErr != nil {
+		closeErr := db.Close()
+		return errors.Join(fmt.Errorf("verify current database before snapshot: %w", verifyErr), closeErr)
+	}
+	connection, err := db.Conn(ctx)
+	if err != nil {
+		_ = db.Close()
+		return fmt.Errorf("get current database connection: %w", err)
+	}
+	//nolint:gosec // VACUUM INTO не принимает параметр, путь экранируется для SQL-литерала.
+	query := "VACUUM INTO '" + strings.ReplaceAll(filepath.ToSlash(destinationPath), "'", "''") + "'"
+	_, snapshotErr := connection.ExecContext(ctx, query)
+	closeConnectionErr := connection.Close()
+	closeDBErr := db.Close()
+	if snapshotErr != nil || closeConnectionErr != nil || closeDBErr != nil {
+		_ = os.Remove(destinationPath)
+		return fmt.Errorf("snapshot current database: %w", errors.Join(snapshotErr, closeConnectionErr, closeDBErr))
+	}
+	if err := os.Chmod(destinationPath, 0o600); err != nil {
+		_ = os.Remove(destinationPath)
+		return fmt.Errorf("protect current database snapshot: %w", err)
+	}
+	return nil
+}
+
 type backupFile struct {
 	name      string
 	timestamp time.Time

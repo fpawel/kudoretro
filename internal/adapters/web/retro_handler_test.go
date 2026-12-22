@@ -184,8 +184,8 @@ func TestPostHandlersReturnBadRequestForMalformedIDsAndNotFoundForMissingObjects
 		{path: adminCookiePath + "/votes/add", form: url.Values{"kind": {"card"}, "entry_id": {"bad-id"}}},
 		{path: adminCookiePath + "/reactions/add", form: url.Values{"kind": {"clap"}, "kudos_id": {"bad-id"}}},
 		{path: adminCookiePath + "/group", form: url.Values{"source_kind": {"card"}, "source_id": {"bad-id"}, "target_kind": {"card"}, "target_id": {string(domain.NewID())}}},
-		{path: adminCookiePath + "/groups/bad-id/title", form: url.Values{"title": {"title"}}},
-		{path: adminCookiePath + "/groups/bad-id/cards/" + string(domain.NewID()) + "/remove", form: url.Values{}},
+		{path: adminCookiePath + "/groups/title", form: url.Values{"theme_id": {"bad-id"}, "title": {"title"}}},
+		{path: adminCookiePath + "/groups/remove-card", form: url.Values{"theme_id": {"bad-id"}, "card_id": {string(domain.NewID())}}},
 		{path: adminCookiePath + "/action-items", form: url.Values{"body": {"text"}, "responsible_member_id": {"bad-id"}}},
 		{path: adminCookiePath + "/action-items/edit", form: url.Values{"action_item_id": {"bad-id"}}},
 		{path: adminCookiePath + "/action-items/update", form: url.Values{"action_item_id": {"bad-id"}, "body": {"text"}}},
@@ -1892,7 +1892,7 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	fragment := serve(t, h.handler, http.MethodGet, path+"/fragment", "", []*http.Cookie{bobCookie})
 	assert.Contains(t, fragment.Body.String(), `id="board-column-live-`+columnID+`"`, "group changes should be rendered by the shared board fragment")
 
-	updateTitle := serve(t, h.handler, http.MethodPost, path+"/groups/"+themeID+"/title", url.Values{"csrf": {aliceCSRF}, "title": {"  Delivery  "}}.Encode(), []*http.Cookie{alice})
+	updateTitle := serve(t, h.handler, http.MethodPost, path+"/groups/title", url.Values{"csrf": {aliceCSRF}, "theme_id": {themeID}, "title": {"  Delivery  "}}.Encode(), []*http.Cookie{alice})
 	require.Equal(t, http.StatusSeeOther, updateTitle.Code, "update title: %d %s", updateTitle.Code, updateTitle.Body.String())
 	board = serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{alice})
 	assert.Contains(t, board.Body.String(), `value="Delivery"`, "group title should be trimmed and displayed")
@@ -1919,12 +1919,12 @@ func TestParticipantsCanGroupCardsAndForeignTeamsCannot(t *testing.T) {
 	otherMember, err := h.teams.AddMember(context.Background(), otherTeam.ID, "Other", "other@example.com")
 	require.NoError(t, err, "create other-team member")
 	otherCookie, otherCSRF := participantSession(t, &h, otherTeam.ID, otherMember.ID)
-	foreign := serve(t, h.handler, http.MethodPost, path+"/groups/"+themeID+"/title", url.Values{
-		"csrf": {otherCSRF}, "title": {"Foreign"},
+	foreign := serve(t, h.handler, http.MethodPost, path+"/groups/title", url.Values{
+		"csrf": {otherCSRF}, "theme_id": {themeID}, "title": {"Foreign"},
 	}.Encode(), []*http.Cookie{otherCookie})
 	assert.Equal(t, http.StatusNotFound, foreign.Code, "another team must not update this group's title")
 
-	removed := serve(t, h.handler, http.MethodPost, path+"/groups/"+themeID+"/cards/"+firstID+"/remove", url.Values{"csrf": {aliceCSRF}}.Encode(), []*http.Cookie{alice})
+	removed := serve(t, h.handler, http.MethodPost, path+"/groups/remove-card", url.Values{"csrf": {aliceCSRF}, "theme_id": {themeID}, "card_id": {firstID}}.Encode(), []*http.Cookie{alice})
 	require.Equal(t, http.StatusSeeOther, removed.Code, "remove grouped card: %d %s", removed.Code, removed.Body.String())
 	board = serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{bobCookie})
 	assert.NotContains(t, board.Body.String(), `data-group-drop="theme"`, "a one-card group should collapse into a standalone card")

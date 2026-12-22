@@ -27,13 +27,14 @@ import (
 )
 
 var (
-	errUsage               = errors.New("usage: kudoretro team create --name <name> --admin-name <name> --admin-email <email> [--language ru|en] | kudoretro team seed-demo --name <name> [--members 10] [--language ru|en]")
+	errUsage               = errors.New("usage: kudoretro restore <backup-path> | kudoretro team create --name <name> --admin-name <name> --admin-email <email> [--language ru|en] | kudoretro team seed-demo --name <name> [--members 10] [--language ru|en]")
 	errTeamNameRequired    = errors.New("team name is required")
 	errAdminNameRequired   = errors.New("administrator name is required")
 	errAdminEmailRequired  = errors.New("administrator email is required")
 	errDemoTeamEmpty       = errors.New("demo team has no members")
 	errUnexpectedArguments = errors.New("unexpected arguments; usage: kudoretro team")
 	errInvalidLanguage     = errors.New("language must be ru or en")
+	errRestoreStopService  = errors.New("database is in use by the running service; stop the service before restoring")
 	version                = "dev"
 )
 
@@ -58,6 +59,30 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) (returnErr error) {
+	if len(args) > 0 && args[0] == "restore" {
+		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
+			return errUsage
+		}
+		result, err := sqlite.RestoreDatabase(ctx, config.DatabasePath(), args[1])
+		if err != nil {
+			if errors.Is(err, sqlite.ErrDatabaseInUse) {
+				return errRestoreStopService
+			}
+			return err
+		}
+		if len(result.SavedFiles) == 0 {
+			_, printErr := fmt.Fprintln(os.Stdout, "Database restored. No previous database files were present.")
+			if printErr != nil {
+				return fmt.Errorf("print restore result: %w", printErr)
+			}
+			return nil
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Database restored. Previous database saved using %s: %s\n", result.SaveMethod, strings.Join(result.SavedFiles, ", "))
+		if err != nil {
+			return fmt.Errorf("print restore result: %w", err)
+		}
+		return nil
+	}
 	if len(args) == 1 && args[0] == "version" {
 		_, err := fmt.Fprintln(os.Stdout, version)
 		if err != nil {

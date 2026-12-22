@@ -114,3 +114,49 @@ func TestVersionCommandPrintsBuildVersion(t *testing.T) {
 	require.NoError(t, reader.Close())
 	require.Equal(t, "0.1.0-test\n", string(output))
 }
+
+func TestRestoreCommandExplainsThatServiceMustBeStopped(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "current.db")
+	t.Setenv("DATABASE_PATH", databasePath)
+	lock, err := sqlite.AcquireDatabaseLock(databasePath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Close()) })
+
+	err = runCommand(context.Background(), []string{"restore", filepath.Join(t.TempDir(), "backup.db")})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "stop the service", "error should tell the operator to stop the service")
+}
+
+func TestRestoreCommandPrintsSaveMethodAndPath(t *testing.T) {
+	dir := t.TempDir()
+	databasePath := filepath.Join(dir, "current.db")
+	backupPath := filepath.Join(dir, "backup.db")
+	createCommandTestDatabase(t, databasePath, "Current")
+	createCommandTestDatabase(t, backupPath, "Backup")
+	t.Setenv("DATABASE_PATH", databasePath)
+
+	reader, writer, err := os.Pipe()
+	require.NoError(t, err)
+	previousStdout := os.Stdout
+	os.Stdout = writer
+	operationErr := runCommand(context.Background(), []string{"restore", backupPath})
+	require.NoError(t, writer.Close())
+	os.Stdout = previousStdout
+	require.NoError(t, operationErr)
+	output, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	require.Contains(t, string(output), "SQLite VACUUM INTO")
+	require.Contains(t, string(output), databasePath+".before-restore-")
+}
+
+func createCommandTestDatabase(t *testing.T, path, teamName string) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, path)
+	require.NoError(t, err)
+	require.NoError(t, sqlite.Migrate(ctx, db))
+	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, created_at) VALUES (?, ?, '2026-01-01T00:00:00Z')`, teamName, teamName)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+}
