@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -74,6 +75,29 @@ func (m *authTestMailer) last() authTestMail {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.mails[len(m.mails)-1]
+}
+
+func TestCreateFirstAdminUsesRuneLimitsForNames(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, t.TempDir()+"/name-limits.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, Migrate(ctx, db))
+	auth := app.NewPasswordAuthService(NewTeamRepository(db), authTestHasher{}, &authTestMailer{}, app.NewLoginRateLimiter(), time.Now)
+
+	teamName := strings.Repeat("Я", app.MaxTeamNameRunes)
+	displayName := strings.Repeat("Я", app.MaxMemberNameRunes)
+	team, member, _, err := auth.CreateFirstAdmin(ctx, teamName, displayName, "accepted@example.test", "https://example.test")
+	require.NoError(t, err)
+	assert.Equal(t, teamName, team.Name)
+	assert.Equal(t, displayName, member.DisplayName)
+
+	_, _, _, err = auth.CreateFirstAdmin(ctx, strings.Repeat("Я", app.MaxTeamNameRunes+1), "Admin", "long-team@example.test", "https://example.test")
+	require.Error(t, err, "team name one rune over the limit should be rejected")
+
+	_, _, _, err = auth.CreateFirstAdmin(ctx, "Valid Team", strings.Repeat("Я", app.MaxMemberNameRunes+1), "long-member@example.test", "https://example.test")
+	require.Error(t, err, "member name one rune over the limit should be rejected")
 }
 
 func TestPasswordAuthActivationRecoveryAndTeamIsolation(t *testing.T) {

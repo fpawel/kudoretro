@@ -247,10 +247,10 @@ func (s *PasswordAuthService) CreateFirstAdminWithLanguage(ctx context.Context, 
 	teamName = strings.TrimSpace(teamName)
 	displayName = strings.TrimSpace(displayName)
 	email = NormalizeEmail(email)
-	if teamName == "" || len([]rune(teamName)) > 100 {
+	if teamName == "" || utf8.RuneCountInString(teamName) > MaxTeamNameRunes {
 		return Team{}, Member{}, "", errInvalidTeamName
 	}
-	if displayName == "" || len([]rune(displayName)) > 100 {
+	if displayName == "" || utf8.RuneCountInString(displayName) > MaxMemberNameRunes {
 		return Team{}, Member{}, "", ErrInvalidDisplayName
 	}
 	if !ValidEmail(email) {

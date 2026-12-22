@@ -2344,17 +2344,18 @@ button.nav-logout-link:hover {
   font-size: 0.875rem;
 }
 
-.member-summary-action-status {
-  display: inline-flex;
-  align-items: center;
-  margin: 0;
-  padding: 0.15rem;
+.member-summary-action-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.55rem;
+  min-width: 0;
 }
 
-.member-summary-action-status input[type="checkbox"] {
+.member-summary-action-row input[type="checkbox"] {
   width: 1.2rem;
   height: 1.2rem;
-  margin: 0;
+  margin: 0.15rem 0 0;
 }
 
 .member-summary-retro-header .recipient-kudos-count {
@@ -4572,12 +4573,12 @@ button.nav-logout-link:hover {
 }
 
 .action-item-completion-form input[type="checkbox"]:not(:checked),
-.member-summary-action-status input[type="checkbox"]:not(:checked) {
+.member-summary-action-row input[type="checkbox"]:not(:checked) {
   background-color: var(--pico-form-element-background-color);
 }
 
 .action-item-completion-form input[type="checkbox"],
-.member-summary-action-status input[type="checkbox"] {
+.member-summary-action-row input[type="checkbox"] {
   border: 1px solid var(--icon-button-border);
   accent-color: var(--brand-accent);
   cursor: pointer;
@@ -4585,7 +4586,7 @@ button.nav-logout-link:hover {
 }
 
 .action-item-completion-form input[type="checkbox"]:checked,
-.member-summary-action-status input[type="checkbox"]:checked {
+.member-summary-action-row input[type="checkbox"]:checked {
   border-color: var(--pico-primary-background);
 }
 
@@ -4594,14 +4595,14 @@ button.nav-logout-link:hover {
 }
 
 .action-item-completion-form input[type="checkbox"]:focus-visible,
-.member-summary-action-status input[type="checkbox"]:focus-visible {
+.member-summary-action-row input[type="checkbox"]:focus-visible {
   border-color: var(--icon-button-focus);
   outline: 2px solid var(--icon-button-focus);
   outline-offset: 2px;
 }
 
 .action-item-completion-form input[type="checkbox"]:disabled,
-.member-summary-action-status input[type="checkbox"]:disabled {
+.member-summary-action-row input[type="checkbox"]:disabled {
   border-color: var(--icon-button-disabled-border);
   opacity: 0.55;
   cursor: not-allowed;

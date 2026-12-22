@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+The read-only completion checkbox in My summary now appears before the action item text.
+
 ## v0.2.0
 
 Grouping requests now send theme and card IDs in the POST body, so standard proxy access logs do not record the target card ID. The `kudoretro restore` command checks a SQLite backup and replaces the database safely while keeping a copy of the previous database.
