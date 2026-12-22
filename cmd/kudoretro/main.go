@@ -34,6 +34,7 @@ var (
 	errDemoTeamEmpty       = errors.New("demo team has no members")
 	errUnexpectedArguments = errors.New("unexpected arguments; usage: kudoretro team")
 	errInvalidLanguage     = errors.New("language must be ru or en")
+	version                = "dev"
 )
 
 const demoE2EPassword = "VotingE2E-Password-123" // #nosec G101 -- тестовые учетные данные используются только в локальном E2E стенде.
@@ -57,6 +58,13 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) (returnErr error) {
+	if len(args) == 1 && args[0] == "version" {
+		_, err := fmt.Fprintln(os.Stdout, version)
+		if err != nil {
+			return fmt.Errorf("write version: %w", err)
+		}
+		return nil
+	}
 	if len(args) < 2 || args[0] != "team" || (args[1] != "create" && args[1] != "seed-demo") {
 		return errUsage
 	}
@@ -163,6 +171,7 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	slog.InfoContext(ctx, "KudoRetro version", "version", version)
 	lock, err := sqlite.AcquireDatabaseLock(cfg.DatabasePath)
 	if err != nil {
 		return err

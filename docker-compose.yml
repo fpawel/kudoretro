@@ -1,23 +1,21 @@
 services:
   kudoretro:
-    build: .
-    image: ghcr.io/fpawel/kudoretro:local
+    image: ghcr.io/fpawel/kudoretro:latest
     restart: unless-stopped
     ports:
-      - "${HTTP_PORT:-80}:8080"
-      - "${HTTPS_PORT:-443}:8443"
+      - "127.0.0.1:8080:8080"
     environment:
-      HTTP_ADDR: ${HTTP_ADDR:-:8080}
-      HTTPS_ADDR: ${HTTPS_ADDR:-:8443}
+      HTTP_ADDR: :8080
+      HTTPS_ADDR: :8443
       TLS_DOMAIN: ${TLS_DOMAIN:-}
       TLS_CERT_FILE: ${TLS_CERT_FILE:-}
       TLS_KEY_FILE: ${TLS_KEY_FILE:-}
       ACME_EMAIL: ${ACME_EMAIL:-}
       TZ: ${TZ:-UTC}
-      DATABASE_PATH: ${DATABASE_PATH:-/data/kudoretro.db}
+      DATABASE_PATH: /data/kudoretro.db
       BACKUP_DIR: ${BACKUP_DIR:-/data/backups}
       COOKIE_SECRET: ${COOKIE_SECRET:?Set COOKIE_SECRET in .env}
-      BASE_URL: ${BASE_URL:-http://localhost}
+      BASE_URL: ${BASE_URL:-http://localhost:8080}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-}
       SMTP_USER: ${SMTP_USER:-}
@@ -25,7 +23,6 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       - kudoretro-data:/data
-      - ${TLS_CERT_DIR:-./certs}:/certs:ro
 
   mailpit:
     image: axllent/mailpit

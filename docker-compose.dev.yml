@@ -1,0 +1,4 @@
+services:
+  kudoretro:
+    build: .
+    image: ghcr.io/fpawel/kudoretro:dev

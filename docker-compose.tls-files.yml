@@ -1,0 +1,4 @@
+services:
+  kudoretro:
+    volumes:
+      - ${TLS_CERT_DIR:-./certs}:/certs:ro

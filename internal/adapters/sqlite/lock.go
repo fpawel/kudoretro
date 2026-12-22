@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 var (
@@ -31,9 +30,9 @@ func AcquireDatabaseLock(databasePath string) (*DatabaseLock, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database lock file: %w", err)
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockDatabaseFile(file); err != nil {
 		_ = file.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+		if errors.Is(err, errDatabaseLockBusy) {
 			return nil, ErrDatabaseInUse
 		}
 		return nil, fmt.Errorf("lock database file: %w", err)
@@ -48,7 +47,7 @@ func (lock *DatabaseLock) Close() error {
 	}
 	file := lock.file
 	lock.file = nil
-	unlockErr := syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+	unlockErr := unlockDatabaseFile(file)
 	closeErr := file.Close()
 	if unlockErr != nil {
 		unlockErr = fmt.Errorf("unlock database file: %w", unlockErr)
