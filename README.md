@@ -35,7 +35,7 @@ docker run --rm -v kudoretro-data:/data -e COOKIE_SECRET -e BASE_URL=http://loca
 docker run -d --name kudoretro -p 8080:8080 -v kudoretro-data:/data -e COOKIE_SECRET -e BASE_URL=http://localhost:8080 ghcr.io/fpawel/kudoretro:latest
 ```
 
-Open <http://localhost:8080/activate> and use the one-time code printed by `team create`. Set a password, then sign in at <http://localhost:8080/login>. The database stays in the `kudoretro-data` volume.
+Give the container a moment to start, then open <http://localhost:8080/activate> and use the one-time code printed by `team create`. Set a password, then sign in at <http://localhost:8080/login>. The database stays in the `kudoretro-data` volume.
 
 See the [administrator guide](docs/admin-guide.md) for team management and account recovery.
 
@@ -55,15 +55,20 @@ docker compose run --rm kudoretro team create --name "Example Team" --admin-name
 docker compose up -d
 ```
 
-Compose serves HTTP at <http://localhost:8080> and pulls `ghcr.io/fpawel/kudoretro:latest`. Releases also publish version tags such as `0.1.0` and `0.1`. It uses a named volume for the database and backups. Read the [deployment guide](docs/deployment.md) before enabling TLS or putting the service behind a proxy.
+After `docker compose up -d`, give the service a moment to start before opening <http://localhost:8080>. Compose pulls `ghcr.io/fpawel/kudoretro:latest`. Releases also publish version tags such as `0.1.0` and `0.1`. It uses a named volume for the database and backups. Read the [deployment guide](docs/deployment.md) before enabling TLS or putting the service behind a proxy.
 
 ## Run a release binary
 
 Download an archive for Linux, macOS, or Windows from the [latest release](https://github.com/fpawel/kudoretro/releases/latest). For example, on Linux amd64:
 
 ```sh
-curl -LO https://github.com/fpawel/kudoretro/releases/download/v0.1.0/kudoretro_0.1.0_linux_amd64.tar.gz
-tar -xzf kudoretro_0.1.0_linux_amd64.tar.gz
+VERSION="$(curl -fsSL https://api.github.com/repos/fpawel/kudoretro/releases/latest | sed -nE 's/^[[:space:]]*"tag_name":[[:space:]]*"v?([^"]+)".*/\1/p')"
+test -n "$VERSION"
+ARCHIVE="kudoretro_${VERSION}_linux_amd64.tar.gz"
+curl -fLO "https://github.com/fpawel/kudoretro/releases/download/v${VERSION}/${ARCHIVE}"
+curl -fLO "https://github.com/fpawel/kudoretro/releases/download/v${VERSION}/checksums.txt"
+sha256sum -c --ignore-missing checksums.txt
+tar -xzf "$ARCHIVE"
 export DATABASE_PATH="$HOME/.local/share/kudoretro/kudoretro.db"
 export BACKUP_DIR="$HOME/.local/share/kudoretro/backups"
 export COOKIE_SECRET="$(openssl rand -hex 32)"
@@ -72,6 +77,8 @@ mkdir -p "$(dirname "$DATABASE_PATH")"
 ./kudoretro team create --name "Example Team" --admin-name "Alex Example" --admin-email "admin@example.com"
 ./kudoretro
 ```
+
+On macOS, use `shasum -a 256` to compare the downloaded archive with its entry in `checksums.txt`.
 
 The server listens on port 8080 by default. Keep the cookie secret safe and use the same value after restarts. See the [deployment guide](docs/deployment.md) for all settings.
 
