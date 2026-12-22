@@ -25,7 +25,9 @@ const passwordIterations = 600_000
 
 const (
 	// MaxMemberNameRunes ограничивает длину отображаемого имени участника в рунах.
-	MaxMemberNameRunes     = 100
+	MaxMemberNameRunes = 100
+	// MaxTeamNameRunes ограничивает длину названия команды в рунах.
+	MaxTeamNameRunes       = 100
 	MaxMemberJobTitleRunes = 60
 	MaxMemberAboutRunes    = 200
 )
@@ -151,7 +153,7 @@ func (s TeamService) CreateTeam(ctx context.Context, name string) (Team, error) 
 
 func (s TeamService) CreateTeamWithLanguage(ctx context.Context, name, language string) (Team, error) {
 	name = strings.TrimSpace(name)
-	if name == "" || utf8.RuneCountInString(name) > 100 {
+	if name == "" || utf8.RuneCountInString(name) > MaxTeamNameRunes {
 		return Team{}, errInvalidTeamName
 	}
 	if language != "ru" && language != "en" {

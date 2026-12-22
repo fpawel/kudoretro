@@ -42,7 +42,7 @@ func TestFormValidationHelpers(t *testing.T) {
 	assert.Equal(t, 2000, formTextLimit("card"))
 	assert.Equal(t, 500, formTextLimit("kudos"))
 	assert.Equal(t, 500, formTextLimit("action-item"))
-	assert.Equal(t, 100, formTextLimit("member-name"))
+	assert.Equal(t, app.MaxMemberNameRunes, formTextLimit("member-name"))
 	assert.True(t, validFormEnum("open", "open", "done"))
 	assert.False(t, validFormEnum("unknown", "open", "done"))
 	assert.Equal(t, "from-query", formValue(httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/?value=from-query", http.NoBody), "value"))

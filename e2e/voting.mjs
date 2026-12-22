@@ -3796,14 +3796,16 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   const emptySummaryPage = await loginDirect(summaryEmptyAccount);
   await emptySummaryPage.goto(`${baseURL}/profile/summary?member_id=${ownMemberID}`);
   await expect(emptySummaryPage.locator(".member-summary-page")).toContainText("История пока пустая.");
-  for (const theme of ["light", "dark"]) {
-    await emptySummaryPage.emulateMedia({ colorScheme: theme });
-    await emptySummaryPage.evaluate(selectedTheme => {
-      localStorage.setItem("kudoretro-theme", selectedTheme);
-      document.documentElement.dataset.theme = selectedTheme;
-    }, theme);
-    await emptySummaryPage.setViewportSize({ width: 1024, height: 900 });
-    await emptySummaryPage.screenshot({ path: path.join(artifacts, `member-summary-empty-1024-${theme}.png`), fullPage: true });
+  for (const width of [1024, 1440]) {
+    for (const theme of ["light", "dark"]) {
+      await emptySummaryPage.emulateMedia({ colorScheme: theme });
+      await emptySummaryPage.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+      await emptySummaryPage.setViewportSize({ width, height: 900 });
+      await emptySummaryPage.screenshot({ path: path.join(artifacts, `member-summary-empty-${width}-${theme}.png`), fullPage: true });
+    }
   }
   await emptySummaryPage.close();
 
@@ -3897,11 +3899,44 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await summaryActionForm.locator('select[name="responsible_member_id"]').selectOption(recipientID);
   await summaryActionForm.getByRole("button", { name: "Добавить договорённость" }).click();
   await expect(admin.locator(".retro-action-item-list")).toContainText(summaryActionBody);
+  const summaryMultilineActionBody = `Summary multiline action item ${Date.now()} `.repeat(9).trim();
+  await summaryActionForm.locator('textarea[name="body"]').fill(summaryMultilineActionBody);
+  await summaryActionForm.locator('select[name="responsible_member_id"]').selectOption(recipientID);
+  await summaryActionForm.getByRole("button", { name: "Добавить договорённость" }).click();
+  await expect(admin.locator(".retro-action-item-list")).toContainText(summaryMultilineActionBody);
   await summaryTargetPage.goto(`${baseURL}/profile/summary`);
   const summaryAction = summaryTargetPage.locator(".member-summary-action-list > li").filter({ hasText: summaryActionBody });
-  const summaryActionStatus = summaryAction.locator(".member-summary-action-status input[type=checkbox]");
+  const summaryActionStatus = summaryAction.locator(".member-summary-action-row input[type=checkbox]");
   await expect(summaryActionStatus).toBeDisabled();
   await expect(summaryActionStatus).not.toBeChecked();
+  await expect(summaryAction.locator(".member-summary-action-status")).toHaveCount(0);
+  const summaryMultilineAction = summaryTargetPage.locator(".member-summary-action-list > li").filter({ hasText: summaryMultilineActionBody });
+  const summaryMultilineCheckbox = summaryMultilineAction.locator(".member-summary-action-row input[type=checkbox]");
+  await expect(summaryMultilineCheckbox).toBeDisabled();
+  const actionAlignment = await summaryTargetPage.evaluate(({ singleText, multiText }) => {
+    const measure = text => {
+      const item = [...document.querySelectorAll(".member-summary-action-list > li")].find(row => row.textContent.includes(text));
+      const checkbox = item?.querySelector(".member-summary-action-row input[type=checkbox]");
+      const body = item?.querySelector(".member-summary-action-body");
+      if (!checkbox || !body) return null;
+      const range = document.createRange();
+      range.selectNodeContents(body);
+      return {
+        checkboxTop: checkbox.getBoundingClientRect().top,
+        bodyTop: body.getBoundingClientRect().top,
+        bodyHeight: body.getBoundingClientRect().height,
+        lineHeight: Number.parseFloat(getComputedStyle(body).lineHeight),
+        textLines: range.getClientRects().length,
+        beforeText: Boolean(checkbox.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING),
+      };
+    };
+    return { single: measure(singleText), multi: measure(multiText) };
+  }, { singleText: summaryActionBody, multiText: summaryMultilineActionBody });
+  assert.ok(actionAlignment.single && actionAlignment.multi, "summary action rows should expose their checkbox and text geometry");
+  assert.ok(actionAlignment.single.beforeText && actionAlignment.multi.beforeText, "summary checkboxes should precede action text");
+  assert.ok(Math.abs(actionAlignment.single.checkboxTop - actionAlignment.single.bodyTop) <= 4, `single-line checkbox should align with its text: ${JSON.stringify(actionAlignment.single)}`);
+  assert.ok(Math.abs(actionAlignment.multi.checkboxTop - actionAlignment.multi.bodyTop) <= 4, `multiline checkbox should align with its first line: ${JSON.stringify(actionAlignment.multi)}`);
+  assert.ok(actionAlignment.multi.textLines > 1 && actionAlignment.multi.bodyHeight > actionAlignment.multi.lineHeight, `multiline action should wrap: ${JSON.stringify(actionAlignment.multi)}`);
   const summaryListMarkers = await summaryTargetPage.evaluate(() => ({
     retros: getComputedStyle(document.querySelector(".member-summary-retro-list > li")).listStyleType,
     actions: getComputedStyle(document.querySelector(".member-summary-action-list > li")).listStyleType,
@@ -3910,25 +3945,27 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   assert.equal(summaryListMarkers.retros, "none", `received-kudos retro rows should not have outer list markers: ${JSON.stringify(summaryListMarkers)}`);
   assert.equal(summaryListMarkers.actions, "none", `action-item rows should not have outer list markers: ${JSON.stringify(summaryListMarkers)}`);
   assert.notEqual(summaryListMarkers.messages, "none", `kudos messages should keep their list markers: ${JSON.stringify(summaryListMarkers)}`);
-  for (const theme of ["light", "dark"]) {
-    await summaryTargetPage.emulateMedia({ colorScheme: theme });
-    await summaryTargetPage.evaluate(selectedTheme => {
-      localStorage.setItem("kudoretro-theme", selectedTheme);
-      document.documentElement.dataset.theme = selectedTheme;
-    }, theme);
-    await summaryTargetPage.setViewportSize({ width: 1024, height: 900 });
-    await summaryTargetPage.screenshot({ path: path.join(artifacts, `member-summary-data-1024-${theme}.png`), fullPage: true });
+  for (const width of [1024, 1440]) {
+    for (const theme of ["light", "dark"]) {
+      await summaryTargetPage.emulateMedia({ colorScheme: theme });
+      await summaryTargetPage.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+      await summaryTargetPage.setViewportSize({ width, height: 900 });
+      await summaryTargetPage.screenshot({ path: path.join(artifacts, `member-summary-data-${width}-${theme}.png`), fullPage: true });
+    }
   }
   await summaryAction.locator("a").click();
   await expect(summaryTargetPage).toHaveURL(new RegExp(`/retrospectives/${retroID}#tab-action-items`));
   await summaryTargetPage.locator("#tab-action-items").click();
-  const summaryActionCheckbox = summaryTargetPage.locator(".retro-action-item-list").filter({ hasText: summaryActionBody }).getByRole("checkbox");
+  const summaryActionCheckbox = summaryTargetPage.locator(".retro-action-item-list > li").filter({ hasText: summaryActionBody }).getByRole("checkbox");
   await summaryActionCheckbox.check();
   await expect(summaryActionCheckbox).toBeChecked();
   await summaryTargetPage.goto(`${baseURL}/profile/summary`);
   const completedSummaryAction = summaryTargetPage.locator(".member-summary-action-list > li").filter({ hasText: summaryActionBody });
-  await expect(completedSummaryAction.locator(".member-summary-action-status input[type=checkbox]")).toBeDisabled();
-  await expect(completedSummaryAction.locator(".member-summary-action-status input[type=checkbox]")).toBeChecked();
+  await expect(completedSummaryAction.locator(".member-summary-action-row input[type=checkbox]")).toBeDisabled();
+  await expect(completedSummaryAction.locator(".member-summary-action-row input[type=checkbox]")).toBeChecked();
   await assertPhasePanelAcrossThemes(admin, "admin", "discussion");
   admin.once("dialog", dialog => dialog.accept());
   await admin.getByRole("button", { name: "Завершить обсуждение" }).click();
