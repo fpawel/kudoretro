@@ -34,7 +34,7 @@ var (
 	errDemoTeamEmpty       = errors.New("demo team has no members")
 	errUnexpectedArguments = errors.New("unexpected arguments; usage: kudoretro team")
 	errInvalidLanguage     = errors.New("language must be ru or en")
-	errRestoreStopService  = errors.New("база используется запущенным сервисом, остановите сервис перед восстановлением")
+	errRestoreStopService  = errors.New("database is in use by the running service; stop the service before restoring")
 	version                = "dev"
 )
 
@@ -63,11 +63,23 @@ func runCommand(ctx context.Context, args []string) (returnErr error) {
 		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 			return errUsage
 		}
-		if err := sqlite.RestoreDatabase(ctx, config.DatabasePath(), args[1]); err != nil {
+		result, err := sqlite.RestoreDatabase(ctx, config.DatabasePath(), args[1])
+		if err != nil {
 			if errors.Is(err, sqlite.ErrDatabaseInUse) {
 				return errRestoreStopService
 			}
 			return err
+		}
+		if len(result.SavedFiles) == 0 {
+			_, printErr := fmt.Fprintln(os.Stdout, "Database restored. No previous database files were present.")
+			if printErr != nil {
+				return fmt.Errorf("print restore result: %w", printErr)
+			}
+			return nil
+		}
+		_, err = fmt.Fprintf(os.Stdout, "Database restored. Previous database saved using %s: %s\n", result.SaveMethod, strings.Join(result.SavedFiles, ", "))
+		if err != nil {
+			return fmt.Errorf("print restore result: %w", err)
 		}
 		return nil
 	}

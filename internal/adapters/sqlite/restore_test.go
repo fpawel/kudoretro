@@ -23,7 +23,7 @@ func TestRestoreDatabaseRejectsRunningService(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { assert.NoError(t, lock.Close()) }()
 
-	err = RestoreDatabase(ctx, databasePath, backupPath)
+	_, err = RestoreDatabase(ctx, databasePath, backupPath)
 	require.ErrorIs(t, err, ErrDatabaseInUse)
 	assertDatabaseTeamName(ctx, t, databasePath, "Current")
 }
@@ -45,7 +45,7 @@ func TestRestoreDatabaseRejectsInvalidFiles(t *testing.T) {
 			backupPath := filepath.Join(dir, "backup.db")
 			createRestoreTestDatabase(ctx, t, databasePath, "Current")
 			require.NoError(t, os.WriteFile(backupPath, test.data, 0o600))
-			err := RestoreDatabase(ctx, databasePath, backupPath)
+			_, err := RestoreDatabase(ctx, databasePath, backupPath)
 			require.Error(t, err)
 			assertDatabaseTeamName(ctx, t, databasePath, "Current")
 		})
@@ -66,7 +66,7 @@ func TestRestoreDatabaseRejectsBackupWithNewerSchema(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
-	err = RestoreDatabase(ctx, databasePath, backupPath)
+	_, err = RestoreDatabase(ctx, databasePath, backupPath)
 	require.ErrorIs(t, err, ErrBackupSchemaTooNew)
 	assertDatabaseTeamName(ctx, t, databasePath, "Current")
 }
@@ -80,17 +80,12 @@ func TestRestoreDatabaseSavesCurrentDatabaseAndRestoredDatabaseIsWritable(t *tes
 	createRestoreTestDatabase(ctx, t, databasePath, "Current")
 	createRestoreTestDatabase(ctx, t, backupPath, "Backup")
 
-	require.NoError(t, RestoreDatabase(ctx, databasePath, backupPath))
-	assertDatabaseTeamName(ctx, t, databasePath, "Backup")
-	entries, err := os.ReadDir(dir)
+	result, err := RestoreDatabase(ctx, databasePath, backupPath)
 	require.NoError(t, err)
-	var beforePath string
-	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), "current.db.before-restore-") {
-			beforePath = filepath.Join(dir, entry.Name())
-			break
-		}
-	}
+	require.Equal(t, RestoreSaveMethodSQLite, result.SaveMethod)
+	require.Len(t, result.SavedFiles, 1)
+	assertDatabaseTeamName(ctx, t, databasePath, "Backup")
+	beforePath := result.SavedFiles[0]
 	require.NotEmpty(t, beforePath, "current database snapshot should remain next to restored database")
 	assertDatabaseTeamName(ctx, t, beforePath, "Current")
 
@@ -99,6 +94,79 @@ func TestRestoreDatabaseSavesCurrentDatabaseAndRestoredDatabaseIsWritable(t *tes
 	_, err = db.ExecContext(ctx, `UPDATE teams SET name = 'Writable' WHERE id = 'restore-team'`)
 	require.NoError(t, err, "restored database accepts writes")
 	require.NoError(t, db.Close())
+}
+
+func TestRestoreDatabaseFallsBackToRawCopyForCorruptCurrentDatabase(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	databasePath := filepath.Join(dir, "current.db")
+	backupPath := filepath.Join(dir, "backup.db")
+	createRestoreTestDatabase(ctx, t, backupPath, "Backup")
+	rawFiles := map[string][]byte{
+		"":     []byte("corrupt current database bytes"),
+		"-wal": []byte("raw wal bytes"),
+		"-shm": []byte("raw shm bytes"),
+	}
+	for suffix, contents := range rawFiles {
+		require.NoError(t, os.WriteFile(databasePath+suffix, contents, 0o600))
+	}
+
+	result, err := RestoreDatabase(ctx, databasePath, backupPath)
+	require.NoError(t, err)
+	require.Equal(t, RestoreSaveMethodRaw, result.SaveMethod)
+	require.Len(t, result.SavedFiles, len(rawFiles))
+	stamp := strings.TrimPrefix(result.SavedFiles[0], databasePath+".before-restore-")
+	require.NotEmpty(t, stamp)
+	for suffix, expected := range rawFiles {
+		data, readErr := os.ReadFile(databasePath + suffix + ".before-restore-" + stamp)
+		require.NoError(t, readErr)
+		assert.Equal(t, expected, data)
+	}
+	assertDatabaseTeamName(ctx, t, databasePath, "Backup")
+	db, err := Open(ctx, databasePath)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE teams SET name = 'Writable after corrupt restore' WHERE id = 'restore-team'`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+}
+
+func TestRestoreDatabaseAcceptsOlderSchemaAndStartupAppliesMigrations(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir := t.TempDir()
+	databasePath := filepath.Join(dir, "current.db")
+	backupPath := filepath.Join(dir, "backup-v2.db")
+	createRestoreTestDatabase(ctx, t, databasePath, "Current")
+	db, err := Open(ctx, backupPath)
+	require.NoError(t, err)
+	provider, err := newMigrationProvider(db)
+	require.NoError(t, err)
+	_, err = provider.UpTo(ctx, 2)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO teams (id, name, created_at) VALUES ('old-schema-team', 'Data from migration 00002', '2026-01-01T00:00:00Z')`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	result, err := RestoreDatabase(ctx, databasePath, backupPath)
+	require.NoError(t, err)
+	require.Equal(t, RestoreSaveMethodSQLite, result.SaveMethod)
+	upgraded, err := Open(ctx, databasePath)
+	require.NoError(t, err)
+	require.NoError(t, Migrate(ctx, upgraded), "server startup applies pending migrations")
+	var teamName string
+	require.NoError(t, upgraded.QueryRowContext(ctx, `SELECT name FROM teams WHERE id = 'old-schema-team'`).Scan(&teamName))
+	assert.Equal(t, "Data from migration 00002", teamName)
+	version, err := newMigrationProvider(upgraded)
+	require.NoError(t, err)
+	dbVersion, err := version.GetDBVersion(ctx)
+	require.NoError(t, err)
+	var latest int64
+	for _, source := range version.ListSources() {
+		latest = max(latest, source.Version)
+	}
+	assert.Equal(t, latest, dbVersion)
+	require.NoError(t, upgraded.Close())
 }
 
 func createRestoreTestDatabase(ctx context.Context, t *testing.T, path, teamName string) {

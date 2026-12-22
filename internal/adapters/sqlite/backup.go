@@ -176,9 +176,13 @@ func (worker *BackupWorker) createBackup(ctx context.Context) error {
 }
 
 func writeDatabaseSnapshot(ctx context.Context, sourcePath, destinationPath string) error {
-	db, err := Open(ctx, sourcePath)
+	db, err := openReadOnly(ctx, sourcePath)
 	if err != nil {
 		return err
+	}
+	if verifyErr := VerifyIntegrity(ctx, db); verifyErr != nil {
+		closeErr := db.Close()
+		return errors.Join(fmt.Errorf("verify current database before snapshot: %w", verifyErr), closeErr)
 	}
 	connection, err := db.Conn(ctx)
 	if err != nil {
