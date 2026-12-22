@@ -19,8 +19,16 @@ Keep a copy outside the machine that runs KudoRetro. To restore a backup into th
 
 ```sh
 docker compose stop kudoretro
-docker compose cp ./kudoretro-backups/kudoretro-YYYYMMDD-HHMMSS.db kudoretro:/data/kudoretro.db
+docker compose run --rm -v ./kudoretro-backups:/restore:ro kudoretro restore /restore/kudoretro-YYYYMMDD-HHMMSS.db
 docker compose up -d kudoretro
 ```
 
-The restored database only contains changes that existed when that backup was made. Keep the pre-upgrade backup until the upgraded installation has been checked.
+The restore command checks the backup, refuses a database schema newer than the running binary, and saves the current database beside it with a `.before-restore-<time>` suffix. The new database is owned by the application user. The restored database only contains changes that existed when that backup was made. Keep the pre-upgrade backup until the upgraded installation has been checked.
+
+For a binary installation, stop the service and run the same command directly:
+
+```sh
+./kudoretro restore ./kudoretro-backups/kudoretro-YYYYMMDD-HHMMSS.db
+```
+
+Then start the service again. Set `DATABASE_PATH` to the same path used by the service.

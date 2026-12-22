@@ -90,15 +90,15 @@ mkdir -p ./kudoretro-backups
 docker compose cp kudoretro:/data/backups/. ./kudoretro-backups
 ```
 
-To restore one, stop the app, replace the database file, then start it again. Use the actual backup filename from `kudoretro-backups`:
+To restore one, stop the app, run the restore command, then start it again. Use the actual backup filename from `kudoretro-backups`:
 
 ```sh
 docker compose stop kudoretro
-docker compose cp ./kudoretro-backups/kudoretro-YYYYMMDD-HHMMSS.db kudoretro:/data/kudoretro.db
+docker compose run --rm -v ./kudoretro-backups:/restore:ro kudoretro restore /restore/kudoretro-YYYYMMDD-HHMMSS.db
 docker compose up -d kudoretro
 ```
 
-Keep backups outside the server too. A restore replaces all changes made after that backup.
+The restore command checks the backup and saves the current database beside it before replacing it. For binary installs, stop the service and run `./kudoretro restore ./kudoretro-backups/kudoretro-YYYYMMDD-HHMMSS.db` with the same `DATABASE_PATH` as the service. A restore replaces all changes made after that backup. See the [database upgrade guide](docs/database-upgrades.md).
 
 ## Feedback and license
 

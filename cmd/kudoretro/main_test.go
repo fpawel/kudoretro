@@ -114,3 +114,15 @@ func TestVersionCommandPrintsBuildVersion(t *testing.T) {
 	require.NoError(t, reader.Close())
 	require.Equal(t, "0.1.0-test\n", string(output))
 }
+
+func TestRestoreCommandExplainsThatServiceMustBeStopped(t *testing.T) {
+	databasePath := filepath.Join(t.TempDir(), "current.db")
+	t.Setenv("DATABASE_PATH", databasePath)
+	lock, err := sqlite.AcquireDatabaseLock(databasePath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, lock.Close()) })
+
+	err = runCommand(context.Background(), []string{"restore", filepath.Join(t.TempDir(), "backup.db")})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "остановите сервис", "error should tell the operator to stop the service")
+}

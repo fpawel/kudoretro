@@ -27,13 +27,14 @@ import (
 )
 
 var (
-	errUsage               = errors.New("usage: kudoretro team create --name <name> --admin-name <name> --admin-email <email> [--language ru|en] | kudoretro team seed-demo --name <name> [--members 10] [--language ru|en]")
+	errUsage               = errors.New("usage: kudoretro restore <backup-path> | kudoretro team create --name <name> --admin-name <name> --admin-email <email> [--language ru|en] | kudoretro team seed-demo --name <name> [--members 10] [--language ru|en]")
 	errTeamNameRequired    = errors.New("team name is required")
 	errAdminNameRequired   = errors.New("administrator name is required")
 	errAdminEmailRequired  = errors.New("administrator email is required")
 	errDemoTeamEmpty       = errors.New("demo team has no members")
 	errUnexpectedArguments = errors.New("unexpected arguments; usage: kudoretro team")
 	errInvalidLanguage     = errors.New("language must be ru or en")
+	errRestoreStopService  = errors.New("база используется запущенным сервисом, остановите сервис перед восстановлением")
 	version                = "dev"
 )
 
@@ -58,6 +59,18 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) (returnErr error) {
+	if len(args) > 0 && args[0] == "restore" {
+		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
+			return errUsage
+		}
+		if err := sqlite.RestoreDatabase(ctx, config.DatabasePath(), args[1]); err != nil {
+			if errors.Is(err, sqlite.ErrDatabaseInUse) {
+				return errRestoreStopService
+			}
+			return err
+		}
+		return nil
+	}
 	if len(args) == 1 && args[0] == "version" {
 		_, err := fmt.Fprintln(os.Stdout, version)
 		if err != nil {
