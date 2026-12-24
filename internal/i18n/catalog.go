@@ -1,5 +1,7 @@
 package i18n
 
+import "log/slog"
+
 type Entry struct {
 	Key          string
 	Russian      string
@@ -481,10 +483,13 @@ var (
 	}()
 )
 
+// Text возвращает перевод ключа. Для неизвестного ключа возвращает сам ключ и пишет предупреждение в лог,
+// чтобы одна пропущенная строка не роняла запрос.
 func Text(language, key string) string {
 	entry, ok := catalogByKey[key]
 	if !ok {
-		panic("web: unknown translation key: " + key)
+		logUnknownKey(key)
+		return key
 	}
 	if language == string(languageEnglish) {
 		return entry.English
@@ -492,10 +497,13 @@ func Text(language, key string) string {
 	return entry.Russian
 }
 
+// Plural возвращает форму перевода ключа для числа count. Для неизвестного ключа возвращает сам ключ и пишет
+// предупреждение в лог, как Text.
 func Plural(language, key string, count int) string {
 	entry, ok := catalogByKey[key]
 	if !ok {
-		panic("web: unknown plural translation key: " + key)
+		logUnknownKey(key)
+		return key
 	}
 	if language == string(languageEnglish) {
 		if count == 1 {
@@ -515,4 +523,11 @@ func Plural(language, key string, count int) string {
 	default:
 		return entry.RussianMany
 	}
+}
+
+// logUnknownKey пишет предупреждение о ключе, которого нет в каталоге. Text и Plural вызываются из шаблонов
+// без контекста запроса; context.Background() здесь заставил бы contextcheck требовать контекст у всех
+// вызывающих, поэтому используется slog.Warn.
+func logUnknownKey(key string) {
+	slog.Warn("Unknown translation key", "key", key)
 }
