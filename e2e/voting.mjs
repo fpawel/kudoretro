@@ -1053,6 +1053,7 @@ const assertTeamBreadcrumbSpacing = async (page, label, hasSwitcher, screenshotP
         const team = header.querySelector(".team-switcher > summary") ?? header.querySelector(".site-team-name-item > .team-name");
         const separator = header.querySelector(".site-retro-title-separator");
         const retro = header.querySelector(".site-retro-title");
+        const user = header.querySelector(".site-user-name");
         const textBounds = element => {
           const range = document.createRange();
           range.selectNodeContents(element);
@@ -1070,6 +1071,10 @@ const assertTeamBreadcrumbSpacing = async (page, label, hasSwitcher, screenshotP
           teamFitWidth: roundedBoxWidth(team.querySelector(".team-name") ?? team),
           retroScrollWidth: retro.scrollWidth,
           retroFitWidth: roundedBoxWidth(retro),
+          userScrollWidth: user.scrollWidth,
+          userFitWidth: roundedBoxWidth(user),
+          userOverflow: getComputedStyle(user).textOverflow,
+          userWhiteSpace: getComputedStyle(user).whiteSpace,
           navWrap: getComputedStyle(header.querySelector(".site-nav-bar")).flexWrap,
         };
       });
@@ -1078,6 +1083,31 @@ const assertTeamBreadcrumbSpacing = async (page, label, hasSwitcher, screenshotP
       assert.ok(geometry.teamWidth > 0, `${label}: team name block should have a visible width`);
       assert.ok(geometry.teamScrollWidth <= geometry.teamFitWidth, `${label}: short team name should not be shortened: ${JSON.stringify(geometry)}`);
       assert.ok(geometry.retroScrollWidth <= geometry.retroFitWidth, `${label}: short retro title should not be shortened: ${JSON.stringify(geometry)}`);
+      assert.ok(geometry.userScrollWidth <= geometry.userFitWidth, `${label}: short user name should not be shortened: ${JSON.stringify(geometry)}`);
+      assert.equal(geometry.userOverflow, "ellipsis", `${label}: user name should keep its truncation style`);
+      assert.equal(geometry.userWhiteSpace, "nowrap", `${label}: user name should stay on one line`);
+      const userName = page.locator(".site-user-name");
+      const originalName = await userName.textContent();
+      const originalTitle = await userName.getAttribute("title");
+      const longName = "Alexandria Montgomery";
+      await userName.evaluate((element, value) => {
+        element.textContent = value;
+        element.title = value;
+      }, longName);
+      const longNameGeometry = await userName.evaluate(element => ({
+        scrollWidth: element.scrollWidth,
+        fitWidth: Math.ceil(element.getBoundingClientRect().width),
+        textOverflow: getComputedStyle(element).textOverflow,
+        whiteSpace: getComputedStyle(element).whiteSpace,
+      }));
+      assert.ok(longNameGeometry.scrollWidth > longNameGeometry.fitWidth, `${label}: long user name should be shortened: ${JSON.stringify(longNameGeometry)}`);
+      assert.equal(longNameGeometry.textOverflow, "ellipsis", `${label}: long user name should use an ellipsis`);
+      assert.equal(longNameGeometry.whiteSpace, "nowrap", `${label}: long user name should stay on one line`);
+      await userName.evaluate((element, value) => {
+        element.textContent = value.name;
+        if (value.title === null) element.removeAttribute("title");
+        else element.title = value.title;
+      }, { name: originalName, title: originalTitle });
       assert.equal(geometry.navWrap, "nowrap", `${label}: header must remain on one line`);
       await page.locator(".site-header").screenshot({ path: path.join(artifacts, `${screenshotPrefix}-${width}-${theme}.png`) });
     }
