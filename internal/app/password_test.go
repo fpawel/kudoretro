@@ -46,3 +46,12 @@ func TestNewPasswordAuthServiceRequiresMailer(t *testing.T) {
 		NewPasswordAuthService(nil, NewPBKDF2PasswordHasher(), nil, NewLoginRateLimiter(), time.Now)
 	})
 }
+
+func TestMaskEmail(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "é***@example.com", MaskEmail("élise@example.com"))
+	assert.Equal(t, "*@example.com", MaskEmail("é@example.com"))
+	assert.Equal(t, "*@example.com", MaskEmail("a@example.com"))
+	assert.Equal(t, "***", MaskEmail("@example.com"))
+	assert.Equal(t, "***", MaskEmail("missing-domain"))
+}

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"html"
 	"net/mail"
-	"strings"
 
 	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/i18n"
@@ -34,21 +33,8 @@ func emailChangeMessage(from mail.Address, recipient, link, language string) ([]
 }
 
 func emailChangedNoticeMessage(from mail.Address, recipient, newEmail, language string) ([]byte, error) {
-	masked := maskEmail(newEmail)
+	masked := app.MaskEmail(newEmail)
 	body := fmt.Sprintf(i18n.Text(language, "email.changed.body"), masked)
 	htmlBody := `<p>` + html.EscapeString(i18n.Text(language, "email.changed.html_before")) + ` <strong>` + html.EscapeString(masked) + `</strong>.</p><p>` + html.EscapeString(i18n.Text(language, "email.changed.html_after")) + `</p>`
 	return emailMessage(from, recipient, i18n.Text(language, "email.changed.subject"), body, htmlBody)
-}
-
-func maskEmail(email string) string {
-	local, domain, ok := strings.Cut(email, "@")
-	if !ok {
-		return "***"
-	}
-	if len(local) > 1 {
-		local = local[:1] + "***"
-	} else {
-		local = "*"
-	}
-	return local + "@" + domain
 }
