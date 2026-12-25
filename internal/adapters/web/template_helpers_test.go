@@ -83,3 +83,20 @@ func TestPresentPhaseLocalizesSharedBadge(t *testing.T) {
 		assert.Equal(t, test.class, got.Class)
 	}
 }
+
+func TestColumnTitle(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		column domain.RetroColumn
+		ru     string
+		en     string
+	}{
+		{domain.RetroColumn{TitleKey: "column.went_well"}, "Что прошло хорошо?", "What went well?"},
+		{domain.RetroColumn{TitleKey: "column.improve"}, "Что можно улучшить?", "What could be improved?"},
+		{domain.RetroColumn{TitleKey: "column.kudos"}, "Kudos", "Kudos"},
+		{domain.RetroColumn{Title: "My custom column"}, "My custom column", "My custom column"},
+	} {
+		assert.Equal(t, tc.ru, columnTitle("ru", tc.column))
+		assert.Equal(t, tc.en, columnTitle("en", tc.column))
+	}
+}

@@ -36,7 +36,7 @@ func buildResultsHighlightsLanguage(board *domain.RetroBoard, limit int, languag
 
 	columnTitles := make(map[domain.ID]string, len(board.Columns))
 	for _, column := range board.Columns {
-		columnTitles[column.ID] = column.LocalizedTitle(language)
+		columnTitles[column.ID] = columnTitle(language, column)
 	}
 
 	var highlights []resultsHighlight
@@ -153,7 +153,7 @@ func renderResultsMarkdown(data *boardPageData) string {
 		if column.Kind != domain.ColumnRegular {
 			continue
 		}
-		fmt.Fprintf(&output, "## %s\n\n", markdownText(column.LocalizedTitle(lang), " "))
+		fmt.Fprintf(&output, "## %s\n\n", markdownText(columnTitle(lang, column), " "))
 		themes := make([]domain.Theme, 0)
 		for _, theme := range data.Board.Themes {
 			if theme.ColumnID == column.ID {
