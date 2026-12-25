@@ -2028,11 +2028,11 @@ img.member-avatar {
 }
 
 .site-header:has(.site-retro-title) .site-user-nav > li.site-user-identity {
-  max-width: 10rem;
+  max-width: 12rem;
 }
 
 .site-header:has(.site-retro-title) .site-user-name {
-  max-width: min(9rem, 100%);
+  max-width: min(10rem, 100%);
 }
 
 .site-user-nav form {

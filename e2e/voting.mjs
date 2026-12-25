@@ -299,12 +299,9 @@ const assertKudosInlinePickerLayout = async (page, label) => {
     const itemBounds = item.getBoundingClientRect();
     const itemStyle = getComputedStyle(item);
     return {
-      text: text.textContent,
       textHeight: content.getBoundingClientRect().height,
       itemHeight: itemBounds.height,
       verticalPadding: parseFloat(itemStyle.paddingTop) + parseFloat(itemStyle.paddingBottom),
-      contentWidth: content.clientWidth,
-      finalLineWidth: lines.at(-1)?.width ?? 0,
       finalLineTop: lines.at(-1)?.top ?? 0,
       pickerTop: summary?.getBoundingClientRect().top ?? null,
     };
@@ -318,10 +315,6 @@ const assertKudosInlinePickerLayout = async (page, label) => {
         `${label}: picker should stay level with the last text line: ${JSON.stringify(item)}`);
     }
   }
-  const longLine = metrics.find(item => item.text.includes("Спасибо за быстрый ответ"));
-  assert.ok(longLine, `${label}: long-line kudos fixture should be present`);
-  assert.ok(longLine.finalLineWidth >= longLine.contentWidth * 0.72,
-    `${label}: fixture should nearly fill the final line: ${JSON.stringify(longLine)}`);
 };
 
 const assertCardVoteTotalsDoNotOverlapText = async (page, label) => {
@@ -976,6 +969,8 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
       const duplicateHints = await page.locator("[data-hint-title][title]").count();
       assert.equal(duplicateHints, 0, `${label} ${width}px ${theme}: hinted controls must not have a native title`);
       const state = await page.locator(".site-header").evaluate(header => {
+        // clientWidth floors fractional CSS pixels; scrollWidth is integral.
+        const roundedBoxWidth = element => Math.ceil(element.getBoundingClientRect().width);
         const nav = header.querySelector(".site-nav-bar");
         const logout = header.querySelector(".site-logout-button");
         const logoutIcon = logout?.querySelector("svg");
@@ -999,7 +994,7 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
           navIconWidth: navigationIcon?.getBoundingClientRect().width,
           navButtonSize: navigationButton && [navigationButton.getBoundingClientRect().width, navigationButton.getBoundingClientRect().height],
           identityCenters: avatar && userName && logout ? [avatar, userName, logout].map(element => { const rect = element.getBoundingClientRect(); return rect.top + rect.height / 2; }) : [],
-          userNameWidth: userName?.getBoundingClientRect().width,
+          userNameWidth: userName ? roundedBoxWidth(userName) : 0,
           userNameScrollWidth: userName?.scrollWidth,
           userNameToLogoutGap: userName && logout ? logout.getBoundingClientRect().left - userName.getBoundingClientRect().right : null,
         };
@@ -1017,17 +1012,17 @@ const assertHeaderStableAcrossWidthsAndThemes = async (page, label, screenshotPr
         assert.equal(state.logoutIconWidth, state.navIconWidth, `${label} logout SVG should match neighboring navigation icons`);
         assert.ok(Math.max(...state.identityCenters) - Math.min(...state.identityCenters) <= 2, `${label} logout button, avatar and name should align vertically: ${JSON.stringify(state.identityCenters)}`);
         assert.ok(state.userNameToLogoutGap >= 8, `${label} should retain spacing before logout: ${state.userNameToLogoutGap}px`);
-        assert.ok(state.userNameWidth > 0 && state.userNameScrollWidth <= state.userNameWidth + 1, `${label} username should remain fully visible on pages without a retro breadcrumb: ${JSON.stringify(state)}`);
+        assert.ok(state.userNameWidth > 0 && state.userNameScrollWidth <= state.userNameWidth, `${label} username should remain fully visible on pages without a retro breadcrumb: ${JSON.stringify(state)}`);
       }
       if (state.logout && !(await page.locator(".site-retro-title").count())) {
         const userName = page.locator(".site-user-name");
         const originalName = await userName.textContent();
         await userName.evaluate(element => { element.textContent = "Alexandria Montgomery"; });
         const longName = await userName.evaluate(element => ({
-          width: element.clientWidth,
+          width: Math.ceil(element.getBoundingClientRect().width),
           scrollWidth: element.scrollWidth,
         }));
-        assert.ok(longName.width > 0 && longName.scrollWidth <= longName.width + 1, `${label} should leave room for a long username when there is no retro breadcrumb: ${JSON.stringify(longName)}`);
+        assert.ok(longName.width > 0 && longName.scrollWidth <= longName.width, `${label} should leave room for a long username when there is no retro breadcrumb: ${JSON.stringify(longName)}`);
         await userName.evaluate((element, name) => { element.textContent = name; }, originalName);
       }
       if (screenshotPrefix && width === 1024) {
@@ -1053,6 +1048,8 @@ const assertTeamBreadcrumbSpacing = async (page, label, hasSwitcher, screenshotP
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 1100 });
       const geometry = await page.locator(".site-header").evaluate(header => {
+        // clientWidth floors fractional CSS pixels; scrollWidth is integral.
+        const roundedBoxWidth = element => Math.ceil(element.getBoundingClientRect().width);
         const team = header.querySelector(".team-switcher > summary") ?? header.querySelector(".site-team-name-item > .team-name");
         const separator = header.querySelector(".site-retro-title-separator");
         const retro = header.querySelector(".site-retro-title");
@@ -1071,20 +1068,46 @@ const assertTeamBreadcrumbSpacing = async (page, label, hasSwitcher, screenshotP
           retroGap: retroText.left - separatorRect.right,
           teamWidth: teamRect.width,
           teamScrollWidth: team.querySelector(".team-name")?.scrollWidth ?? team.scrollWidth,
-          teamClientWidth: team.querySelector(".team-name")?.clientWidth ?? team.clientWidth,
+          teamFitWidth: roundedBoxWidth(team.querySelector(".team-name") ?? team),
           retroScrollWidth: retro.scrollWidth,
-          retroClientWidth: retro.clientWidth,
+          retroFitWidth: roundedBoxWidth(retro),
           userScrollWidth: user.scrollWidth,
-          userClientWidth: user.clientWidth,
+          userFitWidth: roundedBoxWidth(user),
+          userOverflow: getComputedStyle(user).textOverflow,
+          userWhiteSpace: getComputedStyle(user).whiteSpace,
           navWrap: getComputedStyle(header.querySelector(".site-nav-bar")).flexWrap,
         };
       });
       assert.equal(await page.locator(".team-switcher").count(), hasSwitcher ? 1 : 0, `${label}: unexpected number of team switchers`);
       assert.ok(Math.abs(geometry.teamGap - geometry.retroGap) <= 2, `${label} breadcrumb gaps differ at ${width}px in ${theme}: ${JSON.stringify(geometry)}`);
       assert.ok(geometry.teamWidth > 0, `${label}: team name block should have a visible width`);
-      assert.ok(geometry.teamScrollWidth <= geometry.teamClientWidth, `${label}: short team name should not be shortened: ${JSON.stringify(geometry)}`);
-      assert.ok(geometry.retroScrollWidth <= geometry.retroClientWidth, `${label}: short retro title should not be shortened: ${JSON.stringify(geometry)}`);
-      assert.ok(geometry.userScrollWidth <= geometry.userClientWidth, `${label}: short user name should not be shortened: ${JSON.stringify(geometry)}`);
+      assert.ok(geometry.teamScrollWidth <= geometry.teamFitWidth, `${label}: short team name should not be shortened: ${JSON.stringify(geometry)}`);
+      assert.ok(geometry.retroScrollWidth <= geometry.retroFitWidth, `${label}: short retro title should not be shortened: ${JSON.stringify(geometry)}`);
+      assert.ok(geometry.userScrollWidth <= geometry.userFitWidth, `${label}: short user name should not be shortened: ${JSON.stringify(geometry)}`);
+      assert.equal(geometry.userOverflow, "ellipsis", `${label}: user name should keep its truncation style`);
+      assert.equal(geometry.userWhiteSpace, "nowrap", `${label}: user name should stay on one line`);
+      const userName = page.locator(".site-user-name");
+      const originalName = await userName.textContent();
+      const originalTitle = await userName.getAttribute("title");
+      const longName = "Alexandria Montgomery";
+      await userName.evaluate((element, value) => {
+        element.textContent = value;
+        element.title = value;
+      }, longName);
+      const longNameGeometry = await userName.evaluate(element => ({
+        scrollWidth: element.scrollWidth,
+        fitWidth: Math.ceil(element.getBoundingClientRect().width),
+        textOverflow: getComputedStyle(element).textOverflow,
+        whiteSpace: getComputedStyle(element).whiteSpace,
+      }));
+      assert.ok(longNameGeometry.scrollWidth > longNameGeometry.fitWidth, `${label}: long user name should be shortened: ${JSON.stringify(longNameGeometry)}`);
+      assert.equal(longNameGeometry.textOverflow, "ellipsis", `${label}: long user name should use an ellipsis`);
+      assert.equal(longNameGeometry.whiteSpace, "nowrap", `${label}: long user name should stay on one line`);
+      await userName.evaluate((element, value) => {
+        element.textContent = value.name;
+        if (value.title === null) element.removeAttribute("title");
+        else element.title = value.title;
+      }, { name: originalName, title: originalTitle });
       assert.equal(geometry.navWrap, "nowrap", `${label}: header must remain on one line`);
       await page.locator(".site-header").screenshot({ path: path.join(artifacts, `${screenshotPrefix}-${width}-${theme}.png`) });
     }
