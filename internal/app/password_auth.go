@@ -421,17 +421,21 @@ func (s *PasswordAuthService) PreviewEmailChange(ctx context.Context, token stri
 		return EmailChangePreview{}, fmt.Errorf("check requested email: %w", err)
 	}
 	if exists {
-		return EmailChangePreview{MaskedEmail: maskEmail(request.NewEmail)}, ErrEmailAlreadyInUse
+		return EmailChangePreview{MaskedEmail: MaskEmail(request.NewEmail)}, ErrEmailAlreadyInUse
 	}
-	return EmailChangePreview{MaskedEmail: maskEmail(request.NewEmail)}, nil
+	return EmailChangePreview{MaskedEmail: MaskEmail(request.NewEmail)}, nil
 }
 
-func maskEmail(email string) string {
+// MaskEmail скрывает локальную часть адреса для подтверждений и уведомлений.
+func MaskEmail(email string) string {
 	local, domainPart, ok := strings.Cut(email, "@")
 	if !ok || local == "" {
 		return "***"
 	}
-	first, _ := utf8.DecodeRuneInString(local)
+	first, size := utf8.DecodeRuneInString(local)
+	if size == len(local) {
+		return "*@" + domainPart
+	}
 	return string(first) + "***@" + domainPart
 }
 

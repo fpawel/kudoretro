@@ -75,11 +75,11 @@ func TestEmailChangeMessagesConfirmNewAddressAndNotifyOldAddress(t *testing.T) {
 	confirmation, err := emailChangeMessage(from, "new.person@example.test", "https://retro.example.test/profile/email/confirm?token=secret-token", "ru")
 	require.NoError(t, err)
 	assert.Contains(t, decodeMessageParts(t, confirmation), "https://retro.example.test/profile/email/confirm?token=secret-token", "ru")
-	notice, err := emailChangedNoticeMessage(from, "old.person@example.test", "new.person@example.test", "ru")
+	notice, err := emailChangedNoticeMessage(from, "old.person@example.test", "élise@example.test", "ru")
 	require.NoError(t, err)
 	content := decodeMessageParts(t, notice)
-	assert.Contains(t, content, "n***@example.test")
-	assert.NotContains(t, content, "new.person@example.test", "ru")
+	assert.Contains(t, content, "é***@example.test")
+	assert.NotContains(t, content, "élise@example.test", "ru")
 	assert.NotContains(t, content, "old.person@example.test")
 }
 
