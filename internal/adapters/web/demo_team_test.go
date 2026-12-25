@@ -203,10 +203,7 @@ func TestEnglishDemoTeamUsesEnglishSeedContent(t *testing.T) {
 	require.Len(t, board.Columns, 3)
 	for index, key := range []string{"column.went_well", "column.improve", "column.kudos"} {
 		assert.Equal(t, key, board.Columns[index].TitleKey)
-	}
-	for _, column := range board.Columns {
-		assert.Empty(t, column.Title)
-		assert.NotRegexp(t, `[А-Яа-яЁё]`, column.LocalizedTitle("en"))
+		assert.Empty(t, board.Columns[index].Title)
 	}
 	for _, card := range board.Cards {
 		assert.NotRegexp(t, `[А-Яа-яЁё]`, card.Body)

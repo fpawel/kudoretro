@@ -1934,7 +1934,7 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		}
 	}
 	for _, column := range board.Columns {
-		data.ColumnTitles[column.ID] = column.LocalizedTitle(data.Language)
+		data.ColumnTitles[column.ID] = columnTitle(data.Language, column)
 	}
 	if board.Retro.Phase == domain.PhaseCollect {
 		data.CollectionProgress, err = h.retros.CollectionProgress(r.Context(), board.Retro.ID)

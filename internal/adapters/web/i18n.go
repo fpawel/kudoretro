@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/fpawel/kudoretro/internal/domain"
 	"github.com/fpawel/kudoretro/internal/i18n"
 )
 
@@ -71,4 +72,11 @@ func text(locale, key string) string { return i18n.Text(locale, key) }
 
 func languagePlural(locale, key string, count int) string {
 	return i18n.Plural(locale, key, count)
+}
+
+func columnTitle(locale string, column domain.RetroColumn) string {
+	if column.TitleKey == "" {
+		return column.Title
+	}
+	return text(locale, column.TitleKey)
 }
