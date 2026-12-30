@@ -700,8 +700,8 @@ func TestStalePreLoginFormsRedirectToFreshFormsOrSignedInPage(t *testing.T) {
 		form                         url.Values
 	}{
 		{name: "login", path: "/login", messageKey: "status.login_form_expired", role: "login", form: url.Values{"email": {h.member.Email}, "password": {"not-submitted"}}},
-		{name: "activation", path: "/activate", messageKey: "status.activation_form_expired", role: "credential", form: url.Values{"email": {h.member.Email}, "code": {"unused"}, "password": {"unused"}, "password_confirm": {"unused"}}},
-		{name: "recovery", path: "/password/recover", messageKey: "status.recovery_form_expired", role: "credential", form: url.Values{"email": {h.member.Email}}},
+		{name: "activation", path: "/activate", messageKey: "status.activation_form_expired", role: "credential", form: url.Values{"request": {"activation-request-id"}, "email": {h.member.Email}, "code": {"unused"}, "password": {"unused"}, "password_confirm": {"unused"}}},
+		{name: "recovery", path: "/password/recover", messageKey: "status.recovery_form_expired", role: "credential", form: url.Values{"request": {"recovery-request-id"}, "email": {h.member.Email}, "code_step": {"true"}}},
 	}
 	memberSession := loginPassword(t, h.handler, h.member.Email, h.memberPassword)
 	secondTeam, err := h.teams.CreateTeam(context.Background(), "Another Team")
@@ -719,10 +719,15 @@ func TestStalePreLoginFormsRedirectToFreshFormsOrSignedInPage(t *testing.T) {
 				require.Equal(t, http.StatusSeeOther, response.Code)
 				location := response.Header().Get("Location")
 				require.Contains(t, location, "message=")
+				parsedLocation, err := url.Parse(location)
+				require.NoError(t, err)
+				assert.Empty(t, parsedLocation.Query().Get("email"))
+				assert.Equal(t, test.form.Get("request"), parsedLocation.Query().Get("request"))
+				assert.Equal(t, test.form.Get("code_step"), parsedLocation.Query().Get("code_step"))
 				page := serve(t, h.handler, http.MethodGet, location, "", nil)
 				require.Equal(t, http.StatusOK, page.Code)
 				assert.Contains(t, page.Body.String(), i18n.Text("ru", test.messageKey))
-				assert.Contains(t, page.Body.String(), `value="`+h.member.Email+`"`, "email should be restored, but the password must not be")
+				assert.NotContains(t, page.Body.String(), `value="`+h.member.Email+`"`, "email should not be restored from the stale form")
 				assert.NotContains(t, page.Body.String(), "not-submitted")
 				if test.path == "/login" {
 					assert.Contains(t, page.Body.String(), `class="container page-messages"`)

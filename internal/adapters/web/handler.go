@@ -1366,9 +1366,6 @@ func (h *Handler) participantLoginPage(w http.ResponseWriter, r *http.Request) {
 		message = text(pageLanguage(r), "status.login_form_expired")
 	}
 	data := loginData(pageLanguage(r), message)
-	if email := r.URL.Query().Get("email"); utf8.RuneCountInString(email) <= maxEmailRunes {
-		data.EmailValue = email
-	}
 	data.CSRF = csrf
 	w.Header().Set("Cache-Control", "no-store")
 	h.render(r.Context(), w, "login.html", data)
@@ -1434,7 +1431,7 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 		writeFormError(w, r)
 		return
 	}
-	loginSession, ok := h.loginFormSession(w, r, r.Form.Get("email"))
+	loginSession, ok := h.loginFormSession(w, r)
 	if !ok {
 		return
 	}
@@ -1473,21 +1470,21 @@ func (h *Handler) requestEmailLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	http.Redirect(w, r, "/teams", http.StatusSeeOther)
 }
-func (h *Handler) loginFormSession(w http.ResponseWriter, r *http.Request, email string) (session, bool) {
+func (h *Handler) loginFormSession(w http.ResponseWriter, r *http.Request) (session, bool) {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		h.redirectStaleCredentialForm(w, r, "/login", "login-form-expired", email, "", false)
+		h.redirectStaleCredentialForm(w, r, "/login", "login-form-expired", "", false)
 		return session{}, false
 	}
 	sess, err := h.verifySession(cookie.Value)
 	if err != nil || sess.Role != "login" || sess.Expires <= time.Now().Unix() || !validFormCSRF(r, sess.CSRF) {
-		h.redirectStaleCredentialForm(w, r, "/login", "login-form-expired", email, "", false)
+		h.redirectStaleCredentialForm(w, r, "/login", "login-form-expired", "", false)
 		return session{}, false
 	}
 	return sess, true
 }
 
-func (h *Handler) redirectStaleCredentialForm(w http.ResponseWriter, r *http.Request, path, message, email, requestID string, codeStep bool) {
+func (h *Handler) redirectStaleCredentialForm(w http.ResponseWriter, r *http.Request, path, message, requestID string, codeStep bool) {
 	if sess, ok := h.optionalSession(r); ok {
 		location := "/team"
 		if sess.Role == "team-selection" {
@@ -1497,9 +1494,6 @@ func (h *Handler) redirectStaleCredentialForm(w http.ResponseWriter, r *http.Req
 		return
 	}
 	query := url.Values{"message": {message}}
-	if email != "" && utf8.RuneCountInString(email) <= maxEmailRunes {
-		query.Set("email", strings.TrimSpace(email))
-	}
 	if requestID != "" {
 		query.Set("request", requestID)
 	}
@@ -1589,12 +1583,12 @@ func (h *Handler) activateAccount(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) validCredentialForm(w http.ResponseWriter, r *http.Request, path, message string) bool {
 	cookie, err := r.Cookie(sessionCookieName)
 	if err != nil {
-		h.redirectStaleCredentialForm(w, r, path, message, r.Form.Get("email"), r.Form.Get("request"), r.Form.Get("code_step") == "true")
+		h.redirectStaleCredentialForm(w, r, path, message, r.Form.Get("request"), r.Form.Get("code_step") == "true")
 		return false
 	}
 	sess, err := h.verifySession(cookie.Value)
 	if err != nil || sess.Role != "credential" || sess.Expires <= time.Now().Unix() || !validFormCSRF(r, sess.CSRF) {
-		h.redirectStaleCredentialForm(w, r, path, message, r.Form.Get("email"), r.Form.Get("request"), r.Form.Get("code_step") == "true")
+		h.redirectStaleCredentialForm(w, r, path, message, r.Form.Get("request"), r.Form.Get("code_step") == "true")
 		return false
 	}
 	return true
@@ -1605,7 +1599,10 @@ func (h *Handler) renderCredentialPage(w http.ResponseWriter, r *http.Request, a
 		internalError(w, r, "Failed to create session cookie", err)
 		return
 	}
-	data := credentialPageData{ID: id, CodeStep: codeStep, Message: message, Email: formValue(r, "email"), CSRF: csrf}
+	data := credentialPageData{ID: id, CodeStep: codeStep, Message: message, CSRF: csrf}
+	if r.Method == http.MethodPost {
+		data.Email = r.PostForm.Get("email")
+	}
 	switch errorField {
 	case credentialErrorNone:
 	case credentialErrorCode:
