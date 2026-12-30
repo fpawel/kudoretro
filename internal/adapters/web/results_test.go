@@ -105,9 +105,10 @@ func TestRenderResultsConfluenceGolden(t *testing.T) {
 
 func TestConfluenceTextEscapesWikiMarkupAndPreservesPunctuation(t *testing.T) {
 	t.Parallel()
-	got := confluenceText("[~intruder], {code}, |, *bold*, _x_, -x-, +x+, ^x^, ~x~, !img!, ??cite??, link [text|http://evil]\nnext\r\nline\\literal")
-	assert.Equal(t, `\[\~intruder\], \{code\}, \|, \*bold\*, \_x\_, \-x\-, \+x\+, \^x\^, \~x\~, \!img\!, \?\?cite\?\?, link \[text\|http://evil\]\\next\\line＼literal`, got)
-	assert.Equal(t, "Договорились: релиз в пятницу. CI/CD? @team = #42 <x> `code` & R&D", confluenceText("Договорились: релиз в пятницу. CI/CD? @team = #42 <x> `code` & R&D"))
+	got := confluenceText("[team], [~user], [text|http://x], {code}, |, *bold*, _x_, -x-, +x+, ^x^, ~x~, !img!, ??cite??, &amp;, link [text|http://evil]\n*bold*\\literal")
+	assert.Equal(t, `&#91;team&#93;, &#91;\~user&#93;, &#91;text\|http://x&#93;, \{code\}, \|, \*bold\*, \_x\_, \-x\-, \+x\+, \^x\^, \~x\~, \!img\!, \?\?cite\?\?, &#38;amp;, link &#91;text\|http://evil&#93;\\ \*bold\*&#92;literal`, got)
+	assert.Equal(t, "Договорились: релиз в пятницу. CI/CD?", confluenceText("Договорились: релиз в пятницу. CI/CD?"))
+	assert.Equal(t, "R&#38;D", confluenceText("R&D"))
 }
 
 func TestResultsHighlightsAreLimitedToTen(t *testing.T) {

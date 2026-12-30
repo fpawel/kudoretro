@@ -118,14 +118,20 @@ func confluenceText(value string) string {
 				if char == '\r' && index+1 < len(characters) && characters[index+1] == '\n' {
 					continue
 				}
-				output.WriteString(`\\`)
+				output.WriteString(`\\ `)
 			} else if char == '\t' {
 				output.WriteByte(' ')
 			}
 			continue
 		}
 		switch char {
-		case '[', ']', '{', '}', '|', '*', '_', '-', '+', '^', '~', '!':
+		case '[':
+			output.WriteString("&#91;")
+		case ']':
+			output.WriteString("&#93;")
+		case '&':
+			output.WriteString("&#38;")
+		case '{', '}', '|', '*', '_', '-', '+', '^', '~', '!':
 			output.WriteByte('\\')
 			output.WriteRune(char)
 		case '?':
@@ -134,7 +140,7 @@ func confluenceText(value string) string {
 			}
 			output.WriteRune(char)
 		case '\\':
-			output.WriteRune('＼')
+			output.WriteString("&#92;")
 		default:
 			output.WriteRune(char)
 		}

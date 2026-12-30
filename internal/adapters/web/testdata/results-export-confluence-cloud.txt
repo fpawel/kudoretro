@@ -1,4 +1,4 @@
-h1. Sprint \[R&D\] \| #7
+h1. Sprint &#91;R&#38;D&#93; \| #7
 
 *Date:* Dec 12, 2026\\
 *Facilitator:* [~accountid:morgan.lead]
@@ -6,15 +6,15 @@ h1. Sprint \[R&D\] \| #7
 h2. Went well?
 
 * *3 votes, group:* Stable \_release\_ (1 card)
-** *1 vote:* Merged \[\~intruder\] cards
-* *3 votes:* Review \{macro\}\\\*unsafe\*
+** *1 vote:* Merged &#91;\~intruder&#93; cards
+* *3 votes:* Review \{macro\}\\ \*unsafe\*
 
 h2. Sprint kudos
 
 * *[~accountid:alex.recipient]* (2 votes, 1 kudos)
-** Thanks \[team\] for \_the fix\_ (reactions: 👏 2)
+** Thanks &#91;team&#93; for \_the fix\_ (reactions: 👏 2)
 
 h2. Action items
 
 # ☐ Add checks \| before merge (Owner: [~accountid:casey_owner])
-# ☑ Remove old macros \{code\} (Owner: Taylor \[\~fake\])
+# ☑ Remove old macros \{code\} (Owner: Taylor &#91;\~fake&#93;)
