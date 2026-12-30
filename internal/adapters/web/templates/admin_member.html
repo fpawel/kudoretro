@@ -12,6 +12,16 @@
         <span class="admin-member-email" data-member-email>{{$member.Email}}</span>
       </div>
 
+      {{if not $member.EmailConfirmedAt}}
+        <div class="admin-member-detail-row">
+          <span class="admin-member-detail-label">{{text $.Language "roster.resend_activation"}}</span>
+          <form class="admin-member-inline-action" method="post" action="/admin/members/{{$member.ID}}/activation">
+            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+            <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "roster.resend_activation"}}" {{hintAttrs $.Language "activation-resend"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3z"/><path d="m3 7 9 7 9-7"/><path d="M16 3h4v4M20 3l-5 5"/></svg></button>
+          </form>
+        </div>
+      {{end}}
+
       <div class="admin-member-detail-row">
         <label class="admin-member-detail-label" for="admin-member-name">{{text $.Language "roster.member_name"}}</label>
         <form class="admin-member-name-form" method="post" action="/admin/members/{{$member.ID}}/name">

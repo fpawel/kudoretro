@@ -1243,6 +1243,56 @@ func TestAdminMemberPageAccessAndRoleRedirects(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie}).Code)
 }
 
+func TestAdminMemberActivationResendVisibilityAndArchivedGuard(t *testing.T) {
+	t.Parallel()
+	mailer := &fakeMailer{enabled: true}
+	h := newHarness(t, mailer)
+	adminCookie := loginAdmin(t, h.handler, h.adminPassword)
+
+	member, err := h.teams.AddMember(context.Background(), h.team.ID, "Pending Activation", "pending-activation@example.test")
+	require.NoError(t, err)
+	require.NoError(t, h.passwordAuth.CreateActivation(context.Background(), &member, "http://example.test"))
+	memberPath := "/admin/members/" + string(member.ID)
+	page := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), `action="`+memberPath+`/activation"`)
+	assert.Contains(t, page.Body.String(), `data-hint-key="activation-resend"`)
+
+	beforeResend := len(mailer.snapshotCalls())
+	resend := serve(t, h.handler, http.MethodPost, memberPath+"/activation", url.Values{
+		"csrf": {csrfFrom(t, h.handler, adminCookie)},
+	}.Encode(), []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, resend.Code)
+	assert.Contains(t, resend.Body.String(), "Письмо активации отправлено")
+	assert.Len(t, mailer.snapshotCalls(), beforeResend+1)
+	assert.Equal(t, member.Email, mailer.snapshotCalls()[len(mailer.snapshotCalls())-1].Recipient)
+
+	activation := mailer.snapshotCalls()[len(mailer.snapshotCalls())-1]
+	_, err = h.passwordAuth.Activate(context.Background(), latestRequestID(t, mailer.snapshotCalls()), activation.Code, "Pending-Activation-Password-2026!")
+	require.NoError(t, err)
+	activePage := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, activePage.Code)
+	assert.NotContains(t, activePage.Body.String(), `action="`+memberPath+`/activation"`)
+	activeResend := serve(t, h.handler, http.MethodPost, memberPath+"/activation", url.Values{
+		"csrf": {csrfFrom(t, h.handler, adminCookie)},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusConflict, activeResend.Code)
+	assert.Contains(t, activeResend.Body.String(), "Аккаунт уже активирован")
+
+	archived, err := h.teams.AddMember(context.Background(), h.team.ID, "Archived Pending", "archived-pending@example.test")
+	require.NoError(t, err)
+	require.NoError(t, h.passwordAuth.CreateActivation(context.Background(), &archived, "http://example.test"))
+	require.NoError(t, h.teams.ArchiveMember(context.Background(), h.team.ID, archived.ID))
+	archivedPath := "/admin/members/" + string(archived.ID)
+	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, archivedPath, "", []*http.Cookie{adminCookie}).Code)
+	beforeArchivedResend := len(mailer.snapshotCalls())
+	archivedResend := serve(t, h.handler, http.MethodPost, archivedPath+"/activation", url.Values{
+		"csrf": {csrfFrom(t, h.handler, adminCookie)},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusNotFound, archivedResend.Code)
+	assert.Len(t, mailer.snapshotCalls(), beforeArchivedResend, "archived members must not receive activation emails")
+}
+
 func TestMemberTitleAndAboutPermissions(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})

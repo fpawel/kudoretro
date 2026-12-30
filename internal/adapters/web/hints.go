@@ -51,6 +51,7 @@ var (
 		"member-job-title-save": {"roster.save_job_title", "hint.member_job_title_save"},
 		"member-profile":        {"hint.member_profile", "hint.member_profile"},
 		"member-about-clear":    {"profile.about_clear", "hint.member_about_clear"},
+		"activation-resend":     {"roster.resend_activation", "hint.member_activation_resend"},
 		"admin-toggle":          {"roster.make_admin", "hint.admin_toggle"},
 		"admin-revoke":          {"roster.revoke_admin", "hint.admin_toggle"},
 		"card-delete":           {"entry.delete", "hint.card_delete"},

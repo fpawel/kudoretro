@@ -121,6 +121,27 @@ const waitForEmailChangeLink = async (recipient, after) => {
   return link;
 };
 
+const waitForActivationEmail = async (recipient, after) => {
+  let messageID = "";
+  await expect.poll(async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${mailpitHTTPPort}/api/v1/messages`);
+      if (response.status !== 200) return "";
+      const page = await response.json();
+      const message = (page.messages ?? []).find(item =>
+        Date.parse(item.Created) >= after &&
+        item.Subject?.includes("Активируйте аккаунт") &&
+        item.To?.some(address => address.Address?.toLowerCase() === recipient.toLowerCase()),
+      );
+      messageID = message?.ID ?? "";
+      return messageID;
+    } catch {
+      return "";
+    }
+  }, { timeout: 20000, intervals: [20, 50, 100, 250], message: `activation email for ${recipient}` }).not.toBe("");
+  return messageID;
+};
+
 const resetParticipantPassword = async (page, account, retroURL, cardID) => {
   await page.goto(`${baseURL}/password/recover`);
   const form = page.locator('form[action="/password/recover"]');
@@ -3659,6 +3680,29 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await expect(admin.getByRole("status")).toContainText(/Members added: 1|Добавлено участников: 1/);
   const archiveCandidateID = execFileSync("sqlite3", [databasePath, `SELECT tm.id FROM team_members tm JOIN accounts a ON a.id=tm.account_id WHERE a.email='${archiveCandidateEmail}' AND tm.archived_at IS NULL;`], { encoding: "utf8" }).trim();
   assert.ok(archiveCandidateID, "new archive candidate should be active");
+  const activationMemberPath = `/admin/members/${archiveCandidateID}`;
+  for (const theme of ["light", "dark"]) {
+    await admin.emulateMedia({ colorScheme: theme });
+    await admin.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [1024, 1440]) {
+      await admin.setViewportSize({ width, height: 900 });
+      await admin.goto(`${baseURL}${activationMemberPath}`);
+      const resendButton = admin.locator('.admin-member-page form[action$="/activation"] button[data-hint-key="activation-resend"]');
+      await expect(resendButton).toBeVisible();
+      await expect(resendButton).toHaveAttribute("aria-label", "Отправить письмо с активацией ещё раз");
+      await admin.screenshot({ path: path.join(artifacts, `roster-member-activation-${width}-${theme}.png`), fullPage: true });
+    }
+  }
+  await admin.goto(`${baseURL}${activationMemberPath}`);
+  const resendActivation = admin.locator('form[action$="/activation"] button[data-hint-key="activation-resend"]');
+  await expect(resendActivation).toBeVisible();
+  const resendRequestedAt = Date.now();
+  await resendActivation.click();
+  await expect(admin.getByRole("status")).toContainText("Письмо активации отправлено");
+  await waitForActivationEmail(archiveCandidateEmail, resendRequestedAt);
   await admin.goto(`${baseURL}/admin/members/${archiveCandidateID}/archive/confirm`);
   await admin.locator('form[action$="/archive"] button[type="submit"]').click();
   assert.equal(new URL(admin.url()).pathname, "/admin/members", "archiving a member should return to the roster");
