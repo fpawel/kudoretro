@@ -4,10 +4,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,6 +50,44 @@ func TestCatalogHasBothLanguagesAndNoUnusedKeys(t *testing.T) {
 		}
 	}
 	require.Empty(t, unused, "unused catalog entries")
+}
+
+func TestTranslationCallsUseCatalogKeys(t *testing.T) {
+	t.Parallel()
+	_, file, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	root := os.DirFS(filepath.Join(filepath.Dir(file), ".."))
+	templateCall := regexp.MustCompile(`\b(?:text|plural)\s+[^\s}]+\s+"([^"]+)"`)
+	goCall := regexp.MustCompile(`\b(?:i18n\.(?:Text|Plural)|text|languagePlural)\(\s*[^,\n]+,\s*"([^"]+)"`)
+	require.NoError(t, fs.WalkDir(root, ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		var calls *regexp.Regexp
+		switch filepath.Ext(path) {
+		case ".go":
+			calls = goCall
+		case ".html":
+			calls = templateCall
+		default:
+			return nil
+		}
+		data, err := fs.ReadFile(root, path)
+		if err != nil {
+			return err
+		}
+		for _, match := range calls.FindAllSubmatch(data, -1) {
+			assert.Contains(t, catalogByKey, string(match[1]), "%s: %s", path, match[1])
+		}
+		return nil
+	}))
+	// Ключи, передаваемые в i18n через переменные в SMTP и названиях колонок.
+	for _, key := range []string{
+		"email.activation.subject", "email.activation.intro", "email.recovery.subject", "email.recovery.intro",
+		"column.went_well", "column.improve", "column.kudos",
+	} {
+		assert.Contains(t, catalogByKey, key)
+	}
 }
 
 func TestRussianPluralForms(t *testing.T) {
