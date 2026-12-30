@@ -27,7 +27,7 @@ import (
 )
 
 var (
-	errUsage               = errors.New("usage: kudoretro restore <backup-path> | kudoretro team create --name <name> --admin-name <name> --admin-email <email> [--language ru|en] | kudoretro team seed-demo --name <name> [--members 10] [--language ru|en]")
+	errUsage               = errors.New("usage: kudoretro restore <backup-path> | kudoretro team create --name <name> --admin-name <name> --admin-email <email> [--language ru|en] | kudoretro team seed-demo --name <name> [--members 10] [--language ru|en] | kudoretro member import --team <name> --file <path>")
 	errTeamNameRequired    = errors.New("team name is required")
 	errAdminNameRequired   = errors.New("administrator name is required")
 	errAdminEmailRequired  = errors.New("administrator email is required")
@@ -59,6 +59,9 @@ func main() {
 }
 
 func runCommand(ctx context.Context, args []string) (returnErr error) {
+	if len(args) >= 2 && args[0] == "member" && args[1] == "import" {
+		return runMemberImport(ctx, args[2:])
+	}
 	if len(args) > 0 && args[0] == "restore" {
 		if len(args) != 2 || strings.TrimSpace(args[1]) == "" {
 			return errUsage

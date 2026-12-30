@@ -140,3 +140,12 @@ func TestMemberProfileFieldsPermissionsAndNormalization(t *testing.T) {
 	assert.Equal(t, "Other team", repository.members[2].JobTitle)
 	assert.Empty(t, repository.members[2].About)
 }
+
+func TestValidateMemberJobTitle(t *testing.T) {
+	t.Parallel()
+	got, err := ValidateMemberJobTitle("  Senior\nEngineer\t ")
+	require.NoError(t, err)
+	assert.Equal(t, "Senior Engineer", got)
+	_, err = ValidateMemberJobTitle(strings.Repeat("Я", MaxMemberJobTitleRunes+1))
+	require.ErrorIs(t, err, ErrInvalidMemberJobTitle)
+}

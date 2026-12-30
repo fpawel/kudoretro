@@ -3,6 +3,7 @@
 ## Unreleased
 
 The read-only completion checkbox in My summary now appears before the action item text.
+The CLI can import team members and job titles from a TSV roster file.
 
 ## v0.2.0
 
