@@ -2,11 +2,11 @@
   let clearFeedbackTimer;
 
   document.addEventListener("click", async event => {
-    const button = event.target.closest("[data-results-copy]");
+    const button = event.target.closest("[data-results-copy], [data-confluence-copy]");
     if (!button) return;
 
-    const feedback = document.getElementById("results-copy-feedback");
-    const fallback = document.querySelector("[data-results-copy-fallback]");
+    const feedback = document.getElementById(button.dataset.feedbackId || "results-copy-feedback");
+    const fallback = document.querySelector(button.dataset.fallbackSelector || "[data-results-copy-fallback]");
     if (!feedback || !fallback) return;
 
     button.disabled = true;

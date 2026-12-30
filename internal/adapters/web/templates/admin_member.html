@@ -41,6 +41,15 @@
       </div>
 
       <div class="admin-member-detail-row">
+        <label class="admin-member-detail-label" for="admin-member-confluence-user">{{text $.Language "admin.confluence_user"}}</label>
+        <form class="admin-member-name-form" method="post" action="/admin/members/{{$member.ID}}/confluence-user">
+          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+          <input id="admin-member-confluence-user" name="confluence_user" value="{{$member.ConfluenceUser}}" maxlength="{{formTextLimit "confluence-user"}}" autocomplete="off">
+          <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "admin.confluence_user"}}" {{hintAttrs $.Language "confluence-user-save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+        </form>
+      </div>
+
+      <div class="admin-member-detail-row">
         <span class="admin-member-detail-label">{{text $.Language "profile.about"}}</span>
         <div class="admin-member-about-controls">
           <span class="admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>

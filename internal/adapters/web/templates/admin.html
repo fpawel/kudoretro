@@ -3,6 +3,18 @@
   {{if .Data.NewMember}}
     {{template "member-add-form" .Data}}
   {{else}}
+    <section class="form-card admin-confluence-settings">
+      <form method="post" action="/admin/settings/confluence" class="admin-confluence-settings-form">
+        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+        <label for="admin-confluence-mode">{{text $.Language "admin.confluence_export"}}</label>
+        <select id="admin-confluence-mode" name="confluence_mode" {{hintAttrs $.Language "confluence-mode"}}>
+          <option value="off" {{if eq .Data.ConfluenceMode "off"}}selected{{end}}>{{text $.Language "admin.confluence_off"}}</option>
+          <option value="server" {{if eq .Data.ConfluenceMode "server"}}selected{{end}}>{{text $.Language "admin.confluence_server"}}</option>
+          <option value="cloud" {{if eq .Data.ConfluenceMode "cloud"}}selected{{end}}>{{text $.Language "admin.confluence_cloud"}}</option>
+        </select>
+        <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "action_items.save"}}" {{hintAttrs $.Language "save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
+      </form>
+    </section>
     {{template "member-roster" .Data}}
   {{end}}
   {{template "layout-end" .}}

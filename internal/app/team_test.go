@@ -82,6 +82,20 @@ func (r *memberNameTestRepository) UpdateMemberAbout(_ context.Context, teamID, 
 	return ErrNotFound
 }
 
+func (r *memberNameTestRepository) UpdateMemberConfluenceUser(_ context.Context, teamID, memberID domain.ID, username string) error {
+	for i := range r.members {
+		if r.members[i].TeamID == teamID && r.members[i].ID == memberID && r.members[i].ArchivedAt == nil {
+			r.members[i].ConfluenceUser = username
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (*memberNameTestRepository) UpdateTeamConfluenceMode(_ context.Context, _ domain.ID, _ string) error {
+	return nil
+}
+
 func TestMemberDisplayNameRuneLimit(t *testing.T) {
 	t.Parallel()
 	repository := &memberNameTestRepository{}
@@ -148,4 +162,25 @@ func TestValidateMemberJobTitle(t *testing.T) {
 	assert.Equal(t, "Senior Engineer", got)
 	_, err = ValidateMemberJobTitle(strings.Repeat("Я", MaxMemberJobTitleRunes+1))
 	require.ErrorIs(t, err, ErrInvalidMemberJobTitle)
+}
+
+func TestConfluenceSettingsAndMemberIdentifier(t *testing.T) {
+	t.Parallel()
+	repository := &memberNameTestRepository{members: []Member{
+		{ID: "admin", TeamID: "team", IsAdmin: true},
+		{ID: "member", TeamID: "team"},
+		{ID: "other-admin", TeamID: "other", IsAdmin: true},
+	}}
+	service := NewTeamService(repository)
+	ctx := context.Background()
+	require.NoError(t, service.UpdateMemberConfluenceUser(ctx, "team", "admin", "member", "  user.name_1  "))
+	assert.Equal(t, "user.name_1", repository.members[1].ConfluenceUser)
+	require.NoError(t, service.UpdateMemberConfluenceUser(ctx, "team", "admin", "admin", "557058:abcd-1234"))
+	assert.Equal(t, "557058:abcd-1234", repository.members[0].ConfluenceUser)
+	require.ErrorIs(t, service.UpdateMemberConfluenceUser(ctx, "team", "member", "admin", "another"), ErrMemberProfileForbidden)
+	require.ErrorIs(t, service.UpdateMemberConfluenceUser(ctx, "team", "admin", "member", "not valid"), ErrInvalidConfluenceUser)
+	require.ErrorIs(t, service.UpdateMemberConfluenceUser(ctx, "team", "admin", "member", strings.Repeat("x", MaxConfluenceUserRunes+1)), ErrInvalidConfluenceUser)
+	require.NoError(t, service.UpdateTeamConfluenceMode(ctx, "team", "admin", ConfluenceModeCloud))
+	require.ErrorIs(t, service.UpdateTeamConfluenceMode(ctx, "team", "member", ConfluenceModeServer), ErrMemberProfileForbidden)
+	require.ErrorIs(t, service.UpdateTeamConfluenceMode(ctx, "team", "admin", "unknown"), ErrInvalidConfluenceMode)
 }

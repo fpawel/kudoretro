@@ -22,6 +22,47 @@ type resultsHighlight struct {
 	ThemeCardBodies []string
 }
 
+type resultsExportSection struct {
+	Column domain.RetroColumn
+	Title  string
+	Themes []domain.Theme
+	Cards  []domain.Card
+}
+
+func resultsExportSections(data *boardPageData) []resultsExportSection {
+	grouped := make(map[domain.ID]bool)
+	for _, theme := range data.Board.Themes {
+		for _, card := range theme.Cards {
+			grouped[card.ID] = true
+		}
+	}
+	sections := make([]resultsExportSection, 0, len(data.Board.Columns))
+	for _, column := range data.Board.Columns {
+		if column.Kind != domain.ColumnRegular {
+			continue
+		}
+		section := resultsExportSection{Column: column, Title: columnTitle(data.Language, column)}
+		for _, theme := range data.Board.Themes {
+			if theme.ColumnID == column.ID {
+				section.Themes = append(section.Themes, theme)
+			}
+		}
+		sort.Slice(section.Themes, func(left, right int) bool {
+			return resultEntryLess(resultVoteCount(section.Themes[left].VoteCount), section.Themes[left].Position, section.Themes[left].ID, resultVoteCount(section.Themes[right].VoteCount), section.Themes[right].Position, section.Themes[right].ID)
+		})
+		for _, card := range data.Board.Cards {
+			if card.ColumnID == column.ID && !grouped[card.ID] {
+				section.Cards = append(section.Cards, card)
+			}
+		}
+		sort.Slice(section.Cards, func(left, right int) bool {
+			return resultEntryLess(resultVoteCount(section.Cards[left].VoteCount), cardPosition(&section.Cards[left]), section.Cards[left].ID, resultVoteCount(section.Cards[right].VoteCount), cardPosition(&section.Cards[right]), section.Cards[right].ID)
+		})
+		sections = append(sections, section)
+	}
+	return sections
+}
+
 func buildResultsHighlights(board *domain.RetroBoard) []resultsHighlight {
 	return buildResultsHighlightsLanguage(board, 10, string(languageRussian))
 }
@@ -143,27 +184,11 @@ func renderResultsMarkdown(data *boardPageData) string {
 	fmt.Fprintf(&output, "%s: %s\n\n", text(lang, "common.date_label"), formatDateOnly(data.Board.Retro.CreatedAt, lang))
 	fmt.Fprintf(&output, "%s: %s\n\n", text(lang, "common.facilitator"), markdownText(data.FacilitatorName, " "))
 
-	grouped := make(map[domain.ID]bool)
-	for _, theme := range data.Board.Themes {
-		for _, card := range theme.Cards {
-			grouped[card.ID] = true
-		}
-	}
-	for _, column := range data.Board.Columns {
-		if column.Kind != domain.ColumnRegular {
-			continue
-		}
-		fmt.Fprintf(&output, "## %s\n\n", markdownText(columnTitle(lang, column), " "))
-		themes := make([]domain.Theme, 0)
-		for _, theme := range data.Board.Themes {
-			if theme.ColumnID == column.ID {
-				themes = append(themes, theme)
-			}
-		}
-		sort.Slice(themes, func(left, right int) bool {
-			return resultEntryLess(resultVoteCount(themes[left].VoteCount), themes[left].Position, themes[left].ID, resultVoteCount(themes[right].VoteCount), themes[right].Position, themes[right].ID)
-		})
-		for _, theme := range themes {
+	sections := resultsExportSections(data)
+	for sectionIndex := range sections {
+		section := &sections[sectionIndex]
+		fmt.Fprintf(&output, "## %s\n\n", markdownText(section.Title, " "))
+		for _, theme := range section.Themes {
 			themeTitle := theme.Title
 			if themeTitle == "" {
 				themeTitle = text(lang, "common.theme_fallback")
@@ -181,17 +206,8 @@ func renderResultsMarkdown(data *boardPageData) string {
 				writeMarkdownCard(&output, &cards[index], "  ", lang)
 			}
 		}
-		cards := make([]domain.Card, 0)
-		for _, card := range data.Board.Cards {
-			if card.ColumnID == column.ID && !grouped[card.ID] {
-				cards = append(cards, card)
-			}
-		}
-		sort.Slice(cards, func(left, right int) bool {
-			return resultEntryLess(resultVoteCount(cards[left].VoteCount), cardPosition(&cards[left]), cards[left].ID, resultVoteCount(cards[right].VoteCount), cardPosition(&cards[right]), cards[right].ID)
-		})
-		for index := range cards {
-			writeMarkdownCard(&output, &cards[index], "", lang)
+		for index := range section.Cards {
+			writeMarkdownCard(&output, &section.Cards[index], "", lang)
 		}
 		output.WriteByte('\n')
 	}
@@ -307,6 +323,10 @@ func writeMarkdownCard(output *strings.Builder, card *domain.Card, indent, langu
 }
 
 func resultsExportContentDisposition(title, locale string) string {
+	return resultsExportContentDispositionExt(title, locale, ".md")
+}
+
+func resultsExportContentDispositionExt(title, locale, extension string) string {
 	var filename strings.Builder
 	for _, char := range title {
 		if unicode.IsControl(char) || strings.ContainsRune("/\\:", char) {
@@ -319,7 +339,7 @@ func resultsExportContentDisposition(title, locale string) string {
 	if name == "" {
 		name = text(locale, "page.title_results")
 	}
-	return "attachment; filename*=UTF-8''" + rfc5987Escape(name+".md")
+	return "attachment; filename*=UTF-8''" + rfc5987Escape(name+extension)
 }
 
 func rfc5987Escape(value string) string {

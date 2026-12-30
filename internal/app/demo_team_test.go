@@ -191,6 +191,12 @@ func (*demoTestRepository) UpdateMemberJobTitle(context.Context, domain.ID, doma
 func (*demoTestRepository) UpdateMemberAbout(context.Context, domain.ID, domain.ID, string) error {
 	return nil
 }
+func (*demoTestRepository) UpdateMemberConfluenceUser(context.Context, domain.ID, domain.ID, string) error {
+	return nil
+}
+func (*demoTestRepository) UpdateTeamConfluenceMode(context.Context, domain.ID, string) error {
+	return nil
+}
 func (*demoTestRepository) RestoreMember(context.Context, domain.ID, domain.ID, string, string) error {
 	return nil
 }

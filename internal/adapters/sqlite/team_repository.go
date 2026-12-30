@@ -43,7 +43,7 @@ func (r TeamRepository) FindTeamByName(ctx context.Context, name string) (app.Te
 	if err != nil {
 		return app.Team{}, fmt.Errorf("query team: %w", err)
 	}
-	return mapTeam(row.ID, row.Name, row.Language, row.CreatedAt)
+	return mapTeam(row.ID, row.Name, row.Language, row.CreatedAt, row.ConfluenceMode)
 }
 
 func (r TeamRepository) FindTeamByID(ctx context.Context, id domain.ID) (app.Team, error) {
@@ -54,7 +54,7 @@ func (r TeamRepository) FindTeamByID(ctx context.Context, id domain.ID) (app.Tea
 	if err != nil {
 		return app.Team{}, fmt.Errorf("query team by ID: %w", err)
 	}
-	return mapTeam(row.ID, row.Name, row.Language, row.CreatedAt)
+	return mapTeam(row.ID, row.Name, row.Language, row.CreatedAt, row.ConfluenceMode)
 }
 
 func (r TeamRepository) ListMembers(ctx context.Context, teamID domain.ID) ([]app.Member, error) {
@@ -72,6 +72,7 @@ func (r TeamRepository) ListMembers(ctx context.Context, teamID domain.ID) ([]ap
 		}
 		member.JobTitle = row.JobTitle
 		member.About = row.About
+		member.ConfluenceUser = row.ConfluenceUser
 		members = append(members, member)
 	}
 	return members, nil
@@ -87,6 +88,20 @@ func (r TeamRepository) UpdateMemberJobTitle(ctx context.Context, teamID, member
 func (r TeamRepository) UpdateMemberAbout(ctx context.Context, teamID, memberID domain.ID, about string) error {
 	count, err := sqlcgen.New(r.db).UpdateMemberAbout(ctx, sqlcgen.UpdateMemberAboutParams{
 		About: about, TeamID: string(teamID), MemberID: string(memberID),
+	})
+	return requireAffectedRow(count, err)
+}
+
+func (r TeamRepository) UpdateMemberConfluenceUser(ctx context.Context, teamID, memberID domain.ID, username string) error {
+	count, err := sqlcgen.New(r.db).UpdateMemberConfluenceUser(ctx, sqlcgen.UpdateMemberConfluenceUserParams{
+		ConfluenceUser: username, TeamID: string(teamID), MemberID: string(memberID),
+	})
+	return requireAffectedRow(count, err)
+}
+
+func (r TeamRepository) UpdateTeamConfluenceMode(ctx context.Context, teamID domain.ID, mode string) error {
+	count, err := sqlcgen.New(r.db).UpdateTeamConfluenceMode(ctx, sqlcgen.UpdateTeamConfluenceModeParams{
+		ConfluenceMode: mode, TeamID: string(teamID),
 	})
 	return requireAffectedRow(count, err)
 }
@@ -244,15 +259,16 @@ func (r TeamRepository) FindActiveMember(ctx context.Context, teamID, memberID d
 	}
 	member.JobTitle = row.JobTitle
 	member.About = row.About
+	member.ConfluenceUser = row.ConfluenceUser
 	return member, nil
 }
 
-func mapTeam(id, name, language, createdAt string) (app.Team, error) {
+func mapTeam(id, name, language, createdAt, confluenceMode string) (app.Team, error) {
 	parsed, err := parseTime(createdAt)
 	if err != nil {
 		return app.Team{}, fmt.Errorf("parse team creation time: %w", err)
 	}
-	return app.Team{ID: domain.ID(id), Name: name, Language: language, CreatedAt: parsed}, nil
+	return app.Team{ID: domain.ID(id), Name: name, Language: language, ConfluenceMode: confluenceMode, CreatedAt: parsed}, nil
 }
 
 func mapMember(id, teamID, accountID, displayName, email, emailConfirmedAt, color string, position int64, archivedAt sql.NullString, isAdmin int64, avatarUpdatedAt string) (app.Member, error) {

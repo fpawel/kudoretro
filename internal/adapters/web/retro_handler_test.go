@@ -938,6 +938,10 @@ func TestResultsTabAndMarkdownExportAreAvailableOnlyAfterDiscussion(t *testing.T
 	assert.Contains(t, facilitatorBoard.Body.String(), "next-retro-action")
 	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Скопировать итоги"`)
 	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Скачать .md"`)
+	assert.NotContains(t, facilitatorBoard.Body.String(), "results.copy_confluence")
+	assert.NotContains(t, facilitatorBoard.Body.String(), `aria-label="Скопировать для Confluence"`)
+	confluenceOff := serve(t, h.handler, http.MethodGet, path+"/export.confluence", "", []*http.Cookie{participantCookie})
+	assert.Equal(t, http.StatusNotFound, confluenceOff.Code)
 
 	participantBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{participantCookie})
 	require.Equal(t, http.StatusOK, participantBoard.Code)
@@ -951,6 +955,21 @@ func TestResultsTabAndMarkdownExportAreAvailableOnlyAfterDiscussion(t *testing.T
 	assert.Contains(t, export.Header().Get("Content-Disposition"), "filename*=")
 	assert.Contains(t, export.Body.String(), "# Sprint 42 / Results")
 	assert.Contains(t, export.Body.String(), "Ведущий:")
+
+	require.NoError(t, h.teams.UpdateTeamConfluenceMode(context.Background(), h.team.ID, h.admin.ID, app.ConfluenceModeServer))
+	require.NoError(t, h.teams.UpdateMemberConfluenceUser(context.Background(), h.team.ID, h.admin.ID, h.admin.ID, "admin"+".user"))
+	serverBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{participantCookie})
+	require.Equal(t, http.StatusOK, serverBoard.Code)
+	assert.Contains(t, serverBoard.Body.String(), `aria-label="Скопировать для Confluence"`)
+	assert.Contains(t, serverBoard.Body.String(), `aria-label="Скачать для Confluence"`)
+	serverExport := serve(t, h.handler, http.MethodGet, path+"/export.confluence", "", []*http.Cookie{participantCookie})
+	require.Equal(t, http.StatusOK, serverExport.Code, serverExport.Body.String())
+	assert.Equal(t, "text/plain; charset=utf-8", serverExport.Header().Get("Content-Type"))
+	assert.Contains(t, serverExport.Body.String(), "[~admin.user]")
+	require.NoError(t, h.teams.UpdateTeamConfluenceMode(context.Background(), h.team.ID, h.admin.ID, app.ConfluenceModeCloud))
+	cloudExport := serve(t, h.handler, http.MethodGet, path+"/export.confluence", "", []*http.Cookie{participantCookie})
+	require.Equal(t, http.StatusOK, cloudExport.Code)
+	assert.Contains(t, cloudExport.Body.String(), "[~accountid:admin.user]")
 }
 
 func TestKudosReactionsArePrivateInVotingAndSummedInDiscussion(t *testing.T) {

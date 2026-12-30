@@ -3,10 +3,14 @@ INSERT INTO teams (id, name, language, created_at)
 VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(language), sqlc.arg(created_at));
 
 -- name: FindTeamByName :one
-SELECT id, name, language, created_at FROM teams WHERE name = sqlc.arg(name);
+SELECT id, name, language, created_at, confluence_mode FROM teams WHERE name = sqlc.arg(name);
 
 -- name: FindTeamByID :one
-SELECT id, name, language, created_at FROM teams WHERE id = sqlc.arg(id);
+SELECT id, name, language, created_at, confluence_mode FROM teams WHERE id = sqlc.arg(id);
+
+-- name: UpdateTeamConfluenceMode :execrows
+UPDATE teams SET confluence_mode = sqlc.arg(confluence_mode)
+WHERE id = sqlc.arg(team_id);
 
 -- name: CreatePasswordAuthTeam :exec
 INSERT INTO teams (id, name, language, created_at)

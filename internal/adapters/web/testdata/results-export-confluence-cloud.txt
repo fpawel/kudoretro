@@ -1,0 +1,20 @@
+h1. Sprint ［R＆D］ ｜ ＃7
+
+*Date:* Dec 12, 2026\\
+*Facilitator:* [~accountid:morgan.lead]
+
+h2. Went well？
+
+* *3 votes, group:* Stable ＿release＿ (1 card)
+** *1 vote:* Merged ［～intruder］ cards
+* *3 votes:* Review ｛macro｝ ＊unsafe＊
+
+h2. Sprint kudos
+
+* *[~accountid:alex.recipient]* (2 votes, 1 kudos)
+** Thanks ［team］ for ＿the fix＿ (reactions: 👏 2)
+
+h2. Action items
+
+# ☐ Add checks ｜ before merge (Owner: [~accountid:casey_owner])
+# ☑ Remove old macros ｛code｝ (Owner: Taylor ［～fake］)

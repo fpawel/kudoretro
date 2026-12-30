@@ -47,6 +47,8 @@ var (
 	ErrMemberProfileForbidden           = errors.New("member profile change is not allowed")
 	ErrInvalidMemberJobTitle            = errors.New("job title must contain at most 60 characters")
 	ErrInvalidMemberAbout               = errors.New("member about text must contain at most 200 characters")
+	ErrInvalidConfluenceUser            = errors.New("invalid Confluence user identifier")
+	ErrInvalidConfluenceMode            = errors.New("invalid Confluence export mode")
 	ErrDisplayNameTaken                 = errors.New("display name already exists in team")
 	ErrInvalidEmail                     = errors.New("valid email is required")
 	ErrEmailAlreadyInUse                = errors.New("email is already in use")

@@ -93,3 +93,28 @@ func TestMemberImportContinuesAfterRowError(t *testing.T) {
 	require.NoError(t, listErr)
 	assert.Len(t, members, 2, "the valid row after an error should still be added")
 }
+
+func TestMemberImportOptionalConfluenceColumnOnlySetsNewMembers(t *testing.T) {
+	t.Parallel()
+	teams, passwordAuth, team, admin, mailer := newMemberImportTestServices(t)
+	require.NoError(t, teams.UpdateMemberConfluenceUser(t.Context(), team.ID, admin.ID, admin.ID, "admin.server"))
+	input := "name\temail\tjob_title\tconfluence_user\n" +
+		"New Person\tnew.person@example.test\tDesigner\tnew.server\n" +
+		"Team Admin\tadmin@example.test\tLead\tshould_not_replace\n"
+	var output strings.Builder
+	require.NoError(t, importMemberRoster(t.Context(), teams, passwordAuth, team.ID, admin.ID, "http://example.test", strings.NewReader(input), &output))
+	assert.Contains(t, output.String(), "New Person\t"+app.MaskEmail("new.person@example.test")+"\tДобавлен\tОтправлено")
+	assert.Contains(t, output.String(), "Team Admin\t"+app.MaskEmail("admin@example.test")+"\tУже был, должность обновлена\tНе отправлялось")
+	members, err := teams.ListMembers(t.Context(), team.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "admin.server", members[0].ConfluenceUser, "existing memberships are not changed by import")
+	assert.Equal(t, "new.server", members[1].ConfluenceUser)
+	assert.Len(t, mailer.calls, 1)
+
+	var repeatOutput strings.Builder
+	require.NoError(t, importMemberRoster(t.Context(), teams, passwordAuth, team.ID, admin.ID, "http://example.test", strings.NewReader(input), &repeatOutput))
+	assert.Len(t, mailer.calls, 1)
+	members, err = teams.ListMembers(t.Context(), team.ID)
+	require.NoError(t, err)
+	assert.Len(t, members, 2)
+}
