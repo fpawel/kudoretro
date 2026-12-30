@@ -236,14 +236,23 @@ func (s TeamService) UpdateMemberJobTitle(ctx context.Context, teamID, actorID, 
 	if !actor.IsAdmin {
 		return ErrMemberProfileForbidden
 	}
-	jobTitle = normalizeMemberProfileText(jobTitle)
-	if utf8.RuneCountInString(jobTitle) > MaxMemberJobTitleRunes {
-		return ErrInvalidMemberJobTitle
+	jobTitle, err = ValidateMemberJobTitle(jobTitle)
+	if err != nil {
+		return err
 	}
 	if _, err := s.repository.FindActiveMember(ctx, teamID, memberID); err != nil {
 		return err
 	}
 	return s.repository.UpdateMemberJobTitle(ctx, teamID, memberID, jobTitle)
+}
+
+// ValidateMemberJobTitle очищает должность и проверяет её длину.
+func ValidateMemberJobTitle(jobTitle string) (string, error) {
+	jobTitle = normalizeMemberProfileText(jobTitle)
+	if utf8.RuneCountInString(jobTitle) > MaxMemberJobTitleRunes {
+		return "", ErrInvalidMemberJobTitle
+	}
+	return jobTitle, nil
 }
 
 func (s TeamService) UpdateMemberAbout(ctx context.Context, teamID, actorID, memberID domain.ID, about string) error {
