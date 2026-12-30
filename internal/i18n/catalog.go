@@ -390,6 +390,7 @@ var (
 		{Key: "status.admin_granted", Russian: "Права администратора выданы", English: "Administrator rights granted"},
 		{Key: "status.mail_disabled", Russian: "Отправка почты не настроена", English: "Email delivery is not configured"},
 		{Key: "status.activation_mail_failed", Russian: "Не удалось отправить письмо активации", English: "Could not send the activation email"},
+		{Key: "status.member_added_no_email", Russian: "Участник добавлен, но письмо с активацией отправить не удалось.", English: "Member added, but the activation email could not be sent."},
 		{Key: "status.activation_mail_sent", Russian: "Письмо активации отправлено", English: "Activation email sent"},
 		{Key: "error.email_change_in_use", Russian: "Этот адрес уже используется. Запросите смену email ещё раз.", English: "This address is already in use. Request the email change again."},
 		{Key: "error.email_change_expired", Russian: "Ссылка недействительна или срок её действия истёк. Запросите смену email ещё раз.", English: "This link is invalid or has expired. Request the email change again."},

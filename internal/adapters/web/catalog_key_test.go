@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"mime"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -30,12 +31,13 @@ func TestControlHintKeysExistInCatalog(t *testing.T) {
 	}
 }
 
-func TestWebErrorKeysExistInCatalog(t *testing.T) {
+func TestWebCatalogKeyLiteralsExistInCatalog(t *testing.T) {
 	t.Parallel()
 
 	files, err := os.ReadDir(".")
 	require.NoError(t, err)
 	catalogKeys := makeCatalogKeySet()
+	catalogPrefixes := makeCatalogKeyPrefixSet()
 	fileSet := token.NewFileSet()
 	var missing []string
 
@@ -54,8 +56,14 @@ func TestWebErrorKeysExistInCatalog(t *testing.T) {
 			}
 			key, err := strconv.Unquote(literal.Value)
 			require.NoError(t, err, "%s: unquote %s", path, literal.Value)
-			// Имя шаблона error.html не является ключом перевода.
-			if !strings.HasPrefix(key, "error.") || len(key) == len("error.") || key == "error.html" {
+			prefix, suffix, hasDot := strings.Cut(key, ".")
+			if !hasDot || suffix == "" {
+				return true
+			}
+			if _, ok := catalogPrefixes[prefix]; !ok {
+				return true
+			}
+			if extension := filepath.Ext(key); extension != "" && mime.TypeByExtension(extension) != "" {
 				return true
 			}
 			if _, ok := catalogKeys[key]; !ok {
@@ -64,7 +72,7 @@ func TestWebErrorKeysExistInCatalog(t *testing.T) {
 			return true
 		})
 	}
-	assert.Empty(t, missing, "web error keys missing from i18n.Catalog: %s", strings.Join(missing, ", "))
+	assert.Empty(t, missing, "web catalog key literals missing from i18n.Catalog: %s", strings.Join(missing, ", "))
 }
 
 func makeCatalogKeySet() map[string]struct{} {
@@ -73,4 +81,15 @@ func makeCatalogKeySet() map[string]struct{} {
 		keys[entry.Key] = struct{}{}
 	}
 	return keys
+}
+
+func makeCatalogKeyPrefixSet() map[string]struct{} {
+	prefixes := make(map[string]struct{})
+	for _, entry := range i18n.Catalog {
+		prefix, _, ok := strings.Cut(entry.Key, ".")
+		if ok {
+			prefixes[prefix] = struct{}{}
+		}
+	}
+	return prefixes
 }
