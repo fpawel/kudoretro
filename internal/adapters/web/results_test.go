@@ -103,14 +103,11 @@ func TestRenderResultsConfluenceGolden(t *testing.T) {
 	}
 }
 
-func TestConfluenceTextNeutralizesWikiMarkupAndNewlines(t *testing.T) {
+func TestConfluenceTextEscapesWikiMarkupAndPreservesPunctuation(t *testing.T) {
 	t.Parallel()
-	got := confluenceText("[~user] {macro} [link|text] | *bold* _italic_ - + ^ ~ h1. title\n# list\n1. item !image\\x @user https://example.test")
-	assert.Equal(t, "［～user］ ｛macro｝ ［link｜text］ ｜ ＊bold＊ ＿italic＿ － ＋ ＾ ～ h1． title ＃ list 1． item ！image＼x ＠user https：／／example．test", got)
-	assert.NotContains(t, got, "[~")
-	assert.NotContains(t, got, "{macro}")
-	assert.NotContains(t, got, "|")
-	assert.NotContains(t, got, "\n")
+	got := confluenceText("[~intruder], {code}, |, *bold*, _x_, -x-, +x+, ^x^, ~x~, !img!, ??cite??, link [text|http://evil]\nnext\r\nline\\literal")
+	assert.Equal(t, `\[\~intruder\], \{code\}, \|, \*bold\*, \_x\_, \-x\-, \+x\+, \^x\^, \~x\~, \!img\!, \?\?cite\?\?, link \[text\|http://evil\]\\next\\line＼literal`, got)
+	assert.Equal(t, "Договорились: релиз в пятницу. CI/CD? @team = #42 <x> `code` & R&D", confluenceText("Договорились: релиз в пятницу. CI/CD? @team = #42 <x> `code` & R&D"))
 }
 
 func TestResultsHighlightsAreLimitedToTen(t *testing.T) {

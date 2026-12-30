@@ -111,62 +111,30 @@ func confluenceMember(confluenceUser, displayName, mode string) string {
 
 func confluenceText(value string) string {
 	var output strings.Builder
-	for _, char := range value {
+	characters := []rune(value)
+	for index, char := range characters {
 		if unicode.IsControl(char) {
-			if char == '\n' || char == '\r' || char == '\t' {
+			if char == '\n' || char == '\r' {
+				if char == '\r' && index+1 < len(characters) && characters[index+1] == '\n' {
+					continue
+				}
+				output.WriteString(`\\`)
+			} else if char == '\t' {
 				output.WriteByte(' ')
 			}
 			continue
 		}
 		switch char {
-		case '[':
-			output.WriteRune('［')
-		case ']':
-			output.WriteRune('］')
-		case '{':
-			output.WriteRune('｛')
-		case '}':
-			output.WriteRune('｝')
-		case '|':
-			output.WriteRune('｜')
-		case '*':
-			output.WriteRune('＊')
-		case '_':
-			output.WriteRune('＿')
-		case '-':
-			output.WriteRune('－')
-		case '+':
-			output.WriteRune('＋')
-		case '^':
-			output.WriteRune('＾')
-		case '~':
-			output.WriteRune('～')
-		case '#':
-			output.WriteRune('＃')
-		case '.':
-			output.WriteRune('．')
-		case '!':
-			output.WriteRune('！')
-		case '<':
-			output.WriteRune('＜')
-		case '>':
-			output.WriteRune('＞')
-		case '`':
-			output.WriteRune('｀')
+		case '[', ']', '{', '}', '|', '*', '_', '-', '+', '^', '~', '!':
+			output.WriteByte('\\')
+			output.WriteRune(char)
+		case '?':
+			if (index > 0 && characters[index-1] == '?') || (index+1 < len(characters) && characters[index+1] == '?') {
+				output.WriteByte('\\')
+			}
+			output.WriteRune(char)
 		case '\\':
 			output.WriteRune('＼')
-		case '&':
-			output.WriteRune('＆')
-		case '@':
-			output.WriteRune('＠')
-		case ':':
-			output.WriteRune('：')
-		case '/':
-			output.WriteRune('／')
-		case '?':
-			output.WriteRune('？')
-		case '=':
-			output.WriteRune('＝')
 		default:
 			output.WriteRune(char)
 		}
