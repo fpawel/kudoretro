@@ -692,6 +692,70 @@ func TestPasswordLoginRecoveryAndArchivedMember(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, loginPasswordResponse(t, h.handler, h.member.Email, h.memberPassword).Code)
 }
 
+func TestStalePreLoginFormsRedirectToFreshFormsOrSignedInPage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{enabled: true})
+	tests := []struct {
+		name, path, messageKey, role string
+		form                         url.Values
+	}{
+		{name: "login", path: "/login", messageKey: "status.login_form_expired", role: "login", form: url.Values{"email": {h.member.Email}, "password": {"not-submitted"}}},
+		{name: "activation", path: "/activate", messageKey: "status.activation_form_expired", role: "credential", form: url.Values{"request": {"activation-request-id"}, "email": {h.member.Email}, "code": {"unused"}, "password": {"unused"}, "password_confirm": {"unused"}}},
+		{name: "recovery", path: "/password/recover", messageKey: "status.recovery_form_expired", role: "credential", form: url.Values{"request": {"recovery-request-id"}, "email": {h.member.Email}, "code_step": {"true"}}},
+	}
+	memberSession := loginPassword(t, h.handler, h.member.Email, h.memberPassword)
+	secondTeam, err := h.teams.CreateTeam(context.Background(), "Another Team")
+	require.NoError(t, err)
+	_, err = h.teams.AddMember(context.Background(), secondTeam.ID, "Alice", h.member.Email)
+	require.NoError(t, err)
+	teamSelectionSession := loginPassword(t, h.handler, h.member.Email, h.memberPassword)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			post := func(form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+				return serve(t, h.handler, http.MethodPost, test.path, form.Encode(), cookies)
+			}
+			checkFreshForm := func(response *httptest.ResponseRecorder) {
+				require.Equal(t, http.StatusSeeOther, response.Code)
+				location := response.Header().Get("Location")
+				require.Contains(t, location, "message=")
+				parsedLocation, err := url.Parse(location)
+				require.NoError(t, err)
+				assert.Empty(t, parsedLocation.Query().Get("email"))
+				assert.Equal(t, test.form.Get("request"), parsedLocation.Query().Get("request"))
+				assert.Equal(t, test.form.Get("code_step"), parsedLocation.Query().Get("code_step"))
+				page := serve(t, h.handler, http.MethodGet, location, "", nil)
+				require.Equal(t, http.StatusOK, page.Code)
+				assert.Contains(t, page.Body.String(), i18n.Text("ru", test.messageKey))
+				assert.NotContains(t, page.Body.String(), `value="`+h.member.Email+`"`, "email should not be restored from the stale form")
+				assert.NotContains(t, page.Body.String(), "not-submitted")
+				if test.path == "/login" {
+					assert.Contains(t, page.Body.String(), `class="container page-messages"`)
+				}
+				assert.NotEmpty(t, findCookie(t, page).Value, "the GET should issue a fresh form session")
+			}
+
+			checkFreshForm(post(test.form))
+			checkFreshForm(post(test.form, expiredAuthCookie(t, test.role)))
+
+			page := serve(t, h.handler, http.MethodGet, test.path, "", nil)
+			form := url.Values{}
+			for key, values := range test.form {
+				form[key] = append([]string(nil), values...)
+			}
+			form.Set("csrf", "different-csrf")
+			checkFreshForm(post(form, findCookie(t, page)))
+
+			alreadySignedIn := post(form, memberSession)
+			require.Equal(t, http.StatusSeeOther, alreadySignedIn.Code)
+			assert.Equal(t, "/team", alreadySignedIn.Header().Get("Location"))
+			selectTeam := post(form, teamSelectionSession)
+			require.Equal(t, http.StatusSeeOther, selectTeam.Code)
+			assert.Equal(t, "/teams", selectTeam.Header().Get("Location"))
+		})
+	}
+}
+
 func TestAccountSelectsAndSwitchesTeamMemberships(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{enabled: true})
@@ -1503,6 +1567,29 @@ func loginPassword(t *testing.T, handler http.Handler, email, password string) *
 func loginAdmin(t *testing.T, handler http.Handler, password string) *http.Cookie {
 	t.Helper()
 	return loginPassword(t, handler, "admin@example.test", password)
+}
+
+func authCookie(t *testing.T, role string, expires time.Time, csrf string) *http.Cookie {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{"r": role, "c": csrf, "e": expires.Unix()})
+	require.NoError(t, err)
+	mac := hmac.New(sha256.New, []byte(testCookieSecret))
+	_, err = mac.Write([]byte("kudoretro/session-cookie/aes-256-gcm/v1"))
+	require.NoError(t, err)
+	block, err := aes.NewCipher(mac.Sum(nil))
+	require.NoError(t, err)
+	aead, err := cipher.NewGCM(block)
+	require.NoError(t, err)
+	nonce := make([]byte, aead.NonceSize())
+	_, err = rand.Read(nonce)
+	require.NoError(t, err)
+	sealed := aead.Seal(nonce, nonce, payload, []byte("kudoretro_session"))
+	return &http.Cookie{Name: "kudoretro_session", Value: base64.RawURLEncoding.EncodeToString(sealed), Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}
+}
+
+func expiredAuthCookie(t *testing.T, role string) *http.Cookie {
+	t.Helper()
+	return authCookie(t, role, time.Now().Add(-time.Minute), "stale-csrf")
 }
 
 func serve(t *testing.T, handler http.Handler, method, target, body string, cookies []*http.Cookie) *httptest.ResponseRecorder {

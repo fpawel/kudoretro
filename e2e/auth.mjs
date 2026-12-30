@@ -178,7 +178,7 @@ const switchTeams = async () => {
 
 const addCardAsParticipant = async page => {
   await page.goto(`${baseURL}/retrospectives`);
-  await page.getByRole("link", { name: "Password flow board", exact: true }).click();
+  await page.getByRole("link", { name: /Password flow board/ }).click();
   await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   const form = page.locator(".column-entry").first();
   await form.locator("textarea[name=body]").fill("Password-auth admin voting fixture card");
@@ -191,7 +191,7 @@ const adminPermissionsAndImmutableEmail = async (userEmail, currentPassword) => 
   await admin.page.goto(`${baseURL}/admin/members`);
   await expect(admin.page.locator("#active-roster-title")).toContainText("Активные участники (3)");
   await admin.page.goto(`${baseURL}/retrospectives`);
-  await admin.page.getByRole("link", { name: "Password flow board", exact: true }).click();
+  await admin.page.getByRole("link", { name: /Password flow board/ }).click();
   await expect(admin.page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
   admin.page.once("dialog", dialog => dialog.accept());
   await admin.page.getByRole("button", { name: "Раскрыть карточки" }).click();
@@ -208,22 +208,21 @@ const adminPermissionsAndImmutableEmail = async (userEmail, currentPassword) => 
 
   const participant = await login(userEmail, currentPassword);
   await participant.page.goto(`${baseURL}/profile`);
-  await expect(participant.page.locator("#profile-name")).toHaveAttribute("readonly", "");
-  await expect(participant.page.locator("#profile-email")).toHaveAttribute("readonly", "");
-  await expect(participant.page.getByRole("button", { name: "Сохранить" })).toHaveCount(0);
+  await expect(participant.page.locator("#profile-name")).toHaveJSProperty("tagName", "P");
+  await expect(participant.page.locator("#profile-email")).toHaveJSProperty("tagName", "P");
 
   await admin.page.goto(`${baseURL}/admin/members`);
-  const memberRow = admin.page.getByRole("row").filter({ hasText: userEmail });
-  await memberRow.getByRole("button", { name: "Изменить" }).click();
-  await expect(admin.page.locator("#member-email")).toHaveAttribute("readonly", "");
-  await expect(admin.page.locator("#member-email")).not.toHaveAttribute("name", "email");
-  await admin.page.locator("#display-name").fill("Renamed Participant");
-  await admin.page.getByRole("button", { name: "Сохранить" }).click();
+  const memberRow = admin.page.getByRole("row").filter({ hasText: "Павел Тестов" });
+  await memberRow.getByRole("link").click();
+  await expect(admin.page.locator("[data-member-email]")).toHaveText(userEmail);
+  await expect(admin.page.locator('input[name="email"]')).toHaveCount(0);
+  await admin.page.locator("#admin-member-name").fill("Renamed Participant");
+  await admin.page.getByRole("button", { name: "Сохранить имя" }).click();
   await expect(admin.page.getByText("Имя участника обновлено")).toBeVisible();
   await participant.page.goto(`${baseURL}/profile`);
-  await expect(participant.page.locator("#profile-email")).toHaveAttribute("readonly", "");
-  await expect(participant.page.locator("#profile-name")).toHaveAttribute("readonly", "");
-  await expect(participant.page.locator("#profile-name")).toHaveValue("Renamed Participant");
+  await expect(participant.page.locator("#profile-email")).toHaveJSProperty("tagName", "P");
+  await expect(participant.page.locator("#profile-name")).toHaveJSProperty("tagName", "P");
+  await expect(participant.page.locator("#profile-name")).toHaveText("Renamed Participant");
   const forbidden = await participant.page.goto(`${baseURL}/admin/members`);
   assert.equal(forbidden.status(), 403, "a participant cannot open administrator pages");
   return [admin.context, participant.context];
@@ -263,6 +262,20 @@ try {
   browser = await chromium.launch({ headless: true });
   await expect.poll(async () => fetch(baseURL).then(response => response.status).catch(() => 0), { timeout: 20000, intervals: [20, 50, 100, 250] }).toBe(200);
   const admin = await activate(adminActivation, adminPassword);
+  const staleLoginContext = await newContext();
+  const firstLoginTab = await staleLoginContext.newPage();
+  const secondLoginTab = await staleLoginContext.newPage();
+  for (const page of [firstLoginTab, secondLoginTab]) {
+    await page.goto(`${baseURL}/login`);
+    await page.locator('form[action="/login"] #email').fill(adminEmail);
+    await page.locator('form[action="/login"] #password').fill(adminPassword);
+  }
+  await secondLoginTab.locator('form[action="/login"] button[type="submit"]').click();
+  await secondLoginTab.waitForURL(/\/team(?:\?|$)/);
+  await firstLoginTab.locator('form[action="/login"] button[type="submit"]').click();
+  await firstLoginTab.waitForURL(/\/team(?:\?|$)/);
+  await expect(firstLoginTab.locator("main")).toContainText("Ретроспективы");
+  await expect(firstLoginTab.getByText("Недостаточно прав для этого действия.")).toHaveCount(0);
   await switchTeams();
   const { firstActivation, secondActivation } = await addMembersAndRetro(admin.page);
   const first = await activate(firstActivation, participantPassword);
@@ -307,7 +320,7 @@ try {
   await fillLogin(offlineLogin, firstEmail, participantPassword);
   await offlineLogin.waitForURL(/\/(?:team|teams)(?:\?|$)/);
   await offlineLogin.goto(`${baseURL}/retrospectives`);
-  await offlineLogin.getByRole("link", { name: "Password flow board", exact: true }).click();
+  await offlineLogin.getByRole("link", { name: /Password flow board/ }).click();
   await expect(offlineLogin.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting");
   await logout(offlineLogin);
 
