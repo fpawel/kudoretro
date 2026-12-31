@@ -2199,6 +2199,32 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       }
       if (phase === "results") {
         await expect(page.locator("#results-tab-actions")).toBeVisible();
+        if (role === "admin") {
+          const buttonStyles = await page.evaluate(() => {
+            const plus = document.querySelector("#results-tab-actions .next-retro-action");
+            const exportButton = document.querySelector("#results-tab-actions .results-export-menu > summary");
+            const read = element => {
+              const bounds = element.getBoundingClientRect();
+              const style = getComputedStyle(element);
+              const icon = element.querySelector("svg").getBoundingClientRect();
+              return {
+                width: bounds.width,
+                height: bounds.height,
+                centerY: bounds.top + bounds.height / 2,
+                borderWidth: style.borderTopWidth,
+                borderStyle: style.borderTopStyle,
+                borderColor: style.borderTopColor,
+                borderRadius: style.borderTopLeftRadius,
+                background: style.backgroundColor,
+                color: style.color,
+                iconWidth: icon.width,
+                iconHeight: icon.height,
+              };
+            };
+            return { plus: read(plus), exportButton: read(exportButton) };
+          });
+          assert.deepEqual(buttonStyles.exportButton, buttonStyles.plus, `${role} ${width}px ${theme}: Export trigger should match the new retro button`);
+        }
         assert.equal(await page.locator("#retro-board-action button.primary:visible").count(), 0, `${role} results should not show a primary action`);
         await assertNoHorizontalOverflow(page, `results tab actions for ${role} at ${width}px in ${theme} theme`);
         continue;

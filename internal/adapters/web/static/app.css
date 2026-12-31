@@ -3255,13 +3255,34 @@ button.nav-logout-link:hover {
 
 .results-export-menu {
   position: relative;
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  margin: 0;
 }
 
 .results-export-menu > summary {
   display: inline-flex;
   list-style: none;
   cursor: pointer;
+}
+
+.results-export-menu > summary.phase-icon-button.secondary.outline {
+  border: 1px solid var(--icon-button-border);
+  background: var(--pico-card-background-color);
+  color: var(--icon-button-color);
+}
+
+.results-export-menu > summary.phase-icon-button.secondary.outline:hover {
+  border-color: var(--icon-button-border);
+  background: var(--icon-button-hover-background);
+  color: var(--icon-button-color);
+}
+
+.results-export-menu > summary.phase-icon-button.secondary.outline:focus-visible {
+  border-color: var(--icon-button-focus);
+  outline: 2px solid var(--icon-button-focus);
+  outline-offset: 2px;
 }
 
 .results-export-menu > summary::-webkit-details-marker {
