@@ -4,7 +4,7 @@
 {{if and $data.CanVote (ne $data.UserID $group.MemberID)}}
   <form
     class="kudos-vote-control{{if $group.OwnVote}} is-selected{{end}}"
-    {{if $group.OwnVote}}{{hintAttrs $.Data.Language "vote-remove"}}{{else if $data.KudosVoteRemaining}}{{hintAttrs $.Data.Language "vote-add"}}{{else}}{{hintAttrs $.Data.Language "vote-disabled"}}{{end}}
+    {{if and (not $group.OwnVote) (not $data.KudosVoteRemaining)}}data-hint-instance="vote-recipient-{{$group.MemberID}}" {{hintAttrs $.Data.Language "vote-disabled"}}{{end}}
     data-entry-kind="recipient"
     data-entry-id="{{$group.MemberID}}"
     method="post"
@@ -18,7 +18,7 @@
     <button
       type="submit"
       aria-label="{{if $group.OwnVote}}{{text $.Data.Language "votes.remove"}}{{else}}{{text $.Data.Language "votes.like"}}{{end}}"
-      {{if and (not $group.OwnVote) (not $data.KudosVoteRemaining)}}disabled{{end}}
+      {{if and (not $group.OwnVote) (not $data.KudosVoteRemaining)}}disabled{{else}}data-hint-instance="vote-recipient-{{$group.MemberID}}" {{if $group.OwnVote}}{{hintAttrs $.Data.Language "vote-remove"}}{{else}}{{hintAttrs $.Data.Language "vote-add"}}{{end}}{{end}}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <path d="M12 21s-8.5-5.2-8.5-11.2A4.8 4.8 0 0 1 12 7.1a4.8 4.8 0 0 1 8.5 2.7C20.5 15.8 12 21 12 21Z" />

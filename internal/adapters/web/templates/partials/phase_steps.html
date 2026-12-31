@@ -11,32 +11,32 @@
   data-phase="{{$phase}}"
   {{if .OOB}}hx-swap-oob="outerHTML"{{end}}
 >
-  <ol class="phase-steps" aria-label="{{text $.Language "phase.steps"}}" {{hintAttrs $.Language "phase-steps"}}>
-    <li class="{{$collectState}}" {{hintAttrs $.Language "step-collect"}}>
+  <ol class="phase-steps" aria-label="{{text $.Language "phase.steps"}}" data-hint-instance="phase-steps" {{hintAttrs $.Language "phase-steps"}}>
+    <li class="{{$collectState}}" data-hint-instance="phase-step-collect" {{hintAttrs $.Language "step-collect"}}>
       {{if eq $collectState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "collect" .Language}}</span>
     </li>
-    <li class="{{$groupingState}}" {{hintAttrs $.Language "step-grouping"}}>
+    <li class="{{$groupingState}}" data-hint-instance="phase-step-grouping" {{hintAttrs $.Language "step-grouping"}}>
       {{if eq $groupingState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "grouping" .Language}}</span>
     </li>
-    <li class="{{$votingState}}" {{hintAttrs $.Language "step-voting"}}>
+    <li class="{{$votingState}}" data-hint-instance="phase-step-voting" {{hintAttrs $.Language "step-voting"}}>
       {{if eq $votingState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "voting" .Language}}</span>
     </li>
-    <li class="{{$discussionState}}" {{hintAttrs $.Language "step-discussion"}}>
+    <li class="{{$discussionState}}" data-hint-instance="phase-step-discussion" {{hintAttrs $.Language "step-discussion"}}>
       {{if eq $discussionState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
       <span>{{phaseStepLabel "discussion" .Language}}</span>
     </li>
-    <li class="{{$resultsState}}" {{hintAttrs $.Language "step-results"}}>
+    <li class="{{$resultsState}}" data-hint-instance="phase-step-results" {{hintAttrs $.Language "step-results"}}>
       {{if eq $resultsState "is-done"}}
         <span class="phase-step-check" aria-hidden="true">✓</span>
       {{end}}
