@@ -69,6 +69,7 @@ var (
 		"group-title-save":     {"board.save_group_title", "hint.group_title_save"},
 		"retro-phase":          {"hint.retro_phase_title", "hint.retro_phase"},
 		"admin-badge":          {"common.admin", "hint.admin_badge"},
+		"confluence-user":      {"profile.confluence_user", "hint.confluence_user"},
 		"tab-count":            {"hint.roster_count", "hint.tab_count"},
 		"collection-own-count": {"hint.own_count_title", "hint.collection_own_count"},
 		"vote-budget":          {"hint.vote_remaining_title", "hint.vote_budget"},

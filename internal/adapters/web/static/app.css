@@ -385,6 +385,14 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   margin: 0;
 }
 
+.settings-field-label,
+.profile-field-label {
+  margin: 0;
+  color: var(--pico-color);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
 .admin-member-profile-form .form-actions {
   margin: 0.2rem 0 0;
 }
@@ -433,6 +441,19 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.admin-member-about-detail {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.admin-member-about-clear {
+  flex: 0 0 auto;
+  width: max-content;
+  margin: 0;
 }
 
 .member-avatar-display {
@@ -1007,6 +1028,38 @@ img.member-avatar {
 .profile-avatar-delete {
   width: max-content;
   margin: 0.5rem 0 0;
+}
+
+.profile-avatar-delete-button,
+.profile-inline-action {
+  width: auto;
+  min-height: 0;
+  height: auto;
+  margin: 0;
+  padding: 0.25rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--pico-del-color);
+  font-size: 0.875rem;
+  line-height: 1.25;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.profile-avatar-delete-button:hover,
+.profile-avatar-delete-button:focus-visible,
+.profile-inline-action:hover,
+.profile-inline-action:focus-visible {
+  border: 0;
+  background: transparent;
+  color: var(--pico-del-color);
+  text-decoration-thickness: 2px;
+}
+
+.profile-avatar-delete-button:focus-visible,
+.profile-inline-action:focus-visible {
+  outline: 2px solid var(--pico-primary);
+  outline-offset: 2px;
 }
 
 .profile-avatar .field-error {
@@ -2232,14 +2285,14 @@ button.nav-logout-link:hover {
 }
 
 .profile-card {
-  width: min(100%, 26.25rem);
+  width: min(100%, 42rem);
   margin-inline: auto;
   margin-block: 0;
 }
 
 .profile-summary-link {
   display: flex;
-  width: min(100%, 26.25rem);
+  width: min(100%, 42rem);
   align-items: center;
   gap: 0.4rem;
   margin: 0 auto 0.75rem;
@@ -2368,13 +2421,15 @@ button.nav-logout-link:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: 0.45rem;
+  gap: 0.85rem;
   min-width: 0;
 }
 
-.profile-field-label {
-  color: var(--pico-muted-color);
-  font-size: 0.875rem;
+.profile-readonly-row {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
 }
 
 .profile-readonly-value {
@@ -2386,37 +2441,45 @@ button.nav-logout-link:hover {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem;
-  margin: 0.75rem 0 0;
+  margin: 0;
 }
 
 .profile-about-form {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.45rem;
-  margin: 0.25rem 0 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  margin: 0;
 }
 
-.profile-about-form .profile-field-label {
-  grid-column: 1 / -1;
-  margin: 0;
+.profile-about-form .profile-field-label,
+.profile-email-change-form .profile-field-label {
+  grid-column: 1;
 }
 
 .profile-about-form textarea {
   grid-column: 1;
-  grid-row: 2;
   min-height: 5rem;
   margin: 0;
 }
 
 .profile-about-form .form-actions {
-  grid-column: 2;
-  grid-row: 2;
-  align-self: start;
-  margin: 0;
+  justify-content: flex-start;
+  margin: 0.25rem 0 0;
 }
 
 .profile-about-form .field-error {
-  grid-column: 1 / -1;
+  grid-column: 1;
+}
+
+.profile-email-change {
+  border-top: 1px solid var(--pico-muted-border-color);
+  margin-top: 0.25rem;
+  padding-top: 1rem;
+}
+
+.profile-email-change h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
 }
 
 .admin-member-about-value {
@@ -2438,21 +2501,9 @@ button.nav-logout-link:hover {
   outline-offset: 2px;
 }
 
-.profile-email-change-form input,
-.profile-email-change-form button {
-  width: auto;
-  margin: 0;
-}
-
-.profile-email-change-form button {
-  justify-self: start;
-}
-
-.profile-email-change-form .profile-email-submit {
-  min-height: 0;
-  padding: 0.35rem 0.7rem;
-  font-size: 0.875rem;
-  line-height: 1.25;
+.profile-email-change-form .form-actions {
+  justify-content: flex-start;
+  margin-top: 0.25rem;
 }
 
 .email-change-confirm form {
@@ -4418,8 +4469,20 @@ button.nav-logout-link:hover {
   font-size: 0.85rem;
 }
 
-.auth-page .login-card .form-actions button {
-  width: 100%;
+.auth-page .login-card .settings-field-label {
+  margin-bottom: 0.25rem;
+}
+
+.member-add-form .form-actions {
+  justify-content: flex-start;
+}
+
+.member-add-form .page-heading {
+  margin: 0 0 1rem;
+}
+
+.member-add-form .page-heading h1 {
+  margin: 0;
 }
 
 .avatar-crop-panel {

@@ -1338,14 +1338,20 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
         await editForm.locator('input[name="job_title"]').evaluate(input => input.removeAttribute("maxlength"));
         await editForm.locator('input[name="job_title"]').fill("x".repeat(61));
         await editForm.getByRole("button", { name: "Сохранить" }).click();
-        await expect(page.getByRole("alert")).toContainText("Должность должна содержать не больше 60 символов");
+        await expect(page.locator('.feedback[role="alert"]')).toContainText("Должность должна содержать не больше 60 символов");
         await expect(editForm.locator('input[name="display_name"]')).toHaveValue("Alice Error State");
         await expect(editForm.locator('input[name="job_title"]')).toHaveValue("x".repeat(61));
+        await expect(editForm.locator('input[name="job_title"]')).toHaveAttribute("aria-invalid", "true");
+        await expect(editForm.locator('input[name="job_title"]')).toHaveAttribute("aria-describedby", "admin-member-job-title-error");
+        await expect(editForm.locator("#admin-member-job-title-error")).toContainText("Должность должна содержать не больше 60 символов");
         await page.screenshot({ path: path.join(artifacts, "settings-forms-member-validation-light-390.png"), fullPage: false });
+        await page.setViewportSize({ width: 1024, height: 900 });
+        await page.screenshot({ path: path.join(artifacts, "settings-forms-member-validation-light-1024.png"), fullPage: true });
         await editForm.locator('input[name="display_name"]').fill("Alice Updated E2E");
         await editForm.locator('input[name="job_title"]').fill("Quality engineer");
         await editForm.getByRole("button", { name: "Сохранить" }).click();
         await expect(page.getByRole("status")).toContainText("Данные участника обновлены");
+        await page.setViewportSize({ width, height: 900 });
       }
       await page.screenshot({ path: path.join(artifacts, `settings-forms-member-${width}-${theme}.png`), fullPage: width !== 390 });
     }
@@ -1359,12 +1365,17 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
   await profilePage.locator('#profile-about').evaluate(textarea => textarea.removeAttribute("maxlength"));
   await profilePage.locator('#profile-about').fill("x".repeat(201));
   await profilePage.locator('.profile-about-form button[type="submit"]').click();
-  await expect(profilePage.getByRole("alert")).toContainText("Текст «О себе» должен содержать не больше 200 символов");
+  await expect(profilePage.locator('.feedback[role="alert"]')).toContainText("Текст «О себе» должен содержать не больше 200 символов");
   await expect(profilePage.locator('#profile-about')).toHaveValue("x".repeat(201));
+  await expect(profilePage.locator('#profile-about')).toHaveAttribute("aria-invalid", "true");
+  await expect(profilePage.locator('#profile-about')).toHaveAttribute("aria-describedby", "profile-about-error");
+  await expect(profilePage.locator("#profile-about-error")).toContainText("Текст «О себе» должен содержать не больше 200 символов");
   await profilePage.emulateMedia({ colorScheme: "light" });
   await profilePage.evaluate(() => { localStorage.setItem("kudoretro-theme", "light"); document.documentElement.dataset.theme = "light"; });
   await profilePage.setViewportSize({ width: 390, height: 900 });
   await profilePage.screenshot({ path: path.join(artifacts, "settings-forms-profile-validation-light-390.png"), fullPage: false });
+  await profilePage.setViewportSize({ width: 1024, height: 900 });
+  await profilePage.screenshot({ path: path.join(artifacts, "settings-forms-profile-validation-light-1024.png"), fullPage: true });
   await expect(profilePage.locator('.profile-about-form label')).toHaveClass(/profile-field-label/);
   await profilePage.locator('#profile-about').fill("Writes clear notes and likes small, reliable changes.");
   await profilePage.locator('.profile-about-form button[type="submit"]').click();
@@ -1383,14 +1394,20 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
       await expect(profilePage.locator("#profile-job-title")).toContainText("Quality engineer");
       await expect(profilePage.locator("#profile-about")).toHaveValue("Writes clear notes and likes small, reliable changes.");
       const aboutLayout = await profilePage.locator(".profile-about-form").evaluate(form => {
-        const label = form.querySelector("label").getBoundingClientRect();
         const textarea = form.querySelector("textarea").getBoundingClientRect();
         const save = form.querySelector("button[type=submit]").getBoundingClientRect();
-        return { labelClass: form.querySelector("label").className, textarea: { top: textarea.top, right: textarea.right }, save: { top: save.top, left: save.left } };
+        const labelStyles = [...document.querySelectorAll(".profile-field-label")].map(fieldLabel => {
+          const style = getComputedStyle(fieldLabel);
+          return { fontSize: style.fontSize, color: style.color, fontWeight: style.fontWeight };
+        });
+        const submitHeights = [...document.querySelectorAll(".profile-card .form-actions button[type=submit]")].filter(button => button.getClientRects().length > 0).map(button => button.getBoundingClientRect().height);
+        return { labelClass: form.querySelector("label").className, labelStyles, textarea: { top: textarea.top, bottom: textarea.bottom, left: textarea.left, right: textarea.right }, save: { top: save.top, left: save.left }, submitHeights };
       });
       assert.match(aboutLayout.labelClass, /profile-field-label/);
-      assert.ok(Math.abs(aboutLayout.textarea.top - aboutLayout.save.top) <= 2, `about save button should align with textarea top: ${JSON.stringify(aboutLayout)}`);
-      assert.ok(aboutLayout.save.left >= aboutLayout.textarea.right - 1, `about save button should sit to the right of textarea: ${JSON.stringify(aboutLayout)}`);
+      assert.ok(aboutLayout.labelStyles.every(style => JSON.stringify(style) === JSON.stringify(aboutLayout.labelStyles[0])), `profile field labels should share one size, color, and weight: ${JSON.stringify(aboutLayout.labelStyles)}`);
+      assert.ok(aboutLayout.save.top >= aboutLayout.textarea.bottom, `about save button should sit below the full-width field: ${JSON.stringify(aboutLayout)}`);
+      assert.ok(Math.abs(aboutLayout.save.left - aboutLayout.textarea.left) <= 1, `about save button should align with the left edge of the field: ${JSON.stringify(aboutLayout)}`);
+      assert.ok(aboutLayout.submitHeights.length >= 2 && Math.max(...aboutLayout.submitHeights) - Math.min(...aboutLayout.submitHeights) <= 1, `visible profile form buttons should share one size: ${JSON.stringify(aboutLayout.submitHeights)}`);
     }
   }
 
@@ -3763,6 +3780,9 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
         await admin.setViewportSize({ width, height: 900 });
         await admin.goto(`${baseURL}/admin/members/${memberID}`);
         await expect(admin.locator(".admin-member-page")).toBeVisible();
+        const confluenceUserField = admin.locator("#admin-member-confluence-user");
+        await expect(confluenceUserField).toHaveAttribute("data-hint-key", "confluence-user");
+        await expect(confluenceUserField).toHaveAttribute("data-hint-text", "Используется для упоминаний [~логин] в экспорте для Confluence. Если не заполнено, в экспорт попадёт имя.");
         await expect(admin.locator('.site-header .site-user-nav a[href="/admin/members"]')).toHaveAttribute("aria-current", "page");
         const memberPageLayout = await admin.locator(".admin-member-page").evaluate(page => {
           const heading = page.querySelector(".admin-member-heading").getBoundingClientRect();
@@ -3869,12 +3889,14 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
       warningBorder: getComputedStyle(warning).borderInlineStartColor,
       mutedBorder,
       primaryCount: [...document.querySelectorAll(".archive-confirm-page .primary")].filter(button => button.getClientRects().length > 0).length,
+      archiveButtonClass: document.querySelector('.archive-confirm-page form button[type="submit"]').className,
       cancelClass: document.querySelector('.archive-confirm-page a[href="/admin/members"]').className,
     };
   });
   assert.ok(Math.abs(archivePageLayout.headingLeft - archivePageLayout.cardLeft) <= 1, `archive heading and card should align: ${JSON.stringify(archivePageLayout)}`);
   assert.equal(archivePageLayout.warningBorder, archivePageLayout.mutedBorder, `archive warning should use neutral theme border: ${JSON.stringify(archivePageLayout)}`);
-  assert.equal(archivePageLayout.primaryCount, 1, "archive confirmation should be the only primary action");
+  assert.equal(archivePageLayout.primaryCount, 0, "archive confirmation should remain a destructive secondary action");
+  assert.match(archivePageLayout.archiveButtonClass, /secondary.*outline.*settings-action-danger/);
   assert.match(archivePageLayout.cancelClass, /secondary.*outline/);
   for (const theme of ["light", "dark"]) {
     await admin.emulateMedia({ colorScheme: theme });

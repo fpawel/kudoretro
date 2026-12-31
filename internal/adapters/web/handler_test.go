@@ -1252,6 +1252,9 @@ func TestAdminRosterAndMemberProfileEditing(t *testing.T) {
 	assert.Contains(t, invalid.Body.String(), `name="display_name" value="Alice Preserved"`)
 	assert.Contains(t, invalid.Body.String(), `name="job_title" value="`+strings.Repeat("x", app.MaxMemberJobTitleRunes+1)+`"`)
 	assert.Contains(t, invalid.Body.String(), `name="confluence_user" value="valid.user"`)
+	assert.Contains(t, invalid.Body.String(), `id="admin-member-job-title" name="job_title"`)
+	assert.Contains(t, invalid.Body.String(), `aria-invalid="true" aria-describedby="admin-member-job-title-error"`)
+	assert.Contains(t, invalid.Body.String(), `id="admin-member-job-title-error" class="field-error" role="alert"`)
 	invalidConfluence := url.Values{"csrf": {csrfValueFrom(t, updatedPage.Body.String())}, "display_name": {"Alice Preserved"}, "job_title": {"Engineer"}, "confluence_user": {"bad+login"}}
 	invalidLogin := serve(t, h.handler, http.MethodPost, memberPath+"/profile", invalidConfluence.Encode(), []*http.Cookie{adminCookie})
 	assert.Equal(t, http.StatusBadRequest, invalidLogin.Code)
@@ -1394,6 +1397,13 @@ func TestMemberTitleAndAboutPermissions(t *testing.T) {
 	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{memberCookie})
 	assert.Contains(t, profile.Body.String(), "I like clear notes.")
 	assert.Contains(t, profile.Body.String(), "QA Engineer")
+	invalidAbout := serve(t, h.handler, http.MethodPost, "/profile/about", url.Values{
+		"csrf": {memberCSRF}, "about": {strings.Repeat("x", app.MaxMemberAboutRunes+1)},
+	}.Encode(), []*http.Cookie{memberCookie})
+	assert.Equal(t, http.StatusBadRequest, invalidAbout.Code)
+	assert.Contains(t, invalidAbout.Body.String(), `class="feedback feedback--error" role="alert"`)
+	assert.Contains(t, invalidAbout.Body.String(), `aria-invalid="true" aria-describedby="profile-about-error"`)
+	assert.Contains(t, invalidAbout.Body.String(), `id="profile-about-error" class="field-error" role="alert"`)
 	adminWriteAbout := serve(t, h.handler, http.MethodPost, memberPath+"/about/clear", url.Values{
 		"csrf": {adminCSRF}, "about": {"must not be accepted"},
 	}.Encode(), []*http.Cookie{admin})

@@ -15,17 +15,19 @@
       <form class="admin-member-profile-form" data-member-profile-form method="post" action="/admin/members/{{$member.ID}}/profile">
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
         <div class="admin-member-edit-field">
-          <label for="admin-member-name">{{text $.Language "roster.member_name"}}</label>
-          <input id="admin-member-name" name="display_name" value="{{$member.DisplayName}}" maxlength="{{formTextLimit "member-name"}}" autocomplete="name" required>
+          <label class="settings-field-label" for="admin-member-name">{{text $.Language "roster.member_name"}}</label>
+          <input id="admin-member-name" name="display_name" value="{{$member.DisplayName}}" maxlength="{{formTextLimit "member-name"}}" autocomplete="name" required {{if eq .Data.ErrorField "display_name"}}aria-invalid="true" aria-describedby="admin-member-name-error"{{end}}>
+          {{if eq .Data.ErrorField "display_name"}}<small id="admin-member-name-error" class="field-error" role="alert">{{.Data.FieldError}}</small>{{end}}
         </div>
         <div class="admin-member-edit-field">
-          <label for="admin-member-job-title">{{text $.Language "profile.job_title"}}</label>
-          <input id="admin-member-job-title" name="job_title" value="{{$member.JobTitle}}" maxlength="{{formTextLimit "member-job-title"}}">
+          <label class="settings-field-label" for="admin-member-job-title">{{text $.Language "profile.job_title"}}</label>
+          <input id="admin-member-job-title" name="job_title" value="{{$member.JobTitle}}" maxlength="{{formTextLimit "member-job-title"}}" {{if eq .Data.ErrorField "job_title"}}aria-invalid="true" aria-describedby="admin-member-job-title-error"{{end}}>
+          {{if eq .Data.ErrorField "job_title"}}<small id="admin-member-job-title-error" class="field-error" role="alert">{{.Data.FieldError}}</small>{{end}}
         </div>
         <div class="admin-member-edit-field">
-          <label for="admin-member-confluence-user">{{text $.Language "profile.confluence_user"}}</label>
-          <input id="admin-member-confluence-user" name="confluence_user" value="{{$member.ConfluenceUser}}" maxlength="{{formTextLimit "confluence-user"}}" autocomplete="off" aria-describedby="admin-member-confluence-user-help">
-          <small id="admin-member-confluence-user-help">{{text $.Language "profile.confluence_user_help"}}</small>
+          <label class="settings-field-label" for="admin-member-confluence-user">{{text $.Language "profile.confluence_user"}}</label>
+          <input id="admin-member-confluence-user" name="confluence_user" value="{{$member.ConfluenceUser}}" maxlength="{{formTextLimit "confluence-user"}}" autocomplete="off" {{hintAttrs $.Language "confluence-user"}} {{if eq .Data.ErrorField "confluence_user"}}aria-invalid="true" aria-describedby="admin-member-confluence-user-error"{{end}}>
+          {{if eq .Data.ErrorField "confluence_user"}}<small id="admin-member-confluence-user-error" class="field-error" role="alert">{{.Data.FieldError}}</small>{{end}}
         </div>
         <div class="form-actions">
           <button class="secondary outline" type="submit">{{text $.Language "action_items.save"}}</button>
@@ -34,7 +36,15 @@
 
       <div class="admin-member-detail-row">
         <span class="admin-member-detail-label">{{text $.Language "profile.about"}}</span>
-        <span class="admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>
+        <div class="admin-member-about-detail">
+          <span class="admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>
+          {{if $member.About}}
+            <form class="admin-member-about-clear" method="post" action="/admin/members/{{$member.ID}}/about/clear" hx-post="/admin/members/{{$member.ID}}/about/clear" hx-swap="none" hx-confirm="{{text $.Language "hint.member_about_clear_confirm"}}">
+              <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+              <button class="profile-inline-action settings-action-danger" type="submit">{{text $.Language "profile.about_clear"}}</button>
+            </form>
+          {{end}}
+        </div>
       </div>
 
       <section class="admin-member-actions" aria-labelledby="admin-member-actions-title">
@@ -52,12 +62,6 @@
           <button class="secondary outline" type="submit" {{if $lastAdmin}}disabled{{end}}>{{if $member.IsAdmin}}{{text $.Language "roster.revoke_admin"}}{{else}}{{text $.Language "roster.make_admin"}}{{end}}</button>
           {{if $lastAdmin}}</span>{{end}}
         </form>
-        {{if $member.About}}
-          <form method="post" action="/admin/members/{{$member.ID}}/about/clear" hx-post="/admin/members/{{$member.ID}}/about/clear" hx-swap="none" hx-confirm="{{text $.Language "hint.member_about_clear_confirm"}}">
-            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-            <button class="secondary outline settings-action-danger" type="submit">{{text $.Language "profile.about_clear"}}</button>
-          </form>
-        {{end}}
         {{if eq $member.ID .Data.CurrentMemberID}}
           <span class="hint-disabled-control" {{hintAttrs $.Language "archive-self"}}><button class="secondary outline settings-action-danger" type="button" disabled>{{text $.Language "roster.archive"}}</button></span>
         {{else}}

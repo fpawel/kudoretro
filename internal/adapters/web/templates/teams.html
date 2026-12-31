@@ -5,7 +5,7 @@
     <p class="service-note">{{text $.Language "auth.signed_in_as"}} {{.Data.Email}}.</p>
     <form method="post" action="/teams/select">
       <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-      <label for="member-id">{{text $.Language "common.team"}}</label>
+      <label class="settings-field-label" for="member-id">{{text $.Language "common.team"}}</label>
       <select id="member-id" name="member_id" required>
         {{range .Data.Memberships}}
           <option value="{{.ID}}" {{if eq .ID $.Data.CurrentMemberID}}selected{{end}}>{{.TeamName}}{{if .IsAdmin}} {{text $.Language "common.membership_admin"}}{{end}}</option>

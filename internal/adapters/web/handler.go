@@ -93,6 +93,8 @@ type adminMemberPageData struct {
 	CSRF             string
 	Message          string
 	MessageIsError   bool
+	ErrorField       string
+	FieldError       string
 }
 
 type rosterMemberRowData struct {
@@ -815,13 +817,15 @@ func (h *Handler) updateProfileAbout(w http.ResponseWriter, r *http.Request) {
 			internalError(w, r, "Failed to load profile memberships", err)
 			return
 		}
-		data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, HasMultipleTeams: len(memberships) > 1, AboutError: text(pageLanguage(r), "error.about_length"), AboutDraft: about, HasAboutDraft: true}
+		message := text(pageLanguage(r), "error.about_length")
+		data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, HasMultipleTeams: len(memberships) > 1, AboutError: message, AboutDraft: about, HasAboutDraft: true, Messages: []profileNotice{{Text: message, IsError: true}}}
 		h.renderStatusWithSession(r.Context(), w, "profile.html", data, http.StatusBadRequest, &sess)
 		return
 	}
 	if err := h.teams.UpdateMemberAbout(r.Context(), sess.TeamID, member.ID, member.ID, about); err != nil {
 		if errors.Is(err, app.ErrInvalidMemberAbout) {
-			data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, AboutError: text(pageLanguage(r), "error.about_length"), AboutDraft: about, HasAboutDraft: true}
+			message := text(pageLanguage(r), "error.about_length")
+			data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, AboutError: message, AboutDraft: about, HasAboutDraft: true, Messages: []profileNotice{{Text: message, IsError: true}}}
 			h.renderStatusWithSession(r.Context(), w, "profile.html", data, http.StatusBadRequest, &sess)
 			return
 		}
@@ -850,7 +854,8 @@ func (h *Handler) requestProfileEmailChange(w http.ResponseWriter, r *http.Reque
 	}
 	err := h.passwordAuth.RequestEmailChange(r.Context(), member.AccountID, newEmail, currentPassword, clientIP(r), h.baseURL)
 	if err != nil {
-		data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, NewEmail: newEmail, EmailError: emailChangeMessage(err, pageLanguage(r))}
+		message := emailChangeMessage(err, pageLanguage(r))
+		data := profilePageData{TeamName: sess.TeamName, Member: member, CSRF: sess.CSRF, NewEmail: newEmail, EmailError: message, Messages: []profileNotice{{Text: message, IsError: true}}}
 		status := http.StatusBadRequest
 		if errors.Is(err, app.ErrRateLimited) {
 			status = http.StatusTooManyRequests
@@ -1123,6 +1128,17 @@ func (h *Handler) renderAdminMemberPage(w http.ResponseWriter, r *http.Request, 
 		TeamName: sess.TeamName, Member: *member, CurrentMemberID: sess.MemberID,
 		ActiveAdminCount: adminCount, CSRF: sess.CSRF,
 		Message: message, MessageIsError: status >= http.StatusBadRequest,
+	}
+	switch messageKey {
+	case "error.name_length", "error.name_taken":
+		data.ErrorField = "display_name"
+	case "error.job_title_length":
+		data.ErrorField = "job_title"
+	case "error.confluence_user_format":
+		data.ErrorField = "confluence_user"
+	}
+	if data.ErrorField != "" {
+		data.FieldError = message
 	}
 	h.renderStatusWithSession(r.Context(), w, "admin_member.html", data, status, sess)
 }

@@ -7,17 +7,17 @@
       <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
       <input type="hidden" name="request" value="{{.Data.ID}}">
       {{if not .Data.ID}}
-        <label for="email">Email</label>
+        <label class="settings-field-label" for="email">Email</label>
         <input id="email" name="email" type="email" value="{{.Data.Email}}" required autocomplete="username">
       {{end}}
-      <label for="code">{{text $.Language "auth.activation_code"}}</label>
+      <label class="settings-field-label" for="code">{{text $.Language "auth.activation_code"}}</label>
       <input id="code" name="code" required autocomplete="one-time-code" {{if .Data.CodeError}}aria-invalid="true" aria-describedby="code-error"{{end}}>
       {{if .Data.CodeError}}<small id="code-error" class="field-error" role="alert">{{.Data.CodeError}}</small>{{end}}
-      <label for="password">{{text $.Language "auth.password"}}</label>
+      <label class="settings-field-label" for="password">{{text $.Language "auth.password"}}</label>
       <input id="password" name="password" type="password" required minlength="12" autocomplete="new-password" aria-describedby="password-hint{{if .Data.PasswordError}} password-error{{end}}" {{if .Data.PasswordError}}aria-invalid="true"{{end}}>
       <small id="password-hint" class="service-note">{{text $.Language "auth.password_hint"}}</small>
       {{if .Data.PasswordError}}<small id="password-error" class="field-error" role="alert">{{.Data.PasswordError}}</small>{{end}}
-      <label for="password-confirm">{{text $.Language "auth.repeat_password"}}</label>
+      <label class="settings-field-label" for="password-confirm">{{text $.Language "auth.repeat_password"}}</label>
       <input id="password-confirm" name="password_confirm" type="password" required minlength="12" autocomplete="new-password" {{if .Data.ConfirmError}}aria-invalid="true" aria-describedby="confirm-error"{{end}}>
       {{if .Data.ConfirmError}}<small id="confirm-error" class="field-error" role="alert">{{.Data.ConfirmError}}</small>{{end}}
       <div class="form-actions"><button class="primary" type="submit">{{text $.Language "auth.activate"}}</button></div>
