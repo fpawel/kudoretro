@@ -327,7 +327,14 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 			return pageHeadingData{Title: title, Action: action, FormID: formID}
 		},
 		"boardColumn": func(data boardPageData, column domain.RetroColumn) boardColumnTemplateData {
-			return boardColumnTemplateData{Data: data, Column: column}
+			themeCount := 0
+			items := data.ColumnItems[column.ID]
+			for i := range items {
+				if items[i].IsTheme {
+					themeCount++
+				}
+			}
+			return boardColumnTemplateData{Data: data, Column: column, ThemeCount: themeCount}
 		},
 		"columnTitle": columnTitle,
 		"tabKey":      boardTabKey,

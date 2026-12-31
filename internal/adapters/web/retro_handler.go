@@ -192,8 +192,9 @@ type voteControlsTemplateData struct {
 }
 
 type boardColumnTemplateData struct {
-	Data   boardPageData
-	Column domain.RetroColumn
+	Data       boardPageData
+	Column     domain.RetroColumn
+	ThemeCount int
 }
 
 type recipientSelectTemplateData struct {

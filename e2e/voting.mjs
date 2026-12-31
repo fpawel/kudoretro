@@ -2699,6 +2699,21 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   assert.ok(groupID, "new group should have an ID");
   const groupFirstCardText = (await newTheme.locator(".board-card").first().locator("p").textContent())?.trim();
   assert.ok(groupFirstCardText, "group should contain a first card for the untitled-theme check");
+
+  const firstColumnTab = leader.locator('#board-tab-list [role="tab"][data-column-id]').first();
+  const firstColumnID = await firstColumnTab.getAttribute("data-column-id");
+  assert.ok(firstColumnID && firstColumnID !== columnID, "the fixture needs another regular column for collapse isolation");
+  const otherColumn = leader.locator(`#board-column-live-${firstColumnID}`);
+  const otherFreeCards = otherColumn.locator('.board-card[data-group-drop="card"]:not(.board-card--grouped)');
+  assert.ok(await otherFreeCards.count() >= 2, "the other regular column needs two free cards for a second theme");
+  const otherSource = otherFreeCards.nth(0);
+  const otherTarget = otherFreeCards.nth(1);
+  const otherTargetID = await otherTarget.getAttribute("data-group-id");
+  const otherGroupedCardText = (await otherTarget.locator("p").textContent())?.trim();
+  assert.ok(otherTargetID && otherGroupedCardText, "the second grouping fixture needs a target card");
+  await otherSource.dragTo(otherTarget);
+  await expect(otherColumn.locator(`.board-theme:has(.board-card[data-group-id="${otherTargetID}"])`)).toHaveCount(1, { timeout: 20000 });
+  await expect(leader.locator(".board-column-live [data-theme-collapse-toggle], .board-column-live [data-theme-column-toggle]")).toHaveCount(0, "theme collapse controls should not appear during grouping");
   await captureKudosBoardScreenshots(leader, "grouping", leader.locator(`#tab-${columnID}`));
   await mkdir(artifacts, { recursive: true });
   for (const theme of ["light", "dark"]) {
@@ -2751,6 +2766,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "voting", { timeout: 20000 });
   await expect(leader.locator(".moderated-card-delete, .moderated-entry-delete")).toHaveCount(0, "moderation delete controls must disappear once voting starts");
+  await expect(leader.locator(".board-column-live [data-theme-collapse-toggle], .board-column-live [data-theme-column-toggle]")).toHaveCount(0, "theme collapse controls should not appear during voting");
   for (const [page, label, role] of [[leader, "voting leader", leaderRole], [first, "voting participant", firstRole], [second, "voting second participant", secondRole]]) {
     await assertCompactBoardButtons(page, label);
     await assertPhasePanelAcrossThemes(page, role, "voting");
@@ -3073,6 +3089,69 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(first.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
   await expect(leader.locator(".moderated-card-delete, .moderated-entry-delete")).toHaveCount(0, "moderation delete controls must stay unavailable during discussion");
+
+  const collapseTheme = leader.locator(`#board-column-live-${columnID} > .board-theme`).filter({ hasText: groupedCardText }).first();
+  const otherCollapseTheme = leader.locator(`#board-column-live-${firstColumnID} > .board-theme`).filter({ hasText: otherGroupedCardText }).first();
+  const participantTheme = second.locator(`#board-column-live-${columnID} > .board-theme`).filter({ hasText: groupedCardText }).first();
+  const collapseButton = collapseTheme.locator("[data-theme-collapse-toggle]");
+  const columnCollapseButton = leader.locator(`#board-column-live-${columnID} [data-theme-column-toggle]`);
+  await expect(collapseButton).toBeVisible();
+  const controlledCardsID = await collapseButton.getAttribute("aria-controls");
+  assert.ok(controlledCardsID, "theme collapse control should identify its card region");
+  await expect(leader.locator(`#${controlledCardsID}`)).toHaveCount(1);
+  await expect(columnCollapseButton).toBeVisible();
+  await expect(participantTheme).not.toHaveClass(/is-collapsed/);
+  await collapseTheme.locator("[data-theme-collapse-title]").click();
+  await expect(collapseTheme).toHaveClass(/is-collapsed/);
+  await expect(collapseButton).toHaveAttribute("aria-expanded", "false");
+  await expect(collapseTheme.locator(".board-theme-card-count")).toContainText("2 карточки");
+  await expect(participantTheme).not.toHaveClass(/is-collapsed/);
+  await collapseButton.focus();
+  await collapseButton.press("Enter");
+  await expect(collapseTheme).not.toHaveClass(/is-collapsed/);
+  assert.equal(await collapseButton.evaluate(button => document.activeElement === button), true, "Enter should keep focus on the theme toggle");
+  await collapseButton.press("Space");
+  await expect(collapseTheme).toHaveClass(/is-collapsed/);
+  assert.equal(await collapseButton.evaluate(button => document.activeElement === button), true, "Space should keep focus on the theme toggle");
+  await leader.reload();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion", { timeout: 20000 });
+  await leader.locator(`#tab-${columnID}`).click();
+  const restoredCollapseTheme = leader.locator(`#board-column-live-${columnID} > .board-theme`).filter({ hasText: groupedCardText }).first();
+  await expect(restoredCollapseTheme).toHaveClass(/is-collapsed/);
+  await expect(participantTheme).not.toHaveClass(/is-collapsed/);
+
+  await columnCollapseButton.click();
+  await expect(restoredCollapseTheme).not.toHaveClass(/is-collapsed/);
+  await columnCollapseButton.click();
+  await expect(restoredCollapseTheme).toHaveClass(/is-collapsed/);
+  await expect(otherCollapseTheme).not.toHaveClass(/is-collapsed/);
+  await columnCollapseButton.click();
+  await expect(restoredCollapseTheme).not.toHaveClass(/is-collapsed/);
+  await expect(otherCollapseTheme).not.toHaveClass(/is-collapsed/);
+
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await leader.setViewportSize({ width: 1024, height: 900 });
+    await leader.screenshot({ path: path.join(artifacts, `theme-collapse-expanded-1024-${theme}.png`) });
+    await restoredCollapseTheme.locator("[data-theme-collapse-toggle]").click();
+    await expect(restoredCollapseTheme).toHaveClass(/is-collapsed/);
+    await leader.screenshot({ path: path.join(artifacts, `theme-collapse-single-1024-${theme}.png`) });
+    await columnCollapseButton.click();
+    await expect(restoredCollapseTheme).not.toHaveClass(/is-collapsed/);
+    await columnCollapseButton.click();
+    await expect(restoredCollapseTheme).toHaveClass(/is-collapsed/);
+    await expect(otherCollapseTheme).not.toHaveClass(/is-collapsed/);
+    await leader.screenshot({ path: path.join(artifacts, `theme-collapse-all-1024-${theme}.png`) });
+    await columnCollapseButton.click();
+    await expect(restoredCollapseTheme).not.toHaveClass(/is-collapsed/);
+  }
+  await leader.setViewportSize({ width: 1440, height: 1100 });
+
   for (const [page, label, role] of [[leader, "discussion leader", leaderRole], [first, "discussion participant", firstRole], [second, "discussion second participant", secondRole]]) {
     await assertCompactBoardButtons(page, label);
     await assertPhasePanelAcrossThemes(page, role, "discussion");
@@ -3155,6 +3234,21 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await actionCreateForm.locator("#action-item-new-responsible").selectOption({ label: secondName });
   await leader.locator(`#${selectedTabBeforeAction}`).click();
   await assertSelectedBoardTabMatchesPanel(leader);
+  await leader.evaluate(themeID => {
+    window.__themeCollapseFrames = [];
+    document.addEventListener("htmx:oobAfterSwap", event => {
+      const target = event.detail?.target;
+      if (!target?.matches?.(".board-column-live") && !target?.querySelector?.(".board-column-live")) return;
+      const sample = () => {
+        const theme = document.querySelector(`.board-theme[data-theme-id="${CSS.escape(themeID)}"]`);
+        window.__themeCollapseFrames.push(Boolean(theme?.classList.contains("is-collapsed")));
+      };
+      sample();
+      requestAnimationFrame(sample);
+    });
+  }, await restoredCollapseTheme.getAttribute("data-theme-id"));
+  await restoredCollapseTheme.locator("[data-theme-collapse-toggle]").click();
+  await expect(restoredCollapseTheme).toHaveClass(/is-collapsed/);
   const secondReactionMessage = second.locator(".kudos-messages li").filter({ has: second.locator(".kudos-reaction-picker") }).first();
   const secondReactionPill = secondReactionMessage.locator(".kudos-reaction-pill").filter({ hasText: "😂" });
   const reactionCountBeforeToggle = Number((await secondReactionPill.textContent()).match(/\d+/)?.[0] ?? 0);
@@ -3212,6 +3306,8 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await actionCreateForm.locator("#action-item-new-body").scrollIntoViewIfNeeded();
   const pageScrollBeforeAction = await leader.evaluate(() => window.scrollY);
   await actionCreateForm.locator("#action-item-new-body").press("Control+Enter");
+  await expect.poll(() => leader.evaluate(() => window.__themeCollapseFrames.length)).toBeGreaterThan(0);
+  assert.ok((await leader.evaluate(() => window.__themeCollapseFrames)).every(Boolean), "collapsed themes should stay collapsed from OOB insertion through the next paint frame");
   await expect(leader.locator("#tab-action-items .board-tab-count")).toHaveText(String(actionItemCountAfterCreate), { timeout: 20000 });
   await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", "tab-action-items");
   await expect(leader).toHaveURL(/#tab-action-items$/);
@@ -3449,6 +3545,12 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
   await expect(second.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results", { timeout: 20000 });
   await expect(leader.locator(".moderated-card-delete, .moderated-entry-delete")).toHaveCount(0, "moderation delete controls must stay unavailable in results");
+  await leader.locator(`#tab-${columnID}`).click();
+  const resultsTheme = leader.locator(`#board-column-live-${columnID} > .board-theme`).filter({ hasText: groupedCardText }).first();
+  await expect(resultsTheme.locator("[data-theme-collapse-toggle]")).toBeVisible();
+  await expect(resultsTheme).toHaveClass(/is-collapsed/);
+  await resultsTheme.locator("[data-theme-collapse-toggle]").click();
+  await expect(resultsTheme).not.toHaveClass(/is-collapsed/);
   await leader.locator("#tab-action-items").click();
   const resultsCompletion = leader.locator(".retro-action-item-list li").filter({ hasText: finalActionText }).locator('.action-item-completion-form input[type="checkbox"]');
   await resultsCompletion.check();
