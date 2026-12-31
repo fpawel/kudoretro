@@ -144,24 +144,24 @@ type SchemaRelease struct {
 }
 
 type Team struct {
-	ID                        string
-	Name                      string
-	Language                  string
-	CreatedAt                 string
-	ConfluenceMentionsEnabled int64
+	ID        string
+	Name      string
+	Language  string
+	CreatedAt string
 }
 
 type TeamMember struct {
-	ID          string
-	TeamID      string
-	AccountID   string
-	DisplayName string
-	AvatarColor sql.NullString
-	Position    int64
-	ArchivedAt  sql.NullString
-	IsAdmin     int64
-	JobTitle    string
-	About       string
+	ID             string
+	TeamID         string
+	AccountID      string
+	DisplayName    string
+	AvatarColor    sql.NullString
+	Position       int64
+	ArchivedAt     sql.NullString
+	IsAdmin        int64
+	JobTitle       string
+	About          string
+	ConfluenceUser string
 }
 
 type Theme struct {

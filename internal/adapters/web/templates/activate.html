@@ -8,7 +8,7 @@
       <input type="hidden" name="request" value="{{.Data.ID}}">
       {{if not .Data.ID}}
         <label for="email">Email</label>
-        <input id="email" name="email" type="email" value="{{.Data.Email}}" required autocomplete="email">
+        <input id="email" name="email" type="email" value="{{.Data.Email}}" required autocomplete="username">
       {{end}}
       <label for="code">{{text $.Language "auth.activation_code"}}</label>
       <input id="code" name="code" required autocomplete="one-time-code" {{if .Data.CodeError}}aria-invalid="true" aria-describedby="code-error"{{end}}>

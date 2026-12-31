@@ -72,6 +72,28 @@ func (r *memberNameTestRepository) UpdateMemberJobTitle(_ context.Context, teamI
 	return ErrNotFound
 }
 
+func (r *memberNameTestRepository) UpdateMemberProfile(_ context.Context, teamID, memberID domain.ID, name, title, confluenceUser string) error {
+	for i := range r.members {
+		if r.members[i].TeamID == teamID && r.members[i].ID == memberID && r.members[i].ArchivedAt == nil {
+			r.members[i].DisplayName = name
+			r.members[i].JobTitle = title
+			r.members[i].ConfluenceUser = confluenceUser
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (r *memberNameTestRepository) UpdateMemberConfluenceUser(_ context.Context, teamID, memberID domain.ID, confluenceUser string) error {
+	for i := range r.members {
+		if r.members[i].TeamID == teamID && r.members[i].ID == memberID && r.members[i].ArchivedAt == nil {
+			r.members[i].ConfluenceUser = confluenceUser
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
 func (r *memberNameTestRepository) UpdateMemberAbout(_ context.Context, teamID, memberID domain.ID, about string) error {
 	for i := range r.members {
 		if r.members[i].TeamID == teamID && r.members[i].ID == memberID && r.members[i].ArchivedAt == nil {
@@ -80,10 +102,6 @@ func (r *memberNameTestRepository) UpdateMemberAbout(_ context.Context, teamID, 
 		}
 	}
 	return ErrNotFound
-}
-
-func (*memberNameTestRepository) UpdateTeamConfluenceMentions(_ context.Context, _ domain.ID, _ bool) error {
-	return nil
 }
 
 func TestMemberDisplayNameRuneLimit(t *testing.T) {
@@ -134,6 +152,14 @@ func TestMemberProfileFieldsPermissionsAndNormalization(t *testing.T) {
 	assert.Equal(t, "Team lead", repository.members[0].JobTitle)
 	require.NoError(t, service.UpdateMemberJobTitle(ctx, "one", "admin", "person", "  Senior\nEngineer\t "))
 	assert.Equal(t, "Senior Engineer", repository.members[1].JobTitle)
+	require.NoError(t, service.UpdateMemberProfile(ctx, "one", "admin", "person", " Person Updated ", "  Lead\nEngineer ", "person.lead"))
+	assert.Equal(t, "Person Updated", repository.members[1].DisplayName)
+	assert.Equal(t, "Lead Engineer", repository.members[1].JobTitle)
+	assert.Equal(t, "person.lead", repository.members[1].ConfluenceUser)
+	require.NoError(t, service.UpdateMemberConfluenceUser(ctx, "one", "admin", "person", "person-new"))
+	assert.Equal(t, "person-new", repository.members[1].ConfluenceUser)
+	require.ErrorIs(t, service.UpdateMemberConfluenceUser(ctx, "one", "person", "person", "person-new"), ErrMemberProfileForbidden)
+	require.ErrorIs(t, service.UpdateMemberConfluenceUser(ctx, "one", "admin", "person", "bad+login"), ErrInvalidConfluenceUser)
 	require.ErrorIs(t, service.UpdateMemberJobTitle(ctx, "one", "person", "person", "Writer"), ErrMemberProfileForbidden)
 	require.ErrorIs(t, service.UpdateMemberJobTitle(ctx, "one", "admin", "person", strings.Repeat("x", MaxMemberJobTitleRunes+1)), ErrInvalidMemberJobTitle)
 	require.NoError(t, service.UpdateMemberAbout(ctx, "one", "person", "person", "  Likes\ncoffee  "))
@@ -154,16 +180,15 @@ func TestValidateMemberJobTitle(t *testing.T) {
 	require.ErrorIs(t, err, ErrInvalidMemberJobTitle)
 }
 
-func TestConfluenceMentionsSettingRequiresAdministrator(t *testing.T) {
+func TestValidateConfluenceUser(t *testing.T) {
 	t.Parallel()
-	repository := &memberNameTestRepository{members: []Member{
-		{ID: "admin", TeamID: "team", IsAdmin: true},
-		{ID: "member", TeamID: "team"},
-		{ID: "other-admin", TeamID: "other", IsAdmin: true},
-	}}
-	service := NewTeamService(repository)
-	ctx := context.Background()
-	require.NoError(t, service.UpdateTeamConfluenceMentions(ctx, "team", "admin", true))
-	require.NoError(t, service.UpdateTeamConfluenceMentions(ctx, "team", "admin", false))
-	require.ErrorIs(t, service.UpdateTeamConfluenceMentions(ctx, "team", "member", true), ErrMemberProfileForbidden)
+	for _, value := range []string{"", "User.12_@team:dc-user"} {
+		got, err := ValidateConfluenceUser(value)
+		require.NoError(t, err)
+		assert.Equal(t, value, got)
+	}
+	for _, value := range []string{"invalid+user", "Пользователь", strings.Repeat("a", MaxConfluenceUserRunes+1)} {
+		_, err := ValidateConfluenceUser(value)
+		require.ErrorIs(t, err, ErrInvalidConfluenceUser)
+	}
 }

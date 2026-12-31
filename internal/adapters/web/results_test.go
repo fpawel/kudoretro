@@ -64,15 +64,14 @@ func TestRenderResultsConfluenceGolden(t *testing.T) {
 				{ID: "action-done", Body: "Remove old macros {code}", ResponsibleMemberID: "owner-no-login", ResponsibleName: "Taylor [~fake]", Completed: true},
 			},
 		},
-		FacilitatorName:           "Morgan Lead",
-		Facilitator:               app.Member{DisplayName: "Morgan Lead", Email: "morgan.lead@example.test"},
-		ConfluenceMentionsEnabled: true,
+		FacilitatorName: "Morgan Lead",
+		Facilitator:     app.Member{DisplayName: "Morgan Lead", ConfluenceUser: "morgan.lead"},
 		ActionItemMemberAvatars: map[domain.ID]app.Member{
-			"owner-with-login": {DisplayName: "Casey Owner", Email: "casey_owner@example.test"},
-			"owner-no-login":   {DisplayName: "Taylor Plain", Email: "taylor+plain@example.test"},
+			"owner-with-login": {DisplayName: "Casey Owner", ConfluenceUser: "casey_owner"},
+			"owner-no-login":   {DisplayName: "Taylor Plain"},
 		},
 		ResultsKudos: []kudosRecipientGroup{{
-			Name: "Alex Recipient", Avatar: app.Member{DisplayName: "Alex Recipient", Email: "alex.recipient@example.test"},
+			Name: "Alex Recipient", Avatar: app.Member{DisplayName: "Alex Recipient", ConfluenceUser: "alex.recipient"},
 			VoteCount: 2, Count: 1, Items: []domain.Kudos{{ID: "kudos-one", OwnerTag: "hidden-kudos-sender", Message: "Thanks [team] for _the fix_"}},
 		}},
 		KudosReactions: map[domain.ID]kudosReactionMessageView{"kudos-one": {Pills: []kudosReactionPillView{{Emoji: "👏", Count: 2}}}},
@@ -92,12 +91,11 @@ func TestRenderResultsConfluenceGolden(t *testing.T) {
 	assert.NotContains(t, got, "hidden-kudos-sender")
 }
 
-func TestConfluenceMentionUsesValidEmailLocalPartOnlyWhenEnabled(t *testing.T) {
+func TestConfluenceMentionUsesOnlyConfiguredMemberLogin(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "Morgan Lead", confluenceMember("morgan.lead@example.test", "Morgan Lead", false))
-	assert.Equal(t, "[~morgan.lead]", confluenceMember("morgan.lead@example.test", "Morgan Lead", true))
-	assert.Equal(t, "Bad Local", confluenceMember("bad+local@example.test", "Bad Local", true))
-	assert.Equal(t, "No Email", confluenceMember("", "No Email", true))
+	assert.Equal(t, "Morgan Lead", confluenceMember("", "Morgan Lead"))
+	assert.Equal(t, "[~morgan.lead]", confluenceMember("morgan.lead", "Morgan Lead"))
+	assert.Equal(t, "No Email", confluenceMember("", "No Email"))
 }
 
 func TestConfluenceTextEscapesWikiMarkupAndPreservesPunctuation(t *testing.T) {

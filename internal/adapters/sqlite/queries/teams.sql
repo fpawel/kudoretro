@@ -3,14 +3,10 @@ INSERT INTO teams (id, name, language, created_at)
 VALUES (sqlc.arg(id), sqlc.arg(name), sqlc.arg(language), sqlc.arg(created_at));
 
 -- name: FindTeamByName :one
-SELECT id, name, language, created_at, confluence_mentions_enabled FROM teams WHERE name = sqlc.arg(name);
+SELECT id, name, language, created_at FROM teams WHERE name = sqlc.arg(name);
 
 -- name: FindTeamByID :one
-SELECT id, name, language, created_at, confluence_mentions_enabled FROM teams WHERE id = sqlc.arg(id);
-
--- name: UpdateTeamConfluenceMentions :execrows
-UPDATE teams SET confluence_mentions_enabled = CAST(sqlc.arg(confluence_mentions_enabled) AS INTEGER)
-WHERE id = sqlc.arg(team_id);
+SELECT id, name, language, created_at FROM teams WHERE id = sqlc.arg(id);
 
 -- name: CreatePasswordAuthTeam :exec
 INSERT INTO teams (id, name, language, created_at)

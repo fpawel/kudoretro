@@ -40,77 +40,76 @@ type retrospectivesPageData struct {
 }
 
 type boardPageData struct {
-	Board                     domain.RetroBoard
-	CollectionProgress        app.CollectionProgress
-	CollectionCardCount       int
-	CollectionKudosCount      int
-	TeamName                  string
-	ConfluenceMentionsEnabled bool
-	Language                  string
-	Messages                  []string
-	SelectedTab               string
-	EditEntryID               domain.ID
-	EditActionItemID          domain.ID
-	ActionItemDraft           actionItemDraft
-	ActionItemError           string
-	ActionItemMembers         []app.Member
-	ActionItemMemberAvatars   map[domain.ID]app.Member
-	ActionItemToggleAllowed   map[domain.ID]bool
-	PreviousActionItems       []domain.ActionItem
-	ShowActionItemsTab        bool
-	ResultsHighlights         []resultsHighlight
-	ResultsKudos              []kudosRecipientGroup
-	CardGroups                map[domain.ID][]domain.Card
-	ColumnItems               map[domain.ID][]boardColumnItem
-	ColumnTitles              map[domain.ID]string
-	CardRemaining             map[domain.ID]int
-	KudosRemaining            int
-	CardAvailable             bool
-	KudosAvailable            bool
-	CardDraft                 string
-	CardDraftColumn           domain.ID
-	KudosDraft                string
-	KudosRecipient            domain.ID
-	KudosRecipientError       string
-	KudosRecipientsNoted      map[domain.ID]bool
-	KudosEditDrafts           map[domain.ID]kudosEditDraft
-	CardEditDrafts            map[domain.ID]cardEditDraft
-	OwnCards                  []domain.Card
-	OwnKudos                  []domain.Kudos
-	Members                   []app.Member
-	KudosGroups               map[domain.ID][]kudosRecipientGroup
-	FacilitatorName           string
-	Facilitator               app.Member
-	FacilitatorError          string
-	CSRF                      string
-	CanManage                 bool
-	CanReassignFacilitator    bool
-	CanModerateEntries        bool
-	ModerationMessage         string
-	CanManageActionItems      bool
-	CanAddCards               bool
-	CanGroup                  bool
-	CanVote                   bool
-	CanMarkVotingDone         bool
-	VotingKeyChanged          bool
-	VoteBudget                int
-	VoteRemaining             map[domain.ID]int
-	OwnVotes                  map[app.VoteEntry]int
-	OwnKudosVotes             map[domain.ID]bool
-	KudosReactions            map[domain.ID]kudosReactionMessageView
-	KudosVoteBudget           int
-	KudosVoteUsed             int
-	KudosVoteRemaining        int
-	VotingDone                bool
-	VotingDoneCount           int
-	VotingParticipants        int
-	VotingNotDone             []app.Member
-	VotingNotDoneMore         int
-	CanManageTeam             bool
-	UserID                    domain.ID
-	UserName                  string
-	UserAvatar                app.Member
-	OOB                       bool
+	Board                   domain.RetroBoard
+	CollectionProgress      app.CollectionProgress
+	CollectionCardCount     int
+	CollectionKudosCount    int
+	TeamName                string
+	Language                string
+	Messages                []string
+	SelectedTab             string
+	EditEntryID             domain.ID
+	EditActionItemID        domain.ID
+	ActionItemDraft         actionItemDraft
+	ActionItemError         string
+	ActionItemMembers       []app.Member
+	ActionItemMemberAvatars map[domain.ID]app.Member
+	ActionItemToggleAllowed map[domain.ID]bool
+	PreviousActionItems     []domain.ActionItem
+	ShowActionItemsTab      bool
+	ResultsHighlights       []resultsHighlight
+	ResultsKudos            []kudosRecipientGroup
+	CardGroups              map[domain.ID][]domain.Card
+	ColumnItems             map[domain.ID][]boardColumnItem
+	ColumnTitles            map[domain.ID]string
+	CardRemaining           map[domain.ID]int
+	KudosRemaining          int
+	CardAvailable           bool
+	KudosAvailable          bool
+	CardDraft               string
+	CardDraftColumn         domain.ID
+	KudosDraft              string
+	KudosRecipient          domain.ID
+	KudosRecipientError     string
+	KudosRecipientsNoted    map[domain.ID]bool
+	KudosEditDrafts         map[domain.ID]kudosEditDraft
+	CardEditDrafts          map[domain.ID]cardEditDraft
+	OwnCards                []domain.Card
+	OwnKudos                []domain.Kudos
+	Members                 []app.Member
+	KudosGroups             map[domain.ID][]kudosRecipientGroup
+	FacilitatorName         string
+	Facilitator             app.Member
+	FacilitatorError        string
+	CSRF                    string
+	CanManage               bool
+	CanReassignFacilitator  bool
+	CanModerateEntries      bool
+	ModerationMessage       string
+	CanManageActionItems    bool
+	CanAddCards             bool
+	CanGroup                bool
+	CanVote                 bool
+	CanMarkVotingDone       bool
+	VotingKeyChanged        bool
+	VoteBudget              int
+	VoteRemaining           map[domain.ID]int
+	OwnVotes                map[app.VoteEntry]int
+	OwnKudosVotes           map[domain.ID]bool
+	KudosReactions          map[domain.ID]kudosReactionMessageView
+	KudosVoteBudget         int
+	KudosVoteUsed           int
+	KudosVoteRemaining      int
+	VotingDone              bool
+	VotingDoneCount         int
+	VotingParticipants      int
+	VotingNotDone           []app.Member
+	VotingNotDoneMore       int
+	CanManageTeam           bool
+	UserID                  domain.ID
+	UserName                string
+	UserAvatar              app.Member
+	OOB                     bool
 }
 
 type teamActionItemsPageData struct {
@@ -1899,11 +1898,6 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
 	if board.Retro.Phase == domain.PhaseResults {
-		team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
-		if err != nil {
-			return boardPageData{}, fmt.Errorf("load team Confluence export settings: %w", err)
-		}
-		data.ConfluenceMentionsEnabled = team.ConfluenceMentionsEnabled
 		data.SelectedTab = "results"
 		data.ResultsHighlights = buildResultsHighlightsLanguage(board, 10, data.Language)
 	}

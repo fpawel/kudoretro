@@ -145,10 +145,18 @@ const waitForActivationEmail = async (recipient, after) => {
 const resetParticipantPassword = async (page, account, retroURL, cardID) => {
   await page.goto(`${baseURL}/password/recover`);
   const form = page.locator('form[action="/password/recover"]');
+  await expect(form.locator("#email")).toHaveAttribute("autocomplete", "email");
   await form.locator("#email").fill(account.email);
   const requestedAt = Date.now() - 1000;
   await form.getByRole("button", { name: "Отправить код" }).click();
   await expect(page.getByRole("status")).toContainText("Если аккаунт существует и активирован");
+  const username = page.locator('#recovery-username[name="email"]');
+  await expect(username).toHaveAttribute("type", "email");
+  await expect(username).toHaveAttribute("autocomplete", "username");
+  await expect(username).toHaveAttribute("readonly", "");
+  await expect(username).toHaveAttribute("aria-hidden", "true");
+  await expect(username).toHaveAttribute("tabindex", "-1");
+  await expect(username).toHaveValue(account.email);
   const code = await waitForRecoveryCode(account.email, requestedAt);
   const newPassword = "VotingE2E-Reset-Password-456";
   await page.getByLabel("Код из письма").fill(code);
@@ -1218,6 +1226,8 @@ const login = async (account, retroTitle = "Спринт 2", expectedPhase = "gr
   const page = await context.newPage();
   sessions.push({ context, page });
   await page.goto(`${baseURL}/login`);
+  await expect(page.locator('#email[name="email"]')).toHaveAttribute("type", "email");
+  await expect(page.locator('#email[name="email"]')).toHaveAttribute("autocomplete", "username");
   await page.locator("#email").fill(email);
   await page.locator("#password").fill(password);
   await page.getByRole("button", { name: "Войти" }).click();
@@ -1286,6 +1296,7 @@ const loginDirect = async account => {
 };
 
 const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, accountName) => {
+  await mkdir(path.join(artifacts, "settings-forms"), { recursive: true });
   const account = memberLogins.get(accountName);
   assert.ok(rosterAdminPage && account?.email, "the fixture needs an administrator and a regular member for profile changes");
   const memberID = execFileSync("sqlite3", [databasePath, `SELECT id FROM team_members WHERE account_id=(SELECT id FROM accounts WHERE email='${account.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim();
@@ -1294,17 +1305,17 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
   const rowSelector = `#roster-member-${memberID}`;
 
   await page.goto(`${baseURL}/admin/members/${memberID}`);
-  await page.locator('input[name="job_title"]').fill("Quality engineer");
-  await page.locator('form[action$="/job-title"] button[type="submit"]').click();
-  await expect(page.getByRole("status")).toContainText("Должность обновлена");
-  await page.locator('input[name="job_title"]').evaluate(input => input.removeAttribute("maxlength"));
-  await page.locator('input[name="job_title"]').fill("x".repeat(61));
-  await page.locator('form[action$="/job-title"] button[type="submit"]').click();
-  await expect(page.getByRole("alert")).toContainText("Должность должна содержать не больше 60 символов");
-  await expect(page.locator('input[name="job_title"]')).toHaveValue("x".repeat(61));
-  await page.locator('input[name="job_title"]').fill("Quality engineer");
-  await page.locator('form[action$="/job-title"] button[type="submit"]').click();
-  await expect(page.getByRole("status")).toContainText("Должность обновлена");
+  const memberProfileForm = page.locator('form[action$="/profile"]');
+  await expect(memberProfileForm.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  await memberProfileForm.locator('input[name="display_name"]').fill("Alice Updated E2E");
+  await memberProfileForm.locator('input[name="job_title"]').fill("Quality engineer");
+  await memberProfileForm.locator('input[name="confluence_user"]').fill("alice.updated");
+  await expect(memberProfileForm.getByRole("button", { name: "Сохранить" })).toBeEnabled();
+  await memberProfileForm.getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByRole("status")).toContainText("Данные участника обновлены");
+  await expect(page.locator('input[name="display_name"]')).toHaveValue("Alice Updated E2E");
+  await expect(page.locator('input[name="job_title"]')).toHaveValue("Quality engineer");
+  await expect(page.locator('input[name="confluence_user"]')).toHaveValue("alice.updated");
 
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
@@ -1312,24 +1323,31 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    for (const width of [1024, 1400]) {
+    for (const width of [390, 1024]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${baseURL}/admin/members`);
       const row = page.locator(rowSelector);
       await expect(row.locator(`a.roster-member-link[href="/admin/members/${memberID}"]`)).toBeVisible();
       await row.locator(`a.roster-member-link[href="/admin/members/${memberID}"]`).click();
       await expect(page).toHaveURL(new RegExp(`/admin/members/${memberID}$`));
-      await expect(page.locator(".admin-member-name-form input[name=display_name]")).toBeVisible();
-      if (theme === "light" && width === 1024) {
-        await page.locator(".admin-member-name-form input[name=display_name]").fill("   ");
-        await page.locator('form[action$="/name"] button[type="submit"]').click();
-        await expect(page.getByRole("alert")).toContainText("Имя должно содержать от 1 до 100 символов");
-        await page.locator(".admin-member-name-form input[name=display_name]").fill("Alice Updated E2E");
-        await page.locator('form[action$="/name"] button[type="submit"]').click();
-        assert.equal(new URL(page.url()).pathname, `/admin/members/${memberID}`);
-        assert.equal(new URL(page.url()).searchParams.get("notice"), "name-updated");
-        await expect(page.locator("h1")).toContainText("Alice Updated E2E");
+      const editForm = page.locator('form[action$="/profile"]');
+      await expect(editForm.locator('input[name=display_name]')).toBeVisible();
+      await expect(editForm.getByRole("button", { name: "Сохранить" })).toBeVisible();
+      if (theme === "light" && width === 390) {
+        await editForm.locator('input[name="display_name"]').fill("Alice Error State");
+        await editForm.locator('input[name="job_title"]').evaluate(input => input.removeAttribute("maxlength"));
+        await editForm.locator('input[name="job_title"]').fill("x".repeat(61));
+        await editForm.getByRole("button", { name: "Сохранить" }).click();
+        await expect(page.getByRole("alert")).toContainText("Должность должна содержать не больше 60 символов");
+        await expect(editForm.locator('input[name="display_name"]')).toHaveValue("Alice Error State");
+        await expect(editForm.locator('input[name="job_title"]')).toHaveValue("x".repeat(61));
+        await page.screenshot({ path: path.join(artifacts, "settings-forms-member-validation-light-390.png"), fullPage: false });
+        await editForm.locator('input[name="display_name"]').fill("Alice Updated E2E");
+        await editForm.locator('input[name="job_title"]').fill("Quality engineer");
+        await editForm.getByRole("button", { name: "Сохранить" }).click();
+        await expect(page.getByRole("status")).toContainText("Данные участника обновлены");
       }
+      await page.screenshot({ path: path.join(artifacts, `settings-forms-member-${width}-${theme}.png`), fullPage: width !== 390 });
     }
   }
 
@@ -1343,6 +1361,10 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
   await profilePage.locator('.profile-about-form button[type="submit"]').click();
   await expect(profilePage.getByRole("alert")).toContainText("Текст «О себе» должен содержать не больше 200 символов");
   await expect(profilePage.locator('#profile-about')).toHaveValue("x".repeat(201));
+  await profilePage.emulateMedia({ colorScheme: "light" });
+  await profilePage.evaluate(() => { localStorage.setItem("kudoretro-theme", "light"); document.documentElement.dataset.theme = "light"; });
+  await profilePage.setViewportSize({ width: 390, height: 900 });
+  await profilePage.screenshot({ path: path.join(artifacts, "settings-forms-profile-validation-light-390.png"), fullPage: false });
   await expect(profilePage.locator('.profile-about-form label')).toHaveClass(/profile-field-label/);
   await profilePage.locator('#profile-about').fill("Writes clear notes and likes small, reliable changes.");
   await profilePage.locator('.profile-about-form button[type="submit"]').click();
@@ -1354,10 +1376,10 @@ const emailChangeAndRosterNameScenario = async (memberLogins, rosterAdminPage, a
       localStorage.setItem("kudoretro-theme", selectedTheme);
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
-    for (const width of [1024, 1400]) {
+    for (const width of [390, 1024]) {
       await profilePage.setViewportSize({ width, height: 900 });
       await profilePage.locator(".profile-avatar-picker").hover();
-      await profilePage.screenshot({ path: path.join(artifacts, `profile-email-change-${width}-${theme}.png`), fullPage: true });
+      await profilePage.screenshot({ path: path.join(artifacts, `settings-forms-profile-${width}-${theme}.png`), fullPage: width !== 390 });
       await expect(profilePage.locator("#profile-job-title")).toContainText("Quality engineer");
       await expect(profilePage.locator("#profile-about")).toHaveValue("Writes clear notes and likes small, reliable changes.");
       const aboutLayout = await profilePage.locator(".profile-about-form").evaluate(form => {
@@ -3756,18 +3778,17 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
             left: [heading.left, card.left],
             widths: [heading.width, card.width],
             rows,
-            buttons: [...page.querySelectorAll("button, [role=button]")].map(button => ({ width: button.getBoundingClientRect().width, text: button.getAttribute("aria-label") })).filter(button => button.width > 0),
+            buttons: [...page.querySelectorAll("button, [role=button]")].map(button => ({ width: button.getBoundingClientRect().width, text: button.textContent.trim() })).filter(button => button.width > 0),
             backLinks: page.querySelectorAll(".admin-member-back").length,
           };
         });
         assert.ok(Math.max(...memberPageLayout.left) - Math.min(...memberPageLayout.left) <= 2, `member heading and card should share a left edge: ${JSON.stringify(memberPageLayout)}`);
         assert.ok(Math.max(...memberPageLayout.widths) - Math.min(...memberPageLayout.widths) <= 2, `member heading and card should have the same width: ${JSON.stringify(memberPageLayout)}`);
         assert.equal(memberPageLayout.backLinks, 0, "member page should not render a separate back link");
-        assert.ok(memberPageLayout.buttons.every(button => button.width <= 40), `member actions should use compact icon buttons: ${JSON.stringify(memberPageLayout.buttons)}`);
-        assert.ok(memberPageLayout.rows.filter(row => row.action).every(row => row.action.top >= row.row.top - 1 && row.action.top <= row.label.bottom + 1 && row.action.bottom <= row.row.bottom + 1), `each action button should stay on its label row: ${JSON.stringify(memberPageLayout.rows)}`);
+        assert.ok(memberPageLayout.buttons.every(button => button.text.length > 0), `member actions should have visible text labels: ${JSON.stringify(memberPageLayout.buttons)}`);
         const pagePrimaryCount = await admin.locator(".admin-member-page .primary:visible").count();
         assert.ok(pagePrimaryCount <= 1, `member page has more than one primary action: ${memberLabel}`);
-        if (width === 1024) await admin.screenshot({ path: path.join(artifacts, `roster-member-${memberLabel}-1024-${theme}.png`), fullPage: true });
+        await admin.screenshot({ path: path.join(artifacts, `settings-forms-member-${memberLabel}-${width}-${theme}.png`), fullPage: true });
         if (memberLabel === "self") {
           await expect(admin.locator('.admin-member-page [data-hint-key="last-admin"] button')).toBeDisabled();
           await expect(admin.locator('.admin-member-page [data-hint-key="archive-self"] button')).toBeDisabled();
@@ -3802,14 +3823,14 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
     for (const width of [1024, 1440]) {
       await admin.setViewportSize({ width, height: 900 });
       await admin.goto(`${baseURL}${activationMemberPath}`);
-      const resendButton = admin.locator('.admin-member-page form[action$="/activation"] button[data-hint-key="activation-resend"]');
+      const resendButton = admin.locator('.admin-member-page form[action$="/activation"] button[type="submit"]');
       await expect(resendButton).toBeVisible();
-      await expect(resendButton).toHaveAttribute("aria-label", "Отправить письмо с активацией ещё раз");
+      await expect(resendButton).toHaveText("Отправить письмо с активацией ещё раз");
       await admin.screenshot({ path: path.join(artifacts, `roster-member-activation-${width}-${theme}.png`), fullPage: true });
     }
   }
   await admin.goto(`${baseURL}${activationMemberPath}`);
-  const resendActivation = admin.locator('form[action$="/activation"] button[data-hint-key="activation-resend"]');
+  const resendActivation = admin.locator('form[action$="/activation"] button[type="submit"]');
   await expect(resendActivation).toBeVisible();
   const resendRequestedAt = Date.now();
   await resendActivation.click();
@@ -4164,7 +4185,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
   await admin.getByRole("button", { name: "Сделать администратором" }).click();
   await expect(admin.getByRole("status")).toContainText("Права администратора выданы");
   await expect(admin.locator(".admin-member-heading .roster-admin-badge")).toBeVisible();
-  await expect(admin.getByRole("button", { name: "Снять права администратора" })).toHaveAttribute("data-hint-key", "admin-revoke");
+  await expect(admin.locator('.admin-member-page form[action$="/admin"]')).toHaveAttribute("hx-confirm", /Снять права администратора/);
 
   await admin.goto(`${baseURL}/retrospectives/new`);
   const delegatedRetroTitle = `Delegated facilitator ${Date.now()}`;
@@ -4636,13 +4657,8 @@ const screenshotScenario = async account => {
     await page.locator("#profile-avatar-save").click();
     const deletePhoto = page.getByRole("button", { name: "Удалить фото" });
     await expect(deletePhoto).toBeVisible();
-    const deleteStyle = await deletePhoto.evaluate(button => {
-      const style = getComputedStyle(button);
-      const rect = button.getBoundingClientRect();
-      return { width: rect.width, height: rect.height, border: style.borderTopWidth, background: style.backgroundColor };
-    });
-    assert.ok(Math.abs(deleteStyle.width - 28) <= 1 && Math.abs(deleteStyle.height - 28) <= 1, `avatar delete action should be 28px: ${JSON.stringify(deleteStyle)}`);
-    assert.equal(deleteStyle.border, "1px", `avatar delete action should have a visible border: ${JSON.stringify(deleteStyle)}`);
+    await expect(deletePhoto).toHaveClass(/settings-action-danger/);
+    await expect(page.locator('.profile-avatar-delete')).toHaveAttribute("hx-confirm", "Удалить фото?");
     for (const theme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: theme });
       await page.evaluate(selectedTheme => {
@@ -4651,33 +4667,6 @@ const screenshotScenario = async account => {
       }, theme);
       for (const width of [1024, 1400]) {
         await page.setViewportSize({ width, height: 900 });
-        await page.mouse.move(width - 24, 24);
-        const deletionIcon = await deletePhoto.evaluate(button => {
-          const icon = button.querySelector("svg");
-          const iconRect = icon.getBoundingClientRect();
-          const stroke = getComputedStyle(icon).stroke;
-          const background = getComputedStyle(button).backgroundColor;
-          const channels = value => value.match(/[\d.]+/g).slice(0, 3).map(Number);
-          const luminance = value => {
-            const [red, green, blue] = channels(value).map(channel => {
-              channel /= 255;
-              return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-            });
-            return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-          };
-          const values = [luminance(stroke), luminance(background)].sort((left, right) => right - left);
-          return {
-            width: iconRect.width,
-            height: iconRect.height,
-            stroke,
-            background,
-            hovered: button.matches(":hover"),
-            contrast: (values[0] + 0.05) / (values[1] + 0.05),
-          };
-        });
-        assert.equal(deletionIcon.hovered, false, `avatar deletion icon should be checked without hover at ${width}px in ${theme} theme`);
-        assert.ok(deletionIcon.width > 0 && deletionIcon.height > 0, `avatar deletion icon should have a visible size at ${width}px in ${theme} theme: ${JSON.stringify(deletionIcon)}`);
-        assert.ok(deletionIcon.contrast >= 3, `avatar deletion icon should contrast with its button at ${width}px in ${theme} theme: ${JSON.stringify(deletionIcon)}`);
         await page.locator(".profile-avatar-control").screenshot({
           path: path.join(artifacts, `profile-photo-${avatarTone}-avatar-${width}-${theme}.png`),
         });
@@ -5353,6 +5342,10 @@ const languageSwitchScenario = async () => {
         await guest.setViewportSize({ width, height: 900 });
         const response = await guest.goto(`${baseURL}${route}`);
         assert.equal(response?.status(), 200, `${route} should render for a guest`);
+        if (route === "/activate") {
+          await expect(guest.locator('#email[name="email"]')).toHaveAttribute("type", "email");
+          await expect(guest.locator('#email[name="email"]')).toHaveAttribute("autocomplete", "username");
+        }
         await guest.evaluate(selectedTheme => {
           localStorage.setItem("kudoretro-theme", selectedTheme);
           document.documentElement.dataset.theme = selectedTheme;

@@ -90,10 +90,10 @@ func TestListMembersHidesProfileTextForArchivedMembership(t *testing.T) {
 	assert.Empty(t, members[0].About)
 }
 
-func TestConfluenceMentionsSettingPersists(t *testing.T) {
+func TestMemberConfluenceUserPersists(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	db, err := Open(ctx, t.TempDir()+"/confluence-settings.db")
+	db, err := Open(ctx, t.TempDir()+"/confluence-user.db")
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
 	require.NoError(t, Migrate(ctx, db))
@@ -101,12 +101,14 @@ func TestConfluenceMentionsSettingPersists(t *testing.T) {
 	auth := app.NewPasswordAuthService(repo, authTestHasher{}, &authTestMailer{}, app.NewLoginRateLimiter(), time.Now)
 	team, admin, _, err := auth.CreateFirstAdmin(ctx, "Confluence", "Admin", "admin@example.test", "https://example.test")
 	require.NoError(t, err)
-	defaultTeam, err := app.NewTeamService(repo).FindTeamByID(ctx, team.ID)
+	member, err := app.NewTeamService(repo).AddMember(ctx, team.ID, "Member", "member@example.test")
 	require.NoError(t, err)
-	assert.False(t, defaultTeam.ConfluenceMentionsEnabled)
 	service := app.NewTeamService(repo)
-	require.NoError(t, service.UpdateTeamConfluenceMentions(ctx, team.ID, admin.ID, true))
-	gotTeam, err := service.FindTeamByID(ctx, team.ID)
+	require.NoError(t, service.UpdateMemberProfile(ctx, team.ID, admin.ID, member.ID, "Member Renamed", "Engineer", "member.user"))
+	members, err := service.ListMembers(ctx, team.ID)
 	require.NoError(t, err)
-	assert.True(t, gotTeam.ConfluenceMentionsEnabled)
+	require.Len(t, members, 2)
+	assert.Equal(t, "member.user", members[1].ConfluenceUser)
+	assert.Equal(t, "Engineer", members[1].JobTitle)
+	assert.Equal(t, "Member Renamed", members[1].DisplayName)
 }

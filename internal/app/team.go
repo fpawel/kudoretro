@@ -30,15 +30,15 @@ const (
 	MaxTeamNameRunes       = 100
 	MaxMemberJobTitleRunes = 60
 	MaxMemberAboutRunes    = 200
+	MaxConfluenceUserRunes = 255
 )
 
 // Team описывает команду.
 type Team struct {
-	ID                        domain.ID
-	Name                      string
-	Language                  string
-	ConfluenceMentionsEnabled bool
-	CreatedAt                 time.Time
+	ID        domain.ID
+	Name      string
+	Language  string
+	CreatedAt time.Time
 }
 
 // PasswordHasher создаёт и проверяет хэши паролей.
@@ -114,6 +114,7 @@ type Member struct {
 	DisplayName      string
 	JobTitle         string
 	About            string
+	ConfluenceUser   string
 	TeamName         string
 	Email            string
 	EmailConfirmedAt string
@@ -136,8 +137,9 @@ type TeamRepository interface {
 	CreateMember(context.Context, *Member) error
 	UpdateMemberName(context.Context, domain.ID, domain.ID, string) error
 	UpdateMemberJobTitle(context.Context, domain.ID, domain.ID, string) error
+	UpdateMemberProfile(context.Context, domain.ID, domain.ID, string, string, string) error
+	UpdateMemberConfluenceUser(context.Context, domain.ID, domain.ID, string) error
 	UpdateMemberAbout(context.Context, domain.ID, domain.ID, string) error
-	UpdateTeamConfluenceMentions(context.Context, domain.ID, bool) error
 	ArchiveMember(context.Context, domain.ID, domain.ID, time.Time) error
 	SetMemberAdmin(context.Context, domain.ID, domain.ID, bool) error
 	FindActiveMember(context.Context, domain.ID, domain.ID) (Member, error)
@@ -248,7 +250,7 @@ func (s TeamService) UpdateMemberJobTitle(ctx context.Context, teamID, actorID, 
 	return s.repository.UpdateMemberJobTitle(ctx, teamID, memberID, jobTitle)
 }
 
-func (s TeamService) UpdateTeamConfluenceMentions(ctx context.Context, teamID, actorID domain.ID, enabled bool) error {
+func (s TeamService) UpdateMemberProfile(ctx context.Context, teamID, actorID, memberID domain.ID, displayName, jobTitle, confluenceUser string) error {
 	actor, err := s.repository.FindActiveMember(ctx, teamID, actorID)
 	if err != nil {
 		return err
@@ -256,7 +258,61 @@ func (s TeamService) UpdateTeamConfluenceMentions(ctx context.Context, teamID, a
 	if !actor.IsAdmin {
 		return ErrMemberProfileForbidden
 	}
-	return s.repository.UpdateTeamConfluenceMentions(ctx, teamID, enabled)
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" || !utf8.ValidString(displayName) || utf8.RuneCountInString(displayName) > MaxMemberNameRunes {
+		return ErrInvalidDisplayName
+	}
+	jobTitle, err = ValidateMemberJobTitle(jobTitle)
+	if err != nil {
+		return err
+	}
+	confluenceUser, err = ValidateConfluenceUser(confluenceUser)
+	if err != nil {
+		return err
+	}
+	if _, err := s.repository.FindActiveMember(ctx, teamID, memberID); err != nil {
+		return err
+	}
+	if err := s.ensureDisplayNameAvailable(ctx, teamID, memberID, displayName); err != nil {
+		return err
+	}
+	if err := s.repository.UpdateMemberProfile(ctx, teamID, memberID, displayName, jobTitle, confluenceUser); err != nil {
+		return fmt.Errorf("update team member profile: %w", err)
+	}
+	return nil
+}
+
+func (s TeamService) UpdateMemberConfluenceUser(ctx context.Context, teamID, actorID, memberID domain.ID, confluenceUser string) error {
+	actor, err := s.repository.FindActiveMember(ctx, teamID, actorID)
+	if err != nil {
+		return err
+	}
+	if !actor.IsAdmin {
+		return ErrMemberProfileForbidden
+	}
+	confluenceUser, err = ValidateConfluenceUser(confluenceUser)
+	if err != nil {
+		return err
+	}
+	if _, err := s.repository.FindActiveMember(ctx, teamID, memberID); err != nil {
+		return err
+	}
+	return s.repository.UpdateMemberConfluenceUser(ctx, teamID, memberID, confluenceUser)
+}
+
+// ValidateConfluenceUser проверяет формат логина Confluence.
+func ValidateConfluenceUser(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if !utf8.ValidString(value) || utf8.RuneCountInString(value) > MaxConfluenceUserRunes {
+		return "", ErrInvalidConfluenceUser
+	}
+	for _, char := range value {
+		if char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || strings.ContainsRune("._@:-", char) {
+			continue
+		}
+		return "", ErrInvalidConfluenceUser
+	}
+	return value, nil
 }
 
 // ValidateMemberJobTitle очищает должность и проверяет её длину.

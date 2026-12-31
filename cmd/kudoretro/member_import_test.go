@@ -54,12 +54,12 @@ func newMemberImportTestServices(t *testing.T) (app.TeamService, *app.PasswordAu
 func TestMemberImportIsIdempotentAndUpdatesExistingJobTitle(t *testing.T) {
 	t.Parallel()
 	teams, passwordAuth, team, admin, mailer := newMemberImportTestServices(t)
-	input := "name\temail\tjob_title\nNew Person\tnew.person@example.test\tDesigner\nTeam Admin\tadmin@example.test\tTeam lead\n"
+	input := "name\temail\tjob_title\tconfluence_user\nNew Person\tnew.person@example.test\tDesigner\tnew.person\nTeam Admin\tadmin@example.test\tTeam lead\tteam.admin\n"
 
 	var firstOutput strings.Builder
 	require.NoError(t, importMemberRoster(t.Context(), teams, passwordAuth, team.ID, admin.ID, "http://example.test", strings.NewReader(input), &firstOutput))
 	assert.Contains(t, firstOutput.String(), "New Person\t"+app.MaskEmail("new.person@example.test")+"\tДобавлен\tОтправлено")
-	assert.Contains(t, firstOutput.String(), "Team Admin\t"+app.MaskEmail("admin@example.test")+"\tУже был, должность обновлена\tНе отправлялось")
+	assert.Contains(t, firstOutput.String(), "Team Admin\t"+app.MaskEmail("admin@example.test")+"\tУже был, должность обновлена, логин Confluence обновлён\tНе отправлялось")
 	assert.NotContains(t, firstOutput.String(), "new.person@example.test")
 	assert.Len(t, mailer.calls, 1, "only the new member should receive an activation email")
 
@@ -74,6 +74,21 @@ func TestMemberImportIsIdempotentAndUpdatesExistingJobTitle(t *testing.T) {
 	assert.Len(t, members, 2)
 	assert.Equal(t, "Team lead", members[0].JobTitle)
 	assert.Equal(t, "Designer", members[1].JobTitle)
+	assert.Equal(t, "team.admin", members[0].ConfluenceUser)
+	assert.Equal(t, "new.person", members[1].ConfluenceUser)
+}
+
+func TestMemberImportWithoutConfluenceColumnKeepsExistingBehavior(t *testing.T) {
+	t.Parallel()
+	teams, passwordAuth, team, admin, _ := newMemberImportTestServices(t)
+	input := "name\temail\tjob_title\nTeam Admin\tadmin@example.test\tTeam lead\nNew Person\tnew.person@example.test\tDesigner\n"
+	var output strings.Builder
+	require.NoError(t, importMemberRoster(t.Context(), teams, passwordAuth, team.ID, admin.ID, "http://example.test", strings.NewReader(input), &output))
+	members, err := teams.ListMembers(t.Context(), team.ID)
+	require.NoError(t, err)
+	assert.Empty(t, members[0].ConfluenceUser)
+	assert.Empty(t, members[1].ConfluenceUser)
+	assert.Contains(t, output.String(), "Уже был, должность обновлена")
 }
 
 func TestMemberImportContinuesAfterRowError(t *testing.T) {
