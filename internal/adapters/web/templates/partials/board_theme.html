@@ -4,6 +4,8 @@
 {{$voteCount := voteCount $theme.VoteCount}}
 <article
   class="board-theme{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}} board-theme--voting{{end}}{{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $voteCount 0)}} board-theme--scored{{end}}"
+  data-retro-id="{{$data.Board.Retro.ID}}"
+  data-theme-id="{{$theme.ID}}"
   {{if $data.CanGroup}}
     data-group-drop="theme"
     data-group-id="{{$theme.ID}}"
@@ -74,12 +76,31 @@
         </button>
       </form>
     {{else if $theme.Title}}
-      <span class="board-theme-title-readonly">{{$theme.Title}}</span>
+      <span class="board-theme-title-readonly" data-theme-collapse-title>{{$theme.Title}}</span>
     {{else}}
-      <span class="board-theme-title-readonly board-theme-title-readonly--untitled">{{text $.Data.Language "board.untitled"}}</span>
+      <span class="board-theme-title-readonly board-theme-title-readonly--untitled" data-theme-collapse-title>{{text $.Data.Language "board.untitled"}}</span>
+    {{end}}
+    {{if or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")}}
+      <button
+        class="board-theme-collapse-toggle owned-icon-button"
+        type="button"
+        hidden
+        data-theme-collapse-toggle
+        data-collapse-label="{{text $.Data.Language "board.collapse_theme"}}"
+        data-expand-label="{{text $.Data.Language "board.expand_theme"}}"
+        aria-expanded="true"
+        aria-controls="theme-cards-{{$theme.ID}}"
+        aria-label="{{text $.Data.Language "board.collapse_theme"}}"
+        {{hintAttrs $.Data.Language "theme-collapse"}}
+      >
+        <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path data-theme-collapse-icon d="m7 14 5-5 5 5" />
+        </svg>
+      </button>
+      <span class="board-theme-card-count" aria-live="polite">{{count (len $theme.Cards) $.Data.Language}}</span>
     {{end}}
   </header>
-  <div class="board-theme-cards">
+  <div class="board-theme-cards" id="theme-cards-{{$theme.ID}}">
     {{range $theme.Cards}}
       {{template "board-card" (boardCard $data . $theme.ID)}}
     {{end}}

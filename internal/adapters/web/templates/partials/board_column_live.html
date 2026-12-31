@@ -5,12 +5,29 @@
 <div
   class="board-column-live"
   id="board-column-live-{{$column.ID}}"
+  data-retro-id="{{$data.Board.Retro.ID}}"
   data-phase="{{$data.Board.Retro.Phase}}"
   data-column-kind="{{$column.Kind}}"
   {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   {{if eq $data.Board.Retro.Phase "collect"}}
   {{else if eq $column.Kind "regular"}}
+    {{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt .ThemeCount 0)}}
+      <div class="board-theme-column-actions">
+        <button
+          class="board-theme-column-toggle secondary outline"
+          type="button"
+          hidden
+          data-theme-column-toggle
+          data-collapse-label="{{text $data.Language "board.collapse_all_themes"}}"
+          data-expand-label="{{text $data.Language "board.expand_all_themes"}}"
+          aria-label="{{text $data.Language "board.collapse_all_themes"}}"
+          {{hintAttrs $data.Language "theme-collapse-column"}}
+        >
+          {{text $data.Language "board.collapse_all_themes"}}
+        </button>
+      </div>
+    {{end}}
     {{range index $data.ColumnItems $column.ID}}
       {{if .IsTheme}}
         {{template "board-theme" (boardTheme $data .Theme)}}
