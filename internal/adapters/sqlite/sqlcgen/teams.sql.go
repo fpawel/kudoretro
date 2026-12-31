@@ -76,7 +76,7 @@ func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) error {
 }
 
 const findTeamByID = `-- name: FindTeamByID :one
-SELECT id, name, language, created_at, confluence_mode FROM teams WHERE id = ?1
+SELECT id, name, language, created_at, confluence_mentions_enabled FROM teams WHERE id = ?1
 `
 
 func (q *Queries) FindTeamByID(ctx context.Context, id string) (Team, error) {
@@ -87,13 +87,13 @@ func (q *Queries) FindTeamByID(ctx context.Context, id string) (Team, error) {
 		&i.Name,
 		&i.Language,
 		&i.CreatedAt,
-		&i.ConfluenceMode,
+		&i.ConfluenceMentionsEnabled,
 	)
 	return i, err
 }
 
 const findTeamByName = `-- name: FindTeamByName :one
-SELECT id, name, language, created_at, confluence_mode FROM teams WHERE name = ?1
+SELECT id, name, language, created_at, confluence_mentions_enabled FROM teams WHERE name = ?1
 `
 
 func (q *Queries) FindTeamByName(ctx context.Context, name string) (Team, error) {
@@ -104,7 +104,7 @@ func (q *Queries) FindTeamByName(ctx context.Context, name string) (Team, error)
 		&i.Name,
 		&i.Language,
 		&i.CreatedAt,
-		&i.ConfluenceMode,
+		&i.ConfluenceMentionsEnabled,
 	)
 	return i, err
 }
@@ -127,18 +127,18 @@ func (q *Queries) SetPasswordAuthAdministrator(ctx context.Context, arg SetPassw
 	return result.RowsAffected()
 }
 
-const updateTeamConfluenceMode = `-- name: UpdateTeamConfluenceMode :execrows
-UPDATE teams SET confluence_mode = ?1
+const updateTeamConfluenceMentions = `-- name: UpdateTeamConfluenceMentions :execrows
+UPDATE teams SET confluence_mentions_enabled = CAST(?1 AS INTEGER)
 WHERE id = ?2
 `
 
-type UpdateTeamConfluenceModeParams struct {
-	ConfluenceMode string
-	TeamID         string
+type UpdateTeamConfluenceMentionsParams struct {
+	ConfluenceMentionsEnabled int64
+	TeamID                    string
 }
 
-func (q *Queries) UpdateTeamConfluenceMode(ctx context.Context, arg UpdateTeamConfluenceModeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateTeamConfluenceMode, arg.ConfluenceMode, arg.TeamID)
+func (q *Queries) UpdateTeamConfluenceMentions(ctx context.Context, arg UpdateTeamConfluenceMentionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateTeamConfluenceMentions, arg.ConfluenceMentionsEnabled, arg.TeamID)
 	if err != nil {
 		return 0, err
 	}

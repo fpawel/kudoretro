@@ -1392,7 +1392,7 @@ func TestMemberTitleAndAboutPermissions(t *testing.T) {
 	assert.Contains(t, cleared.Body.String(), "Не указано")
 }
 
-func TestConfluenceIdentifierIsAdminOnlyOnMemberPage(t *testing.T) {
+func TestConfluenceMentionsSettingIsAdminOnly(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	adminCookie := loginAdmin(t, h.handler, h.adminPassword)
@@ -1400,39 +1400,26 @@ func TestConfluenceIdentifierIsAdminOnlyOnMemberPage(t *testing.T) {
 	memberPath := "/admin/members/" + string(h.member.ID)
 	page := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, page.Code)
-	assert.Contains(t, page.Body.String(), `name="confluence_user"`)
-	assert.Contains(t, page.Body.String(), `action="`+memberPath+`/confluence-user"`)
+	assert.NotContains(t, page.Body.String(), "Confluence")
 	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, profile.Code)
-	assert.NotContains(t, profile.Body.String(), "Логин в Confluence")
-	modeUpdate := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence", url.Values{
-		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "confluence_mode": {app.ConfluenceModeServer},
+	assert.NotContains(t, profile.Body.String(), "Confluence")
+	settingsUpdate := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence-mentions", url.Values{
+		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "confluence_mentions_enabled": {"false", "true"},
 	}.Encode(), []*http.Cookie{adminCookie})
-	require.Equal(t, http.StatusSeeOther, modeUpdate.Code)
+	require.Equal(t, http.StatusSeeOther, settingsUpdate.Code)
 	settingsPage := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminCookie})
-	assert.Contains(t, settingsPage.Body.String(), `value="server" selected`)
-	modeForbidden := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence", url.Values{
-		"csrf": {memberCSRF}, "confluence_mode": {app.ConfluenceModeCloud},
-	}.Encode(), []*http.Cookie{memberCookie})
-	assert.Equal(t, http.StatusForbidden, modeForbidden.Code)
-
-	adminUpdate := serve(t, h.handler, http.MethodPost, memberPath+"/confluence-user", url.Values{
-		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "confluence_user": {"casey.user"},
+	assert.Contains(t, settingsPage.Body.String(), `name="confluence_mentions_enabled" value="true" checked`)
+	settingsOff := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence-mentions", url.Values{
+		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "confluence_mentions_enabled": {"false"},
 	}.Encode(), []*http.Cookie{adminCookie})
-	require.Equal(t, http.StatusSeeOther, adminUpdate.Code)
-	assert.Equal(t, memberPath+"?notice=confluence-user-updated", adminUpdate.Header().Get("Location"))
-	updatedPage := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
-	assert.Contains(t, updatedPage.Body.String(), `value="casey.user"`)
-
-	forbidden := serve(t, h.handler, http.MethodPost, memberPath+"/confluence-user", url.Values{
-		"csrf": {memberCSRF}, "confluence_user": {"someone.else"},
+	require.Equal(t, http.StatusSeeOther, settingsOff.Code)
+	settingsOffPage := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminCookie})
+	assert.NotContains(t, settingsOffPage.Body.String(), `name="confluence_mentions_enabled" value="true" checked`)
+	settingsForbidden := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence-mentions", url.Values{
+		"csrf": {memberCSRF}, "confluence_mentions_enabled": {"false", "true"},
 	}.Encode(), []*http.Cookie{memberCookie})
-	assert.Equal(t, http.StatusForbidden, forbidden.Code)
-	invalid := serve(t, h.handler, http.MethodPost, memberPath+"/confluence-user", url.Values{
-		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "confluence_user": {"bad username"},
-	}.Encode(), []*http.Cookie{adminCookie})
-	assert.Equal(t, http.StatusBadRequest, invalid.Code)
-	assert.Contains(t, invalid.Body.String(), "Логин Confluence может содержать")
+	assert.Equal(t, http.StatusForbidden, settingsForbidden.Code)
 }
 
 func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {

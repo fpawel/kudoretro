@@ -4,8 +4,7 @@ SELECT m.id, m.team_id, m.account_id, m.display_name, accounts.email,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at, m.is_admin,
        CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at,
        CASE WHEN m.archived_at IS NULL THEN m.job_title ELSE '' END AS job_title,
-       CASE WHEN m.archived_at IS NULL THEN m.about ELSE '' END AS about,
-       CASE WHEN m.archived_at IS NULL THEN m.confluence_user ELSE '' END AS confluence_user
+       CASE WHEN m.archived_at IS NULL THEN m.about ELSE '' END AS about
 FROM team_members m JOIN accounts ON accounts.id = m.account_id
 LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
 WHERE m.team_id = sqlc.arg(team_id) ORDER BY m.position, m.id;
@@ -35,10 +34,6 @@ WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at I
 UPDATE team_members SET about = sqlc.arg(about)
 WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at IS NULL;
 
--- name: UpdateMemberConfluenceUser :execrows
-UPDATE team_members SET confluence_user = sqlc.arg(confluence_user)
-WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id) AND archived_at IS NULL;
-
 -- name: GetMemberAccountID :one
 SELECT account_id FROM team_members WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(member_id);
 
@@ -51,7 +46,7 @@ SELECT m.id, m.team_id, m.account_id, m.display_name, a.email,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
        m.position, m.is_admin, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at,
-       m.job_title, m.about, m.confluence_user
+       m.job_title, m.about
 FROM team_members m JOIN accounts a ON a.id = m.account_id
 LEFT JOIN member_avatars mv ON mv.team_id = m.team_id AND mv.member_id = m.id
 WHERE m.team_id = sqlc.arg(team_id) AND m.id = sqlc.arg(member_id) AND m.archived_at IS NULL;

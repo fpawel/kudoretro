@@ -2,22 +2,37 @@
   let clearFeedbackTimer;
 
   document.addEventListener("click", async event => {
-    const button = event.target.closest("[data-results-copy], [data-confluence-copy]");
+    const button = event.target.closest("[data-results-export]");
     if (!button) return;
 
-    const feedback = document.getElementById(button.dataset.feedbackId || "results-copy-feedback");
-    const fallback = document.querySelector(button.dataset.fallbackSelector || "[data-results-copy-fallback]");
-    if (!feedback || !fallback) return;
+    const feedback = document.getElementById("results-copy-feedback");
+    const fallbackWrap = document.querySelector("[data-results-copy-fallback-wrap]");
+    const fallback = document.getElementById("results-copy-fallback");
+    if (!feedback || !fallbackWrap || !fallback) return;
 
     button.disabled = true;
     feedback.hidden = true;
     feedback.textContent = "";
-    fallback.hidden = true;
+    fallbackWrap.hidden = true;
+    fallback.value = "";
+    button.closest("details")?.removeAttribute("open");
 
+    let exportText;
     try {
       const response = await fetch(button.dataset.exportUrl, { credentials: "same-origin" });
       if (!response.ok) throw new Error(`Results export returned ${response.status}`);
-      await navigator.clipboard.writeText(await response.text());
+      exportText = await response.text();
+    } catch (error) {
+      feedback.textContent = button.dataset.copyFailedText || "Could not get results";
+      feedback.hidden = false;
+      console.error("Failed to fetch retrospective results", error);
+      button.disabled = false;
+      return;
+    }
+
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API is unavailable");
+      await navigator.clipboard.writeText(exportText);
       feedback.textContent = button.dataset.copiedText || "Copied";
       feedback.hidden = false;
       window.clearTimeout(clearFeedbackTimer);
@@ -25,9 +40,11 @@
         feedback.hidden = true;
       }, 2000);
     } catch (error) {
-      feedback.textContent = button.dataset.copyFailedText || "Could not copy";
-      feedback.hidden = false;
-      fallback.hidden = false;
+      fallback.value = exportText;
+      fallbackWrap.hidden = false;
+      fallback.focus();
+      fallback.select();
+      fallback.setSelectionRange(0, fallback.value.length);
       console.error("Failed to copy retrospective results", error);
     } finally {
       button.disabled = false;

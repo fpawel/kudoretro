@@ -6,7 +6,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/domain"
 )
 
@@ -15,7 +14,7 @@ func renderResultsConfluence(data *boardPageData) string {
 	var output strings.Builder
 	fmt.Fprintf(&output, "h1. %s\n\n", confluenceText(data.Board.Retro.Title))
 	fmt.Fprintf(&output, "*%s:* %s\\\\\n", text(lang, "common.date_label"), formatDateOnly(data.Board.Retro.CreatedAt, lang))
-	fmt.Fprintf(&output, "*%s:* %s\n\n", text(lang, "common.facilitator"), confluenceMember(data.Facilitator.ConfluenceUser, data.FacilitatorName, data.ConfluenceMode))
+	fmt.Fprintf(&output, "*%s:* %s\n\n", text(lang, "common.facilitator"), confluenceMember(data.Facilitator.Email, data.FacilitatorName, data.ConfluenceMentionsEnabled))
 
 	sections := resultsExportSections(data)
 	for sectionIndex := range sections {
@@ -49,7 +48,7 @@ func renderResultsConfluence(data *boardPageData) string {
 	fmt.Fprintf(&output, "h2. %s\n\n", text(lang, "results.sprint_kudos"))
 	for groupIndex := range data.ResultsKudos {
 		group := &data.ResultsKudos[groupIndex]
-		fmt.Fprintf(&output, "* *%s* (%s, %s)\n", confluenceMember(group.Avatar.ConfluenceUser, group.Name, data.ConfluenceMode), voteCountLabel(group.VoteCount, lang), kudosCountLabel(group.Count, lang))
+		fmt.Fprintf(&output, "* *%s* (%s, %s)\n", confluenceMember(group.Avatar.Email, group.Name, data.ConfluenceMentionsEnabled), voteCountLabel(group.VoteCount, lang), kudosCountLabel(group.Count, lang))
 		for itemIndex := range group.Items {
 			item := &group.Items[itemIndex]
 			fmt.Fprintf(&output, "** %s", confluenceText(item.Message))
@@ -83,7 +82,7 @@ func renderResultsConfluence(data *boardPageData) string {
 			fmt.Fprintf(&output, "# %s %s", status, confluenceText(item.Body))
 			if item.ResponsibleName != "" {
 				member := data.ActionItemMemberAvatars[item.ResponsibleMemberID]
-				fmt.Fprintf(&output, " (%s: %s)", text(lang, "common.owner"), confluenceMember(member.ConfluenceUser, item.ResponsibleName, data.ConfluenceMode))
+				fmt.Fprintf(&output, " (%s: %s)", text(lang, "common.owner"), confluenceMember(member.Email, item.ResponsibleName, data.ConfluenceMentionsEnabled))
 			}
 			output.WriteByte('\n')
 		}
@@ -99,14 +98,29 @@ func writeConfluenceCard(output *strings.Builder, card *domain.Card, listPrefix,
 	fmt.Fprintf(output, "%s %s\n", listPrefix, confluenceText(card.Body))
 }
 
-func confluenceMember(confluenceUser, displayName, mode string) string {
-	if confluenceUser == "" {
-		return confluenceText(displayName)
+func confluenceMember(email, displayName string, mentionsEnabled bool) string {
+	if mentionsEnabled {
+		localPart, _, found := strings.Cut(email, "@")
+		if found && validConfluenceMentionLocalPart(localPart) {
+			return "[~" + localPart + "]"
+		}
 	}
-	if mode == app.ConfluenceModeCloud {
-		return "[~accountid:" + confluenceUser + "]"
+	return confluenceText(displayName)
+}
+
+func validConfluenceMentionLocalPart(value string) bool {
+	if value == "" || len(value) > 255 {
+		return false
 	}
-	return "[~" + confluenceUser + "]"
+	for _, char := range value {
+		if char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' {
+			continue
+		}
+		if !strings.ContainsRune("._@:-", char) {
+			return false
+		}
+	}
+	return true
 }
 
 func confluenceText(value string) string {

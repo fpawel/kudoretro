@@ -71,18 +71,18 @@ type session struct {
 }
 
 type adminPageData struct {
-	Language         string
-	TeamName         string
-	Members          []app.Member
-	ActiveMembers    []app.Member
-	ArchivedMembers  []app.Member
-	CurrentMemberID  domain.ID
-	ActiveAdminCount int
-	CSRF             string
-	Messages         []adminNotice
-	NewMember        bool
-	RosterDraft      string
-	ConfluenceMode   string
+	Language                  string
+	TeamName                  string
+	Members                   []app.Member
+	ActiveMembers             []app.Member
+	ArchivedMembers           []app.Member
+	CurrentMemberID           domain.ID
+	ActiveAdminCount          int
+	CSRF                      string
+	Messages                  []adminNotice
+	NewMember                 bool
+	RosterDraft               string
+	ConfluenceMentionsEnabled bool
 }
 
 type adminMemberPageData struct {
@@ -455,9 +455,8 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /admin/members", handler.addMembers)
 	mux.HandleFunc("POST /admin/members/{id}/name", handler.updateMemberName)
 	mux.HandleFunc("POST /admin/members/{id}/job-title", handler.updateMemberJobTitle)
-	mux.HandleFunc("POST /admin/members/{id}/confluence-user", handler.updateMemberConfluenceUser)
 	mux.HandleFunc("POST /admin/members/{id}/about/clear", handler.clearMemberAbout)
-	mux.HandleFunc("POST /admin/settings/confluence", handler.updateTeamConfluenceMode)
+	mux.HandleFunc("POST /admin/settings/confluence-mentions", handler.updateTeamConfluenceMentions)
 	mux.HandleFunc("POST /admin/members/{id}/activation", handler.resendActivation)
 	mux.HandleFunc("POST /admin/members/{id}/admin", handler.setMemberAdmin)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
@@ -987,28 +986,24 @@ func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
 	h.renderAdmin(w, r, &sess, data)
 }
 
-func (h *Handler) updateTeamConfluenceMode(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) updateTeamConfluenceMentions(w http.ResponseWriter, r *http.Request) {
 	sess, ok := h.authorizeTeamManagerPost(w, r)
 	if !ok {
 		return
 	}
-	mode, valid := requireFormValue(w, r, "confluence_mode")
+	enabled, valid := requireCheckboxBool(w, r, "confluence_mentions_enabled")
 	if !valid {
 		return
 	}
-	if err := h.teams.UpdateTeamConfluenceMode(r.Context(), sess.TeamID, sess.MemberID, mode); err != nil {
-		if errors.Is(err, app.ErrInvalidConfluenceMode) {
-			h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "error.confluence_mode"), http.StatusBadRequest)
-			return
-		}
+	if err := h.teams.UpdateTeamConfluenceMentions(r.Context(), sess.TeamID, sess.MemberID, enabled); err != nil {
 		if errors.Is(err, app.ErrMemberProfileForbidden) {
 			h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
 			return
 		}
-		internalError(w, r, "Failed to update Confluence export mode", err)
+		internalError(w, r, "Failed to update Confluence mention setting", err)
 		return
 	}
-	redirectAfterHTMX(w, r, "/admin?notice=confluence-mode-updated")
+	redirectAfterHTMX(w, r, "/admin?notice=confluence-mentions-updated")
 }
 
 func (h *Handler) adminMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -1034,8 +1029,6 @@ func (h *Handler) adminMemberPage(w http.ResponseWriter, r *http.Request) {
 		message = "status.admin_removed"
 	case "job-title-updated":
 		message = "status.job_title_updated"
-	case "confluence-user-updated":
-		message = "status.confluence_user_updated"
 	case "about-cleared":
 		message = "status.about_cleared"
 	}
@@ -1076,36 +1069,6 @@ func (h *Handler) updateMemberJobTitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectAfterHTMX(w, r, "/admin/members/"+string(member.ID)+"?notice=job-title-updated")
-}
-
-func (h *Handler) updateMemberConfluenceUser(w http.ResponseWriter, r *http.Request) {
-	sess, ok := h.authorizeTeamManagerPost(w, r)
-	if !ok {
-		return
-	}
-	member, ok := h.rosterMember(w, r, &sess)
-	if !ok {
-		return
-	}
-	username, valid := requireFormTextAllowEmpty(w, r, "confluence_user", app.MaxConfluenceUserRunes)
-	if !valid {
-		return
-	}
-	if err := h.teams.UpdateMemberConfluenceUser(r.Context(), sess.TeamID, sess.MemberID, member.ID, username); err != nil {
-		switch {
-		case errors.Is(err, app.ErrMemberProfileForbidden):
-			http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
-		case errors.Is(err, app.ErrInvalidConfluenceUser):
-			member.ConfluenceUser = strings.TrimSpace(username)
-			h.renderAdminMemberPage(w, r, &sess, &member, "error.confluence_user", http.StatusBadRequest)
-		case errors.Is(err, app.ErrNotFound):
-			writeNotFound(w, r)
-		default:
-			internalError(w, r, "Failed to update member Confluence user", err)
-		}
-		return
-	}
-	redirectAfterHTMX(w, r, "/admin/members/"+string(member.ID)+"?notice=confluence-user-updated")
 }
 
 func (h *Handler) clearMemberAbout(w http.ResponseWriter, r *http.Request) {
@@ -1837,7 +1800,7 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 		internalError(w, r, "Failed to load team settings", err)
 		return
 	}
-	pageData.ConfluenceMode = team.ConfluenceMode
+	pageData.ConfluenceMentionsEnabled = team.ConfluenceMentionsEnabled
 	pageData.TeamName, pageData.Members, pageData.CSRF, pageData.CurrentMemberID = sess.TeamName, members, sess.CSRF, sess.MemberID
 	pageData.ActiveMembers, pageData.ArchivedMembers = make([]app.Member, 0, len(members)), make([]app.Member, 0, len(members))
 	for i := range members {
@@ -1851,8 +1814,8 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 			pageData.ArchivedMembers = append(pageData.ArchivedMembers, *m)
 		}
 	}
-	if r.URL.Query().Get("notice") == "confluence-mode-updated" {
-		pageData.Messages = append(pageData.Messages, adminNotice{Text: text(pageLanguage(r), "status.confluence_mode_updated")})
+	if r.URL.Query().Get("notice") == "confluence-mentions-updated" {
+		pageData.Messages = append(pageData.Messages, adminNotice{Text: text(pageLanguage(r), "status.confluence_mentions_updated")})
 	}
 	h.renderWithSession(r.Context(), w, "admin.html", pageData, sess)
 }
@@ -1872,7 +1835,7 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 		internalError(w, r, "Failed to load team settings", err)
 		return
 	}
-	data := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, Messages: messages, CurrentMemberID: sess.MemberID, ActiveMembers: make([]app.Member, 0, len(members)), ArchivedMembers: make([]app.Member, 0, len(members)), ConfluenceMode: team.ConfluenceMode}
+	data := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, Messages: messages, CurrentMemberID: sess.MemberID, ActiveMembers: make([]app.Member, 0, len(members)), ArchivedMembers: make([]app.Member, 0, len(members)), ConfluenceMentionsEnabled: team.ConfluenceMentionsEnabled}
 	for i := range members {
 		m := &members[i]
 		if m.ArchivedAt == nil {

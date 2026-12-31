@@ -9,7 +9,7 @@ CREATE TABLE teams (
     name TEXT NOT NULL CHECK (length(name) > 0),
     language TEXT NOT NULL DEFAULT 'ru' CHECK (language IN ('ru', 'en')),
     created_at TEXT NOT NULL,
-    confluence_mode TEXT NOT NULL DEFAULT 'off' CHECK (confluence_mode IN ('off', 'server', 'cloud'))
+    confluence_mentions_enabled INTEGER NOT NULL DEFAULT 0 CHECK (confluence_mentions_enabled IN (0, 1))
 ) WITHOUT ROWID;
 
 CREATE UNIQUE INDEX teams_name_unique ON teams (name);
@@ -36,7 +36,6 @@ CREATE TABLE team_members (
     is_admin INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
     job_title TEXT NOT NULL DEFAULT '' CHECK (length(job_title) <= 60),
     about TEXT NOT NULL DEFAULT '' CHECK (length(about) <= 200),
-    confluence_user TEXT NOT NULL DEFAULT '' CHECK (length(confluence_user) <= 255),
     UNIQUE (team_id, id),
     FOREIGN KEY (team_id) REFERENCES teams (id),
     FOREIGN KEY (account_id) REFERENCES accounts (id)

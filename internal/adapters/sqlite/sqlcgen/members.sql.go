@@ -77,7 +77,7 @@ SELECT m.id, m.team_id, m.account_id, m.display_name, a.email,
        CAST(COALESCE(a.email_confirmed_at, '') AS TEXT) AS email_confirmed_at,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color,
        m.position, m.is_admin, CAST(COALESCE(mv.updated_at, '') AS TEXT) AS avatar_updated_at,
-       m.job_title, m.about, m.confluence_user
+       m.job_title, m.about
 FROM team_members m JOIN accounts a ON a.id = m.account_id
 LEFT JOIN member_avatars mv ON mv.team_id = m.team_id AND mv.member_id = m.id
 WHERE m.team_id = ?1 AND m.id = ?2 AND m.archived_at IS NULL
@@ -101,7 +101,6 @@ type FindActiveMemberRow struct {
 	AvatarUpdatedAt  string
 	JobTitle         string
 	About            string
-	ConfluenceUser   string
 }
 
 func (q *Queries) FindActiveMember(ctx context.Context, arg FindActiveMemberParams) (FindActiveMemberRow, error) {
@@ -120,7 +119,6 @@ func (q *Queries) FindActiveMember(ctx context.Context, arg FindActiveMemberPara
 		&i.AvatarUpdatedAt,
 		&i.JobTitle,
 		&i.About,
-		&i.ConfluenceUser,
 	)
 	return i, err
 }
@@ -164,8 +162,7 @@ SELECT m.id, m.team_id, m.account_id, m.display_name, accounts.email,
        CAST(COALESCE(m.avatar_color, '') AS TEXT) AS avatar_color, m.position, m.archived_at, m.is_admin,
        CAST(COALESCE(avatars.updated_at, '') AS TEXT) AS avatar_updated_at,
        CASE WHEN m.archived_at IS NULL THEN m.job_title ELSE '' END AS job_title,
-       CASE WHEN m.archived_at IS NULL THEN m.about ELSE '' END AS about,
-       CASE WHEN m.archived_at IS NULL THEN m.confluence_user ELSE '' END AS confluence_user
+       CASE WHEN m.archived_at IS NULL THEN m.about ELSE '' END AS about
 FROM team_members m JOIN accounts ON accounts.id = m.account_id
 LEFT JOIN member_avatars avatars ON avatars.team_id = m.team_id AND avatars.member_id = m.id
 WHERE m.team_id = ?1 ORDER BY m.position, m.id
@@ -185,7 +182,6 @@ type ListMembersRow struct {
 	AvatarUpdatedAt  string
 	JobTitle         string
 	About            string
-	ConfluenceUser   string
 }
 
 func (q *Queries) ListMembers(ctx context.Context, teamID string) ([]ListMembersRow, error) {
@@ -211,7 +207,6 @@ func (q *Queries) ListMembers(ctx context.Context, teamID string) ([]ListMembers
 			&i.AvatarUpdatedAt,
 			&i.JobTitle,
 			&i.About,
-			&i.ConfluenceUser,
 		); err != nil {
 			return nil, err
 		}
@@ -277,25 +272,6 @@ type UpdateMemberAboutParams struct {
 
 func (q *Queries) UpdateMemberAbout(ctx context.Context, arg UpdateMemberAboutParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateMemberAbout, arg.About, arg.TeamID, arg.MemberID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const updateMemberConfluenceUser = `-- name: UpdateMemberConfluenceUser :execrows
-UPDATE team_members SET confluence_user = ?1
-WHERE team_id = ?2 AND id = ?3 AND archived_at IS NULL
-`
-
-type UpdateMemberConfluenceUserParams struct {
-	ConfluenceUser string
-	TeamID         string
-	MemberID       string
-}
-
-func (q *Queries) UpdateMemberConfluenceUser(ctx context.Context, arg UpdateMemberConfluenceUserParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, updateMemberConfluenceUser, arg.ConfluenceUser, arg.TeamID, arg.MemberID)
 	if err != nil {
 		return 0, err
 	}

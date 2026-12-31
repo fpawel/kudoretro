@@ -482,6 +482,7 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 }
 
 .results-tab-actions {
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -489,7 +490,8 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   padding-inline-start: 0.25rem;
 }
 
-.results-tab-actions .phase-icon-button {
+.results-tab-actions .phase-icon-button,
+.results-export-menu > summary {
   width: 28px;
   min-width: 28px;
   height: 28px;
@@ -3251,7 +3253,83 @@ button.nav-logout-link:hover {
   white-space: nowrap;
 }
 
+.results-export-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.results-export-menu > summary {
+  display: inline-flex;
+  list-style: none;
+  cursor: pointer;
+}
+
+.results-export-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.results-export-menu-items {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  display: grid;
+  width: max-content;
+  min-width: 9rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.25rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  box-shadow: var(--pico-box-shadow);
+}
+
+.results-export-menu-items button {
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.4rem 0.6rem;
+  border: 0;
+  border-radius: calc(var(--pico-border-radius) * 0.7);
+  background: transparent;
+  color: var(--pico-color);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.results-export-menu-items button:hover,
+.results-export-menu-items button:focus-visible {
+  background: var(--pico-primary-background);
+  color: var(--pico-primary-inverse);
+}
+
+.results-copy-fallback-wrap {
+  position: absolute;
+  z-index: 19;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  display: grid;
+  width: min(28rem, calc(100vw - 1rem));
+  gap: 0.35rem;
+  padding: 0.5rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+}
+
+.results-copy-fallback-wrap[hidden] {
+  display: none;
+}
+
 .results-copy-fallback {
+  width: 100%;
+  min-height: 8rem;
+  margin: 0;
+  resize: vertical;
+  font-size: 0.8rem;
+}
+
+.results-copy-instruction {
+  margin: 0;
   font-size: 0.8rem;
   white-space: nowrap;
 }

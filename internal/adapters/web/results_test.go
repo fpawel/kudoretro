@@ -64,43 +64,40 @@ func TestRenderResultsConfluenceGolden(t *testing.T) {
 				{ID: "action-done", Body: "Remove old macros {code}", ResponsibleMemberID: "owner-no-login", ResponsibleName: "Taylor [~fake]", Completed: true},
 			},
 		},
-		FacilitatorName: "Morgan Lead",
-		Facilitator:     app.Member{DisplayName: "Morgan Lead", ConfluenceUser: "morgan.lead"},
+		FacilitatorName:           "Morgan Lead",
+		Facilitator:               app.Member{DisplayName: "Morgan Lead", Email: "morgan.lead@example.test"},
+		ConfluenceMentionsEnabled: true,
 		ActionItemMemberAvatars: map[domain.ID]app.Member{
-			"owner-with-login": {DisplayName: "Casey Owner", ConfluenceUser: "casey_owner"},
-			"owner-no-login":   {DisplayName: "Taylor Plain"},
+			"owner-with-login": {DisplayName: "Casey Owner", Email: "casey_owner@example.test"},
+			"owner-no-login":   {DisplayName: "Taylor Plain", Email: "taylor+plain@example.test"},
 		},
 		ResultsKudos: []kudosRecipientGroup{{
-			Name: "Alex Recipient", Avatar: app.Member{DisplayName: "Alex Recipient", ConfluenceUser: "alex.recipient"},
+			Name: "Alex Recipient", Avatar: app.Member{DisplayName: "Alex Recipient", Email: "alex.recipient@example.test"},
 			VoteCount: 2, Count: 1, Items: []domain.Kudos{{ID: "kudos-one", OwnerTag: "hidden-kudos-sender", Message: "Thanks [team] for _the fix_"}},
 		}},
 		KudosReactions: map[domain.ID]kudosReactionMessageView{"kudos-one": {Pills: []kudosReactionPillView{{Emoji: "👏", Count: 2}}}},
 	}
-	for _, test := range []struct {
-		mode string
-		file string
-	}{
-		{mode: app.ConfluenceModeServer, file: "results-export-confluence-server.txt"},
-		{mode: app.ConfluenceModeCloud, file: "results-export-confluence-cloud.txt"},
-	} {
-		t.Run(test.mode, func(t *testing.T) {
-			t.Parallel()
-			testData := data
-			testData.ConfluenceMode = test.mode
-			got := renderResultsConfluence(&testData)
-			if os.Getenv("UPDATE_CONFLUENCE_GOLDENS") == "1" {
-				require.NoError(t, os.WriteFile(filepath.Join("testdata", test.file), []byte(got), 0o600))
-			}
-			want, err := os.ReadFile(filepath.Join("testdata", test.file))
-			require.NoError(t, err)
-			assert.Equal(t, string(want), got)
-			assert.NotContains(t, got, "owner_tag")
-			assert.NotContains(t, got, "[~intruder]")
-			assert.NotContains(t, got, "kudos-one")
-			assert.NotContains(t, got, "hidden-card-owner")
-			assert.NotContains(t, got, "hidden-kudos-sender")
-		})
+	got := renderResultsConfluence(&data)
+	const golden = "results-export-confluence.txt"
+	if os.Getenv("UPDATE_CONFLUENCE_GOLDENS") == "1" {
+		require.NoError(t, os.WriteFile(filepath.Join("testdata", golden), []byte(got), 0o600))
 	}
+	want, err := os.ReadFile(filepath.Join("testdata", golden))
+	require.NoError(t, err)
+	assert.Equal(t, string(want), got)
+	assert.NotContains(t, got, "owner_tag")
+	assert.NotContains(t, got, "[~intruder]")
+	assert.NotContains(t, got, "kudos-one")
+	assert.NotContains(t, got, "hidden-card-owner")
+	assert.NotContains(t, got, "hidden-kudos-sender")
+}
+
+func TestConfluenceMentionUsesValidEmailLocalPartOnlyWhenEnabled(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "Morgan Lead", confluenceMember("morgan.lead@example.test", "Morgan Lead", false))
+	assert.Equal(t, "[~morgan.lead]", confluenceMember("morgan.lead@example.test", "Morgan Lead", true))
+	assert.Equal(t, "Bad Local", confluenceMember("bad+local@example.test", "Bad Local", true))
+	assert.Equal(t, "No Email", confluenceMember("", "No Email", true))
 }
 
 func TestConfluenceTextEscapesWikiMarkupAndPreservesPunctuation(t *testing.T) {

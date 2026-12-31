@@ -79,7 +79,7 @@ func TestListMembersHidesProfileTextForArchivedMembership(t *testing.T) {
 	require.NoError(t, err)
 	member, err := teams.AddMember(ctx, team.ID, "Example", "example@example.test")
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `UPDATE team_members SET job_title='Engineer', about='Likes tests', confluence_user='retro.user' WHERE id=?`, string(member.ID))
+	_, err = db.ExecContext(ctx, `UPDATE team_members SET job_title='Engineer', about='Likes tests' WHERE id=?`, string(member.ID))
 	require.NoError(t, err)
 	require.NoError(t, teams.ArchiveMember(ctx, team.ID, member.ID))
 	members, err := teams.ListMembers(ctx, team.ID)
@@ -88,10 +88,9 @@ func TestListMembersHidesProfileTextForArchivedMembership(t *testing.T) {
 	assert.NotNil(t, members[0].ArchivedAt)
 	assert.Empty(t, members[0].JobTitle)
 	assert.Empty(t, members[0].About)
-	assert.Empty(t, members[0].ConfluenceUser)
 }
 
-func TestConfluenceSettingsAndMemberIdentifierPersist(t *testing.T) {
+func TestConfluenceMentionsSettingPersists(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	db, err := Open(ctx, t.TempDir()+"/confluence-settings.db")
@@ -104,16 +103,10 @@ func TestConfluenceSettingsAndMemberIdentifierPersist(t *testing.T) {
 	require.NoError(t, err)
 	defaultTeam, err := app.NewTeamService(repo).FindTeamByID(ctx, team.ID)
 	require.NoError(t, err)
-	assert.Equal(t, app.ConfluenceModeOff, defaultTeam.ConfluenceMode)
-	member, err := app.NewTeamService(repo).AddMember(ctx, team.ID, "Member", "member@example.test")
-	require.NoError(t, err)
+	assert.False(t, defaultTeam.ConfluenceMentionsEnabled)
 	service := app.NewTeamService(repo)
-	require.NoError(t, service.UpdateTeamConfluenceMode(ctx, team.ID, admin.ID, app.ConfluenceModeCloud))
-	require.NoError(t, service.UpdateMemberConfluenceUser(ctx, team.ID, admin.ID, member.ID, "557058:abcd-1234"))
+	require.NoError(t, service.UpdateTeamConfluenceMentions(ctx, team.ID, admin.ID, true))
 	gotTeam, err := service.FindTeamByID(ctx, team.ID)
 	require.NoError(t, err)
-	assert.Equal(t, app.ConfluenceModeCloud, gotTeam.ConfluenceMode)
-	members, err := service.ListMembers(ctx, team.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "557058:abcd-1234", members[1].ConfluenceUser)
+	assert.True(t, gotTeam.ConfluenceMentionsEnabled)
 }

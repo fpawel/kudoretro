@@ -1,12 +1,7 @@
 -- +goose Up
 ALTER TABLE teams
-    ADD COLUMN confluence_mode TEXT NOT NULL DEFAULT 'off'
-    CHECK (confluence_mode IN ('off', 'server', 'cloud'));
-
-ALTER TABLE team_members
-    ADD COLUMN confluence_user TEXT NOT NULL DEFAULT ''
-    CHECK (length(confluence_user) <= 255);
+    ADD COLUMN confluence_mentions_enabled INTEGER NOT NULL DEFAULT 0
+    CHECK (confluence_mentions_enabled IN (0, 1));
 
 -- +goose Down
-ALTER TABLE team_members DROP COLUMN confluence_user;
-ALTER TABLE teams DROP COLUMN confluence_mode;
+ALTER TABLE teams DROP COLUMN confluence_mentions_enabled;

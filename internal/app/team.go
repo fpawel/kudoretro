@@ -30,22 +30,15 @@ const (
 	MaxTeamNameRunes       = 100
 	MaxMemberJobTitleRunes = 60
 	MaxMemberAboutRunes    = 200
-	MaxConfluenceUserRunes = 255
-)
-
-const (
-	ConfluenceModeOff    = "off"
-	ConfluenceModeServer = "server"
-	ConfluenceModeCloud  = "cloud"
 )
 
 // Team описывает команду.
 type Team struct {
-	ID             domain.ID
-	Name           string
-	Language       string
-	ConfluenceMode string
-	CreatedAt      time.Time
+	ID                        domain.ID
+	Name                      string
+	Language                  string
+	ConfluenceMentionsEnabled bool
+	CreatedAt                 time.Time
 }
 
 // PasswordHasher создаёт и проверяет хэши паролей.
@@ -121,7 +114,6 @@ type Member struct {
 	DisplayName      string
 	JobTitle         string
 	About            string
-	ConfluenceUser   string
 	TeamName         string
 	Email            string
 	EmailConfirmedAt string
@@ -145,8 +137,7 @@ type TeamRepository interface {
 	UpdateMemberName(context.Context, domain.ID, domain.ID, string) error
 	UpdateMemberJobTitle(context.Context, domain.ID, domain.ID, string) error
 	UpdateMemberAbout(context.Context, domain.ID, domain.ID, string) error
-	UpdateMemberConfluenceUser(context.Context, domain.ID, domain.ID, string) error
-	UpdateTeamConfluenceMode(context.Context, domain.ID, string) error
+	UpdateTeamConfluenceMentions(context.Context, domain.ID, bool) error
 	ArchiveMember(context.Context, domain.ID, domain.ID, time.Time) error
 	SetMemberAdmin(context.Context, domain.ID, domain.ID, bool) error
 	FindActiveMember(context.Context, domain.ID, domain.ID) (Member, error)
@@ -170,7 +161,7 @@ func (s TeamService) CreateTeamWithLanguage(ctx context.Context, name, language 
 	if language != "ru" && language != "en" {
 		language = "ru"
 	}
-	team := Team{ID: domain.NewID(), Name: name, Language: language, ConfluenceMode: ConfluenceModeOff, CreatedAt: time.Now().UTC()}
+	team := Team{ID: domain.NewID(), Name: name, Language: language, CreatedAt: time.Now().UTC()}
 	if err := s.repository.CreateTeam(ctx, &team); err != nil {
 		return Team{}, fmt.Errorf("create team: %w", err)
 	}
@@ -257,7 +248,7 @@ func (s TeamService) UpdateMemberJobTitle(ctx context.Context, teamID, actorID, 
 	return s.repository.UpdateMemberJobTitle(ctx, teamID, memberID, jobTitle)
 }
 
-func (s TeamService) UpdateMemberConfluenceUser(ctx context.Context, teamID, actorID, memberID domain.ID, username string) error {
+func (s TeamService) UpdateTeamConfluenceMentions(ctx context.Context, teamID, actorID domain.ID, enabled bool) error {
 	actor, err := s.repository.FindActiveMember(ctx, teamID, actorID)
 	if err != nil {
 		return err
@@ -265,51 +256,7 @@ func (s TeamService) UpdateMemberConfluenceUser(ctx context.Context, teamID, act
 	if !actor.IsAdmin {
 		return ErrMemberProfileForbidden
 	}
-	username, err = ValidateConfluenceUser(username)
-	if err != nil {
-		return err
-	}
-	if _, err := s.repository.FindActiveMember(ctx, teamID, memberID); err != nil {
-		return err
-	}
-	return s.repository.UpdateMemberConfluenceUser(ctx, teamID, memberID, username)
-}
-
-func ValidateConfluenceUser(username string) (string, error) {
-	username = strings.TrimSpace(username)
-	if !validConfluenceUser(username) {
-		return "", ErrInvalidConfluenceUser
-	}
-	return username, nil
-}
-
-func (s TeamService) UpdateTeamConfluenceMode(ctx context.Context, teamID, actorID domain.ID, mode string) error {
-	actor, err := s.repository.FindActiveMember(ctx, teamID, actorID)
-	if err != nil {
-		return err
-	}
-	if !actor.IsAdmin {
-		return ErrMemberProfileForbidden
-	}
-	if mode != ConfluenceModeOff && mode != ConfluenceModeServer && mode != ConfluenceModeCloud {
-		return ErrInvalidConfluenceMode
-	}
-	return s.repository.UpdateTeamConfluenceMode(ctx, teamID, mode)
-}
-
-func validConfluenceUser(value string) bool {
-	if utf8.RuneCountInString(value) > MaxConfluenceUserRunes {
-		return false
-	}
-	for _, char := range value {
-		if char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' {
-			continue
-		}
-		if !strings.ContainsRune("._@:-", char) {
-			return false
-		}
-	}
-	return true
+	return s.repository.UpdateTeamConfluenceMentions(ctx, teamID, enabled)
 }
 
 // ValidateMemberJobTitle очищает должность и проверяет её длину.

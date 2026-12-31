@@ -23,24 +23,21 @@
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
       </a>
     {{end}}
-    <button class="phase-icon-button secondary outline results-copy-action" type="button" data-results-copy data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.md" data-copied-text="{{text $.Language "results.copied"}}" data-copy-failed-text="{{text $.Language "results.copy_failed"}}" aria-label="{{text $.Language "results.copy"}}" {{hintAttrs $.Language "copy-results"}}>
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" /></svg>
-    </button>
+    <details class="results-export-menu">
+      <summary class="phase-icon-button secondary outline" aria-label="{{text $.Language "results.export"}}" {{hintAttrs $.Language "export-results"}}>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" /></svg>
+        <span class="visually-hidden">{{text $.Language "results.export"}}</span>
+      </summary>
+      <div class="results-export-menu-items">
+        <button type="button" data-results-export data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.md" data-copied-text="{{text $.Language "results.copied"}}" data-copy-failed-text="{{text $.Language "results.copy_failed"}}">{{text $.Language "results.markdown"}}</button>
+        <button type="button" data-results-export data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.confluence" data-copied-text="{{text $.Language "results.copied"}}" data-copy-failed-text="{{text $.Language "results.copy_failed"}}">{{text $.Language "results.confluence"}}</button>
+      </div>
+    </details>
     <small class="results-copy-feedback" id="results-copy-feedback" role="status" hidden></small>
-    <a class="phase-icon-button secondary outline results-download-action" role="button" href="/retrospectives/{{.Board.Retro.ID}}/export.md" aria-label="{{text $.Language "results.download"}}" {{hintAttrs $.Language "download-results"}} download>
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M5 18v3h14v-3" /></svg>
-    </a>
-    <a class="results-copy-fallback" href="/retrospectives/{{.Board.Retro.ID}}/export.md" download data-results-copy-fallback hidden>{{text $.Language "results.download"}}</a>
-    {{if or (eq .ConfluenceMode "server") (eq .ConfluenceMode "cloud")}}
-      <button class="phase-icon-button secondary outline results-copy-action" type="button" data-confluence-copy data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.confluence" data-feedback-id="confluence-copy-feedback" data-fallback-selector="[data-confluence-copy-fallback]" data-copied-text="{{text $.Language "results.copied"}}" data-copy-failed-text="{{text $.Language "results.copy_failed"}}" aria-label="{{text $.Language "results.copy_confluence"}}" {{hintAttrs $.Language "copy-confluence-results"}}>
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h3" /></svg>
-      </button>
-      <small class="results-copy-feedback" id="confluence-copy-feedback" role="status" hidden></small>
-      <a class="phase-icon-button secondary outline" role="button" href="/retrospectives/{{.Board.Retro.ID}}/export.confluence" aria-label="{{text $.Language "results.download_confluence"}}" {{hintAttrs $.Language "download-confluence-results"}} download>
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12m-5-5 5 5 5-5M5 18v3h14v-3" /></svg>
-      </a>
-      <a class="results-copy-fallback" href="/retrospectives/{{.Board.Retro.ID}}/export.confluence" download data-confluence-copy-fallback hidden>{{text $.Language "results.download_confluence"}}</a>
-    {{end}}
+    <div class="results-copy-fallback-wrap" data-results-copy-fallback-wrap hidden>
+      <textarea class="results-copy-fallback" id="results-copy-fallback" readonly aria-label="{{text $.Language "results.manual_copy_label"}}"></textarea>
+      <small class="results-copy-instruction">{{text $.Language "results.manual_copy"}}</small>
+    </div>
   {{end}}
 </div>
 {{end}}

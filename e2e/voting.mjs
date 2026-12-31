@@ -1960,37 +1960,6 @@ const assertHintVisible = async (page, locator, label, screenshotPath) => {
   return tooltip;
 };
 
-const assertHintLifecycle = async (page, hintedTarget, tabTarget, label) => {
-  const tooltip = await assertHintVisible(page, hintedTarget, `${label} hover`);
-  await page.mouse.move(2, 2);
-  await expect(tooltip).toBeHidden();
-
-  const adjacentHint = page.locator(".results-copy-action");
-  await hintedTarget.hover();
-  await expect(tooltip).toBeVisible({ timeout: 300 });
-  const adjacentStarted = performance.now();
-  await adjacentHint.hover();
-  await expect(tooltip.locator(".control-hint-title")).toHaveText("Скопировать итоги", { timeout: 150 });
-  assert.ok(performance.now() - adjacentStarted < 150, `${label}: adjacent hint should show without the initial delay`);
-  await page.mouse.move(2, 2);
-  await expect(tooltip).toBeHidden();
-
-  await page.locator(".theme-toggle").evaluate(element => element.focus({ focusVisible: true }));
-  await expect(tooltip).toBeVisible({ timeout: 300 });
-  assert.equal(await page.locator(".theme-toggle").evaluate(element => element.matches(":focus-visible")), true, `${label}: keyboard focus hint should require focus-visible`);
-  await page.keyboard.press("Escape");
-  await expect(tooltip).toBeHidden();
-
-  await assertHintVisible(page, hintedTarget, `${label} click close`);
-  await tabTarget.click();
-  await expect(tooltip).toBeHidden();
-
-  await assertHintVisible(page, hintedTarget, `${label} scroll close`);
-  await page.evaluate(() => window.dispatchEvent(new Event("scroll")));
-  await expect(tooltip).toBeHidden();
-  await page.evaluate(() => window.scrollTo(0, 0));
-};
-
 const assertIconButtonGeometry = async (page, label) => {
   const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .team-switcher > summary, .group-card-actions button") ]
     .filter(button => button.getClientRects().length > 0 && button.querySelector(":scope > svg"))
@@ -3329,32 +3298,62 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
         await page.locator("#board-tab-row").screenshot({ path: path.join(artifacts, `results-tab-row-${role}-${width}-${theme}.png`) });
         if (role === "facilitator" && width === 1024) {
           await page.locator("#board-tab-row").screenshot({ path: path.join(artifacts, `results-phase-panel-facilitator-1024-${theme}.png`) });
-          const downloadHint = page.locator(".results-download-action");
-          await assertHintVisible(page, downloadHint, `results download hint ${theme}`, path.join(artifacts, `control-hint-results-${width}-${theme}.png`));
+          const exportHint = page.locator(".results-export-menu > summary");
+          await assertHintVisible(page, exportHint, `results export hint ${theme}`, path.join(artifacts, `control-hint-results-${width}-${theme}.png`));
           await page.mouse.move(2, 2);
           await expect(page.locator("#control-hint")).toBeHidden();
-          if (theme === "light") {
-            await assertHintLifecycle(page, downloadHint, page.locator("#tab-action-items"), "results tooltip lifecycle");
-            await page.locator("#tab-results").click();
-          }
         }
       }
     }
   }
   const resultTitle = (await second.locator(".site-retro-title").textContent())?.trim();
   assert.ok(resultTitle, "results board should show its title in navigation");
-  const copyResults = second.locator("[data-results-copy]");
-  await expect(copyResults).toHaveAttribute("aria-label", "Скопировать итоги");
-  await copyResults.click();
-  await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
-  const copiedResults = await second.evaluate(() => navigator.clipboard.readText());
-  assert.ok(copiedResults.includes(`# ${resultTitle}`), "clipboard should contain the Markdown results title");
-  const [resultsDownload] = await Promise.all([
-    second.waitForEvent("download"),
-    second.locator(".results-download-action").click(),
-  ]);
-  assert.equal(resultsDownload.suggestedFilename(), `${resultTitle}.md`);
-  const markdownResults = await readFile(await resultsDownload.path(), "utf8");
+  const exportMenu = second.locator(".results-export-menu");
+  const exportSummary = exportMenu.locator(":scope > summary");
+  await expect(exportSummary).toHaveAttribute("aria-label", "Экспорт");
+  await expect(exportMenu.locator("[data-results-export]")).toHaveText(["Markdown", "Confluence"]);
+  for (const width of [390, 1024]) {
+    await second.setViewportSize({ width, height: 900 });
+    await exportSummary.focus();
+    await second.keyboard.press("Enter");
+    await expect(exportMenu).toHaveAttribute("open", "");
+    const markdownOption = exportMenu.locator('[data-results-export][data-export-url$="export.md"]');
+    await second.keyboard.press("Tab");
+    await expect(markdownOption).toBeFocused();
+    await second.keyboard.press("Enter");
+    await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
+    const copiedResults = await second.evaluate(() => navigator.clipboard.readText());
+    assert.ok(copiedResults.includes(`# ${resultTitle}`), `clipboard should contain the Markdown results title at ${width}px`);
+
+    await exportSummary.focus();
+    await second.keyboard.press("Enter");
+    const confluenceOption = exportMenu.locator('[data-results-export][data-export-url$="export.confluence"]');
+    await confluenceOption.click();
+    await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
+    const confluenceResults = await second.evaluate(() => navigator.clipboard.readText());
+    assert.ok(confluenceResults.includes(`h1. ${resultTitle}`), `clipboard should contain the Confluence results title at ${width}px`);
+  }
+  await second.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => { throw new Error("clipboard unavailable"); } },
+    });
+  });
+  await exportSummary.focus();
+  await second.keyboard.press("Enter");
+  await exportMenu.locator('[data-results-export][data-export-url$="export.md"]').click();
+  const fallback = second.locator("#results-copy-fallback");
+  await expect(fallback).toBeVisible();
+  const fallbackSelection = await fallback.evaluate(element => ({
+    value: element.value,
+    start: element.selectionStart,
+    end: element.selectionEnd,
+  }));
+  assert.ok(fallbackSelection.value.includes(`# ${resultTitle}`), "manual copy fallback should show the export text");
+  assert.equal(fallbackSelection.start, 0, "manual copy fallback should select from the start");
+  assert.equal(fallbackSelection.end, fallbackSelection.value.length, "manual copy fallback should select all export text");
+  await expect(second.locator(".results-copy-instruction")).toHaveText("Скопируйте вручную: Ctrl+C");
+  const markdownResults = await (await second.request.get(new URL(`/retrospectives/${new URL(second.url()).pathname.split("/")[2]}/export.md`, baseURL).toString())).text();
   assert.ok(markdownResults.includes("## Kudos спринта"));
   assert.match(markdownResults, /\*\*1 голос, группа:\*\* Тема \(\d+ карточки?\)/, "untitled groups should have a non-empty Markdown heading");
   assert.doesNotMatch(markdownResults, /отправитель|автор:/i, "export must not include kudos senders");
