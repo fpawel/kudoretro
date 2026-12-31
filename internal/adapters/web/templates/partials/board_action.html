@@ -11,15 +11,15 @@
   <div class="phase-panel-state">
     {{if eq .Board.Retro.Phase "collect"}}
       <div class="phase-panel-collect">
-        <span class="phase-panel-status" {{hintAttrs $.Language "collection-progress"}}>{{printf (text $.Language "phase.collect_progress_count") .CollectionProgress.Contributors .CollectionProgress.Participants}}</span>
+        <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "collection-progress"}}>{{printf (text $.Language "phase.collect_progress_count") .CollectionProgress.Contributors .CollectionProgress.Participants}}</span>
         <progress value="{{.CollectionProgress.Contributors}}" max="{{if gt .CollectionProgress.Participants 0}}{{.CollectionProgress.Participants}}{{else}}1{{end}}" aria-label="{{text $.Language "phase.collect_aria"}}"></progress>
-        <span class="phase-panel-counts" {{hintAttrs $.Language "collection-counts"}}>{{text $.Language "phase.cards"}} {{.CollectionCardCount}} · kudos {{.CollectionKudosCount}}</span>
+        <span class="phase-panel-counts" data-hint-instance="phase-panel-counts" {{hintAttrs $.Language "collection-counts"}}>{{text $.Language "phase.cards"}} {{.CollectionCardCount}} · kudos {{.CollectionKudosCount}}</span>
       </div>
     {{else if eq .Board.Retro.Phase "grouping"}}
-      <span class="phase-panel-status" {{hintAttrs $.Language "grouping-progress"}}>{{text $.Language "phase.grouping_hint"}}</span>
+      <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "grouping-progress"}}>{{text $.Language "phase.grouping_hint"}}</span>
     {{else if eq .Board.Retro.Phase "voting"}}
       <div class="phase-panel-voting">
-        <span class="phase-panel-status" {{hintAttrs $.Language "voting-progress"}}>{{printf (text $.Language "phase.voting_progress_count") .VotingDoneCount .VotingParticipants}}</span>
+        <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "voting-progress"}}>{{printf (text $.Language "phase.voting_progress_count") .VotingDoneCount .VotingParticipants}}</span>
         <progress value="{{.VotingDoneCount}}" max="{{if gt .VotingParticipants 0}}{{.VotingParticipants}}{{else}}1{{end}}" aria-label="{{text $.Language "phase.voting_aria"}}"></progress>
         {{if and .CanManage .VotingNotDone}}
           <div class="voting-not-done">
@@ -31,6 +31,7 @@
               aria-expanded="false"
               aria-controls="voting-not-done-popup"
               data-voting-not-done-toggle
+              data-hint-instance="voting-not-done-toggle"
             >
               <span class="voting-not-done-avatars" aria-hidden="true">
                 {{range $index, $member := .VotingNotDone}}
@@ -60,7 +61,7 @@
         {{end}}
       </div>
     {{else if eq .Board.Retro.Phase "discussion"}}
-      <span class="phase-panel-status" {{hintAttrs $.Language "discussion-progress"}}>{{text $.Language "common.action_items_genitive"}} {{len .Board.ActionItems}}</span>
+      <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "discussion-progress"}}>{{text $.Language "common.action_items_genitive"}} {{len .Board.ActionItems}}</span>
     {{end}}
   </div>
   <div class="phase-panel-actions">

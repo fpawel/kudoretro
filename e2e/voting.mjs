@@ -2279,7 +2279,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
         const voteButton = page.locator(".board-vote-controls button:visible").first();
         await voteButton.evaluate(element => element.focus({ focusVisible: true }));
         await expect(page.locator("#control-hint")).toBeVisible({ timeout: 300 });
-        assert.equal(await voteButton.locator("xpath=..").getAttribute("aria-describedby"), "control-hint", `${role} vote button focus should be associated with the hint`);
+        assert.equal(await voteButton.getAttribute("aria-describedby"), "control-hint", `${role} vote button focus should be associated with the hint`);
         await voteButton.evaluate(element => element.blur());
         await expect(page.locator("#control-hint")).toBeHidden();
       }
@@ -2755,6 +2755,98 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     await assertCompactBoardButtons(page, label);
     await assertPhasePanelAcrossThemes(page, role, "voting");
   }
+  await first.setViewportSize({ width: 1024, height: 560 });
+  await first.locator(`#tab-${columnID}`).click();
+  const observedVote = first.locator(`#${panelID} .board-column-live > .board-card .board-vote-controls`).first();
+  const observedVoteID = await observedVote.getAttribute("data-entry-id");
+  const observedHeart = observedVote.locator("button");
+  const otherVote = second.locator(`#${panelID} .board-column-live > .board-card .board-vote-controls:not([data-entry-id=\"${observedVoteID}\"])`).first();
+  const otherHeart = otherVote.locator("button");
+  await expect(observedHeart).toBeEnabled();
+  await expect(otherHeart).toBeEnabled();
+  await observedHeart.evaluate(element => element.scrollIntoView({ block: "end", inline: "nearest" }));
+  await first.evaluate(observedID => {
+    const originalSource = [...document.querySelectorAll(".board-vote-controls button[data-hint-instance]")].find(element => element.closest("form")?.dataset.entryId === observedID);
+    window.__voteHintProbe = { events: [], originalSource };
+    for (const name of ["htmx:sseMessage", "htmx:beforeCleanupElement", "htmx:afterSettle"]) {
+      document.addEventListener(name, event => {
+        const source = [...document.querySelectorAll(".board-vote-controls [data-hint-instance]")].find(element => element.closest("form")?.dataset.entryId === observedID);
+        const target = event.detail?.elt || event.detail?.target;
+        const originalSource = window.__voteHintProbe.originalSource;
+        window.__voteHintProbe.events.push({ name, hidden: document.querySelector("#control-hint").hidden, sourceConnected: source?.isConnected ?? false, originalSourceConnected: originalSource?.isConnected ?? false, touchesOriginal: Boolean(originalSource && target && (target === originalSource || target.contains(originalSource) || originalSource.contains(target))), sourceBox: source ? { width: source.getBoundingClientRect().width, height: source.getBoundingClientRect().height } : null });
+      }, true);
+    }
+  }, observedVoteID);
+  await observedHeart.hover();
+  await expect(first.locator("#control-hint")).toBeVisible();
+  const observedBounds = await observedHeart.evaluate(button => {
+    const form = button.closest("form");
+    const rect = element => {
+      const bounds = element.getBoundingClientRect();
+      return { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height };
+    };
+    return { button: rect(button), form: rect(form) };
+  });
+  assert.ok(first.viewportSize().height - (observedBounds.button.y + observedBounds.button.height) <= 48, `the hovered card should sit at the lower viewport edge after scrolling: ${JSON.stringify(observedBounds)}`);
+  const hintBeforeRemoteVote = await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
+  for (const [x, y] of [[0.2, 0.5], [0.8, 0.5], [0.5, 0.5], [0.02, 0.12], [0.98, 0.88]]) {
+    await first.mouse.move(observedBounds.button.x + observedBounds.button.width * x, observedBounds.button.y + observedBounds.button.height * y);
+    await expect(first.locator("#control-hint")).toBeVisible();
+  }
+  const retroIDForHintProbe = new URL(first.url()).pathname.split("/").at(-1);
+  const firstRemoteFragment = first.waitForResponse(response => response.url().includes(`/retrospectives/${retroIDForHintProbe}/fragment`) && response.status() === 200);
+  await otherHeart.click();
+  await firstRemoteFragment;
+  await expect(otherHeart).toHaveAttribute("aria-label", "Убрать голос");
+  const hintAfterRemoteVote = await first.evaluate(() => ({ events: window.__voteHintProbe.events, originalSourceConnected: window.__voteHintProbe.originalSource?.isConnected ?? false }));
+  assert.ok(hintAfterRemoteVote.events.some(event => event.name === "htmx:sseMessage"), `remote vote should arrive over SSE: ${JSON.stringify(hintAfterRemoteVote)}`);
+  assert.ok(hintAfterRemoteVote.events.some(event => event.name === "htmx:beforeCleanupElement" && event.touchesOriginal), `the OOB swap should clean up the hovered hint source: ${JSON.stringify(hintAfterRemoteVote.events.filter(event => event.name === "htmx:beforeCleanupElement").slice(0, 3))}`);
+  const hintAfterRemoteVoteTip = await first.locator("#control-hint").evaluate(tip => ({ hidden: tip.hidden, text: tip.innerText, left: tip.style.left, top: tip.style.top }));
+  assert.equal(hintAfterRemoteVoteTip.hidden, false, "the vote hint should remain visible during a remote SSE update");
+  assert.equal(hintAfterRemoteVoteTip.text, hintBeforeRemoteVote.text, "a remote vote should not change this heart's hint text");
+  assert.equal(hintAfterRemoteVoteTip.left, hintBeforeRemoteVote.left, "a remote vote should not move the heart hint horizontally");
+  assert.equal(hintAfterRemoteVoteTip.top, hintBeforeRemoteVote.top, "a remote vote should not move the heart hint vertically");
+  assert.equal(hintAfterRemoteVote.events.find(event => event.name === "htmx:sseMessage")?.hidden, false, "the hint should not be hidden when an SSE message arrives");
+  assert.equal(hintAfterRemoteVote.originalSourceConnected, false, "the hovered source is replaced by the OOB swap");
+
+  const firstRemoteUnvote = first.waitForResponse(response => response.url().includes(`/retrospectives/${retroIDForHintProbe}/fragment`) && response.status() === 200);
+  await otherHeart.click();
+  await firstRemoteUnvote;
+  await expect(otherHeart).toHaveAttribute("aria-label", "Нравится");
+  await first.evaluate(() => window.scrollTo(0, 0));
+  await first.setViewportSize({ width: 1024, height: 900 });
+  await observedHeart.hover();
+  await expect(observedHeart).toHaveAttribute("aria-describedby", "control-hint");
+  const hintBeforeOwnVote = await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
+  const ownVoteFragment = first.waitForResponse(response => response.url().includes(`/retrospectives/${retroIDForHintProbe}/fragment`) && response.status() === 200);
+  await observedHeart.click();
+  await ownVoteFragment;
+  await expect(observedHeart).toHaveAttribute("aria-label", "Убрать голос");
+  await expect(first.locator("#control-hint")).toBeVisible();
+  const hintAfterOwnVote = await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
+  assert.notEqual(hintAfterOwnVote.text, hintBeforeOwnVote.text, "the heart hint should change from add-vote to remove-vote after clicking");
+  assert.equal(hintAfterOwnVote.left, hintBeforeOwnVote.left, "clicking the heart should keep the hint's horizontal position");
+  assert.equal(hintAfterOwnVote.top, hintBeforeOwnVote.top, "clicking the heart should keep the hint's vertical position");
+
+  const disabledHeart = first.locator(".board-vote-controls button:disabled").first();
+  assert.ok(await first.locator(".board-vote-controls button:disabled").count(), "voting budget should leave disabled hearts to test");
+  const disabledForm = disabledHeart.locator("xpath=..");
+  const disabledBounds = await disabledForm.boundingBox();
+  assert.ok(disabledBounds, "disabled vote control should have a hit area");
+  await first.mouse.move(disabledBounds.x + disabledBounds.width / 2, disabledBounds.y + disabledBounds.height / 2);
+  await expect(first.locator("#control-hint")).toBeVisible();
+  const disabledHintBefore = await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
+  await first.mouse.move(disabledBounds.x + disabledBounds.width - 1, disabledBounds.y + disabledBounds.height / 2);
+  await expect(first.locator("#control-hint")).toBeVisible();
+  const disabledHintAfter = await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
+  assert.deepEqual(disabledHintAfter, disabledHintBefore, "the disabled heart hint should stay visible in the same position while moving over the control");
+  console.log(`Vote hint regression: active bounds=${JSON.stringify(observedBounds)}, remote=${JSON.stringify(hintAfterRemoteVoteTip)}, clicked=${JSON.stringify(hintAfterOwnVote)}, disabled=${JSON.stringify(disabledHintAfter)}`);
+  const restoreVoteBudget = first.waitForResponse(response => response.url().includes(`/retrospectives/${retroIDForHintProbe}/fragment`) && response.status() === 200);
+  await observedHeart.click();
+  await restoreVoteBudget;
+  await expect(observedHeart).toHaveAttribute("aria-label", "Нравится");
+  await first.evaluate(() => window.scrollTo(0, 0));
+  await first.setViewportSize({ width: 1024, height: 900 });
   await leader.setViewportSize({ width: 1024, height: 900 });
   await leader.locator(`#tab-${columnID}`).click();
   const singleLineCandidate = await findSingleLineBoardCard(leader, columnID, separateCardText);
@@ -2878,6 +2970,45 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   assert.ok(kudosTargetName, "target kudos recipient should be named");
   const kudosTargetCard = first.locator(".kudos-recipient").filter({ hasText: kudosTargetName }).first();
   const kudosLike = kudosTargetCard.locator(".kudos-vote-control button");
+  await second.locator('#tab-kudos').click();
+  await assertSelectedBoardTabMatchesPanel(second);
+  const secondKudosTargetForVote = second.locator(".kudos-recipient").filter({ has: second.locator("h3").getByText(kudosTargetName, { exact: true }) });
+  const secondKudosLike = secondKudosTargetForVote.locator('.kudos-vote-control button[aria-label="Нравится"]');
+  await expect(secondKudosLike).toBeVisible();
+  await kudosLike.hover();
+  await expect(kudosLike).toHaveAttribute("aria-describedby", "control-hint");
+  const kudosVoteHintBefore = await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
+  const kudosVoteBoundsBefore = await kudosLike.boundingBox();
+  const firstKudosVoteFragment = first.waitForResponse(response => response.url().includes(`/retrospectives/${new URL(first.url()).pathname.split("/")[2]}/fragment`) && response.status() === 200);
+  await secondKudosLike.click();
+  await firstKudosVoteFragment;
+  const kudosVoteBoundsAfter = await kudosLike.boundingBox();
+  assert.ok(kudosVoteBoundsBefore && kudosVoteBoundsAfter, "recipient vote control should stay in the document after SSE");
+  const kudosVoteMoved = Math.abs(kudosVoteBoundsBefore.x - kudosVoteBoundsAfter.x) > 1 || Math.abs(kudosVoteBoundsBefore.y - kudosVoteBoundsAfter.y) > 1;
+  if (kudosVoteMoved) {
+    await expect(first.locator("#control-hint")).toBeHidden();
+  } else {
+    await expect(first.locator("#control-hint")).toBeVisible();
+    assert.deepEqual(await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top })), kudosVoteHintBefore, "a remote kudos vote SSE update should preserve the recipient heart hint when its source stays put");
+  }
+  const secondKudosUnvote = secondKudosTargetForVote.locator('.kudos-vote-control button[aria-label="Убрать голос"]');
+  await kudosLike.hover();
+  await expect(kudosLike).toHaveAttribute("aria-describedby", "control-hint");
+  const kudosVoteHintBeforeUnvote = await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
+  const kudosVoteBoundsBeforeUnvote = await kudosLike.boundingBox();
+  const firstKudosUnvoteFragment = first.waitForResponse(response => response.url().includes(`/retrospectives/${new URL(first.url()).pathname.split("/")[2]}/fragment`) && response.status() === 200);
+  await secondKudosUnvote.click();
+  await firstKudosUnvoteFragment;
+  const kudosVoteBoundsAfterUnvote = await kudosLike.boundingBox();
+  assert.ok(kudosVoteBoundsBeforeUnvote && kudosVoteBoundsAfterUnvote, "recipient vote control should stay in the document after unvote SSE");
+  const kudosVoteMovedAfterUnvote = Math.abs(kudosVoteBoundsBeforeUnvote.x - kudosVoteBoundsAfterUnvote.x) > 1 || Math.abs(kudosVoteBoundsBeforeUnvote.y - kudosVoteBoundsAfterUnvote.y) > 1;
+  if (kudosVoteMovedAfterUnvote) {
+    await expect(first.locator("#control-hint")).toBeHidden();
+  } else {
+    await expect(first.locator("#control-hint")).toBeVisible();
+    assert.deepEqual(await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top })), kudosVoteHintBeforeUnvote, "removing a remote kudos vote should preserve the recipient heart hint when its source stays put");
+  }
+  await first.mouse.move(2, 2);
   await kudosLike.click();
   await expect(kudosLike).toHaveAttribute("aria-label", "Убрать голос", { timeout: 20000 });
 
@@ -2920,8 +3051,15 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await expect(resumeVotingButton).toContainText("Вернуться");
   await expect(resumeVotingButton).not.toHaveClass(/primary/);
   await expect(first.locator("#retro-board-action button.primary:visible")).toHaveCount(0);
+  const leaderProgressStatus = leader.locator("#retro-board-action .phase-panel-status");
+  await leaderProgressStatus.hover();
+  await expect(leader.locator("#control-hint")).toBeVisible();
+  const leaderProgressHintBefore = await leader.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
   await resumeVotingButton.click();
   await expect(leader.locator("#retro-board-action")).toContainText("Закончили 0 из 10", { timeout: 20000 });
+  await expect(leader.locator("#control-hint")).toBeVisible();
+  assert.deepEqual(await leader.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top })), leaderProgressHintBefore, "phase progress hint should stay in place after an SSE update");
+  await leader.mouse.move(2, 2);
   await expect(firstKudosMessage.locator(".kudos-reaction-picker")).toHaveCount(1);
   await expect(firstKudosMessage.locator('.kudos-reactions .kudos-reaction-pill[aria-label="Убрать реакцию 👏"]')).toBeEnabled();
   await chooseKudosReaction(firstKudosMessage, "❤️");
@@ -3023,15 +3161,29 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const reactionWasSelected = await secondReactionPill.getAttribute("aria-pressed") === "true";
   const expectedReactionCount = reactionCountBeforeToggle + (reactionWasSelected ? -1 : 1);
   const secondReactionKudosID = await secondReactionMessage.locator('input[name="kudos_id"]').first().inputValue();
+  await leader.locator("#tab-kudos").click();
+  await assertSelectedBoardTabMatchesPanel(leader);
   const leaderReactionMessage = leader.locator(`.kudos-messages li[data-kudos-id="${secondReactionKudosID}"]`);
+  const leaderReactionHintSource = leaderReactionMessage.locator('.kudos-reactions button[data-hint-instance]').first();
+  await leaderReactionHintSource.hover();
+  await expect(leaderReactionHintSource).toHaveAttribute("aria-describedby", "control-hint");
+  const leaderReactionHintBefore = await leader.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
+  const leaderReactionHintBoundsBefore = await leaderReactionHintSource.boundingBox();
   const leaderFragmentUpdate = leader.waitForResponse(response => response.url().includes(`/retrospectives/${new URL(leader.url()).pathname.split("/")[2]}/fragment`) && response.status() === 200, { timeout: 20000 });
-  const secondPhaseHint = await assertHintVisible(second, second.locator("#retro-board-action .phase-panel-status"), "discussion SSE hint close");
   const secondBoardPath = new URL(second.url()).pathname;
   const secondFragmentUpdate = second.waitForResponse(response => response.url().includes(`${secondBoardPath}/fragment`) && response.status() === 200, { timeout: 20000 });
   await chooseKudosReaction(secondReactionMessage, "😂");
   await leaderFragmentUpdate;
   await secondFragmentUpdate;
-  await expect(secondPhaseHint).toBeHidden();
+  const leaderReactionHintBoundsAfter = await leaderReactionHintSource.boundingBox();
+  assert.ok(leaderReactionHintBoundsBefore && leaderReactionHintBoundsAfter, "reaction hint source should remain available after SSE");
+  const leaderReactionHintMoved = Math.abs(leaderReactionHintBoundsBefore.x - leaderReactionHintBoundsAfter.x) > 1 || Math.abs(leaderReactionHintBoundsBefore.y - leaderReactionHintBoundsAfter.y) > 1;
+  if (leaderReactionHintMoved) {
+    await expect(leader.locator("#control-hint")).toBeHidden();
+  } else {
+    await expect(leader.locator("#control-hint")).toBeVisible();
+    assert.deepEqual(await leader.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top })), leaderReactionHintBefore, "reaction hint should stay in place after a remote reaction SSE update when its source stays put");
+  }
   await expect(actionCreateForm.locator("#action-item-new-body")).toHaveValue(discussionActionText);
   await expect(actionCreateForm.locator("#action-item-new-responsible")).toHaveValue(await actionCreateForm.locator("#action-item-new-responsible option").filter({ hasText: secondName }).getAttribute("value"));
   await expect(leaderReactionMessage.locator(".kudos-reaction-pill").filter({ hasText: "😂" })).toContainText(String(expectedReactionCount));
