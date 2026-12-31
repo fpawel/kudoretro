@@ -1,6 +1,20 @@
 (() => {
   let clearFeedbackTimer;
 
+  document.addEventListener("click", event => {
+    const menu = document.querySelector(".results-export-menu[open]");
+    if (menu && !menu.contains(event.target)) menu.removeAttribute("open");
+  });
+
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    const menu = document.querySelector(".results-export-menu[open]");
+    if (!menu) return;
+    event.preventDefault();
+    menu.removeAttribute("open");
+    menu.querySelector(":scope > summary")?.focus();
+  });
+
   document.addEventListener("click", async event => {
     const button = event.target.closest("[data-results-export]");
     if (!button) return;

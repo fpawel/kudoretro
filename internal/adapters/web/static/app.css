@@ -3268,6 +3268,12 @@ button.nav-logout-link:hover {
   display: none;
 }
 
+.results-export-menu > summary::after,
+.results-export-menu > summary::marker {
+  display: none;
+  content: none;
+}
+
 .results-export-menu-items {
   position: absolute;
   z-index: 20;

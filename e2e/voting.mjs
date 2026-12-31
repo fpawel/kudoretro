@@ -2181,7 +2181,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       } else {
         await expect(panel).toBeVisible();
       }
-      const compactHeaderButtons = await page.evaluate(() => [...document.querySelectorAll(".board-heading button:not([role='tab']), .board-heading [role='button'], #board-tab-row button:not([role='tab']), #board-tab-row [role='button']")].filter(button => button.getClientRects().length > 0 && getComputedStyle(button).visibility !== "hidden").map(button => {
+      const compactHeaderButtons = await page.evaluate(() => [...document.querySelectorAll(".board-heading button:not([role='tab']), .board-heading [role='button'], #board-tab-row button:not([role='tab']):not([data-results-export]), #board-tab-row [role='button']")].filter(button => button.getClientRects().length > 0 && getComputedStyle(button).visibility !== "hidden").map(button => {
         const bounds = button.getBoundingClientRect();
         const transition = button.matches(".phase-transition-form button.primary");
         const container = button.closest("#retro-board-action, #board-tab-row, .board-phase-leader");
@@ -3333,6 +3333,17 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     const confluenceResults = await second.evaluate(() => navigator.clipboard.readText());
     assert.ok(confluenceResults.includes(`h1. ${resultTitle}`), `clipboard should contain the Confluence results title at ${width}px`);
   }
+  await second.setViewportSize({ width: 1024, height: 900 });
+  await exportSummary.focus();
+  await second.keyboard.press("Enter");
+  await expect(exportMenu).toHaveAttribute("open", "");
+  await second.keyboard.press("Escape");
+  await expect(exportMenu).not.toHaveAttribute("open", "");
+  assert.equal(await second.evaluate(() => document.activeElement?.matches(".results-export-menu > summary")), true, "Escape should return focus to the Export button");
+  await exportSummary.click();
+  await expect(exportMenu).toHaveAttribute("open", "");
+  await second.locator("#panel-results h2").first().click();
+  await expect(exportMenu).not.toHaveAttribute("open", "");
   await second.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
