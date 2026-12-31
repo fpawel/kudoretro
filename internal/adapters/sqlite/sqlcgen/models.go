@@ -144,10 +144,11 @@ type SchemaRelease struct {
 }
 
 type Team struct {
-	ID        string
-	Name      string
-	Language  string
-	CreatedAt string
+	ID                        string
+	Name                      string
+	Language                  string
+	CreatedAt                 string
+	ConfluenceMentionsEnabled int64
 }
 
 type TeamMember struct {

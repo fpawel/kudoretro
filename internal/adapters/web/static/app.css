@@ -372,6 +372,19 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   gap: 0.75rem;
 }
 
+.admin-confluence-settings-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem) auto;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.admin-confluence-settings-form label,
+.admin-confluence-settings-form select {
+  margin: 0;
+}
+
 .admin-member-detail-label {
   margin: 0;
   color: var(--pico-color);
@@ -469,6 +482,7 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
 }
 
 .results-tab-actions {
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -476,7 +490,8 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   padding-inline-start: 0.25rem;
 }
 
-.results-tab-actions .phase-icon-button {
+.results-tab-actions .phase-icon-button,
+.results-export-menu > summary {
   width: 28px;
   min-width: 28px;
   height: 28px;
@@ -3238,7 +3253,134 @@ button.nav-logout-link:hover {
   white-space: nowrap;
 }
 
+.results-export-menu {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin: 0;
+}
+
+.results-export-menu > summary {
+  display: inline-flex;
+  list-style: none;
+  cursor: pointer;
+  margin: 0;
+}
+
+.results-export-menu[open] > summary {
+  margin: 0;
+}
+
+.results-export-menu > summary.phase-icon-button.secondary.outline {
+  border: 1px solid var(--icon-button-border);
+  background: var(--pico-card-background-color);
+  color: var(--icon-button-color);
+}
+
+.results-export-menu > summary.phase-icon-button.secondary.outline:hover {
+  border-color: var(--icon-button-border);
+  background: var(--icon-button-hover-background);
+  color: var(--icon-button-color);
+}
+
+.results-export-menu > summary.phase-icon-button.secondary.outline:focus-visible {
+  border-color: var(--icon-button-focus);
+  outline: 2px solid var(--icon-button-focus);
+  outline-offset: 2px;
+}
+
+.results-export-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.results-export-menu > summary::after,
+.results-export-menu > summary::marker {
+  display: none;
+  content: none;
+}
+
+.results-export-menu-items {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  display: grid;
+  width: max-content;
+  min-width: 0;
+  max-width: calc(100vw - 1rem);
+  padding: 0.25rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  box-shadow: var(--pico-box-shadow);
+}
+
+.results-export-menu-item {
+  box-sizing: border-box;
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+  border: 0;
+  border-radius: calc(var(--pico-border-radius) * 0.7);
+  background: transparent;
+  color: var(--icon-button-color);
+  font-size: 0.875rem;
+  line-height: 1.25;
+  text-align: start;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.results-export-menu-item:hover,
+.results-export-menu-item:focus-visible {
+  background: var(--icon-button-hover-background);
+  color: var(--icon-button-color);
+}
+
+.results-export-menu-item:focus-visible {
+  outline: 2px solid var(--icon-button-focus);
+  outline-offset: -2px;
+}
+
+.results-export-menu-item[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.results-copy-fallback-wrap {
+  position: absolute;
+  z-index: 19;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  display: grid;
+  width: min(28rem, calc(100vw - 1rem));
+  gap: 0.35rem;
+  padding: 0.5rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+}
+
+.results-copy-fallback-wrap[hidden] {
+  display: none;
+}
+
 .results-copy-fallback {
+  width: 100%;
+  min-height: 8rem;
+  margin: 0;
+  resize: vertical;
+  font-size: 0.8rem;
+}
+
+.results-copy-instruction {
+  margin: 0;
   font-size: 0.8rem;
   white-space: nowrap;
 }

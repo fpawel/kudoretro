@@ -1392,6 +1392,36 @@ func TestMemberTitleAndAboutPermissions(t *testing.T) {
 	assert.Contains(t, cleared.Body.String(), "Не указано")
 }
 
+func TestConfluenceMentionsSettingIsAdminOnly(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeMailer{})
+	adminCookie := loginAdmin(t, h.handler, h.adminPassword)
+	memberCookie, memberCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	memberPath := "/admin/members/" + string(h.member.ID)
+	page := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, page.Code)
+	assert.NotContains(t, page.Body.String(), "Confluence")
+	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, profile.Code)
+	assert.NotContains(t, profile.Body.String(), "Confluence")
+	settingsUpdate := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence-mentions", url.Values{
+		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "confluence_mentions_enabled": {"false", "true"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusSeeOther, settingsUpdate.Code)
+	settingsPage := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminCookie})
+	assert.Contains(t, settingsPage.Body.String(), `name="confluence_mentions_enabled" value="true" checked`)
+	settingsOff := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence-mentions", url.Values{
+		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "confluence_mentions_enabled": {"false"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusSeeOther, settingsOff.Code)
+	settingsOffPage := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminCookie})
+	assert.NotContains(t, settingsOffPage.Body.String(), `name="confluence_mentions_enabled" value="true" checked`)
+	settingsForbidden := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence-mentions", url.Values{
+		"csrf": {memberCSRF}, "confluence_mentions_enabled": {"false", "true"},
+	}.Encode(), []*http.Cookie{memberCookie})
+	assert.Equal(t, http.StatusForbidden, settingsForbidden.Code)
+}
+
 func TestLogoutClearsSessionWithoutEditTokenCookies(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})

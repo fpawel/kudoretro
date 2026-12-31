@@ -40,76 +40,77 @@ type retrospectivesPageData struct {
 }
 
 type boardPageData struct {
-	Board                   domain.RetroBoard
-	CollectionProgress      app.CollectionProgress
-	CollectionCardCount     int
-	CollectionKudosCount    int
-	TeamName                string
-	Language                string
-	Messages                []string
-	SelectedTab             string
-	EditEntryID             domain.ID
-	EditActionItemID        domain.ID
-	ActionItemDraft         actionItemDraft
-	ActionItemError         string
-	ActionItemMembers       []app.Member
-	ActionItemMemberAvatars map[domain.ID]app.Member
-	ActionItemToggleAllowed map[domain.ID]bool
-	PreviousActionItems     []domain.ActionItem
-	ShowActionItemsTab      bool
-	ResultsHighlights       []resultsHighlight
-	ResultsKudos            []kudosRecipientGroup
-	CardGroups              map[domain.ID][]domain.Card
-	ColumnItems             map[domain.ID][]boardColumnItem
-	ColumnTitles            map[domain.ID]string
-	CardRemaining           map[domain.ID]int
-	KudosRemaining          int
-	CardAvailable           bool
-	KudosAvailable          bool
-	CardDraft               string
-	CardDraftColumn         domain.ID
-	KudosDraft              string
-	KudosRecipient          domain.ID
-	KudosRecipientError     string
-	KudosRecipientsNoted    map[domain.ID]bool
-	KudosEditDrafts         map[domain.ID]kudosEditDraft
-	CardEditDrafts          map[domain.ID]cardEditDraft
-	OwnCards                []domain.Card
-	OwnKudos                []domain.Kudos
-	Members                 []app.Member
-	KudosGroups             map[domain.ID][]kudosRecipientGroup
-	FacilitatorName         string
-	Facilitator             app.Member
-	FacilitatorError        string
-	CSRF                    string
-	CanManage               bool
-	CanReassignFacilitator  bool
-	CanModerateEntries      bool
-	ModerationMessage       string
-	CanManageActionItems    bool
-	CanAddCards             bool
-	CanGroup                bool
-	CanVote                 bool
-	CanMarkVotingDone       bool
-	VotingKeyChanged        bool
-	VoteBudget              int
-	VoteRemaining           map[domain.ID]int
-	OwnVotes                map[app.VoteEntry]int
-	OwnKudosVotes           map[domain.ID]bool
-	KudosReactions          map[domain.ID]kudosReactionMessageView
-	KudosVoteBudget         int
-	KudosVoteUsed           int
-	KudosVoteRemaining      int
-	VotingDone              bool
-	VotingDoneCount         int
-	VotingParticipants      int
-	VotingNotDone           []app.Member
-	VotingNotDoneMore       int
-	CanManageTeam           bool
-	UserID                  domain.ID
-	UserName                string
-	UserAvatar              app.Member
-	OOB                     bool
+	Board                     domain.RetroBoard
+	CollectionProgress        app.CollectionProgress
+	CollectionCardCount       int
+	CollectionKudosCount      int
+	TeamName                  string
+	ConfluenceMentionsEnabled bool
+	Language                  string
+	Messages                  []string
+	SelectedTab               string
+	EditEntryID               domain.ID
+	EditActionItemID          domain.ID
+	ActionItemDraft           actionItemDraft
+	ActionItemError           string
+	ActionItemMembers         []app.Member
+	ActionItemMemberAvatars   map[domain.ID]app.Member
+	ActionItemToggleAllowed   map[domain.ID]bool
+	PreviousActionItems       []domain.ActionItem
+	ShowActionItemsTab        bool
+	ResultsHighlights         []resultsHighlight
+	ResultsKudos              []kudosRecipientGroup
+	CardGroups                map[domain.ID][]domain.Card
+	ColumnItems               map[domain.ID][]boardColumnItem
+	ColumnTitles              map[domain.ID]string
+	CardRemaining             map[domain.ID]int
+	KudosRemaining            int
+	CardAvailable             bool
+	KudosAvailable            bool
+	CardDraft                 string
+	CardDraftColumn           domain.ID
+	KudosDraft                string
+	KudosRecipient            domain.ID
+	KudosRecipientError       string
+	KudosRecipientsNoted      map[domain.ID]bool
+	KudosEditDrafts           map[domain.ID]kudosEditDraft
+	CardEditDrafts            map[domain.ID]cardEditDraft
+	OwnCards                  []domain.Card
+	OwnKudos                  []domain.Kudos
+	Members                   []app.Member
+	KudosGroups               map[domain.ID][]kudosRecipientGroup
+	FacilitatorName           string
+	Facilitator               app.Member
+	FacilitatorError          string
+	CSRF                      string
+	CanManage                 bool
+	CanReassignFacilitator    bool
+	CanModerateEntries        bool
+	ModerationMessage         string
+	CanManageActionItems      bool
+	CanAddCards               bool
+	CanGroup                  bool
+	CanVote                   bool
+	CanMarkVotingDone         bool
+	VotingKeyChanged          bool
+	VoteBudget                int
+	VoteRemaining             map[domain.ID]int
+	OwnVotes                  map[app.VoteEntry]int
+	OwnKudosVotes             map[domain.ID]bool
+	KudosReactions            map[domain.ID]kudosReactionMessageView
+	KudosVoteBudget           int
+	KudosVoteUsed             int
+	KudosVoteRemaining        int
+	VotingDone                bool
+	VotingDoneCount           int
+	VotingParticipants        int
+	VotingNotDone             []app.Member
+	VotingNotDoneMore         int
+	CanManageTeam             bool
+	UserID                    domain.ID
+	UserName                  string
+	UserAvatar                app.Member
+	OOB                       bool
 }
 
 type teamActionItemsPageData struct {
@@ -1859,6 +1860,38 @@ func (h *Handler) exportRetroResults(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (h *Handler) exportRetroResultsConfluence(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoard(w, r)
+	if !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	board, err := h.retros.Board(r.Context(), sess.TeamID, retroID)
+	if errors.Is(err, app.ErrNotFound) {
+		writeNotFound(w, r)
+		return
+	}
+	if err != nil {
+		internalError(w, r, "Failed to load retrospective for Confluence export", err)
+		return
+	}
+	if board.Retro.Phase != domain.PhaseResults {
+		writeNotFound(w, r)
+		return
+	}
+	data, err := h.boardData(r, &sess, &board, nil)
+	if err != nil {
+		internalError(w, r, "Failed to prepare retrospective Confluence export", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Disposition", resultsExportContentDispositionExt(board.Retro.Title, pageLanguage(r), ".txt"))
+	if _, err := w.Write([]byte(renderResultsConfluence(&data))); err != nil {
+		slog.ErrorContext(r.Context(), "Failed to write retrospective Confluence export", "reason", err)
+	}
+}
+
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
 	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanReassignFacilitator: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase != domain.PhaseResults, CanModerateEntries: canModerateEntries(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, ShowActionItemsTab: board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft), ActionItemMemberAvatars: make(map[domain.ID]app.Member), ActionItemToggleAllowed: make(map[domain.ID]bool)}
@@ -1866,6 +1899,11 @@ func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroB
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
 	if board.Retro.Phase == domain.PhaseResults {
+		team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+		if err != nil {
+			return boardPageData{}, fmt.Errorf("load team Confluence export settings: %w", err)
+		}
+		data.ConfluenceMentionsEnabled = team.ConfluenceMentionsEnabled
 		data.SelectedTab = "results"
 		data.ResultsHighlights = buildResultsHighlightsLanguage(board, 10, data.Language)
 	}

@@ -98,7 +98,7 @@ func rejectRepeatedFormFields(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	for name, values := range r.PostForm {
-		if name == "completed" {
+		if name == "completed" || name == "confluence_mentions_enabled" {
 			if _, valid := checkboxBoolValue(values); !valid {
 				writeFormError(w, r)
 				return false

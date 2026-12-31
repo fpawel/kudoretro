@@ -82,6 +82,10 @@ func (r *memberNameTestRepository) UpdateMemberAbout(_ context.Context, teamID, 
 	return ErrNotFound
 }
 
+func (*memberNameTestRepository) UpdateTeamConfluenceMentions(_ context.Context, _ domain.ID, _ bool) error {
+	return nil
+}
+
 func TestMemberDisplayNameRuneLimit(t *testing.T) {
 	t.Parallel()
 	repository := &memberNameTestRepository{}
@@ -148,4 +152,18 @@ func TestValidateMemberJobTitle(t *testing.T) {
 	assert.Equal(t, "Senior Engineer", got)
 	_, err = ValidateMemberJobTitle(strings.Repeat("Я", MaxMemberJobTitleRunes+1))
 	require.ErrorIs(t, err, ErrInvalidMemberJobTitle)
+}
+
+func TestConfluenceMentionsSettingRequiresAdministrator(t *testing.T) {
+	t.Parallel()
+	repository := &memberNameTestRepository{members: []Member{
+		{ID: "admin", TeamID: "team", IsAdmin: true},
+		{ID: "member", TeamID: "team"},
+		{ID: "other-admin", TeamID: "other", IsAdmin: true},
+	}}
+	service := NewTeamService(repository)
+	ctx := context.Background()
+	require.NoError(t, service.UpdateTeamConfluenceMentions(ctx, "team", "admin", true))
+	require.NoError(t, service.UpdateTeamConfluenceMentions(ctx, "team", "admin", false))
+	require.ErrorIs(t, service.UpdateTeamConfluenceMentions(ctx, "team", "member", true), ErrMemberProfileForbidden)
 }

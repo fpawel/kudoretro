@@ -34,10 +34,11 @@ const (
 
 // Team описывает команду.
 type Team struct {
-	ID        domain.ID
-	Name      string
-	Language  string
-	CreatedAt time.Time
+	ID                        domain.ID
+	Name                      string
+	Language                  string
+	ConfluenceMentionsEnabled bool
+	CreatedAt                 time.Time
 }
 
 // PasswordHasher создаёт и проверяет хэши паролей.
@@ -136,6 +137,7 @@ type TeamRepository interface {
 	UpdateMemberName(context.Context, domain.ID, domain.ID, string) error
 	UpdateMemberJobTitle(context.Context, domain.ID, domain.ID, string) error
 	UpdateMemberAbout(context.Context, domain.ID, domain.ID, string) error
+	UpdateTeamConfluenceMentions(context.Context, domain.ID, bool) error
 	ArchiveMember(context.Context, domain.ID, domain.ID, time.Time) error
 	SetMemberAdmin(context.Context, domain.ID, domain.ID, bool) error
 	FindActiveMember(context.Context, domain.ID, domain.ID) (Member, error)
@@ -244,6 +246,17 @@ func (s TeamService) UpdateMemberJobTitle(ctx context.Context, teamID, actorID, 
 		return err
 	}
 	return s.repository.UpdateMemberJobTitle(ctx, teamID, memberID, jobTitle)
+}
+
+func (s TeamService) UpdateTeamConfluenceMentions(ctx context.Context, teamID, actorID domain.ID, enabled bool) error {
+	actor, err := s.repository.FindActiveMember(ctx, teamID, actorID)
+	if err != nil {
+		return err
+	}
+	if !actor.IsAdmin {
+		return ErrMemberProfileForbidden
+	}
+	return s.repository.UpdateTeamConfluenceMentions(ctx, teamID, enabled)
 }
 
 // ValidateMemberJobTitle очищает должность и проверяет её длину.

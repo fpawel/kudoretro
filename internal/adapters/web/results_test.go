@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fpawel/kudoretro/internal/app"
 	"github.com/fpawel/kudoretro/internal/domain"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,6 +43,69 @@ func TestResultsHighlightsHaveDeterministicTieOrder(t *testing.T) {
 	}
 	sortResultsKudos(kudos)
 	require.Equal(t, []string{"Глеб", "Борис", "Анна", "Вера"}, []string{kudos[0].Name, kudos[1].Name, kudos[2].Name, kudos[3].Name})
+}
+
+func TestRenderResultsConfluenceGolden(t *testing.T) {
+	t.Parallel()
+	votesOne, votesThree := 1, 3
+	position := 0
+	column := domain.RetroColumn{ID: "went-well", Title: "Went well?", Kind: domain.ColumnRegular}
+	kudosColumn := domain.RetroColumn{ID: "kudos", Title: "Kudos", Kind: domain.ColumnKudos}
+	grouped := domain.Card{ID: "grouped", ColumnID: column.ID, Body: "Merged [~intruder] cards", OwnerTag: "hidden-card-owner", Position: &position, VoteCount: &votesOne}
+	data := boardPageData{
+		Language: "en",
+		Board: domain.RetroBoard{
+			Retro:   domain.Retrospective{Title: "Sprint [R&D] | #7", CreatedAt: time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)},
+			Columns: []domain.RetroColumn{column, kudosColumn},
+			Cards:   []domain.Card{{ID: "plain", ColumnID: column.ID, Body: "Review {macro}\n*unsafe*", OwnerTag: "hidden-card-owner", Position: &position, VoteCount: &votesThree}},
+			Themes:  []domain.Theme{{ID: "theme", ColumnID: column.ID, Title: "Stable _release_", Position: 0, Cards: []domain.Card{grouped}, VoteCount: &votesThree}},
+			ActionItems: []domain.ActionItem{
+				{ID: "action-open", Body: "Add checks | before merge", ResponsibleMemberID: "owner-with-login", ResponsibleName: "Casey Owner"},
+				{ID: "action-done", Body: "Remove old macros {code}", ResponsibleMemberID: "owner-no-login", ResponsibleName: "Taylor [~fake]", Completed: true},
+			},
+		},
+		FacilitatorName:           "Morgan Lead",
+		Facilitator:               app.Member{DisplayName: "Morgan Lead", Email: "morgan.lead@example.test"},
+		ConfluenceMentionsEnabled: true,
+		ActionItemMemberAvatars: map[domain.ID]app.Member{
+			"owner-with-login": {DisplayName: "Casey Owner", Email: "casey_owner@example.test"},
+			"owner-no-login":   {DisplayName: "Taylor Plain", Email: "taylor+plain@example.test"},
+		},
+		ResultsKudos: []kudosRecipientGroup{{
+			Name: "Alex Recipient", Avatar: app.Member{DisplayName: "Alex Recipient", Email: "alex.recipient@example.test"},
+			VoteCount: 2, Count: 1, Items: []domain.Kudos{{ID: "kudos-one", OwnerTag: "hidden-kudos-sender", Message: "Thanks [team] for _the fix_"}},
+		}},
+		KudosReactions: map[domain.ID]kudosReactionMessageView{"kudos-one": {Pills: []kudosReactionPillView{{Emoji: "👏", Count: 2}}}},
+	}
+	got := renderResultsConfluence(&data)
+	const golden = "results-export-confluence.txt"
+	if os.Getenv("UPDATE_CONFLUENCE_GOLDENS") == "1" {
+		require.NoError(t, os.WriteFile(filepath.Join("testdata", golden), []byte(got), 0o600))
+	}
+	want, err := os.ReadFile(filepath.Join("testdata", golden))
+	require.NoError(t, err)
+	assert.Equal(t, string(want), got)
+	assert.NotContains(t, got, "owner_tag")
+	assert.NotContains(t, got, "[~intruder]")
+	assert.NotContains(t, got, "kudos-one")
+	assert.NotContains(t, got, "hidden-card-owner")
+	assert.NotContains(t, got, "hidden-kudos-sender")
+}
+
+func TestConfluenceMentionUsesValidEmailLocalPartOnlyWhenEnabled(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "Morgan Lead", confluenceMember("morgan.lead@example.test", "Morgan Lead", false))
+	assert.Equal(t, "[~morgan.lead]", confluenceMember("morgan.lead@example.test", "Morgan Lead", true))
+	assert.Equal(t, "Bad Local", confluenceMember("bad+local@example.test", "Bad Local", true))
+	assert.Equal(t, "No Email", confluenceMember("", "No Email", true))
+}
+
+func TestConfluenceTextEscapesWikiMarkupAndPreservesPunctuation(t *testing.T) {
+	t.Parallel()
+	got := confluenceText("[team], [~user], [text|http://x], {code}, |, *bold*, _x_, -x-, +x+, ^x^, ~x~, !img!, ??cite??, &amp;, link [text|http://evil]\n*bold*\\literal")
+	assert.Equal(t, `&#91;team&#93;, &#91;\~user&#93;, &#91;text\|http://x&#93;, \{code\}, \|, \*bold\*, \_x\_, \-x\-, \+x\+, \^x\^, \~x\~, \!img\!, \?\?cite\?\?, &#38;amp;, link &#91;text\|http://evil&#93;\\ \*bold\*&#92;literal`, got)
+	assert.Equal(t, "Договорились: релиз в пятницу. CI/CD?", confluenceText("Договорились: релиз в пятницу. CI/CD?"))
+	assert.Equal(t, "R&#38;D", confluenceText("R&D"))
 }
 
 func TestResultsHighlightsAreLimitedToTen(t *testing.T) {

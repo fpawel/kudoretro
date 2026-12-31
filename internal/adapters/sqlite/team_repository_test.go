@@ -89,3 +89,24 @@ func TestListMembersHidesProfileTextForArchivedMembership(t *testing.T) {
 	assert.Empty(t, members[0].JobTitle)
 	assert.Empty(t, members[0].About)
 }
+
+func TestConfluenceMentionsSettingPersists(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := Open(ctx, t.TempDir()+"/confluence-settings.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, Migrate(ctx, db))
+	repo := NewTeamRepository(db)
+	auth := app.NewPasswordAuthService(repo, authTestHasher{}, &authTestMailer{}, app.NewLoginRateLimiter(), time.Now)
+	team, admin, _, err := auth.CreateFirstAdmin(ctx, "Confluence", "Admin", "admin@example.test", "https://example.test")
+	require.NoError(t, err)
+	defaultTeam, err := app.NewTeamService(repo).FindTeamByID(ctx, team.ID)
+	require.NoError(t, err)
+	assert.False(t, defaultTeam.ConfluenceMentionsEnabled)
+	service := app.NewTeamService(repo)
+	require.NoError(t, service.UpdateTeamConfluenceMentions(ctx, team.ID, admin.ID, true))
+	gotTeam, err := service.FindTeamByID(ctx, team.ID)
+	require.NoError(t, err)
+	assert.True(t, gotTeam.ConfluenceMentionsEnabled)
+}

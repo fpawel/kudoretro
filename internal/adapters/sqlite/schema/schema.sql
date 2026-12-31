@@ -8,7 +8,8 @@ CREATE TABLE teams (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL CHECK (length(name) > 0),
     language TEXT NOT NULL DEFAULT 'ru' CHECK (language IN ('ru', 'en')),
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    confluence_mentions_enabled INTEGER NOT NULL DEFAULT 0 CHECK (confluence_mentions_enabled IN (0, 1))
 ) WITHOUT ROWID;
 
 CREATE UNIQUE INDEX teams_name_unique ON teams (name);

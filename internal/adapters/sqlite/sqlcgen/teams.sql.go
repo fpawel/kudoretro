@@ -76,7 +76,7 @@ func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) error {
 }
 
 const findTeamByID = `-- name: FindTeamByID :one
-SELECT id, name, language, created_at FROM teams WHERE id = ?1
+SELECT id, name, language, created_at, confluence_mentions_enabled FROM teams WHERE id = ?1
 `
 
 func (q *Queries) FindTeamByID(ctx context.Context, id string) (Team, error) {
@@ -87,12 +87,13 @@ func (q *Queries) FindTeamByID(ctx context.Context, id string) (Team, error) {
 		&i.Name,
 		&i.Language,
 		&i.CreatedAt,
+		&i.ConfluenceMentionsEnabled,
 	)
 	return i, err
 }
 
 const findTeamByName = `-- name: FindTeamByName :one
-SELECT id, name, language, created_at FROM teams WHERE name = ?1
+SELECT id, name, language, created_at, confluence_mentions_enabled FROM teams WHERE name = ?1
 `
 
 func (q *Queries) FindTeamByName(ctx context.Context, name string) (Team, error) {
@@ -103,6 +104,7 @@ func (q *Queries) FindTeamByName(ctx context.Context, name string) (Team, error)
 		&i.Name,
 		&i.Language,
 		&i.CreatedAt,
+		&i.ConfluenceMentionsEnabled,
 	)
 	return i, err
 }
@@ -119,6 +121,24 @@ type SetPasswordAuthAdministratorParams struct {
 
 func (q *Queries) SetPasswordAuthAdministrator(ctx context.Context, arg SetPasswordAuthAdministratorParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setPasswordAuthAdministrator, arg.TeamID, arg.AdminMemberID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateTeamConfluenceMentions = `-- name: UpdateTeamConfluenceMentions :execrows
+UPDATE teams SET confluence_mentions_enabled = CAST(?1 AS INTEGER)
+WHERE id = ?2
+`
+
+type UpdateTeamConfluenceMentionsParams struct {
+	ConfluenceMentionsEnabled int64
+	TeamID                    string
+}
+
+func (q *Queries) UpdateTeamConfluenceMentions(ctx context.Context, arg UpdateTeamConfluenceMentionsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateTeamConfluenceMentions, arg.ConfluenceMentionsEnabled, arg.TeamID)
 	if err != nil {
 		return 0, err
 	}

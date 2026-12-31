@@ -155,7 +155,6 @@ func importMemberRoster(ctx context.Context, teams app.TeamService, passwordAuth
 			}
 			continue
 		}
-
 		if member, ok := existing[email]; ok {
 			status := "Уже был"
 			if jobTitle != "" && jobTitle != member.JobTitle {
@@ -219,7 +218,7 @@ type memberImportColumnIndexes struct {
 }
 
 func memberImportColumns(header []string) (memberImportColumnIndexes, error) {
-	var result memberImportColumnIndexes
+	result := memberImportColumnIndexes{}
 	indexes := make(map[string]int, len(header))
 	for i := range header {
 		key := strings.TrimSpace(header[i])
@@ -240,6 +239,11 @@ func memberImportColumns(header []string) (memberImportColumnIndexes, error) {
 	}
 	if result.jobTitle, ok = indexes["job_title"]; !ok {
 		return memberImportColumnIndexes{}, errMemberImportHeaderTitle
+	}
+	for key := range indexes {
+		if key != "name" && key != "email" && key != "job_title" {
+			return memberImportColumnIndexes{}, errMemberImportHeaderCount
+		}
 	}
 	return result, nil
 }

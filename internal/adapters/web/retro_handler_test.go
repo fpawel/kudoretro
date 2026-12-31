@@ -909,7 +909,7 @@ func TestActionItemCompletionPermissionsAndTeamPage(t *testing.T) {
 	assert.Equal(t, owner.ID, stored.ResponsibleMemberID, "completion preserves the responsible member")
 }
 
-func TestResultsTabAndMarkdownExportAreAvailableOnlyAfterDiscussion(t *testing.T) {
+func TestResultsExportsAreAvailableAfterDiscussion(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, nil)
 	bob, err := h.teams.AddMember(context.Background(), h.team.ID, "Bob Results", "bob-results@example.test")
@@ -936,14 +936,19 @@ func TestResultsTabAndMarkdownExportAreAvailableOnlyAfterDiscussion(t *testing.T
 	assert.Contains(t, facilitatorBoard.Body.String(), "Kudos спринта")
 	assert.Contains(t, facilitatorBoard.Body.String(), "Договорённости")
 	assert.Contains(t, facilitatorBoard.Body.String(), "next-retro-action")
-	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Скопировать итоги"`)
-	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Скачать .md"`)
+	assert.Contains(t, facilitatorBoard.Body.String(), `aria-label="Экспорт"`)
+	assert.Contains(t, facilitatorBoard.Body.String(), `>Markdown</a>`)
+	assert.Contains(t, facilitatorBoard.Body.String(), `>Confluence</a>`)
+	assert.NotContains(t, facilitatorBoard.Body.String(), "download")
+	confluenceOff := serve(t, h.handler, http.MethodGet, path+"/export.confluence", "", []*http.Cookie{participantCookie})
+	require.Equal(t, http.StatusOK, confluenceOff.Code)
+	assert.Contains(t, confluenceOff.Body.String(), h.admin.DisplayName)
+	assert.NotContains(t, confluenceOff.Body.String(), "[~")
 
 	participantBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{participantCookie})
 	require.Equal(t, http.StatusOK, participantBoard.Code)
 	assert.NotContains(t, participantBoard.Body.String(), "next-retro-action")
-	assert.Contains(t, participantBoard.Body.String(), `aria-label="Скопировать итоги"`)
-	assert.Contains(t, participantBoard.Body.String(), `aria-label="Скачать .md"`)
+	assert.Contains(t, participantBoard.Body.String(), `aria-label="Экспорт"`)
 
 	export := serve(t, h.handler, http.MethodGet, path+"/export.md", "", []*http.Cookie{participantCookie})
 	require.Equal(t, http.StatusOK, export.Code)
@@ -951,6 +956,16 @@ func TestResultsTabAndMarkdownExportAreAvailableOnlyAfterDiscussion(t *testing.T
 	assert.Contains(t, export.Header().Get("Content-Disposition"), "filename*=")
 	assert.Contains(t, export.Body.String(), "# Sprint 42 / Results")
 	assert.Contains(t, export.Body.String(), "Ведущий:")
+
+	require.NoError(t, h.teams.UpdateTeamConfluenceMentions(context.Background(), h.team.ID, h.admin.ID, true))
+	serverBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{participantCookie})
+	require.Equal(t, http.StatusOK, serverBoard.Code)
+	assert.Contains(t, serverBoard.Body.String(), `aria-label="Экспорт"`)
+	serverExport := serve(t, h.handler, http.MethodGet, path+"/export.confluence", "", []*http.Cookie{participantCookie})
+	require.Equal(t, http.StatusOK, serverExport.Code, serverExport.Body.String())
+	assert.Equal(t, "text/plain; charset=utf-8", serverExport.Header().Get("Content-Type"))
+	localPart, _, _ := strings.Cut(h.admin.Email, "@")
+	assert.Contains(t, serverExport.Body.String(), "[~"+localPart+"]")
 }
 
 func TestKudosReactionsArePrivateInVotingAndSummedInDiscussion(t *testing.T) {

@@ -71,17 +71,18 @@ type session struct {
 }
 
 type adminPageData struct {
-	Language         string
-	TeamName         string
-	Members          []app.Member
-	ActiveMembers    []app.Member
-	ArchivedMembers  []app.Member
-	CurrentMemberID  domain.ID
-	ActiveAdminCount int
-	CSRF             string
-	Messages         []adminNotice
-	NewMember        bool
-	RosterDraft      string
+	Language                  string
+	TeamName                  string
+	Members                   []app.Member
+	ActiveMembers             []app.Member
+	ArchivedMembers           []app.Member
+	CurrentMemberID           domain.ID
+	ActiveAdminCount          int
+	CSRF                      string
+	Messages                  []adminNotice
+	NewMember                 bool
+	RosterDraft               string
+	ConfluenceMentionsEnabled bool
 }
 
 type adminMemberPageData struct {
@@ -455,6 +456,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /admin/members/{id}/name", handler.updateMemberName)
 	mux.HandleFunc("POST /admin/members/{id}/job-title", handler.updateMemberJobTitle)
 	mux.HandleFunc("POST /admin/members/{id}/about/clear", handler.clearMemberAbout)
+	mux.HandleFunc("POST /admin/settings/confluence-mentions", handler.updateTeamConfluenceMentions)
 	mux.HandleFunc("POST /admin/members/{id}/activation", handler.resendActivation)
 	mux.HandleFunc("POST /admin/members/{id}/admin", handler.setMemberAdmin)
 	mux.HandleFunc("POST /admin/members/{id}/archive", handler.archiveMember)
@@ -493,6 +495,7 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("GET /retrospectives/{id}", handler.retroBoard)
 	mux.HandleFunc("GET /retrospectives/{id}/fragment", handler.boardFragment)
 	mux.HandleFunc("GET /retrospectives/{id}/export.md", handler.exportRetroResults)
+	mux.HandleFunc("GET /retrospectives/{id}/export.confluence", handler.exportRetroResultsConfluence)
 	mux.HandleFunc("POST /retrospectives/{id}/cards", handler.addRetroCard)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/edit", handler.openRetroCardEdit)
 	mux.HandleFunc("POST /retrospectives/{id}/cards/update", handler.editRetroCard)
@@ -981,6 +984,26 @@ func (h *Handler) adminRoster(w http.ResponseWriter, r *http.Request) {
 		data.Messages = []adminNotice{{Text: text(pageLanguage(r), "status.member_archived")}}
 	}
 	h.renderAdmin(w, r, &sess, data)
+}
+
+func (h *Handler) updateTeamConfluenceMentions(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeTeamManagerPost(w, r)
+	if !ok {
+		return
+	}
+	enabled, valid := requireCheckboxBool(w, r, "confluence_mentions_enabled")
+	if !valid {
+		return
+	}
+	if err := h.teams.UpdateTeamConfluenceMentions(r.Context(), sess.TeamID, sess.MemberID, enabled); err != nil {
+		if errors.Is(err, app.ErrMemberProfileForbidden) {
+			h.renderAdminStatus(w, r, &sess, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
+			return
+		}
+		internalError(w, r, "Failed to update Confluence mention setting", err)
+		return
+	}
+	redirectAfterHTMX(w, r, "/admin?notice=confluence-mentions-updated")
 }
 
 func (h *Handler) adminMemberPage(w http.ResponseWriter, r *http.Request) {
@@ -1772,6 +1795,12 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 		internalError(w, r, "Failed to handle request", err)
 		return
 	}
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load team settings", err)
+		return
+	}
+	pageData.ConfluenceMentionsEnabled = team.ConfluenceMentionsEnabled
 	pageData.TeamName, pageData.Members, pageData.CSRF, pageData.CurrentMemberID = sess.TeamName, members, sess.CSRF, sess.MemberID
 	pageData.ActiveMembers, pageData.ArchivedMembers = make([]app.Member, 0, len(members)), make([]app.Member, 0, len(members))
 	for i := range members {
@@ -1784,6 +1813,9 @@ func (h *Handler) renderAdmin(w http.ResponseWriter, r *http.Request, sess *sess
 		} else {
 			pageData.ArchivedMembers = append(pageData.ArchivedMembers, *m)
 		}
+	}
+	if r.URL.Query().Get("notice") == "confluence-mentions-updated" {
+		pageData.Messages = append(pageData.Messages, adminNotice{Text: text(pageLanguage(r), "status.confluence_mentions_updated")})
 	}
 	h.renderWithSession(r.Context(), w, "admin.html", pageData, sess)
 }
@@ -1798,7 +1830,12 @@ func (h *Handler) renderAdminStatusMessages(w http.ResponseWriter, r *http.Reque
 		internalError(w, r, "Failed to handle request", err)
 		return
 	}
-	data := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, Messages: messages, CurrentMemberID: sess.MemberID, ActiveMembers: make([]app.Member, 0, len(members)), ArchivedMembers: make([]app.Member, 0, len(members))}
+	team, err := h.teams.FindTeamByID(r.Context(), sess.TeamID)
+	if err != nil {
+		internalError(w, r, "Failed to load team settings", err)
+		return
+	}
+	data := adminPageData{TeamName: sess.TeamName, Members: members, CSRF: sess.CSRF, Messages: messages, CurrentMemberID: sess.MemberID, ActiveMembers: make([]app.Member, 0, len(members)), ArchivedMembers: make([]app.Member, 0, len(members)), ConfluenceMentionsEnabled: team.ConfluenceMentionsEnabled}
 	for i := range members {
 		m := &members[i]
 		if m.ArchivedAt == nil {

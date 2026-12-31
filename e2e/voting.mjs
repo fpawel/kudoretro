@@ -1960,37 +1960,6 @@ const assertHintVisible = async (page, locator, label, screenshotPath) => {
   return tooltip;
 };
 
-const assertHintLifecycle = async (page, hintedTarget, tabTarget, label) => {
-  const tooltip = await assertHintVisible(page, hintedTarget, `${label} hover`);
-  await page.mouse.move(2, 2);
-  await expect(tooltip).toBeHidden();
-
-  const adjacentHint = page.locator(".results-copy-action");
-  await hintedTarget.hover();
-  await expect(tooltip).toBeVisible({ timeout: 300 });
-  const adjacentStarted = performance.now();
-  await adjacentHint.hover();
-  await expect(tooltip.locator(".control-hint-title")).toHaveText("Скопировать итоги", { timeout: 150 });
-  assert.ok(performance.now() - adjacentStarted < 150, `${label}: adjacent hint should show without the initial delay`);
-  await page.mouse.move(2, 2);
-  await expect(tooltip).toBeHidden();
-
-  await page.locator(".theme-toggle").evaluate(element => element.focus({ focusVisible: true }));
-  await expect(tooltip).toBeVisible({ timeout: 300 });
-  assert.equal(await page.locator(".theme-toggle").evaluate(element => element.matches(":focus-visible")), true, `${label}: keyboard focus hint should require focus-visible`);
-  await page.keyboard.press("Escape");
-  await expect(tooltip).toBeHidden();
-
-  await assertHintVisible(page, hintedTarget, `${label} click close`);
-  await tabTarget.click();
-  await expect(tooltip).toBeHidden();
-
-  await assertHintVisible(page, hintedTarget, `${label} scroll close`);
-  await page.evaluate(() => window.dispatchEvent(new Event("scroll")));
-  await expect(tooltip).toBeHidden();
-  await page.evaluate(() => window.scrollTo(0, 0));
-};
-
 const assertIconButtonGeometry = async (page, label) => {
   const violations = await page.evaluate(() => [...document.querySelectorAll(".owned-icon-button, .phase-icon-button, .compact-icon-link, .board-theme-title-save, .board-vote-controls button, .kudos-vote-control button, .kudos-reaction-picker > summary, .team-switcher > summary, .group-card-actions button") ]
     .filter(button => button.getClientRects().length > 0 && button.querySelector(":scope > svg"))
@@ -2212,7 +2181,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       } else {
         await expect(panel).toBeVisible();
       }
-      const compactHeaderButtons = await page.evaluate(() => [...document.querySelectorAll(".board-heading button:not([role='tab']), .board-heading [role='button'], #board-tab-row button:not([role='tab']), #board-tab-row [role='button']")].filter(button => button.getClientRects().length > 0 && getComputedStyle(button).visibility !== "hidden").map(button => {
+      const compactHeaderButtons = await page.evaluate(() => [...document.querySelectorAll(".board-heading button:not([role='tab']), .board-heading [role='button'], #board-tab-row button:not([role='tab']):not([data-results-export]), #board-tab-row [role='button']")].filter(button => button.getClientRects().length > 0 && getComputedStyle(button).visibility !== "hidden").map(button => {
         const bounds = button.getBoundingClientRect();
         const transition = button.matches(".phase-transition-form button.primary");
         const container = button.closest("#retro-board-action, #board-tab-row, .board-phase-leader");
@@ -2230,6 +2199,32 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       }
       if (phase === "results") {
         await expect(page.locator("#results-tab-actions")).toBeVisible();
+        if (role === "admin") {
+          const buttonStyles = await page.evaluate(() => {
+            const plus = document.querySelector("#results-tab-actions .next-retro-action");
+            const exportButton = document.querySelector("#results-tab-actions .results-export-menu > summary");
+            const read = element => {
+              const bounds = element.getBoundingClientRect();
+              const style = getComputedStyle(element);
+              const icon = element.querySelector("svg").getBoundingClientRect();
+              return {
+                width: bounds.width,
+                height: bounds.height,
+                centerY: bounds.top + bounds.height / 2,
+                borderWidth: style.borderTopWidth,
+                borderStyle: style.borderTopStyle,
+                borderColor: style.borderTopColor,
+                borderRadius: style.borderTopLeftRadius,
+                background: style.backgroundColor,
+                color: style.color,
+                iconWidth: icon.width,
+                iconHeight: icon.height,
+              };
+            };
+            return { plus: read(plus), exportButton: read(exportButton) };
+          });
+          assert.deepEqual(buttonStyles.exportButton, buttonStyles.plus, `${role} ${width}px ${theme}: Export trigger should match the new retro button`);
+        }
         assert.equal(await page.locator("#retro-board-action button.primary:visible").count(), 0, `${role} results should not show a primary action`);
         await assertNoHorizontalOverflow(page, `results tab actions for ${role} at ${width}px in ${theme} theme`);
         continue;
@@ -3329,32 +3324,149 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
         await page.locator("#board-tab-row").screenshot({ path: path.join(artifacts, `results-tab-row-${role}-${width}-${theme}.png`) });
         if (role === "facilitator" && width === 1024) {
           await page.locator("#board-tab-row").screenshot({ path: path.join(artifacts, `results-phase-panel-facilitator-1024-${theme}.png`) });
-          const downloadHint = page.locator(".results-download-action");
-          await assertHintVisible(page, downloadHint, `results download hint ${theme}`, path.join(artifacts, `control-hint-results-${width}-${theme}.png`));
+          const exportHint = page.locator(".results-export-menu > summary");
+          await assertHintVisible(page, exportHint, `results export hint ${theme}`, path.join(artifacts, `control-hint-results-${width}-${theme}.png`));
           await page.mouse.move(2, 2);
           await expect(page.locator("#control-hint")).toBeHidden();
-          if (theme === "light") {
-            await assertHintLifecycle(page, downloadHint, page.locator("#tab-action-items"), "results tooltip lifecycle");
-            await page.locator("#tab-results").click();
-          }
         }
       }
     }
   }
   const resultTitle = (await second.locator(".site-retro-title").textContent())?.trim();
   assert.ok(resultTitle, "results board should show its title in navigation");
-  const copyResults = second.locator("[data-results-copy]");
-  await expect(copyResults).toHaveAttribute("aria-label", "Скопировать итоги");
-  await copyResults.click();
-  await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
-  const copiedResults = await second.evaluate(() => navigator.clipboard.readText());
-  assert.ok(copiedResults.includes(`# ${resultTitle}`), "clipboard should contain the Markdown results title");
-  const [resultsDownload] = await Promise.all([
-    second.waitForEvent("download"),
-    second.locator(".results-download-action").click(),
-  ]);
-  assert.equal(resultsDownload.suggestedFilename(), `${resultTitle}.md`);
-  const markdownResults = await readFile(await resultsDownload.path(), "utf8");
+  const exportMenu = second.locator(".results-export-menu");
+  const exportSummary = exportMenu.locator(":scope > summary");
+  await expect(exportSummary).toHaveAttribute("aria-label", "Экспорт");
+  await expect(exportMenu.locator("[data-results-export]")).toHaveText(["Markdown", "Confluence"]);
+  for (const theme of ["light", "dark"]) {
+    await second.emulateMedia({ colorScheme: theme });
+    await second.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [390, 1024]) {
+      await second.setViewportSize({ width, height: 900 });
+      await second.locator("#results-copy-feedback").evaluate(element => {
+        element.textContent = "";
+        element.hidden = true;
+      });
+      await exportSummary.scrollIntoViewIfNeeded();
+      await expect(exportSummary).toBeVisible();
+      await second.screenshot({ path: path.join(artifacts, `results-export-closed-${width}-${theme}.png`) });
+
+      const beforeOpen = await exportSummary.boundingBox();
+      await exportSummary.focus();
+      await second.keyboard.press("Enter");
+      await expect(exportMenu).toHaveAttribute("open", "");
+      await waitForAnimations(exportMenu.locator(".results-export-menu-item"));
+      const openState = await second.evaluate(() => {
+        const summary = document.querySelector(".results-export-menu > summary");
+        const menu = document.querySelector(".results-export-menu-items");
+        const panel = getComputedStyle(menu).backgroundColor;
+        const parse = color => {
+          const channels = color.match(/[\d.]+/g).map(Number);
+          const linear = channels.slice(0, 3).map(channel => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          });
+          return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+        };
+        const menuBounds = menu.getBoundingClientRect();
+        const summaryBounds = summary.getBoundingClientRect();
+        const textStyles = [...menu.querySelectorAll(".results-export-menu-item")].map(item => {
+          const style = getComputedStyle(item);
+          const background = style.backgroundColor === "rgba(0, 0, 0, 0)" ? panel : style.backgroundColor;
+          const values = [parse(style.color), parse(background)].sort((left, right) => right - left);
+          return { color: style.color, background, contrast: (values[0] + 0.05) / (values[1] + 0.05) };
+        });
+        return {
+          summary: { x: summaryBounds.x, y: summaryBounds.y, width: summaryBounds.width, height: summaryBounds.height },
+          menu: { left: menuBounds.left, right: menuBounds.right, top: menuBounds.top, bottom: menuBounds.bottom, width: menuBounds.width },
+          viewport: { width: innerWidth, height: innerHeight },
+          textStyles,
+        };
+      });
+      const afterOpen = await exportSummary.boundingBox();
+      assert.ok(Math.abs(afterOpen.y - beforeOpen.y) <= 0.5, `Export trigger should not move when menu opens at ${width}px ${theme}`);
+      assert.ok(Math.abs(afterOpen.x - beforeOpen.x) <= 0.5, `Export trigger should not move horizontally when menu opens at ${width}px ${theme}`);
+      assert.ok(Math.abs(openState.menu.right - (openState.summary.x + openState.summary.width)) <= 1, `Export menu should align to the trigger's right edge at ${width}px ${theme}`);
+      assert.ok(openState.menu.top >= openState.summary.y + openState.summary.height, `Export menu should be below its trigger at ${width}px ${theme}`);
+      assert.ok(openState.menu.left >= 0 && openState.menu.right <= openState.viewport.width, `Export menu should stay inside the viewport at ${width}px ${theme}: ${JSON.stringify(openState)}`);
+      assert.ok(openState.menu.bottom <= openState.viewport.height, `Export menu should stay vertically inside the viewport at ${width}px ${theme}`);
+      assert.ok(openState.textStyles.every(style => style.contrast >= 4.5), `Export menu text contrast should be at least 4.5:1 at ${width}px ${theme}: ${JSON.stringify(openState.textStyles)}`);
+      await second.screenshot({ path: path.join(artifacts, `results-export-open-${width}-${theme}.png`) });
+
+      const markdownOption = exportMenu.locator('[data-results-export][data-export-url$="export.md"]');
+      await markdownOption.hover();
+      await waitForAnimations(markdownOption);
+      await second.screenshot({ path: path.join(artifacts, `results-export-hover-${width}-${theme}.png`) });
+      await exportSummary.focus();
+      await second.keyboard.press("Tab");
+      await expect(markdownOption).toBeFocused();
+      await waitForAnimations(markdownOption);
+      const focusedTextContrast = await markdownOption.evaluate(item => {
+        const parse = color => {
+          const channels = color.match(/[\d.]+/g).map(Number);
+          const linear = channels.slice(0, 3).map(channel => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          });
+          return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+        };
+        const style = getComputedStyle(item);
+        const parentBackground = getComputedStyle(item.parentElement).backgroundColor;
+        const background = style.backgroundColor === "rgba(0, 0, 0, 0)" ? parentBackground : style.backgroundColor;
+        const values = [parse(style.color), parse(background)].sort((left, right) => right - left);
+        return (values[0] + 0.05) / (values[1] + 0.05);
+      });
+      assert.ok(focusedTextContrast >= 4.5, `Focused export item contrast should be at least 4.5:1 at ${width}px ${theme}: ${focusedTextContrast}`);
+      await second.screenshot({ path: path.join(artifacts, `results-export-focus-${width}-${theme}.png`) });
+      await second.keyboard.press("Enter");
+      await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
+      const copiedResults = await second.evaluate(() => navigator.clipboard.readText());
+      assert.ok(copiedResults.includes(`# ${resultTitle}`), `clipboard should contain the Markdown results title at ${width}px ${theme}`);
+
+      await exportSummary.focus();
+      await second.keyboard.press("Enter");
+      const confluenceOption = exportMenu.locator('[data-results-export][data-export-url$="export.confluence"]');
+      await confluenceOption.click();
+      await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
+      const confluenceResults = await second.evaluate(() => navigator.clipboard.readText());
+      assert.ok(confluenceResults.includes(`h1. ${resultTitle}`), `clipboard should contain the Confluence results title at ${width}px ${theme}`);
+    }
+  }
+  await second.setViewportSize({ width: 1024, height: 900 });
+  await exportSummary.focus();
+  await second.keyboard.press("Enter");
+  await expect(exportMenu).toHaveAttribute("open", "");
+  await second.keyboard.press("Escape");
+  await expect(exportMenu).not.toHaveAttribute("open", "");
+  assert.equal(await second.evaluate(() => document.activeElement?.matches(".results-export-menu > summary")), true, "Escape should return focus to the Export button");
+  await exportSummary.click();
+  await expect(exportMenu).toHaveAttribute("open", "");
+  await second.locator("#panel-results h2").first().click();
+  await expect(exportMenu).not.toHaveAttribute("open", "");
+  await second.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => { throw new Error("clipboard unavailable"); } },
+    });
+  });
+  await exportSummary.focus();
+  await second.keyboard.press("Enter");
+  await exportMenu.locator('[data-results-export][data-export-url$="export.md"]').click();
+  const fallback = second.locator("#results-copy-fallback");
+  await expect(fallback).toBeVisible();
+  const fallbackSelection = await fallback.evaluate(element => ({
+    value: element.value,
+    start: element.selectionStart,
+    end: element.selectionEnd,
+  }));
+  assert.ok(fallbackSelection.value.includes(`# ${resultTitle}`), "manual copy fallback should show the export text");
+  assert.equal(fallbackSelection.start, 0, "manual copy fallback should select from the start");
+  assert.equal(fallbackSelection.end, fallbackSelection.value.length, "manual copy fallback should select all export text");
+  await expect(second.locator(".results-copy-instruction")).toHaveText("Скопируйте вручную: Ctrl+C");
+  const markdownResults = await (await second.request.get(new URL(`/retrospectives/${new URL(second.url()).pathname.split("/")[2]}/export.md`, baseURL).toString())).text();
   assert.ok(markdownResults.includes("## Kudos спринта"));
   assert.match(markdownResults, /\*\*1 голос, группа:\*\* Тема \(\d+ карточки?\)/, "untitled groups should have a non-empty Markdown heading");
   assert.doesNotMatch(markdownResults, /отправитель|автор:/i, "export must not include kudos senders");
