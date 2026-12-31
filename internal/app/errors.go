@@ -46,6 +46,7 @@ var (
 	ErrInvalidDisplayName               = errors.New("display name must contain between 1 and 100 characters")
 	ErrMemberProfileForbidden           = errors.New("member profile change is not allowed")
 	ErrInvalidMemberJobTitle            = errors.New("job title must contain at most 60 characters")
+	ErrInvalidConfluenceUser            = errors.New("confluence username must contain up to 255 valid characters")
 	ErrInvalidMemberAbout               = errors.New("member about text must contain at most 200 characters")
 	ErrDisplayNameTaken                 = errors.New("display name already exists in team")
 	ErrInvalidEmail                     = errors.New("valid email is required")

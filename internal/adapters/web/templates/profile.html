@@ -47,16 +47,7 @@
             hx-confirm="{{text $.Language "profile.delete_photo_confirm"}}"
           >
             <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-            <button
-              class="owned-icon-button owned-delete"
-              type="submit"
-              aria-label="{{text $.Language "profile.delete_photo"}}"
-              {{hintAttrs $.Language "avatar-delete"}}
-            >
-              <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6" />
-              </svg>
-            </button>
+            <button class="profile-avatar-delete-button settings-action-danger" type="submit">{{text $.Language "profile.delete_photo"}}</button>
           </form>
         {{end}}
       </div>
@@ -99,31 +90,38 @@
       </form>
     </section>
     <section class="profile-details">
-      <span class="profile-field-label">{{text $.Language "profile.name"}}</span>
-      <p id="profile-name" class="profile-readonly-value">{{.Data.Member.DisplayName}}</p>
-      <span class="profile-field-label">{{text $.Language "profile.job_title"}}</span>
-      <p id="profile-job-title" class="profile-readonly-value">{{if .Data.Member.JobTitle}}{{.Data.Member.JobTitle}}{{else}}{{text $.Language "profile.job_title_empty"}}{{end}}</p>
-      <span class="profile-field-label">{{text $.Language "profile.current_email"}}</span>
-      <p id="profile-email" class="profile-readonly-value">{{.Data.Member.Email}}</p>
+      <div class="profile-readonly-row">
+        <span class="profile-field-label">{{text $.Language "profile.name"}}</span>
+        <p id="profile-name" class="profile-readonly-value">{{.Data.Member.DisplayName}}</p>
+      </div>
+      <div class="profile-readonly-row">
+        <span class="profile-field-label">{{text $.Language "profile.job_title"}}</span>
+        <p id="profile-job-title" class="profile-readonly-value">{{if .Data.Member.JobTitle}}{{.Data.Member.JobTitle}}{{else}}{{text $.Language "profile.job_title_empty"}}{{end}}</p>
+      </div>
+      <div class="profile-readonly-row">
+        <span class="profile-field-label">{{text $.Language "profile.current_email"}}</span>
+        <p id="profile-email" class="profile-readonly-value">{{.Data.Member.Email}}</p>
+      </div>
       <form class="profile-about-form" method="post" action="/profile/about">
         <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
         <label class="profile-field-label" for="profile-about">{{text $.Language "profile.about"}}{{if .Data.HasMultipleTeams}} · {{printf (text $.Language "profile.about_team") .Data.TeamName}}{{end}}</label>
-        <div class="profile-about-control">
-          <textarea id="profile-about" name="about" maxlength="{{formTextLimit "member-about"}}" rows="3" {{if .Data.AboutError}}aria-invalid="true" aria-describedby="profile-about-error"{{end}}>{{if .Data.HasAboutDraft}}{{.Data.AboutDraft}}{{else}}{{.Data.Member.About}}{{end}}</textarea>
-          <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "action_items.save"}}" {{hintAttrs $.Language "save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
-        </div>
+        <textarea id="profile-about" name="about" maxlength="{{formTextLimit "member-about"}}" rows="3" {{if .Data.AboutError}}aria-invalid="true" aria-describedby="profile-about-error"{{end}}>{{if .Data.HasAboutDraft}}{{.Data.AboutDraft}}{{else}}{{.Data.Member.About}}{{end}}</textarea>
         {{if .Data.AboutError}}<small id="profile-about-error" class="field-error" role="alert">{{.Data.AboutError}}</small>{{end}}
+        <div class="form-actions"><button class="primary" type="submit">{{text $.Language "action_items.save"}}</button></div>
       </form>
-      <form class="profile-email-change-form" method="post" action="/profile/email">
-        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-        <label for="new-email">{{text $.Language "profile.new_email"}}</label>
-        <input id="new-email" type="email" name="new_email" value="{{.Data.NewEmail}}" required autocomplete="email" {{if .Data.EmailError}}aria-invalid="true" aria-describedby="email-change-error"{{end}}>
-        {{if .Data.EmailError}}<small id="email-change-error" class="field-error" role="alert">{{.Data.EmailError}}</small>{{end}}
-        <label for="current-password">{{text $.Language "profile.current_password"}}</label>
-        <input id="current-password" type="password" name="current_password" required autocomplete="current-password">
-        <button class="secondary outline profile-email-submit" type="submit">{{text $.Language "profile.send_confirmation"}}</button>
-        <small class="service-note">{{text $.Language "profile.email_change_help"}}</small>
-      </form>
+      <section class="profile-email-change" aria-labelledby="profile-email-change-title">
+        <h2 id="profile-email-change-title">{{text $.Language "profile.email_change_section"}}</h2>
+        <form class="profile-email-change-form" method="post" action="/profile/email">
+          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+          <label class="profile-field-label" for="new-email">{{text $.Language "profile.new_email"}}</label>
+          <input id="new-email" type="email" name="new_email" value="{{.Data.NewEmail}}" required autocomplete="email" {{if .Data.EmailError}}aria-invalid="true" aria-describedby="email-change-error"{{end}}>
+          {{if .Data.EmailError}}<small id="email-change-error" class="field-error" role="alert">{{.Data.EmailError}}</small>{{end}}
+          <label class="profile-field-label" for="current-password">{{text $.Language "profile.current_password"}}</label>
+          <input id="current-password" type="password" name="current_password" required autocomplete="current-password">
+          <small class="service-note">{{text $.Language "profile.email_change_help"}}</small>
+          <div class="form-actions"><button class="secondary outline" type="submit">{{text $.Language "profile.send_confirmation"}}</button></div>
+        </form>
+      </section>
     </section>
   </article>
   <script src="/static/avatar-upload.js" defer></script>

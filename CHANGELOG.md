@@ -3,7 +3,9 @@
 ## Unreleased
 
 The read-only completion checkbox in My summary now appears before the action item text.
-The CLI can import team members and job titles from a TSV roster file.
+The CLI can import team members, job titles, and optional Confluence usernames from a TSV roster file.
+Admins can save a member's name, job title, and Confluence username with one form. Settings forms use text buttons with clear labels.
+Sign-in and activation forms identify the email field as the username for password managers. Password recovery includes a visually hidden username field on the new-password step.
 
 ## v0.2.0
 

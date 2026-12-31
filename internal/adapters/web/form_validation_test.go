@@ -238,10 +238,6 @@ func TestFormValidationHelpers(t *testing.T) {
 		recorder = httptest.NewRecorder()
 		next.ServeHTTP(recorder, formRequest(url.Values{"completed": {"false", "true"}}))
 		assert.Equal(t, http.StatusNoContent, recorder.Code)
-
-		recorder = httptest.NewRecorder()
-		next.ServeHTTP(recorder, formRequest(url.Values{"confluence_mentions_enabled": {"false", "true"}}))
-		assert.Equal(t, http.StatusNoContent, recorder.Code)
 	})
 
 	t.Run("path ID distinguishes invalid POST from missing resource", func(t *testing.T) {

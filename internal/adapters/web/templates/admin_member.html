@@ -12,67 +12,75 @@
         <span class="admin-member-email" data-member-email>{{$member.Email}}</span>
       </div>
 
-      {{if not $member.EmailConfirmedAt}}
-        <div class="admin-member-detail-row">
-          <span class="admin-member-detail-label">{{text $.Language "roster.resend_activation"}}</span>
-          <form class="admin-member-inline-action" method="post" action="/admin/members/{{$member.ID}}/activation">
-            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-            <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "roster.resend_activation"}}" {{hintAttrs $.Language "activation-resend"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3z"/><path d="m3 7 9 7 9-7"/><path d="M16 3h4v4M20 3l-5 5"/></svg></button>
-          </form>
+      <form class="admin-member-profile-form" data-member-profile-form method="post" action="/admin/members/{{$member.ID}}/profile">
+        <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+        <div class="admin-member-edit-field">
+          <label class="settings-field-label" for="admin-member-name">{{text $.Language "roster.member_name"}}</label>
+          <input id="admin-member-name" name="display_name" value="{{$member.DisplayName}}" maxlength="{{formTextLimit "member-name"}}" autocomplete="name" required {{if eq .Data.ErrorField "display_name"}}aria-invalid="true" aria-describedby="admin-member-name-error"{{end}}>
+          {{if eq .Data.ErrorField "display_name"}}<small id="admin-member-name-error" class="field-error" role="alert">{{.Data.FieldError}}</small>{{end}}
         </div>
-      {{end}}
+        <div class="admin-member-edit-field">
+          <label class="settings-field-label" for="admin-member-job-title">{{text $.Language "profile.job_title"}}</label>
+          <input id="admin-member-job-title" name="job_title" value="{{$member.JobTitle}}" maxlength="{{formTextLimit "member-job-title"}}" {{if eq .Data.ErrorField "job_title"}}aria-invalid="true" aria-describedby="admin-member-job-title-error"{{end}}>
+          {{if eq .Data.ErrorField "job_title"}}<small id="admin-member-job-title-error" class="field-error" role="alert">{{.Data.FieldError}}</small>{{end}}
+        </div>
+        <div class="admin-member-edit-field">
+          <label class="settings-field-label" for="admin-member-confluence-user">{{text $.Language "profile.confluence_user"}}</label>
+          <input id="admin-member-confluence-user" name="confluence_user" value="{{$member.ConfluenceUser}}" maxlength="{{formTextLimit "confluence-user"}}" autocomplete="off" {{hintAttrs $.Language "confluence-user"}} {{if eq .Data.ErrorField "confluence_user"}}aria-invalid="true" aria-describedby="admin-member-confluence-user-error"{{end}}>
+          {{if eq .Data.ErrorField "confluence_user"}}<small id="admin-member-confluence-user-error" class="field-error" role="alert">{{.Data.FieldError}}</small>{{end}}
+        </div>
+        <div class="form-actions">
+          <button class="primary" type="submit">{{text $.Language "action_items.save"}}</button>
+        </div>
+      </form>
 
-      <div class="admin-member-detail-row">
-        <label class="admin-member-detail-label" for="admin-member-name">{{text $.Language "roster.member_name"}}</label>
-        <form class="admin-member-name-form" method="post" action="/admin/members/{{$member.ID}}/name">
-          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-          <input id="admin-member-name" name="display_name" value="{{$member.DisplayName}}" maxlength="{{formTextLimit "member-name"}}" autocomplete="name" required>
-          <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "roster.save_name"}}" {{hintAttrs $.Language "member-name-save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
-        </form>
-      </div>
-
-      <div class="admin-member-detail-row">
-        <label class="admin-member-detail-label" for="admin-member-job-title">{{text $.Language "profile.job_title"}}</label>
-        <form class="admin-member-name-form" method="post" action="/admin/members/{{$member.ID}}/job-title">
-          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-          <input id="admin-member-job-title" name="job_title" value="{{$member.JobTitle}}" maxlength="{{formTextLimit "member-job-title"}}">
-          <button class="owned-icon-button" type="submit" aria-label="{{text $.Language "roster.save_job_title"}}" {{hintAttrs $.Language "member-job-title-save"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button>
-        </form>
-      </div>
-
-      <div class="admin-member-detail-row">
+      <div class="admin-member-detail-row admin-member-action-row">
         <span class="admin-member-detail-label">{{text $.Language "profile.about"}}</span>
-        <div class="admin-member-about-controls">
-          <span class="admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>
-          {{if $member.About}}
-            <form class="admin-member-inline-action admin-member-about-clear" method="post" action="/admin/members/{{$member.ID}}/about/clear" hx-post="/admin/members/{{$member.ID}}/about/clear" hx-swap="none" hx-confirm="{{text $.Language "hint.member_about_clear_confirm"}}">
-              <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-              <button class="owned-icon-button owned-delete" type="submit" aria-label="{{text $.Language "profile.about_clear"}}" {{hintAttrs $.Language "member-about-clear"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg></button>
-            </form>
-          {{end}}
-        </div>
-      </div>
-
-      <div class="admin-member-detail-row">
-        <span class="admin-member-detail-label">{{text $.Language "roster.admin_role"}}</span>
-        <form class="admin-member-inline-action" method="post" action="/admin/members/{{$member.ID}}/admin" hx-post="/admin/members/{{$member.ID}}/admin" hx-target="body" hx-swap="none" {{if not $lastAdmin}}hx-confirm="{{if $member.IsAdmin}}{{printf (text $.Language "roster.admin_revoke_confirm") $member.DisplayName}}{{else}}{{printf (text $.Language "roster.admin_grant_confirm") $member.DisplayName}}{{end}}"{{end}}>
-          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-          <input type="hidden" name="is_admin" value="{{if $member.IsAdmin}}false{{else}}true{{end}}">
-          {{if $lastAdmin}}<span class="hint-disabled-control" {{hintAttrs $.Language "last-admin"}}>{{end}}
-          <button class="owned-icon-button" type="submit" aria-label="{{if $member.IsAdmin}}{{text $.Language "roster.revoke_admin"}}{{else}}{{text $.Language "roster.make_admin"}}{{end}}" {{if $lastAdmin}}disabled{{else if $member.IsAdmin}}{{hintAttrs $.Language "admin-revoke"}}{{else}}{{hintAttrs $.Language "admin-toggle"}}{{end}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 6v5c0 4.7-2.9 8-7 10-4.1-2-7-5.3-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg></button>
-          {{if $lastAdmin}}</span>{{end}}
-        </form>
-      </div>
-
-      <div class="admin-member-detail-row">
-        <span class="admin-member-detail-label">{{text $.Language "roster.archive_section"}}</span>
-        {{if eq $member.ID .Data.CurrentMemberID}}
-          <span class="hint-disabled-control" {{hintAttrs $.Language "archive-self"}}><button class="owned-icon-button owned-delete" type="button" disabled aria-label="{{text $.Language "roster.archive"}} {{$member.DisplayName}}"><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M12 11v5m-2-2 2 2 2-2"/></svg></button></span>
+        <span class="admin-member-action-state admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>
+        {{if $member.About}}
+          <form class="admin-member-action-control" method="post" action="/admin/members/{{$member.ID}}/about/clear" hx-post="/admin/members/{{$member.ID}}/about/clear" hx-swap="none" hx-confirm="{{text $.Language "hint.member_about_clear_confirm"}}">
+            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+            <button class="admin-member-action-button secondary outline settings-action-danger" type="submit">{{text $.Language "profile.about_clear"}}</button>
+          </form>
         {{else}}
-          <a class="owned-icon-button owned-delete" role="button" href="/admin/members/{{$member.ID}}/archive/confirm" aria-label="{{text $.Language "roster.archive"}} {{$member.DisplayName}}" {{hintAttrs $.Language "member-archive"}}><svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M12 11v5m-2-2 2 2 2-2"/></svg></a>
+          <span></span>
         {{end}}
       </div>
+
+      <section class="admin-member-actions" aria-label="{{text $.Language "roster.member_actions"}}">
+        {{if not $member.EmailConfirmedAt}}
+          <div class="admin-member-action-row">
+            <span class="admin-member-action-label">{{text $.Language "roster.activation"}}</span>
+            <span class="admin-member-action-state">{{text $.Language "roster.activation_unconfirmed"}}</span>
+            <form class="admin-member-action-control" method="post" action="/admin/members/{{$member.ID}}/activation">
+              <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+              <button class="admin-member-action-button secondary outline" type="submit">{{text $.Language "roster.resend_activation"}}</button>
+            </form>
+          </div>
+        {{end}}
+        <div class="admin-member-action-row">
+          <span class="admin-member-action-label">{{text $.Language "roster.role"}}</span>
+          <span class="admin-member-action-state">{{if $member.IsAdmin}}{{text $.Language "common.admin"}}{{else}}{{text $.Language "roster.member_role"}}{{end}}</span>
+          <form class="admin-member-action-control" method="post" action="/admin/members/{{$member.ID}}/admin" hx-post="/admin/members/{{$member.ID}}/admin" hx-target="body" hx-swap="none" {{if not $lastAdmin}}hx-confirm="{{if $member.IsAdmin}}{{printf (text $.Language "roster.admin_revoke_confirm") $member.DisplayName}}{{else}}{{printf (text $.Language "roster.admin_grant_confirm") $member.DisplayName}}{{end}}"{{end}}>
+            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+            <input type="hidden" name="is_admin" value="{{if $member.IsAdmin}}false{{else}}true{{end}}">
+            {{if $lastAdmin}}<span class="hint-disabled-control" {{hintAttrs $.Language "last-admin"}}>{{end}}
+            <button class="admin-member-action-button secondary outline" type="submit" {{if $lastAdmin}}disabled{{end}}>{{if $member.IsAdmin}}{{text $.Language "roster.revoke_admin"}}{{else}}{{text $.Language "roster.make_admin"}}{{end}}</button>
+            {{if $lastAdmin}}</span>{{end}}
+          </form>
+        </div>
+        <div class="admin-member-action-row admin-member-action-row--archive">
+          <span class="admin-member-action-label">{{text $.Language "roster.archive_label"}}</span>
+          <span class="admin-member-action-state">{{text $.Language "roster.archive_explanation"}}</span>
+          {{if eq $member.ID .Data.CurrentMemberID}}
+            <span class="admin-member-action-control hint-disabled-control" {{hintAttrs $.Language "archive-self"}}><button class="admin-member-action-button secondary outline settings-action-danger" type="button" disabled>{{text $.Language "roster.archive"}}</button></span>
+          {{else}}
+            <a class="admin-member-action-control admin-member-action-button secondary outline settings-action-danger" role="button" href="/admin/members/{{$member.ID}}/archive/confirm">{{text $.Language "roster.archive"}}</a>
+          {{end}}
+        </div>
+      </section>
     </article>
   </section>
+  <script src="/static/member-profile-form.js" defer></script>
   {{template "layout-end" .}}
 {{end}}

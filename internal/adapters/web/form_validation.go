@@ -47,6 +47,8 @@ func formTextLimit(name string) int {
 		return app.MaxMemberNameRunes
 	case "member-job-title":
 		return app.MaxMemberJobTitleRunes
+	case "confluence-user":
+		return app.MaxConfluenceUserRunes
 	case "member-about":
 		return app.MaxMemberAboutRunes
 	default:
@@ -98,7 +100,7 @@ func rejectRepeatedFormFields(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	for name, values := range r.PostForm {
-		if name == "completed" || name == "confluence_mentions_enabled" {
+		if name == "completed" {
 			if _, valid := checkboxBoolValue(values); !valid {
 				writeFormError(w, r)
 				return false

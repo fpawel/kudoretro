@@ -191,7 +191,7 @@ func TestPostHandlersReturnBadRequestForMalformedIDsAndNotFoundForMissingObjects
 		{path: adminCookiePath + "/action-items/update", form: url.Values{"action_item_id": {"bad-id"}, "body": {"text"}}},
 		{path: adminCookiePath + "/action-items/delete", form: url.Values{"action_item_id": {"bad-id"}}},
 		{path: "/action-items/toggle", form: url.Values{"source": {"team"}, "action_item_id": {"bad-id"}}},
-		{path: "/admin/members/bad-id/name", form: url.Values{"display_name": {"Changed"}}},
+		{path: "/admin/members/bad-id/profile", form: url.Values{"display_name": {"Changed"}, "job_title": {"Engineer"}, "confluence_user": {"alex"}}},
 		{path: "/admin/members/bad-id/archive", form: url.Values{}},
 		{path: "/admin/members/bad-id/activation", form: url.Values{}},
 		{path: "/admin/members/bad-id/admin", form: url.Values{"is_admin": {"true"}}},
@@ -957,15 +957,14 @@ func TestResultsExportsAreAvailableAfterDiscussion(t *testing.T) {
 	assert.Contains(t, export.Body.String(), "# Sprint 42 / Results")
 	assert.Contains(t, export.Body.String(), "Ведущий:")
 
-	require.NoError(t, h.teams.UpdateTeamConfluenceMentions(context.Background(), h.team.ID, h.admin.ID, true))
+	require.NoError(t, h.teams.UpdateMemberConfluenceUser(context.Background(), h.team.ID, h.admin.ID, h.admin.ID, "admin.user"))
 	serverBoard := serve(t, h.handler, http.MethodGet, path, "", []*http.Cookie{participantCookie})
 	require.Equal(t, http.StatusOK, serverBoard.Code)
 	assert.Contains(t, serverBoard.Body.String(), `aria-label="Экспорт"`)
 	serverExport := serve(t, h.handler, http.MethodGet, path+"/export.confluence", "", []*http.Cookie{participantCookie})
 	require.Equal(t, http.StatusOK, serverExport.Code, serverExport.Body.String())
 	assert.Equal(t, "text/plain; charset=utf-8", serverExport.Header().Get("Content-Type"))
-	localPart, _, _ := strings.Cut(h.admin.Email, "@")
-	assert.Contains(t, serverExport.Body.String(), "[~"+localPart+"]")
+	assert.Contains(t, serverExport.Body.String(), "[~admin.user]")
 }
 
 func TestKudosReactionsArePrivateInVotingAndSummedInDiscussion(t *testing.T) {

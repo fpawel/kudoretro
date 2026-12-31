@@ -88,6 +88,34 @@ INSERT INTO team_members (id, team_id, account_id, display_name, position, is_ad
 	assert.Empty(t, about)
 }
 
+func TestMemberConfluenceUserMigrationPreservesTeamAndMemberData(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := openTestDatabase(t, "member-confluence-user-migration.db")
+	provider, err := newMigrationProvider(db)
+	require.NoError(t, err)
+	_, err = provider.UpTo(ctx, 5)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `
+INSERT INTO teams (id, name, created_at, confluence_mentions_enabled) VALUES ('team', 'Team', '2026-01-01T00:00:00Z', 1);
+INSERT INTO accounts (id, email, key_salt, created_at) VALUES ('account', 'a@example.test', zeroblob(32), '2026-01-01T00:00:00Z');
+INSERT INTO team_members (id, team_id, account_id, display_name, position, is_admin, job_title, about) VALUES ('member', 'team', 'account', 'Alex', 0, 1, 'Engineer', 'About Alex');`)
+	require.NoError(t, err)
+	_, err = provider.Up(ctx)
+	require.NoError(t, err)
+	var name, jobTitle, about, confluenceUser string
+	var admin int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT display_name, is_admin, job_title, about, confluence_user FROM team_members WHERE id = 'member'`).Scan(&name, &admin, &jobTitle, &about, &confluenceUser))
+	assert.Equal(t, "Alex", name)
+	assert.Equal(t, 1, admin)
+	assert.Equal(t, "Engineer", jobTitle)
+	assert.Equal(t, "About Alex", about)
+	assert.Empty(t, confluenceUser)
+	var columnCount int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pragma_table_info('teams') WHERE name = 'confluence_mentions_enabled'`).Scan(&columnCount))
+	assert.Zero(t, columnCount)
+}
+
 func TestSchemaComparatorIgnoresColumnDDLOrder(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

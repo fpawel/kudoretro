@@ -23,7 +23,7 @@ var (
 	errMemberImportRows        = errors.New("some roster rows could not be imported")
 	errMemberImportNoAdmin     = errors.New("team has no active administrator")
 	errMemberImportHeaderDupes = errors.New("roster header has duplicate columns")
-	errMemberImportHeaderCount = errors.New("roster header must contain name, email, and job_title")
+	errMemberImportHeaderCount = errors.New("roster header must contain name, email, job_title, and optional confluence_user")
 	errMemberImportHeaderName  = errors.New("roster header is missing name")
 	errMemberImportHeaderEmail = errors.New("roster header is missing email")
 	errMemberImportHeaderTitle = errors.New("roster header is missing job_title")
@@ -155,6 +155,17 @@ func importMemberRoster(ctx context.Context, teams app.TeamService, passwordAuth
 			}
 			continue
 		}
+		confluenceUser := ""
+		if columns.confluenceUser >= 0 {
+			confluenceUser, titleErr = app.ValidateConfluenceUser(record[columns.confluenceUser])
+			if titleErr != nil {
+				rowErrors = true
+				if err := writeMemberImportResult(output, name, maskedEmail, "Ошибка: некорректный логин Confluence", "Не отправлялось"); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		if member, ok := existing[email]; ok {
 			status := "Уже был"
 			if jobTitle != "" && jobTitle != member.JobTitle {
@@ -164,6 +175,20 @@ func importMemberRoster(ctx context.Context, teams app.TeamService, passwordAuth
 				} else {
 					status = "Уже был, должность обновлена"
 					member.JobTitle = jobTitle
+					existing[email] = member
+				}
+			}
+			if columns.confluenceUser >= 0 && confluenceUser != member.ConfluenceUser {
+				if err := teams.UpdateMemberConfluenceUser(ctx, teamID, adminID, member.ID, confluenceUser); err != nil {
+					rowErrors = true
+					status = importMemberError(err)
+				} else {
+					if status == "Уже был" {
+						status = "Уже был, логин Confluence обновлён"
+					} else {
+						status += ", логин Confluence обновлён"
+					}
+					member.ConfluenceUser = confluenceUser
 					existing[email] = member
 				}
 			}
@@ -192,6 +217,15 @@ func importMemberRoster(ctx context.Context, teams app.TeamService, passwordAuth
 				existing[email] = member
 			}
 		}
+		if columns.confluenceUser >= 0 && confluenceUser != "" {
+			if err := teams.UpdateMemberConfluenceUser(ctx, teamID, adminID, member.ID, confluenceUser); err != nil {
+				rowErrors = true
+				status = importMemberError(err)
+			} else {
+				member.ConfluenceUser = confluenceUser
+				existing[email] = member
+			}
+		}
 		mailStatus := "Отправлено"
 		if err := passwordAuth.CreateActivation(ctx, &member, baseURL); err != nil {
 			if errors.Is(err, app.ErrPasswordAuthUnavailable) {
@@ -212,13 +246,14 @@ func importMemberRoster(ctx context.Context, teams app.TeamService, passwordAuth
 }
 
 type memberImportColumnIndexes struct {
-	name     int
-	email    int
-	jobTitle int
+	name           int
+	email          int
+	jobTitle       int
+	confluenceUser int
 }
 
 func memberImportColumns(header []string) (memberImportColumnIndexes, error) {
-	result := memberImportColumnIndexes{}
+	result := memberImportColumnIndexes{confluenceUser: -1}
 	indexes := make(map[string]int, len(header))
 	for i := range header {
 		key := strings.TrimSpace(header[i])
@@ -227,7 +262,7 @@ func memberImportColumns(header []string) (memberImportColumnIndexes, error) {
 		}
 		indexes[key] = i
 	}
-	if len(indexes) != 3 {
+	if len(indexes) < 3 || len(indexes) > 4 {
 		return memberImportColumnIndexes{}, errMemberImportHeaderCount
 	}
 	var ok bool
@@ -240,8 +275,11 @@ func memberImportColumns(header []string) (memberImportColumnIndexes, error) {
 	if result.jobTitle, ok = indexes["job_title"]; !ok {
 		return memberImportColumnIndexes{}, errMemberImportHeaderTitle
 	}
+	if index, exists := indexes["confluence_user"]; exists {
+		result.confluenceUser = index
+	}
 	for key := range indexes {
-		if key != "name" && key != "email" && key != "job_title" {
+		if key != "name" && key != "email" && key != "job_title" && key != "confluence_user" {
 			return memberImportColumnIndexes{}, errMemberImportHeaderCount
 		}
 	}
@@ -260,6 +298,8 @@ func importMemberError(err error) string {
 		return "Ошибка: email уже используется"
 	case errors.Is(err, app.ErrInvalidMemberJobTitle):
 		return "Ошибка: должность длиннее лимита"
+	case errors.Is(err, app.ErrInvalidConfluenceUser):
+		return "Ошибка: некорректный логин Confluence"
 	default:
 		return "Ошибка обработки"
 	}

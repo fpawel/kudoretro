@@ -585,7 +585,7 @@ func TestMissingFormFieldsReturnVisibleValidationErrors(t *testing.T) {
 		{path: "/retrospectives/" + retroID + "/kudos/update", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/retrospectives/" + retroID + "/kudos/delete", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/admin/members", form: url.Values{"csrf": {adminCSRF}}},
-		{path: "/admin/members/" + string(h.member.ID) + "/name", form: url.Values{"csrf": {adminCSRF}}},
+		{path: "/admin/members/" + string(h.member.ID) + "/profile", form: url.Values{"csrf": {adminCSRF}}},
 		{path: "/admin/members/" + string(h.member.ID) + "/admin", form: url.Values{"csrf": {adminCSRF}}},
 	} {
 		response := serve(t, h.handler, http.MethodPost, test.path, test.form.Encode(), []*http.Cookie{admin})
@@ -594,6 +594,8 @@ func TestMissingFormFieldsReturnVisibleValidationErrors(t *testing.T) {
 	}
 
 	loginPage := serve(t, h.handler, http.MethodGet, "/login", "", nil)
+	assert.Contains(t, loginPage.Body.String(), `id="email" name="email" type="email"`)
+	assert.Contains(t, loginPage.Body.String(), `autocomplete="username"`)
 	loginError := serve(t, h.handler, http.MethodPost, "/login", url.Values{
 		"csrf": {csrfValueFrom(t, loginPage.Body.String())}, "password": {"unused"},
 	}.Encode(), []*http.Cookie{findCookie(t, loginPage)})
@@ -601,6 +603,8 @@ func TestMissingFormFieldsReturnVisibleValidationErrors(t *testing.T) {
 	assert.Contains(t, loginError.Body.String(), expectedMessage)
 
 	activationPage := serve(t, h.handler, http.MethodGet, "/activate", "", nil)
+	assert.Contains(t, activationPage.Body.String(), `id="email" name="email" type="email"`)
+	assert.Contains(t, activationPage.Body.String(), `autocomplete="username"`)
 	activationError := serve(t, h.handler, http.MethodPost, "/activate", url.Values{
 		"csrf": {csrfValueFrom(t, activationPage.Body.String())}, "email": {h.member.Email},
 	}.Encode(), []*http.Cookie{findCookie(t, activationPage)})
@@ -1190,7 +1194,7 @@ func TestEmailChangeConfirmationShowsOccupiedAddressInPage(t *testing.T) {
 	assert.Contains(t, post.Body.String(), "Этот адрес уже используется")
 }
 
-func TestAdminRosterAndMemberNameEditing(t *testing.T) {
+func TestAdminRosterAndMemberProfileEditing(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	adminCookie := loginAdmin(t, h.handler, h.adminPassword)
@@ -1201,58 +1205,70 @@ func TestAdminRosterAndMemberNameEditing(t *testing.T) {
 	assert.Contains(t, roster.Body.String(), `href="/admin/members/new"`)
 	assert.Contains(t, roster.Body.String(), `<caption class="visually-hidden">Участники</caption>`)
 	assert.NotContains(t, roster.Body.String(), `<table class="roster-table" aria-label=`)
-	assert.Contains(t, roster.Body.String(), `class="roster-admin-badge" data-hint-key="admin-badge" data-hint-title="Администратор"`)
 	assert.Contains(t, roster.Body.String(), `href="/admin/members/`+string(h.admin.ID)+`"`)
 	assert.Contains(t, roster.Body.String(), `href="/admin/members/`+string(h.member.ID)+`"`)
 	assert.NotContains(t, roster.Body.String(), h.admin.Email)
 	assert.NotContains(t, roster.Body.String(), h.member.Email)
 	assert.NotContains(t, roster.Body.String(), `action="/admin/members/`)
 	assert.NotContains(t, roster.Body.String(), `data-roster-name-popover`)
-	assert.NotContains(t, roster.Body.String(), "Ссылка входа")
-	assert.NotContains(t, roster.Body.String(), "login-link")
 
-	for _, oldRoute := range []string{"/admin/login", "/admin/members/" + string(h.member.ID) + "/login-link"} {
-		method := http.MethodGet
-		if strings.Contains(oldRoute, "login-link") {
-			method = http.MethodPost
-		}
-		assert.Equal(t, http.StatusNotFound, serve(t, h.handler, method, oldRoute, "", []*http.Cookie{adminCookie}).Code)
-	}
-
-	detailPath := "/admin/members/" + string(h.member.ID)
-	detail := serve(t, h.handler, http.MethodGet, detailPath, "", []*http.Cookie{adminCookie})
+	memberPath := "/admin/members/" + string(h.member.ID)
+	detail := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, detail.Code)
 	assert.Contains(t, detail.Body.String(), `name="display_name" value="Alice"`)
+	assert.Contains(t, detail.Body.String(), `name="job_title" value=""`)
+	assert.Contains(t, detail.Body.String(), `name="confluence_user" value=""`)
 	assert.Contains(t, detail.Body.String(), `data-member-email>alice@example.test</span>`)
-	assert.NotContains(t, detail.Body.String(), `class="admin-member-back"`)
-	assert.Contains(t, detail.Body.String(), `class="owned-icon-button" type="submit" aria-label="Сохранить имя" data-hint-key="member-name-save"`)
-	assert.Contains(t, detail.Body.String(), `hx-post="`+detailPath+`/admin"`)
-	assert.Contains(t, detail.Body.String(), `hx-confirm="Назначить Alice администратором?"`)
-	assert.Contains(t, detail.Body.String(), `aria-label="Сделать администратором" data-hint-key="admin-toggle"`)
+	assert.Contains(t, detail.Body.String(), `action="`+memberPath+`/profile"`)
+	assert.Contains(t, detail.Body.String(), `>Сохранить</button>`)
+	assert.NotContains(t, detail.Body.String(), `>Отправить письмо ещё раз</button>`)
+	assert.Contains(t, detail.Body.String(), `>Сделать администратором</button>`)
+	assert.Contains(t, detail.Body.String(), `>Переместить в архив</a>`)
 	assert.Contains(t, detail.Body.String(), `class="site-user-name" href="/profile" title="`+h.admin.DisplayName+`">`+h.admin.DisplayName+`</a>`)
 	assert.NotContains(t, detail.Body.String(), `class="site-user-name" href="/profile" title="Alice">Alice</a>`)
-	assert.Contains(t, detail.Body.String(), `action="`+detailPath+`/admin"`)
-	assert.Contains(t, detail.Body.String(), `action="`+detailPath+`/name"`)
-	form := url.Values{"csrf": {csrfValueFrom(t, detail.Body.String())}, "display_name": {"Alice Updated"}}
-	updated := serve(t, h.handler, http.MethodPost, detailPath+"/name", form.Encode(), []*http.Cookie{adminCookie})
+
+	form := url.Values{
+		"csrf":         {csrfValueFrom(t, detail.Body.String())},
+		"display_name": {"Alice Updated"}, "job_title": {"Quality engineer"}, "confluence_user": {"alice.user"},
+	}
+	updated := serve(t, h.handler, http.MethodPost, memberPath+"/profile", form.Encode(), []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusSeeOther, updated.Code)
-	assert.Equal(t, detailPath+"?notice=name-updated", updated.Header().Get("Location"))
+	assert.Equal(t, memberPath+"?notice=profile-updated", updated.Header().Get("Location"))
 	updatedPage := serve(t, h.handler, http.MethodGet, updated.Header().Get("Location"), "", []*http.Cookie{adminCookie})
 	assert.Contains(t, updatedPage.Body.String(), "Alice Updated")
-	assert.Contains(t, updatedPage.Body.String(), "Имя участника обновлено")
-	var name string
-	var email string
-	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT m.display_name, a.email FROM team_members m JOIN accounts a ON a.id=m.account_id WHERE m.id = ?`, h.member.ID).Scan(&name, &email))
+	assert.Contains(t, updatedPage.Body.String(), "Данные участника обновлены")
+	assert.Contains(t, updatedPage.Body.String(), `name="job_title" value="Quality engineer"`)
+	assert.Contains(t, updatedPage.Body.String(), `name="confluence_user" value="alice.user"`)
+	var name, email, jobTitle, confluenceUser string
+	require.NoError(t, h.db.QueryRowContext(context.Background(), `SELECT m.display_name, a.email, m.job_title, m.confluence_user FROM team_members m JOIN accounts a ON a.id=m.account_id WHERE m.id = ?`, h.member.ID).Scan(&name, &email, &jobTitle, &confluenceUser))
 	assert.Equal(t, "Alice Updated", name)
 	assert.Equal(t, "alice@example.test", email, "administrator must not change a member email")
-	emptyName := url.Values{"csrf": {csrfValueFrom(t, updatedPage.Body.String())}, "display_name": {"   "}}
-	blank := serve(t, h.handler, http.MethodPost, detailPath+"/name", emptyName.Encode(), []*http.Cookie{adminCookie})
-	assert.Equal(t, http.StatusBadRequest, blank.Code)
-	assert.Contains(t, blank.Body.String(), "Имя должно содержать от 1 до 100 символов")
-	participant, _ := participantSession(t, &h, h.team.ID, h.member.ID)
-	forbidden := serve(t, h.handler, http.MethodPost, "/admin/members/"+string(h.member.ID)+"/name", emptyName.Encode(), []*http.Cookie{participant})
+	assert.Equal(t, "Quality engineer", jobTitle)
+	assert.Equal(t, "alice.user", confluenceUser)
+
+	invalidTitle := url.Values{"csrf": {csrfValueFrom(t, updatedPage.Body.String())}, "display_name": {"Alice Preserved"}, "job_title": {strings.Repeat("x", app.MaxMemberJobTitleRunes+1)}, "confluence_user": {"valid.user"}}
+	invalid := serve(t, h.handler, http.MethodPost, memberPath+"/profile", invalidTitle.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusBadRequest, invalid.Code)
+	assert.Contains(t, invalid.Body.String(), `name="display_name" value="Alice Preserved"`)
+	assert.Contains(t, invalid.Body.String(), `name="job_title" value="`+strings.Repeat("x", app.MaxMemberJobTitleRunes+1)+`"`)
+	assert.Contains(t, invalid.Body.String(), `name="confluence_user" value="valid.user"`)
+	assert.Contains(t, invalid.Body.String(), `id="admin-member-job-title" name="job_title"`)
+	assert.Contains(t, invalid.Body.String(), `aria-invalid="true" aria-describedby="admin-member-job-title-error"`)
+	assert.Contains(t, invalid.Body.String(), `id="admin-member-job-title-error" class="field-error" role="alert"`)
+	invalidConfluence := url.Values{"csrf": {csrfValueFrom(t, updatedPage.Body.String())}, "display_name": {"Alice Preserved"}, "job_title": {"Engineer"}, "confluence_user": {"bad+login"}}
+	invalidLogin := serve(t, h.handler, http.MethodPost, memberPath+"/profile", invalidConfluence.Encode(), []*http.Cookie{adminCookie})
+	assert.Equal(t, http.StatusBadRequest, invalidLogin.Code)
+	assert.Contains(t, invalidLogin.Body.String(), "bad&#43;login")
+
+	participant, participantCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
+	forbidden := serve(t, h.handler, http.MethodPost, memberPath+"/profile", url.Values{
+		"csrf": {participantCSRF}, "display_name": {"Alice"}, "job_title": {"Writer"}, "confluence_user": {"alice"},
+	}.Encode(), []*http.Cookie{participant})
 	assert.Equal(t, http.StatusForbidden, forbidden.Code)
-	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, "/admin/members/"+string(h.member.ID)+"/edit", "", []*http.Cookie{adminCookie}).Code)
+	for _, oldRoute := range []string{memberPath + "/name", memberPath + "/job-title"} {
+		assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodPost, oldRoute, "", []*http.Cookie{adminCookie}).Code)
+	}
+	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, memberPath+"/edit", "", []*http.Cookie{adminCookie}).Code)
 }
 
 func TestAdminMemberPageAccessAndRoleRedirects(t *testing.T) {
@@ -1320,7 +1336,8 @@ func TestAdminMemberActivationResendVisibilityAndArchivedGuard(t *testing.T) {
 	page := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Body.String(), `action="`+memberPath+`/activation"`)
-	assert.Contains(t, page.Body.String(), `data-hint-key="activation-resend"`)
+	assert.Contains(t, page.Body.String(), `>Отправить письмо ещё раз</button>`)
+	assert.Contains(t, page.Body.String(), `>Не подтверждена</span>`)
 
 	beforeResend := len(mailer.snapshotCalls())
 	resend := serve(t, h.handler, http.MethodPost, memberPath+"/activation", url.Values{
@@ -1364,15 +1381,15 @@ func TestMemberTitleAndAboutPermissions(t *testing.T) {
 	memberCookie, memberCSRF := participantSession(t, &h, h.team.ID, h.member.ID)
 	memberPath := "/admin/members/" + string(h.member.ID)
 	adminCSRF := csrfFrom(t, h.handler, admin)
-	title := serve(t, h.handler, http.MethodPost, memberPath+"/job-title", url.Values{
-		"csrf": {adminCSRF}, "job_title": {"  QA\nEngineer  "},
+	title := serve(t, h.handler, http.MethodPost, memberPath+"/profile", url.Values{
+		"csrf": {adminCSRF}, "display_name": {"Alice"}, "job_title": {"  QA\nEngineer  "}, "confluence_user": {""},
 	}.Encode(), []*http.Cookie{admin})
 	require.Equal(t, http.StatusSeeOther, title.Code)
 	memberPage := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{admin})
 	assert.Contains(t, memberPage.Body.String(), "QA Engineer")
 	assert.Equal(t, http.StatusNotFound, serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{memberCookie}).Code)
-	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, memberPath+"/job-title", url.Values{
-		"csrf": {memberCSRF}, "job_title": {"Writer"},
+	assert.Equal(t, http.StatusForbidden, serve(t, h.handler, http.MethodPost, memberPath+"/profile", url.Values{
+		"csrf": {memberCSRF}, "display_name": {"Alice"}, "job_title": {"Writer"}, "confluence_user": {""},
 	}.Encode(), []*http.Cookie{memberCookie}).Code)
 	about := serve(t, h.handler, http.MethodPost, "/profile/about", url.Values{
 		"csrf": {memberCSRF}, "about": {"  I like\nclear notes.  "},
@@ -1381,6 +1398,13 @@ func TestMemberTitleAndAboutPermissions(t *testing.T) {
 	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{memberCookie})
 	assert.Contains(t, profile.Body.String(), "I like clear notes.")
 	assert.Contains(t, profile.Body.String(), "QA Engineer")
+	invalidAbout := serve(t, h.handler, http.MethodPost, "/profile/about", url.Values{
+		"csrf": {memberCSRF}, "about": {strings.Repeat("x", app.MaxMemberAboutRunes+1)},
+	}.Encode(), []*http.Cookie{memberCookie})
+	assert.Equal(t, http.StatusBadRequest, invalidAbout.Code)
+	assert.Contains(t, invalidAbout.Body.String(), `class="feedback feedback--error" role="alert"`)
+	assert.Contains(t, invalidAbout.Body.String(), `aria-invalid="true" aria-describedby="profile-about-error"`)
+	assert.Contains(t, invalidAbout.Body.String(), `id="profile-about-error" class="field-error" role="alert"`)
 	adminWriteAbout := serve(t, h.handler, http.MethodPost, memberPath+"/about/clear", url.Values{
 		"csrf": {adminCSRF}, "about": {"must not be accepted"},
 	}.Encode(), []*http.Cookie{admin})
@@ -1392,7 +1416,7 @@ func TestMemberTitleAndAboutPermissions(t *testing.T) {
 	assert.Contains(t, cleared.Body.String(), "Не указано")
 }
 
-func TestConfluenceMentionsSettingIsAdminOnly(t *testing.T) {
+func TestConfluenceUserIsAdminOnlyAndValidated(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, &fakeMailer{})
 	adminCookie := loginAdmin(t, h.handler, h.adminPassword)
@@ -1400,24 +1424,26 @@ func TestConfluenceMentionsSettingIsAdminOnly(t *testing.T) {
 	memberPath := "/admin/members/" + string(h.member.ID)
 	page := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, page.Code)
-	assert.NotContains(t, page.Body.String(), "Confluence")
+	assert.Contains(t, page.Body.String(), "name=\"confluence_user\"")
 	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, profile.Code)
 	assert.NotContains(t, profile.Body.String(), "Confluence")
-	settingsUpdate := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence-mentions", url.Values{
-		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "confluence_mentions_enabled": {"false", "true"},
+	settingsUpdate := serve(t, h.handler, http.MethodPost, memberPath+"/profile", url.Values{
+		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "display_name": {h.member.DisplayName}, "job_title": {""}, "confluence_user": {"alice.user"},
 	}.Encode(), []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusSeeOther, settingsUpdate.Code)
-	settingsPage := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminCookie})
-	assert.Contains(t, settingsPage.Body.String(), `name="confluence_mentions_enabled" value="true" checked`)
-	settingsOff := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence-mentions", url.Values{
-		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "confluence_mentions_enabled": {"false"},
+	settingsPage := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
+	assert.Contains(t, settingsPage.Body.String(), `name="confluence_user" value="alice.user"`)
+	profile = serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{adminCookie})
+	require.Equal(t, http.StatusOK, profile.Code)
+	assert.NotContains(t, profile.Body.String(), "alice.user")
+	invalid := serve(t, h.handler, http.MethodPost, memberPath+"/profile", url.Values{
+		"csrf": {csrfFrom(t, h.handler, adminCookie)}, "display_name": {h.member.DisplayName}, "job_title": {""}, "confluence_user": {"alice+user"},
 	}.Encode(), []*http.Cookie{adminCookie})
-	require.Equal(t, http.StatusSeeOther, settingsOff.Code)
-	settingsOffPage := serve(t, h.handler, http.MethodGet, "/admin", "", []*http.Cookie{adminCookie})
-	assert.NotContains(t, settingsOffPage.Body.String(), `name="confluence_mentions_enabled" value="true" checked`)
-	settingsForbidden := serve(t, h.handler, http.MethodPost, "/admin/settings/confluence-mentions", url.Values{
-		"csrf": {memberCSRF}, "confluence_mentions_enabled": {"false", "true"},
+	assert.Equal(t, http.StatusBadRequest, invalid.Code)
+	assert.Contains(t, invalid.Body.String(), "alice&#43;user")
+	settingsForbidden := serve(t, h.handler, http.MethodPost, memberPath+"/profile", url.Values{
+		"csrf": {memberCSRF}, "display_name": {h.member.DisplayName}, "job_title": {""}, "confluence_user": {"alice.user"},
 	}.Encode(), []*http.Cookie{memberCookie})
 	assert.Equal(t, http.StatusForbidden, settingsForbidden.Code)
 }
@@ -1705,8 +1731,7 @@ func TestAvatarUploadAuthorizationAndDeletion(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, response.Code, "avatar upload: %s", response.Body.String())
 	require.Equal(t, "/profile?message=avatar-updated", response.Header().Get("Location"))
 	profile := serve(t, h.handler, http.MethodGet, "/profile", "", []*http.Cookie{participant})
-	assert.Contains(t, profile.Body.String(), `aria-label="Удалить фото"`)
-	assert.Contains(t, profile.Body.String(), `title="Удалить фото"`)
+	assert.Contains(t, profile.Body.String(), `>Удалить фото</button>`)
 	assert.Contains(t, profile.Body.String(), `hx-confirm="Удалить фото?"`)
 	assert.Contains(t, profile.Body.String(), `class="profile-avatar-picker"`)
 	assert.Contains(t, profile.Body.String(), `for="profile-avatar-file"`)

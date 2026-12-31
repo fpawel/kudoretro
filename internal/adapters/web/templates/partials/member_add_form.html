@@ -1,13 +1,12 @@
 {{define "member-add-form"}}
 <article class="form-card">
-  <form id="add-members-form" method="post" action="/admin/members">
+  <form id="add-members-form" class="member-add-form" method="post" action="/admin/members">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <header class="page-heading">
       <h1>{{text $.Language "member.add_title"}}</h1>
-      <button class="primary" type="submit">{{text $.Language "member.add"}}</button>
     </header>
     <p>{{text $.Language "member.add_intro"}}</p>
-    <label for="members">{{text $.Language "member.list"}}</label>
+    <label class="settings-field-label" for="members">{{text $.Language "member.list"}}</label>
     <textarea
       id="members"
       name="members"
@@ -16,6 +15,7 @@
       placeholder="{{text $.Language "common.demo_member_example"}}"
     >{{.RosterDraft}}</textarea>
     <small>{{text $.Language "member.format"}}</small>
+    <div class="form-actions"><button class="primary" type="submit">{{text $.Language "member.add"}}</button></div>
   </form>
 </article>
 {{end}}
