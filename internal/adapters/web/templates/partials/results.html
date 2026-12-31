@@ -27,9 +27,9 @@
       <summary class="phase-icon-button secondary outline" aria-label="{{text $.Language "results.export"}}" {{hintAttrs $.Language "export-results"}}>
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" /></svg>
       </summary>
-      <div class="results-export-menu-items">
-        <button type="button" data-results-export data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.md" data-copied-text="{{text $.Language "results.copied"}}" data-copy-failed-text="{{text $.Language "results.copy_failed"}}">{{text $.Language "results.markdown"}}</button>
-        <button type="button" data-results-export data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.confluence" data-copied-text="{{text $.Language "results.copied"}}" data-copy-failed-text="{{text $.Language "results.copy_failed"}}">{{text $.Language "results.confluence"}}</button>
+      <div class="results-export-menu-items" role="group" aria-label="{{text $.Language "results.export"}}">
+        <a class="results-export-menu-item" href="/retrospectives/{{.Board.Retro.ID}}/export.md" data-results-export data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.md" data-copied-text="{{text $.Language "results.copied"}}" data-copy-failed-text="{{text $.Language "results.copy_failed"}}">{{text $.Language "results.markdown"}}</a>
+        <a class="results-export-menu-item" href="/retrospectives/{{.Board.Retro.ID}}/export.confluence" data-results-export data-export-url="/retrospectives/{{.Board.Retro.ID}}/export.confluence" data-copied-text="{{text $.Language "results.copied"}}" data-copy-failed-text="{{text $.Language "results.copy_failed"}}">{{text $.Language "results.confluence"}}</a>
       </div>
     </details>
     <small class="results-copy-feedback" id="results-copy-feedback" role="status" hidden></small>

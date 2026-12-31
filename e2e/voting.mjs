@@ -3338,26 +3338,102 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const exportSummary = exportMenu.locator(":scope > summary");
   await expect(exportSummary).toHaveAttribute("aria-label", "Экспорт");
   await expect(exportMenu.locator("[data-results-export]")).toHaveText(["Markdown", "Confluence"]);
-  for (const width of [390, 1024]) {
-    await second.setViewportSize({ width, height: 900 });
-    await exportSummary.focus();
-    await second.keyboard.press("Enter");
-    await expect(exportMenu).toHaveAttribute("open", "");
-    const markdownOption = exportMenu.locator('[data-results-export][data-export-url$="export.md"]');
-    await second.keyboard.press("Tab");
-    await expect(markdownOption).toBeFocused();
-    await second.keyboard.press("Enter");
-    await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
-    const copiedResults = await second.evaluate(() => navigator.clipboard.readText());
-    assert.ok(copiedResults.includes(`# ${resultTitle}`), `clipboard should contain the Markdown results title at ${width}px`);
+  for (const theme of ["light", "dark"]) {
+    await second.emulateMedia({ colorScheme: theme });
+    await second.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const width of [390, 1024]) {
+      await second.setViewportSize({ width, height: 900 });
+      await second.locator("#results-copy-feedback").evaluate(element => {
+        element.textContent = "";
+        element.hidden = true;
+      });
+      await exportSummary.scrollIntoViewIfNeeded();
+      await expect(exportSummary).toBeVisible();
+      await second.screenshot({ path: path.join(artifacts, `results-export-closed-${width}-${theme}.png`) });
 
-    await exportSummary.focus();
-    await second.keyboard.press("Enter");
-    const confluenceOption = exportMenu.locator('[data-results-export][data-export-url$="export.confluence"]');
-    await confluenceOption.click();
-    await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
-    const confluenceResults = await second.evaluate(() => navigator.clipboard.readText());
-    assert.ok(confluenceResults.includes(`h1. ${resultTitle}`), `clipboard should contain the Confluence results title at ${width}px`);
+      const beforeOpen = await exportSummary.boundingBox();
+      await exportSummary.focus();
+      await second.keyboard.press("Enter");
+      await expect(exportMenu).toHaveAttribute("open", "");
+      await waitForAnimations(exportMenu.locator(".results-export-menu-item"));
+      const openState = await second.evaluate(() => {
+        const summary = document.querySelector(".results-export-menu > summary");
+        const menu = document.querySelector(".results-export-menu-items");
+        const panel = getComputedStyle(menu).backgroundColor;
+        const parse = color => {
+          const channels = color.match(/[\d.]+/g).map(Number);
+          const linear = channels.slice(0, 3).map(channel => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          });
+          return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+        };
+        const menuBounds = menu.getBoundingClientRect();
+        const summaryBounds = summary.getBoundingClientRect();
+        const textStyles = [...menu.querySelectorAll(".results-export-menu-item")].map(item => {
+          const style = getComputedStyle(item);
+          const background = style.backgroundColor === "rgba(0, 0, 0, 0)" ? panel : style.backgroundColor;
+          const values = [parse(style.color), parse(background)].sort((left, right) => right - left);
+          return { color: style.color, background, contrast: (values[0] + 0.05) / (values[1] + 0.05) };
+        });
+        return {
+          summary: { x: summaryBounds.x, y: summaryBounds.y, width: summaryBounds.width, height: summaryBounds.height },
+          menu: { left: menuBounds.left, right: menuBounds.right, top: menuBounds.top, bottom: menuBounds.bottom, width: menuBounds.width },
+          viewport: { width: innerWidth, height: innerHeight },
+          textStyles,
+        };
+      });
+      const afterOpen = await exportSummary.boundingBox();
+      assert.ok(Math.abs(afterOpen.y - beforeOpen.y) <= 0.5, `Export trigger should not move when menu opens at ${width}px ${theme}`);
+      assert.ok(Math.abs(afterOpen.x - beforeOpen.x) <= 0.5, `Export trigger should not move horizontally when menu opens at ${width}px ${theme}`);
+      assert.ok(Math.abs(openState.menu.right - (openState.summary.x + openState.summary.width)) <= 1, `Export menu should align to the trigger's right edge at ${width}px ${theme}`);
+      assert.ok(openState.menu.top >= openState.summary.y + openState.summary.height, `Export menu should be below its trigger at ${width}px ${theme}`);
+      assert.ok(openState.menu.left >= 0 && openState.menu.right <= openState.viewport.width, `Export menu should stay inside the viewport at ${width}px ${theme}: ${JSON.stringify(openState)}`);
+      assert.ok(openState.menu.bottom <= openState.viewport.height, `Export menu should stay vertically inside the viewport at ${width}px ${theme}`);
+      assert.ok(openState.textStyles.every(style => style.contrast >= 4.5), `Export menu text contrast should be at least 4.5:1 at ${width}px ${theme}: ${JSON.stringify(openState.textStyles)}`);
+      await second.screenshot({ path: path.join(artifacts, `results-export-open-${width}-${theme}.png`) });
+
+      const markdownOption = exportMenu.locator('[data-results-export][data-export-url$="export.md"]');
+      await markdownOption.hover();
+      await waitForAnimations(markdownOption);
+      await second.screenshot({ path: path.join(artifacts, `results-export-hover-${width}-${theme}.png`) });
+      await exportSummary.focus();
+      await second.keyboard.press("Tab");
+      await expect(markdownOption).toBeFocused();
+      await waitForAnimations(markdownOption);
+      const focusedTextContrast = await markdownOption.evaluate(item => {
+        const parse = color => {
+          const channels = color.match(/[\d.]+/g).map(Number);
+          const linear = channels.slice(0, 3).map(channel => {
+            const value = channel / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          });
+          return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+        };
+        const style = getComputedStyle(item);
+        const parentBackground = getComputedStyle(item.parentElement).backgroundColor;
+        const background = style.backgroundColor === "rgba(0, 0, 0, 0)" ? parentBackground : style.backgroundColor;
+        const values = [parse(style.color), parse(background)].sort((left, right) => right - left);
+        return (values[0] + 0.05) / (values[1] + 0.05);
+      });
+      assert.ok(focusedTextContrast >= 4.5, `Focused export item contrast should be at least 4.5:1 at ${width}px ${theme}: ${focusedTextContrast}`);
+      await second.screenshot({ path: path.join(artifacts, `results-export-focus-${width}-${theme}.png`) });
+      await second.keyboard.press("Enter");
+      await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
+      const copiedResults = await second.evaluate(() => navigator.clipboard.readText());
+      assert.ok(copiedResults.includes(`# ${resultTitle}`), `clipboard should contain the Markdown results title at ${width}px ${theme}`);
+
+      await exportSummary.focus();
+      await second.keyboard.press("Enter");
+      const confluenceOption = exportMenu.locator('[data-results-export][data-export-url$="export.confluence"]');
+      await confluenceOption.click();
+      await expect(second.locator("#results-copy-feedback")).toHaveText("Скопировано");
+      const confluenceResults = await second.evaluate(() => navigator.clipboard.readText());
+      assert.ok(confluenceResults.includes(`h1. ${resultTitle}`), `clipboard should contain the Confluence results title at ${width}px ${theme}`);
+    }
   }
   await second.setViewportSize({ width: 1024, height: 900 });
   await exportSummary.focus();

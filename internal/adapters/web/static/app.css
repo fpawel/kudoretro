@@ -3265,6 +3265,11 @@ button.nav-logout-link:hover {
   display: inline-flex;
   list-style: none;
   cursor: pointer;
+  margin: 0;
+}
+
+.results-export-menu[open] > summary {
+  margin: 0;
 }
 
 .results-export-menu > summary.phase-icon-button.secondary.outline {
@@ -3302,7 +3307,7 @@ button.nav-logout-link:hover {
   right: 0;
   display: grid;
   width: max-content;
-  min-width: 9rem;
+  min-width: 0;
   max-width: calc(100vw - 1rem);
   padding: 0.25rem;
   border: 1px solid var(--pico-muted-border-color);
@@ -3311,22 +3316,41 @@ button.nav-logout-link:hover {
   box-shadow: var(--pico-box-shadow);
 }
 
-.results-export-menu-items button {
-  width: 100%;
+.results-export-menu-item {
+  box-sizing: border-box;
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
   min-height: 2rem;
-  padding: 0.4rem 0.6rem;
+  margin: 0;
+  padding: 0.35rem 0.6rem;
   border: 0;
   border-radius: calc(var(--pico-border-radius) * 0.7);
   background: transparent;
-  color: var(--pico-color);
+  color: var(--icon-button-color);
+  font-size: 0.875rem;
+  line-height: 1.25;
   text-align: start;
+  text-decoration: none;
   white-space: nowrap;
 }
 
-.results-export-menu-items button:hover,
-.results-export-menu-items button:focus-visible {
-  background: var(--pico-primary-background);
-  color: var(--pico-primary-inverse);
+.results-export-menu-item:hover,
+.results-export-menu-item:focus-visible {
+  background: var(--icon-button-hover-background);
+  color: var(--icon-button-color);
+}
+
+.results-export-menu-item:focus-visible {
+  outline: 2px solid var(--icon-button-focus);
+  outline-offset: -2px;
+}
+
+.results-export-menu-item[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.65;
+  pointer-events: none;
 }
 
 .results-copy-fallback-wrap {

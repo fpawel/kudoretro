@@ -18,13 +18,15 @@
   document.addEventListener("click", async event => {
     const button = event.target.closest("[data-results-export]");
     if (!button) return;
+    event.preventDefault();
+    if (button.getAttribute("aria-disabled") === "true") return;
 
     const feedback = document.getElementById("results-copy-feedback");
     const fallbackWrap = document.querySelector("[data-results-copy-fallback-wrap]");
     const fallback = document.getElementById("results-copy-fallback");
     if (!feedback || !fallbackWrap || !fallback) return;
 
-    button.disabled = true;
+    button.setAttribute("aria-disabled", "true");
     feedback.hidden = true;
     feedback.textContent = "";
     fallbackWrap.hidden = true;
@@ -40,7 +42,7 @@
       feedback.textContent = button.dataset.copyFailedText || "Could not get results";
       feedback.hidden = false;
       console.error("Failed to fetch retrospective results", error);
-      button.disabled = false;
+      button.removeAttribute("aria-disabled");
       return;
     }
 
@@ -61,7 +63,7 @@
       fallback.setSelectionRange(0, fallback.value.length);
       console.error("Failed to copy retrospective results", error);
     } finally {
-      button.disabled = false;
+      button.removeAttribute("aria-disabled");
     }
   });
 })();
