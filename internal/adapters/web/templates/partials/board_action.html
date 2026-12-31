@@ -1,6 +1,11 @@
 {{define "retro-board-action"}}
 {{if eq .Board.Retro.Phase "results"}}
-<div id="retro-board-action" hx-swap-oob="delete"></div>
+<section class="phase-panel" id="retro-board-action" data-phase="results" {{if .OOB}}hx-swap-oob="outerHTML"{{end}}>
+  <div class="phase-panel-state">
+    <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "results-progress"}}>{{actionItemCountLabel (len .Board.ActionItems) $.Language}} · {{printf (text $.Language "phase.results_completed") (completedActionItemCount .Board.ActionItems)}}</span>
+  </div>
+  <div class="phase-panel-actions"></div>
+</section>
 {{else}}
 <section
   class="phase-panel"
@@ -21,6 +26,7 @@
       <div class="phase-panel-voting">
         <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "voting-progress"}}>{{printf (text $.Language "phase.voting_progress_count") .VotingDoneCount .VotingParticipants}}</span>
         <progress value="{{.VotingDoneCount}}" max="{{if gt .VotingParticipants 0}}{{.VotingParticipants}}{{else}}1{{end}}" aria-label="{{text $.Language "phase.voting_aria"}}"></progress>
+        {{if .CanVote}}<span class="phase-panel-personal-votes" data-vote-remaining-status aria-live="polite" hidden></span>{{end}}
         {{if and .CanManage .VotingNotDone}}
           <div class="voting-not-done">
             <button

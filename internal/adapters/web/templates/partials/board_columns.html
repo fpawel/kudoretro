@@ -49,6 +49,7 @@
   tabindex="{{if isSelectedBoardColumn $data $column}}0{{else}}-1{{end}}"
   data-tab-hash="tab-{{tabKey $column}}"
   data-column-id="{{$column.ID}}"
+  {{if and $data.CanVote (ne $column.Kind "kudos")}}data-personal-vote-remaining="{{printf (text $.Data.Language "phase.votes_remaining_self") (voteLabel (index $data.VoteRemaining $column.ID) $.Data.Language)}}"{{end}}
   {{if $data.OOB}}hx-swap-oob="outerHTML"{{end}}
 >
   {{if eq $column.Kind "kudos"}}

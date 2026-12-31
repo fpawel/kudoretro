@@ -14,7 +14,7 @@
         {{template "retro-phase-steps" .Data}}
         {{template "retro-facilitator" .Data}}
       </div>
-      {{if ne .Data.Board.Retro.Phase "results"}}{{template "retro-board-action" .Data}}{{end}}
+      {{template "retro-board-action" .Data}}
     </header>
     {{template "board-moderation-message" .Data}}
     {{template "board-columns" .Data}}

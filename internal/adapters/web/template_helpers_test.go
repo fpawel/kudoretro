@@ -64,6 +64,21 @@ func TestCardCountLabelEnglish(t *testing.T) {
 	assert.Equal(t, "2 cards", cardCountLabel(2, "en"))
 }
 
+func TestActionItemCountLabelPluralForms(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "1 договорённость", actionItemCountLabel(1, "ru"))
+	assert.Equal(t, "2 договорённости", actionItemCountLabel(2, "ru"))
+	assert.Equal(t, "5 договорённостей", actionItemCountLabel(5, "ru"))
+	assert.Equal(t, "1 action item", actionItemCountLabel(1, "en"))
+	assert.Equal(t, "2 action items", actionItemCountLabel(2, "en"))
+}
+
+func TestCompletedActionItemCount(t *testing.T) {
+	t.Parallel()
+	items := []domain.ActionItem{{Completed: true}, {Completed: false}, {Completed: true}}
+	assert.Equal(t, 2, completedActionItemCount(items))
+}
+
 func TestPresentPhaseLocalizesSharedBadge(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
