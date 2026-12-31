@@ -15,7 +15,7 @@
     {{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt .ThemeCount 0)}}
       <div class="board-theme-column-actions">
         <button
-          class="board-theme-column-toggle owned-icon-button"
+          class="board-theme-column-toggle secondary outline"
           type="button"
           hidden
           data-theme-column-toggle
@@ -24,9 +24,7 @@
           aria-label="{{text $data.Language "board.collapse_all_themes"}}"
           {{hintAttrs $data.Language "theme-collapse-column"}}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path class="icon-stroke" d="m7 10 5 5 5-5" />
-          </svg>
+          {{text $data.Language "board.collapse_all_themes"}}
         </button>
       </div>
     {{end}}

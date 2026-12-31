@@ -3480,15 +3480,57 @@ button.nav-logout-link:hover {
   flex: 0 0 auto;
 }
 
-.board-theme-column-toggle svg,
 .board-theme-collapse-toggle svg {
   width: 1.15rem;
   height: 1.15rem;
 }
 
-.board-theme-column-toggle[data-all-collapsed="true"] svg,
-.board-theme-collapse-toggle[aria-expanded="false"] svg {
-  transform: rotate(180deg);
+.board-theme-collapse-toggle.owned-icon-button {
+  border-color: var(--icon-button-border);
+  background: transparent;
+  color: var(--icon-button-color);
+  box-shadow: none;
+}
+
+.board-theme-collapse-toggle.owned-icon-button:hover {
+  border-color: var(--icon-button-border);
+  background: var(--icon-button-hover-background);
+  color: var(--icon-button-color);
+}
+
+.board-theme-collapse-toggle.owned-icon-button:focus-visible {
+  border-color: var(--icon-button-focus);
+  background: transparent;
+  color: var(--icon-button-color);
+  outline: 2px solid var(--icon-button-focus);
+  outline-offset: 2px;
+}
+
+.board-theme-column-toggle.secondary.outline {
+  width: auto;
+  min-height: 1.9rem;
+  margin: 0;
+  padding: 0.25rem 0.55rem;
+  border-color: var(--icon-button-border);
+  background: transparent;
+  color: var(--icon-button-color);
+  font-size: 0.85rem;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.board-theme-column-toggle.secondary.outline:hover {
+  border-color: var(--icon-button-border);
+  background: var(--icon-button-hover-background);
+  color: var(--icon-button-color);
+}
+
+.board-theme-column-toggle.secondary.outline:focus-visible {
+  border-color: var(--icon-button-focus);
+  background: transparent;
+  color: var(--icon-button-color);
+  outline: 2px solid var(--icon-button-focus);
+  outline-offset: 2px;
 }
 
 .board-column-live[data-column-kind="regular"]:not([data-phase="collect"]) > :is(.board-card, .board-theme) {

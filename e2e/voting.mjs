@@ -3096,6 +3096,14 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   const collapseButton = collapseTheme.locator("[data-theme-collapse-toggle]");
   const columnCollapseButton = leader.locator(`#board-column-live-${columnID} [data-theme-column-toggle]`);
   await expect(collapseButton).toBeVisible();
+  const collapseButtonStyle = await collapseButton.evaluate(button => {
+    const icon = getComputedStyle(button.querySelector("svg"));
+    return { background: getComputedStyle(button).backgroundColor, iconFill: icon.fill, iconStroke: icon.stroke };
+  });
+  assert.equal(collapseButtonStyle.background, "rgba(0, 0, 0, 0)", `theme collapse control should have a transparent background: ${JSON.stringify(collapseButtonStyle)}`);
+  assert.equal(collapseButtonStyle.iconFill, "none", `theme chevron should be an outline icon: ${JSON.stringify(collapseButtonStyle)}`);
+  assert.notEqual(collapseButtonStyle.iconStroke, "none", `theme chevron should have a visible stroke: ${JSON.stringify(collapseButtonStyle)}`);
+  assert.equal(await collapseButton.locator("[data-theme-collapse-icon]").getAttribute("d"), "m7 14 5-5 5 5", "an expanded theme should show the collapse chevron pointing up");
   const controlledCardsID = await collapseButton.getAttribute("aria-controls");
   assert.ok(controlledCardsID, "theme collapse control should identify its card region");
   await expect(leader.locator(`#${controlledCardsID}`)).toHaveCount(1);
@@ -3104,6 +3112,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await collapseTheme.locator("[data-theme-collapse-title]").click();
   await expect(collapseTheme).toHaveClass(/is-collapsed/);
   await expect(collapseButton).toHaveAttribute("aria-expanded", "false");
+  assert.equal(await collapseButton.locator("[data-theme-collapse-icon]").getAttribute("d"), "m7 10 5 5 5-5", "a collapsed theme should show the expand chevron pointing down");
   await expect(collapseTheme.locator(".board-theme-card-count")).toContainText("2 карточки");
   await expect(participantTheme).not.toHaveClass(/is-collapsed/);
   await collapseButton.focus();
@@ -3122,9 +3131,11 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
 
   await columnCollapseButton.click();
   await expect(restoredCollapseTheme).not.toHaveClass(/is-collapsed/);
+  await expect(columnCollapseButton).toHaveText("Свернуть все темы");
   await columnCollapseButton.click();
   await expect(restoredCollapseTheme).toHaveClass(/is-collapsed/);
   await expect(otherCollapseTheme).not.toHaveClass(/is-collapsed/);
+  await expect(columnCollapseButton).toHaveText("Развернуть все темы");
   await columnCollapseButton.click();
   await expect(restoredCollapseTheme).not.toHaveClass(/is-collapsed/);
   await expect(otherCollapseTheme).not.toHaveClass(/is-collapsed/);
@@ -3137,15 +3148,18 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
       document.documentElement.dataset.theme = selectedTheme;
     }, theme);
     await leader.setViewportSize({ width: 1024, height: 900 });
+    await waitForAnimations(leader.locator(".board-theme-column-toggle, .board-theme-collapse-toggle"));
     await leader.screenshot({ path: path.join(artifacts, `theme-collapse-expanded-1024-${theme}.png`) });
     await restoredCollapseTheme.locator("[data-theme-collapse-toggle]").click();
     await expect(restoredCollapseTheme).toHaveClass(/is-collapsed/);
+    await waitForAnimations(leader.locator(".board-theme-column-toggle, .board-theme-collapse-toggle"));
     await leader.screenshot({ path: path.join(artifacts, `theme-collapse-single-1024-${theme}.png`) });
     await columnCollapseButton.click();
     await expect(restoredCollapseTheme).not.toHaveClass(/is-collapsed/);
     await columnCollapseButton.click();
     await expect(restoredCollapseTheme).toHaveClass(/is-collapsed/);
     await expect(otherCollapseTheme).not.toHaveClass(/is-collapsed/);
+    await waitForAnimations(leader.locator(".board-theme-column-toggle, .board-theme-collapse-toggle"));
     await leader.screenshot({ path: path.join(artifacts, `theme-collapse-all-1024-${theme}.png`) });
     await columnCollapseButton.click();
     await expect(restoredCollapseTheme).not.toHaveClass(/is-collapsed/);
@@ -3577,6 +3591,25 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await assertPhasePanelAcrossThemes(second, "participant", "results");
   const resultsRetroPath = new URL(leader.url()).pathname;
   execFileSync("sqlite3", [databasePath, `UPDATE themes SET title = '', vote_count = 1 WHERE id = '${groupID}'`]);
+  await leader.goto(`${baseURL}${resultsRetroPath}?e2e-results-default=1`);
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+  await leader.locator(`#tab-${columnID}`).click();
+  const votedCollapseTheme = leader.locator(`#board-column-live-${columnID} > .board-theme`).filter({ hasText: groupedCardText }).first();
+  await expect(votedCollapseTheme.locator(":scope > .board-vote-total")).toContainText("1");
+  if (!await votedCollapseTheme.evaluate(theme => theme.classList.contains("is-collapsed"))) {
+    await votedCollapseTheme.locator("[data-theme-collapse-toggle]").click();
+  }
+  await expect(votedCollapseTheme).toHaveClass(/is-collapsed/);
+  for (const theme of ["light", "dark"]) {
+    await leader.emulateMedia({ colorScheme: theme });
+    await leader.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    await leader.setViewportSize({ width: 1024, height: 900 });
+    await waitForAnimations(leader.locator(".board-theme-column-toggle, .board-theme-collapse-toggle"));
+    await votedCollapseTheme.screenshot({ path: path.join(artifacts, `theme-collapse-voted-1024-${theme}.png`) });
+  }
   for (const [page, role] of [[leader, "facilitator"], [second, "participant"]]) {
     await page.goto(`${baseURL}${resultsRetroPath}?e2e-results-default=1`);
     await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");

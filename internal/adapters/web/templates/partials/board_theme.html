@@ -93,8 +93,8 @@
         aria-label="{{text $.Data.Language "board.collapse_theme"}}"
         {{hintAttrs $.Data.Language "theme-collapse"}}
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path class="icon-stroke" d="m7 10 5 5 5-5" />
+        <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path data-theme-collapse-icon d="m7 14 5-5 5 5" />
         </svg>
       </button>
       <span class="board-theme-card-count" aria-live="polite">{{count (len $theme.Cards) $.Data.Language}}</span>

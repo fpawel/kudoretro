@@ -1,6 +1,8 @@
 (() => {
   document.documentElement.classList.add("has-theme-collapse");
   const storageKey = theme => `kudoretro:retro:${theme.dataset.retroId}:theme:${theme.dataset.themeId}:collapsed`;
+  const upChevron = "m7 14 5-5 5 5";
+  const downChevron = "m7 10 5 5 5-5";
 
   const isCollapsed = theme => {
     try {
@@ -18,6 +20,7 @@
     theme.classList.toggle("is-collapsed", collapsed);
     toggle.setAttribute("aria-expanded", String(!collapsed));
     toggle.setAttribute("aria-label", collapsed ? toggle.dataset.expandLabel : toggle.dataset.collapseLabel);
+    toggle.querySelector("[data-theme-collapse-icon]")?.setAttribute("d", collapsed ? downChevron : upChevron);
     if (persist) {
       try {
         if (collapsed) sessionStorage.setItem(storageKey(theme), "1");
@@ -38,7 +41,9 @@
     }
     toggle.hidden = false;
     const allCollapsed = themes.every(theme => theme.classList.contains("is-collapsed"));
-    toggle.setAttribute("aria-label", allCollapsed ? toggle.dataset.expandLabel : toggle.dataset.collapseLabel);
+    const label = allCollapsed ? toggle.dataset.expandLabel : toggle.dataset.collapseLabel;
+    toggle.setAttribute("aria-label", label);
+    toggle.textContent = label;
     toggle.dataset.allCollapsed = String(allCollapsed);
   };
 
