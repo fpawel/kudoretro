@@ -34,39 +34,50 @@
         </div>
       </form>
 
-      <div class="admin-member-detail-row">
+      <div class="admin-member-detail-row admin-member-action-row">
         <span class="admin-member-detail-label">{{text $.Language "profile.about"}}</span>
-        <div class="admin-member-about-detail">
-          <span class="admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>
-          {{if $member.About}}
-            <form class="admin-member-about-clear" method="post" action="/admin/members/{{$member.ID}}/about/clear" hx-post="/admin/members/{{$member.ID}}/about/clear" hx-swap="none" hx-confirm="{{text $.Language "hint.member_about_clear_confirm"}}">
-              <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-              <button class="profile-inline-action settings-action-danger" type="submit">{{text $.Language "profile.about_clear"}}</button>
-            </form>
-          {{end}}
-        </div>
+        <span class="admin-member-action-state admin-member-about-value">{{if $member.About}}{{$member.About}}{{else}}{{text $.Language "profile.about_empty"}}{{end}}</span>
+        {{if $member.About}}
+          <form class="admin-member-action-control" method="post" action="/admin/members/{{$member.ID}}/about/clear" hx-post="/admin/members/{{$member.ID}}/about/clear" hx-swap="none" hx-confirm="{{text $.Language "hint.member_about_clear_confirm"}}">
+            <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+            <button class="admin-member-action-button secondary outline settings-action-danger" type="submit">{{text $.Language "profile.about_clear"}}</button>
+          </form>
+        {{else}}
+          <span></span>
+        {{end}}
       </div>
 
-      <section class="admin-member-actions" aria-labelledby="admin-member-actions-title">
-        <h2 id="admin-member-actions-title">{{text $.Language "roster.member_actions"}}</h2>
+      <section class="admin-member-actions" aria-label="{{text $.Language "roster.member_actions"}}">
         {{if not $member.EmailConfirmedAt}}
-          <form method="post" action="/admin/members/{{$member.ID}}/activation">
+          <div class="admin-member-action-row">
+            <span class="admin-member-action-label">{{text $.Language "roster.activation"}}</span>
+            <span class="admin-member-action-state">{{text $.Language "roster.activation_unconfirmed"}}</span>
+            <form class="admin-member-action-control" method="post" action="/admin/members/{{$member.ID}}/activation">
+              <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
+              <button class="admin-member-action-button secondary outline" type="submit">{{text $.Language "roster.resend_activation"}}</button>
+            </form>
+          </div>
+        {{end}}
+        <div class="admin-member-action-row">
+          <span class="admin-member-action-label">{{text $.Language "roster.role"}}</span>
+          <span class="admin-member-action-state">{{if $member.IsAdmin}}{{text $.Language "common.admin"}}{{else}}{{text $.Language "roster.member_role"}}{{end}}</span>
+          <form class="admin-member-action-control" method="post" action="/admin/members/{{$member.ID}}/admin" hx-post="/admin/members/{{$member.ID}}/admin" hx-target="body" hx-swap="none" {{if not $lastAdmin}}hx-confirm="{{if $member.IsAdmin}}{{printf (text $.Language "roster.admin_revoke_confirm") $member.DisplayName}}{{else}}{{printf (text $.Language "roster.admin_grant_confirm") $member.DisplayName}}{{end}}"{{end}}>
             <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-            <button class="secondary outline" type="submit">{{text $.Language "roster.resend_activation"}}</button>
+            <input type="hidden" name="is_admin" value="{{if $member.IsAdmin}}false{{else}}true{{end}}">
+            {{if $lastAdmin}}<span class="hint-disabled-control" {{hintAttrs $.Language "last-admin"}}>{{end}}
+            <button class="admin-member-action-button secondary outline" type="submit" {{if $lastAdmin}}disabled{{end}}>{{if $member.IsAdmin}}{{text $.Language "roster.revoke_admin"}}{{else}}{{text $.Language "roster.make_admin"}}{{end}}</button>
+            {{if $lastAdmin}}</span>{{end}}
           </form>
-        {{end}}
-        <form method="post" action="/admin/members/{{$member.ID}}/admin" hx-post="/admin/members/{{$member.ID}}/admin" hx-target="body" hx-swap="none" {{if not $lastAdmin}}hx-confirm="{{if $member.IsAdmin}}{{printf (text $.Language "roster.admin_revoke_confirm") $member.DisplayName}}{{else}}{{printf (text $.Language "roster.admin_grant_confirm") $member.DisplayName}}{{end}}"{{end}}>
-          <input type="hidden" name="csrf" value="{{.Data.CSRF}}">
-          <input type="hidden" name="is_admin" value="{{if $member.IsAdmin}}false{{else}}true{{end}}">
-          {{if $lastAdmin}}<span class="hint-disabled-control" {{hintAttrs $.Language "last-admin"}}>{{end}}
-          <button class="secondary outline" type="submit" {{if $lastAdmin}}disabled{{end}}>{{if $member.IsAdmin}}{{text $.Language "roster.revoke_admin"}}{{else}}{{text $.Language "roster.make_admin"}}{{end}}</button>
-          {{if $lastAdmin}}</span>{{end}}
-        </form>
-        {{if eq $member.ID .Data.CurrentMemberID}}
-          <span class="hint-disabled-control" {{hintAttrs $.Language "archive-self"}}><button class="secondary outline settings-action-danger" type="button" disabled>{{text $.Language "roster.archive"}}</button></span>
-        {{else}}
-          <a class="secondary outline settings-action-danger" role="button" href="/admin/members/{{$member.ID}}/archive/confirm">{{text $.Language "roster.archive"}}</a>
-        {{end}}
+        </div>
+        <div class="admin-member-action-row admin-member-action-row--archive">
+          <span class="admin-member-action-label">{{text $.Language "roster.archive_label"}}</span>
+          <span class="admin-member-action-state">{{text $.Language "roster.archive_explanation"}}</span>
+          {{if eq $member.ID .Data.CurrentMemberID}}
+            <span class="admin-member-action-control hint-disabled-control" {{hintAttrs $.Language "archive-self"}}><button class="admin-member-action-button secondary outline settings-action-danger" type="button" disabled>{{text $.Language "roster.archive"}}</button></span>
+          {{else}}
+            <a class="admin-member-action-control admin-member-action-button secondary outline settings-action-danger" role="button" href="/admin/members/{{$member.ID}}/archive/confirm">{{text $.Language "roster.archive"}}</a>
+          {{end}}
+        </div>
       </section>
     </article>
   </section>

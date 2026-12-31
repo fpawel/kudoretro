@@ -3780,6 +3780,9 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
         await admin.setViewportSize({ width, height: 900 });
         await admin.goto(`${baseURL}/admin/members/${memberID}`);
         await expect(admin.locator(".admin-member-page")).toBeVisible();
+        await expect(admin.locator(".admin-member-action-row--archive .admin-member-action-state")).toContainText("В эту команду войти не сможет, записи участника останутся.");
+        const actionEdges = await admin.locator(".admin-member-actions").evaluate(section => [...section.querySelectorAll(".admin-member-action-control")].map(control => control.getBoundingClientRect().right));
+        assert.ok(actionEdges.length >= 1 && actionEdges.every(edge => Math.abs(edge - actionEdges[0]) <= 1), `member action buttons should align right: ${JSON.stringify(actionEdges)}`);
         const confluenceUserField = admin.locator("#admin-member-confluence-user");
         await expect(confluenceUserField).toHaveAttribute("data-hint-key", "confluence-user");
         await expect(confluenceUserField).toHaveAttribute("data-hint-text", "Используется для упоминаний [~логин] в экспорте для Confluence. Если не заполнено, в экспорт попадёт имя.");
@@ -3799,6 +3802,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
             widths: [heading.width, card.width],
             rows,
             buttons: [...page.querySelectorAll("button, [role=button]")].map(button => ({ width: button.getBoundingClientRect().width, text: button.textContent.trim() })).filter(button => button.width > 0),
+            actionButtons: [...page.querySelectorAll(".admin-member-action-button")].map(button => ({ className: button.className, height: button.getBoundingClientRect().height })),
             backLinks: page.querySelectorAll(".admin-member-back").length,
           };
         });
@@ -3806,6 +3810,8 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
         assert.ok(Math.max(...memberPageLayout.widths) - Math.min(...memberPageLayout.widths) <= 2, `member heading and card should have the same width: ${JSON.stringify(memberPageLayout)}`);
         assert.equal(memberPageLayout.backLinks, 0, "member page should not render a separate back link");
         assert.ok(memberPageLayout.buttons.every(button => button.text.length > 0), `member actions should have visible text labels: ${JSON.stringify(memberPageLayout.buttons)}`);
+        assert.ok(memberPageLayout.actionButtons.every(button => /secondary/.test(button.className) && /outline/.test(button.className)), `member row actions should use the secondary outline style: ${JSON.stringify(memberPageLayout.actionButtons)}`);
+        assert.ok(Math.max(...memberPageLayout.actionButtons.map(button => button.height)) - Math.min(...memberPageLayout.actionButtons.map(button => button.height)) <= 1, `member row actions should share one compact size: ${JSON.stringify(memberPageLayout.actionButtons)}`);
         const pagePrimaryCount = await admin.locator(".admin-member-page .primary:visible").count();
         assert.ok(pagePrimaryCount <= 1, `member page has more than one primary action: ${memberLabel}`);
         await admin.screenshot({ path: path.join(artifacts, `settings-forms-member-${memberLabel}-${width}-${theme}.png`), fullPage: true });
@@ -3845,7 +3851,7 @@ const adminParticipantScenario = async (memberLogins, adminName) => {
       await admin.goto(`${baseURL}${activationMemberPath}`);
       const resendButton = admin.locator('.admin-member-page form[action$="/activation"] button[type="submit"]');
       await expect(resendButton).toBeVisible();
-      await expect(resendButton).toHaveText("Отправить письмо с активацией ещё раз");
+      await expect(resendButton).toHaveText("Отправить письмо ещё раз");
       await admin.screenshot({ path: path.join(artifacts, `roster-member-activation-${width}-${theme}.png`), fullPage: true });
     }
   }

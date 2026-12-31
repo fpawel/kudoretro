@@ -1221,7 +1221,7 @@ func TestAdminRosterAndMemberProfileEditing(t *testing.T) {
 	assert.Contains(t, detail.Body.String(), `data-member-email>alice@example.test</span>`)
 	assert.Contains(t, detail.Body.String(), `action="`+memberPath+`/profile"`)
 	assert.Contains(t, detail.Body.String(), `>Сохранить</button>`)
-	assert.NotContains(t, detail.Body.String(), `>Отправить письмо с активацией ещё раз</button>`)
+	assert.NotContains(t, detail.Body.String(), `>Отправить письмо ещё раз</button>`)
 	assert.Contains(t, detail.Body.String(), `>Сделать администратором</button>`)
 	assert.Contains(t, detail.Body.String(), `>Переместить в архив</a>`)
 	assert.Contains(t, detail.Body.String(), `class="site-user-name" href="/profile" title="`+h.admin.DisplayName+`">`+h.admin.DisplayName+`</a>`)
@@ -1336,7 +1336,8 @@ func TestAdminMemberActivationResendVisibilityAndArchivedGuard(t *testing.T) {
 	page := serve(t, h.handler, http.MethodGet, memberPath, "", []*http.Cookie{adminCookie})
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Body.String(), `action="`+memberPath+`/activation"`)
-	assert.Contains(t, page.Body.String(), `>Отправить письмо с активацией ещё раз</button>`)
+	assert.Contains(t, page.Body.String(), `>Отправить письмо ещё раз</button>`)
+	assert.Contains(t, page.Body.String(), `>Не подтверждена</span>`)
 
 	beforeResend := len(mailer.snapshotCalls())
 	resend := serve(t, h.handler, http.MethodPost, memberPath+"/activation", url.Values{
