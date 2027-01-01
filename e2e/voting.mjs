@@ -2794,20 +2794,6 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   }
   await first.setViewportSize({ width: 1024, height: 560 });
   await first.locator(`#tab-${columnID}`).click();
-  const personalVoteRemaining = first.locator("#retro-board-action [data-vote-remaining-status]");
-  await expect(personalVoteRemaining).toBeVisible();
-  await expect(personalVoteRemaining).toHaveText("У вас осталось 1 голос в этой колонке");
-  const alternateRegularTabID = await first.locator('#board-tab-list [role="tab"][data-personal-vote-remaining]').evaluateAll((tabs, selectedColumnID) => tabs.find(tab => tab.id !== `tab-${selectedColumnID}`)?.id, columnID);
-  if (alternateRegularTabID) {
-    await first.locator(`#${alternateRegularTabID}`).click();
-    await expect(personalVoteRemaining).toHaveText("У вас осталось 1 голос в этой колонке");
-    await first.locator(`#tab-${columnID}`).click();
-    await expect(personalVoteRemaining).toHaveText("У вас осталось 1 голос в этой колонке");
-  }
-  await first.locator("#tab-kudos").click();
-  await expect(personalVoteRemaining).toBeHidden();
-  await first.locator(`#tab-${columnID}`).click();
-  await expect(personalVoteRemaining).toHaveText("У вас осталось 1 голос в этой колонке");
   const observedVote = first.locator(`#${panelID} .board-column-live > .board-card .board-vote-controls`).first();
   const observedVoteID = await observedVote.getAttribute("data-entry-id");
   const observedHeart = observedVote.locator("button");
@@ -2849,7 +2835,6 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await otherHeart.click();
   await firstRemoteFragment;
   await expect(otherHeart).toHaveAttribute("aria-label", "Убрать голос");
-  await expect(personalVoteRemaining).toHaveText("У вас осталось 1 голос в этой колонке");
   const hintAfterRemoteVote = await first.evaluate(() => ({ events: window.__voteHintProbe.events, originalSourceConnected: window.__voteHintProbe.originalSource?.isConnected ?? false }));
   assert.ok(hintAfterRemoteVote.events.some(event => event.name === "htmx:sseMessage"), `remote vote should arrive over SSE: ${JSON.stringify(hintAfterRemoteVote)}`);
   assert.ok(hintAfterRemoteVote.events.some(event => event.name === "htmx:beforeCleanupElement" && event.touchesOriginal), `the OOB swap should clean up the hovered hint source: ${JSON.stringify(hintAfterRemoteVote.events.filter(event => event.name === "htmx:beforeCleanupElement").slice(0, 3))}`);
@@ -2874,7 +2859,6 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await observedHeart.click();
   await ownVoteFragment;
   await expect(observedHeart).toHaveAttribute("aria-label", "Убрать голос");
-  await expect(personalVoteRemaining).toHaveText("У вас осталось 0 голосов в этой колонке");
   await expect(first.locator("#control-hint")).toBeVisible();
   const hintAfterOwnVote = await first.locator("#control-hint").evaluate(tip => ({ text: tip.innerText, left: tip.style.left, top: tip.style.top }));
   assert.notEqual(hintAfterOwnVote.text, hintBeforeOwnVote.text, "the heart hint should change from add-vote to remove-vote after clicking");

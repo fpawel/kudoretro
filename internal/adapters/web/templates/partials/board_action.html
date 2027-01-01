@@ -26,7 +26,6 @@
       <div class="phase-panel-voting">
         <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "voting-progress"}}>{{printf (text $.Language "phase.voting_progress_count") .VotingDoneCount .VotingParticipants}}</span>
         <progress value="{{.VotingDoneCount}}" max="{{if gt .VotingParticipants 0}}{{.VotingParticipants}}{{else}}1{{end}}" aria-label="{{text $.Language "phase.voting_aria"}}"></progress>
-        {{if .CanVote}}<span class="phase-panel-personal-votes" data-vote-remaining-status aria-live="polite" hidden></span>{{end}}
         {{if and .CanManage .VotingNotDone}}
           <div class="voting-not-done">
             <button

@@ -13,12 +13,6 @@
       const panel = document.getElementById(candidate.getAttribute("aria-controls"));
       if (panel) panel.hidden = !selected;
     }
-    const remaining = document.querySelector("[data-vote-remaining-status]");
-    if (remaining) {
-      const personalRemaining = tab.dataset.personalVoteRemaining;
-      remaining.hidden = !personalRemaining;
-      if (personalRemaining) remaining.textContent = personalRemaining;
-    }
     if (focus) tab.focus({ preventScroll: true });
   };
 

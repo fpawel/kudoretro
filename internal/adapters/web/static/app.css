@@ -3157,19 +3157,6 @@ button.nav-logout-link:hover {
   flex: 0 0 auto;
 }
 
-.phase-panel-personal-votes {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--pico-muted-color);
-  font-size: 0.78rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.phase-panel-personal-votes[hidden] {
-  display: none;
-}
-
 .phase-panel-counts {
   color: var(--pico-muted-color);
   font-size: 0.82rem;

@@ -446,7 +446,6 @@ var (
 		{Key: "retro.columns_previous", Russian: "Колонки прошлого ретро", English: "Columns from the previous retrospective"},
 		{Key: "phase.collect_progress_count", Russian: "Написали %d из %d", English: "Contributed %d of %d"},
 		{Key: "phase.voting_progress_count", Russian: "Закончили %d из %d", English: "Finished %d of %d"},
-		{Key: "phase.votes_remaining_self", Russian: "У вас осталось %s в этой колонке", English: "You have %s left in this column"},
 		{Key: "phase.results_completed", Russian: "выполнено: %d", English: "completed: %d"},
 		{Key: "results.votes_count", Russian: "Голосов: %d", English: "Votes: %d"},
 		{Key: "roster.active_count", Russian: "Активные участники (%d)", English: "Active members (%d)"},
