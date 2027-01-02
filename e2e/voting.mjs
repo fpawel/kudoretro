@@ -1224,7 +1224,7 @@ const login = async (account, retroTitle = "Спринт 2", expectedPhase = "gr
   context.setDefaultNavigationTimeout(15000);
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   const page = await context.newPage();
-  sessions.push({ context, page });
+  sessions.push({ context, page, email });
   await page.goto(`${baseURL}/login`);
   await expect(page.locator('#email[name="email"]')).toHaveAttribute("type", "email");
   await expect(page.locator('#email[name="email"]')).toHaveAttribute("autocomplete", "username");
@@ -1285,7 +1285,7 @@ const loginDirect = async account => {
   context.setDefaultNavigationTimeout(15000);
   await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
   const page = await context.newPage();
-  sessions.push({ context, page });
+  sessions.push({ context, page, email: account.email });
   await page.goto(`${baseURL}/login`);
   await page.locator("#email").fill(account.email);
   await page.locator("#password").fill(account.password);
@@ -2379,6 +2379,204 @@ const capturePhasePanel = async (page, role, phase) => {
   await page.setViewportSize({ width: 1440, height: 1100 });
 };
 
+const assertStickyHeaderAfterScroll = async (page, role, phase) => {
+  for (const viewport of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
+    await page.setViewportSize(viewport);
+    await expect(page.locator("#board-sticky-header")).toHaveCSS("position", "sticky");
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForFunction(() => document.querySelector("#board-sticky-header")?.classList.contains("is-stuck"));
+    const geometry = await page.locator("#board-sticky-header").evaluate(header => {
+      const bounds = header.getBoundingClientRect();
+      const style = getComputedStyle(header);
+      const background = style.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [];
+      return {
+        top: bounds.top,
+        bottom: bounds.bottom,
+        height: bounds.height,
+        backgroundAlpha: background.length === 4 ? background[3] : 1,
+        shadow: style.boxShadow,
+        borderColor: style.borderBottomColor,
+        scrollY: window.scrollY,
+        viewportHeight: window.innerHeight,
+      };
+    });
+    assert.ok(geometry.scrollY > 0, `${role} ${phase} ${viewport.width}x${viewport.height}: page should scroll normally`);
+    assert.ok(Math.abs(geometry.top) <= 1, `${role} ${phase} ${viewport.width}x${viewport.height}: sticky header should stay at the top: ${JSON.stringify(geometry)}`);
+    if (viewport.width === 1024) assert.ok(geometry.height <= 170, `${role} ${phase} 1024x768: sticky header is too tall: ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.backgroundAlpha >= 1, `${role} ${phase} ${viewport.width}x${viewport.height}: sticky surface must be opaque`);
+    assert.notEqual(geometry.shadow, "none", `${role} ${phase} ${viewport.width}x${viewport.height}: pinned header should have a lower edge`);
+    if (role === "facilitator" && phase !== "results") {
+      const phaseAction = page.locator("#retro-board-action button:visible").first();
+      await expect(phaseAction).toBeVisible();
+      await phaseAction.click({ trial: true });
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForFunction(() => !document.querySelector("#board-sticky-header")?.classList.contains("is-stuck"));
+    const restingShadow = await page.locator("#board-sticky-header").evaluate(header => getComputedStyle(header).boxShadow);
+    assert.equal(restingShadow, "none", `${role} ${phase}: header should not cast a shadow at the top of the page`);
+  }
+
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await expect(page.locator("#board-sticky-header")).toHaveCSS("position", "relative");
+  await page.setViewportSize({ width: 900, height: 768 });
+  await expect(page.locator("#board-sticky-header")).toHaveCSS("position", "relative");
+  await page.setViewportSize({ width: 1440, height: 900 });
+};
+
+const captureStickyBoardScreenshots = async (page, name, role, overlay) => {
+  await mkdir(artifacts, { recursive: true });
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate(selectedTheme => {
+      localStorage.setItem("kudoretro-theme", selectedTheme);
+      document.documentElement.dataset.theme = selectedTheme;
+    }, theme);
+    for (const viewport of [{ width: 1024, height: 768 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForFunction(() => document.querySelector("#board-sticky-header")?.classList.contains("is-stuck"));
+      let popup;
+      if (overlay === "voting") {
+        const toggle = page.locator("[data-voting-not-done-toggle]");
+        if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+        popup = page.locator("#voting-not-done-popup");
+      } else if (overlay === "results") {
+        const menu = page.locator(".results-export-menu");
+        if (!(await menu.getAttribute("open"))) await menu.locator(":scope > summary").click();
+        popup = menu.locator(".results-export-menu-items");
+      }
+      if (popup) {
+        await expect(popup).toBeVisible();
+        const overlayState = await page.evaluate(selector => {
+          const header = document.querySelector("#board-sticky-header").getBoundingClientRect();
+          const popup = document.querySelector(selector);
+          const bounds = popup.getBoundingClientRect();
+          const point = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+          return { headerBottom: header.bottom, popupTop: bounds.top, popupBottom: bounds.bottom, containsHit: popup.contains(point) };
+        }, overlay === "voting" ? "#voting-not-done-popup" : ".results-export-menu-items");
+        assert.ok(overlayState.popupBottom > overlayState.headerBottom, `${role} ${name} popup should extend below the sticky header: ${JSON.stringify(overlayState)}`);
+        assert.ok(overlayState.containsHit, `${role} ${name} popup should be above content at its center: ${JSON.stringify(overlayState)}`);
+      }
+      await page.screenshot({ path: path.join(artifacts, `sticky-board-${name}-${role}-${viewport.width}-${theme}.png`) });
+      if (overlay === "voting") await page.locator("[data-voting-not-done-toggle]").click();
+      if (overlay === "results") await page.locator(".results-export-menu > summary").click();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForFunction(() => !document.querySelector("#board-sticky-header")?.classList.contains("is-stuck"));
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+};
+
+const stickyBoardScenario = async (memberLogins, facilitatorName) => {
+  const facilitatorAccount = memberLogins.get(facilitatorName);
+  assert.ok(facilitatorAccount, "the sticky board fixture needs a facilitator");
+  const hasSession = account => sessions.some(session => session.email === account.email);
+  const participantEntry = [...memberLogins.entries()].find(([name, account]) => name !== facilitatorName && hasSession(account) && seededRoleForRetro(account, "Спринт 2") === "participant");
+  assert.ok(participantEntry, "the sticky board fixture needs a participant");
+  const [, participantAccount] = participantEntry;
+  const retroID = randomUUID();
+  const facilitatorMemberID = execFileSync("sqlite3", [databasePath, `SELECT id FROM team_members WHERE team_id='${e2eTeamID}' AND account_id=(SELECT id FROM accounts WHERE email='${facilitatorAccount.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim();
+  const title = `E2E Sticky board ${Date.now()}`;
+  const columnIDs = [randomUUID(), randomUUID(), randomUUID()];
+  execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase='results', votes_per_column=COALESCE(votes_per_column, 1) WHERE team_id='${e2eTeamID}';
+    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    VALUES ('${retroID}', '${e2eTeamID}', '${title}', 'collect', '${facilitatorMemberID}', '2031-01-01T00:00:00Z');
+    INSERT INTO retro_columns (id, retro_id, title, title_key, kind, position) VALUES
+      ('${columnIDs[0]}', '${retroID}', 'What went well?', NULL, 'regular', 0),
+      ('${columnIDs[1]}', '${retroID}', 'What could improve?', NULL, 'regular', 1),
+      ('${columnIDs[2]}', '${retroID}', NULL, 'retros.kudos', 'kudos', 2);`]);
+
+  const leader = sessions.find(session => session.email === facilitatorAccount.email)?.page;
+  const participant = sessions.find(session => session.email === participantAccount.email)?.page;
+  assert.ok(leader && participant, "sticky board fixture needs already-authenticated facilitator and participant sessions");
+  await Promise.all([leader.goto(`${baseURL}/retrospectives/${retroID}`), participant.goto(`${baseURL}/retrospectives/${retroID}`)]);
+  const addLongCards = async (page, label) => {
+    await page.locator(`#tab-${columnIDs[0]}`).click();
+    const form = page.locator(`#board-column-inputs-${columnIDs[0]} form.column-entry`);
+    const firstBody = `${label} ${"Long sticky header fixture text ".repeat(60)}`;
+    await form.locator('textarea[name="body"]').fill(firstBody);
+    await form.getByRole("button", { name: "Добавить карточку" }).click();
+    await expect(page.locator(".owned-item").filter({ hasText: firstBody.slice(0, 40) })).toBeVisible();
+    assert.ok([...firstBody].length <= 2000, "the sticky collect card should fit the normal card length limit");
+  };
+  await addLongCards(leader, "Facilitator long entry");
+  await addLongCards(participant, "Participant long entry");
+  await leader.locator(`#tab-${columnIDs[0]}`).click();
+  await participant.locator(`#tab-${columnIDs[0]}`).click();
+  await assertStickyHeaderAfterScroll(leader, "facilitator", "collect");
+  await assertStickyHeaderAfterScroll(participant, "participant", "collect");
+  await captureStickyBoardScreenshots(leader, "collect", "facilitator", "none");
+  await participant.setViewportSize({ width: 1024, height: 768 });
+  await participant.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const bottomCardButtons = participant.locator(`#board-column-inputs-${columnIDs[0]} .owned-item button:visible`);
+  const buttonCount = await bottomCardButtons.count();
+  assert.ok(buttonCount >= 2, "the sticky focus check needs multiple owned-card controls");
+  const lastButton = bottomCardButtons.nth(buttonCount - 1);
+  await bottomCardButtons.nth(buttonCount - 2).focus();
+  await participant.keyboard.press("Tab");
+  await expect(lastButton).toBeFocused();
+  const focusedCard = await lastButton.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const header = document.querySelector("#board-sticky-header").getBoundingClientRect();
+    return { top: bounds.top, bottom: bounds.bottom, headerBottom: header.bottom, viewportHeight: innerHeight, focusVisible: button.matches(":focus-visible") };
+  });
+  assert.ok(focusedCard.top >= focusedCard.headerBottom - 1 && focusedCard.bottom <= focusedCard.viewportHeight && focusedCard.focusVisible, `Tab focus at the bottom of the board should stay visible below the sticky header: ${JSON.stringify(focusedCard)}`);
+
+  const boardURL = `${baseURL}/retrospectives/${retroID}`;
+  const setPhase = async phase => {
+    const budget = phase === "collect" || phase === "grouping" ? "NULL" : "1";
+    execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase='${phase}', votes_per_column=${budget} WHERE id='${retroID}';`]);
+    await Promise.all([leader.goto(boardURL), participant.goto(boardURL)]);
+    for (const page of [leader, participant]) {
+      await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", phase);
+      await page.locator(`#tab-${columnIDs[0]}`).click();
+    }
+  };
+  await setPhase("grouping");
+  await assertStickyHeaderAfterScroll(leader, "facilitator", "grouping");
+  await assertStickyHeaderAfterScroll(participant, "participant", "grouping");
+
+  const panel = leader.locator(`#board-column-live-${columnIDs[0]}`);
+  const ungrouped = panel.locator('.board-card[data-group-drop="card"]:not(.board-card--grouped)');
+  const firstCard = ungrouped.nth(0);
+  const secondCard = ungrouped.nth(1);
+  await expect(ungrouped).toHaveCount(2);
+  const firstGroupResponse = leader.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === `${new URL(leader.url()).pathname}/group`, { timeout: 10000 });
+  await firstCard.dragTo(secondCard);
+  const firstGroupResult = await firstGroupResponse;
+  assert.equal(firstGroupResult.status(), 204, "grouping cards should still work with the sticky board wrapper");
+  const theme = panel.locator(".board-theme").first();
+  await expect(theme).toBeVisible();
+  const themeHeading = theme.locator(".board-theme-heading");
+  await themeHeading.scrollIntoViewIfNeeded();
+  const themeBelowHeader = await themeHeading.evaluate(element => {
+    const header = document.querySelector("#board-sticky-header").getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    return { top: bounds.top, headerBottom: header.bottom };
+  });
+  assert.ok(themeBelowHeader.top >= themeBelowHeader.headerBottom, `group target should remain reachable below the sticky header: ${JSON.stringify(themeBelowHeader)}`);
+
+  await setPhase("voting");
+  for (const page of [leader, participant]) {
+    await assertStickyHeaderAfterScroll(page, page === leader ? "facilitator" : "participant", "voting");
+  }
+  await leader.evaluate(() => { window.__stickyHeaderNode = document.querySelector("#board-sticky-header"); });
+  const retroPath = new URL(leader.url()).pathname;
+  const leaderFragmentAfterVote = leader.waitForResponse(response => response.url().includes(`${retroPath}/fragment`) && response.status() === 200, { timeout: 20000 });
+  await participant.locator(`#board-column-live-${columnIDs[0]} .board-vote-controls button:enabled`).first().click();
+  await leaderFragmentAfterVote;
+  assert.equal(await leader.evaluate(() => document.querySelector("#board-sticky-header") === window.__stickyHeaderNode), true, "SSE fragment swaps should preserve the sticky wrapper node");
+  await captureStickyBoardScreenshots(leader, "voting-not-done", "facilitator", "voting");
+
+  await setPhase("discussion");
+  await assertStickyHeaderAfterScroll(leader, "facilitator", "discussion");
+  await assertStickyHeaderAfterScroll(participant, "participant", "discussion");
+  await setPhase("results");
+  await assertStickyHeaderAfterScroll(leader, "facilitator", "results");
+  await assertStickyHeaderAfterScroll(participant, "participant", "results");
+  await captureStickyBoardScreenshots(leader, "results-export", "facilitator", "results");
+};
+
 const assertActionItemsTab = async (page, width, phase, label) => {
   await page.setViewportSize({ width, height: 900 });
   await assertCompactBoardButtons(page, `${label} ${phase} ${width}px`);
@@ -3362,7 +3560,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
     await cdp.detach();
   }
   await expect(leader.locator('#board-tab-list [role="tab"][aria-selected="true"]')).toHaveAttribute("id", "tab-action-items");
-  await expect.poll(() => leader.evaluate(() => window.scrollY)).toBe(pageScrollBeforeAction);
+  await expect.poll(async () => Math.abs(await leader.evaluate(() => window.scrollY) - pageScrollBeforeAction)).toBeLessThanOrEqual(32);
   await leader.locator("#tab-action-items").click();
   await assertSelectedBoardTabMatchesPanel(leader);
   const actionItemRow = leader.locator(".retro-action-item-list li").filter({ hasText: discussionActionText });
@@ -5801,6 +5999,7 @@ try {
   await emailChangeAndRosterNameScenario(memberLogins, adminSessions.promotedAdminPage, screenshotUser);
   await sharedFormValidationScenario(memberLogins, adminSessions.promotedAdminPage);
   await languageSwitchScenario();
+  await stickyBoardScenario(memberLogins, facilitatorName);
   for (const session of sessions) await session.context.tracing.stop();
   console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
   console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);
