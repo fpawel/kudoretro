@@ -10,6 +10,35 @@ import (
 	"database/sql"
 )
 
+const addMinuteToRetroTimer = `-- name: AddMinuteToRetroTimer :execrows
+UPDATE retrospectives
+SET timer_end_at_ms = CASE WHEN timer_end_at_ms > 0 THEN MAX(timer_end_at_ms, CAST(?1 AS INTEGER)) + 60000 ELSE 0 END,
+    timer_remaining_ms = CASE WHEN timer_end_at_ms = 0 THEN timer_remaining_ms + 60000 ELSE 0 END
+WHERE retrospectives.team_id = ?2 AND retrospectives.id = ?3
+  AND retrospectives.facilitator_member_id = ?4
+  AND retrospectives.timer_phase = retrospectives.phase AND retrospectives.timer_phase IN ('collect', 'discussion')
+`
+
+type AddMinuteToRetroTimerParams struct {
+	NowMs    int64
+	TeamID   string
+	RetroID  string
+	MemberID string
+}
+
+func (q *Queries) AddMinuteToRetroTimer(ctx context.Context, arg AddMinuteToRetroTimerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addMinuteToRetroTimer,
+		arg.NowMs,
+		arg.TeamID,
+		arg.RetroID,
+		arg.MemberID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimRetrospectiveForReveal = `-- name: ClaimRetrospectiveForReveal :execrows
 UPDATE retrospectives SET phase = phase
 WHERE team_id = ?1 AND id = ?2 AND phase = 'collect'
@@ -197,6 +226,35 @@ func (q *Queries) GetRetroMemberKeyCheck(ctx context.Context, arg GetRetroMember
 	var key_check string
 	err := row.Scan(&key_check)
 	return key_check, err
+}
+
+const getRetroTimer = `-- name: GetRetroTimer :one
+SELECT timer_phase, timer_theme_id, timer_end_at_ms, timer_remaining_ms
+FROM retrospectives WHERE team_id = ?1 AND id = ?2
+`
+
+type GetRetroTimerParams struct {
+	TeamID  string
+	RetroID string
+}
+
+type GetRetroTimerRow struct {
+	TimerPhase       string
+	TimerThemeID     string
+	TimerEndAtMs     int64
+	TimerRemainingMs int64
+}
+
+func (q *Queries) GetRetroTimer(ctx context.Context, arg GetRetroTimerParams) (GetRetroTimerRow, error) {
+	row := q.db.QueryRowContext(ctx, getRetroTimer, arg.TeamID, arg.RetroID)
+	var i GetRetroTimerRow
+	err := row.Scan(
+		&i.TimerPhase,
+		&i.TimerThemeID,
+		&i.TimerEndAtMs,
+		&i.TimerRemainingMs,
+	)
+	return i, err
 }
 
 const getRetrospective = `-- name: GetRetrospective :one
@@ -557,6 +615,34 @@ func (q *Queries) ListRetrospectives(ctx context.Context, teamID string) ([]List
 	return items, nil
 }
 
+const pauseRetroTimer = `-- name: PauseRetroTimer :execrows
+UPDATE retrospectives
+SET timer_remaining_ms = MAX(0, timer_end_at_ms - ?1), timer_end_at_ms = 0
+WHERE retrospectives.team_id = ?2 AND retrospectives.id = ?3
+  AND retrospectives.facilitator_member_id = ?4
+  AND retrospectives.timer_phase = retrospectives.phase AND retrospectives.timer_phase IN ('collect', 'discussion') AND retrospectives.timer_end_at_ms > 0
+`
+
+type PauseRetroTimerParams struct {
+	NowMs    int64
+	TeamID   string
+	RetroID  string
+	MemberID string
+}
+
+func (q *Queries) PauseRetroTimer(ctx context.Context, arg PauseRetroTimerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pauseRetroTimer,
+		arg.NowMs,
+		arg.TeamID,
+		arg.RetroID,
+		arg.MemberID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const reassignRetrospectiveFacilitator = `-- name: ReassignRetrospectiveFacilitator :execrows
 UPDATE retrospectives SET facilitator_member_id = ?1
 WHERE retrospectives.team_id = ?2 AND retrospectives.id = ?3 AND retrospectives.phase <> 'results'
@@ -580,8 +666,38 @@ func (q *Queries) ReassignRetrospectiveFacilitator(ctx context.Context, arg Reas
 	return result.RowsAffected()
 }
 
+const resumeRetroTimer = `-- name: ResumeRetroTimer :execrows
+UPDATE retrospectives
+SET timer_end_at_ms = ?1 + timer_remaining_ms, timer_remaining_ms = 0
+WHERE retrospectives.team_id = ?2 AND retrospectives.id = ?3
+  AND retrospectives.facilitator_member_id = ?4
+  AND retrospectives.timer_phase = retrospectives.phase AND retrospectives.timer_phase IN ('collect', 'discussion')
+  AND retrospectives.timer_end_at_ms = 0 AND retrospectives.timer_remaining_ms > 0
+`
+
+type ResumeRetroTimerParams struct {
+	NowMs    int64
+	TeamID   string
+	RetroID  string
+	MemberID string
+}
+
+func (q *Queries) ResumeRetroTimer(ctx context.Context, arg ResumeRetroTimerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, resumeRetroTimer,
+		arg.NowMs,
+		arg.TeamID,
+		arg.RetroID,
+		arg.MemberID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setGroupingPhase = `-- name: SetGroupingPhase :execrows
-UPDATE retrospectives SET phase = 'grouping'
+UPDATE retrospectives
+SET phase = 'grouping', timer_phase = '', timer_theme_id = '', timer_end_at_ms = 0, timer_remaining_ms = 0
 WHERE team_id = ?1 AND id = ?2 AND phase = 'collect'
 `
 
@@ -592,6 +708,66 @@ type SetGroupingPhaseParams struct {
 
 func (q *Queries) SetGroupingPhase(ctx context.Context, arg SetGroupingPhaseParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setGroupingPhase, arg.TeamID, arg.RetroID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const startRetroTimer = `-- name: StartRetroTimer :execrows
+UPDATE retrospectives
+SET timer_phase = ?1,
+    timer_theme_id = ?2,
+    timer_end_at_ms = ?3,
+    timer_remaining_ms = 0
+WHERE retrospectives.team_id = ?4 AND retrospectives.id = ?5
+  AND retrospectives.facilitator_member_id = ?6
+  AND retrospectives.phase = ?1 AND retrospectives.phase IN ('collect', 'discussion')
+  AND ((retrospectives.phase = 'collect' AND ?2 = '') OR (retrospectives.phase = 'discussion' AND EXISTS (
+      SELECT 1 FROM themes WHERE themes.retro_id = retrospectives.id AND themes.id = ?2
+  )))
+`
+
+type StartRetroTimerParams struct {
+	TimerPhase string
+	ThemeID    string
+	EndAtMs    int64
+	TeamID     string
+	RetroID    string
+	MemberID   string
+}
+
+func (q *Queries) StartRetroTimer(ctx context.Context, arg StartRetroTimerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, startRetroTimer,
+		arg.TimerPhase,
+		arg.ThemeID,
+		arg.EndAtMs,
+		arg.TeamID,
+		arg.RetroID,
+		arg.MemberID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const stopRetroTimer = `-- name: StopRetroTimer :execrows
+UPDATE retrospectives
+SET timer_phase = '', timer_theme_id = '', timer_end_at_ms = 0, timer_remaining_ms = 0
+WHERE retrospectives.team_id = ?1 AND retrospectives.id = ?2
+  AND retrospectives.facilitator_member_id = ?3
+  AND retrospectives.timer_phase = retrospectives.phase AND retrospectives.timer_phase IN ('collect', 'discussion')
+`
+
+type StopRetroTimerParams struct {
+	TeamID   string
+	RetroID  string
+	MemberID string
+}
+
+func (q *Queries) StopRetroTimer(ctx context.Context, arg StopRetroTimerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, stopRetroTimer, arg.TeamID, arg.RetroID, arg.MemberID)
 	if err != nil {
 		return 0, err
 	}

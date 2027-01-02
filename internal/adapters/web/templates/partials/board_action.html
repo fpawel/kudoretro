@@ -19,6 +19,7 @@
         <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "collection-progress"}}>{{printf (text $.Language "phase.collect_progress_count") .CollectionProgress.Contributors .CollectionProgress.Participants}}</span>
         <progress value="{{.CollectionProgress.Contributors}}" max="{{if gt .CollectionProgress.Participants 0}}{{.CollectionProgress.Participants}}{{else}}1{{end}}" aria-label="{{text $.Language "phase.collect_aria"}}"></progress>
         <span class="phase-panel-counts" data-hint-instance="phase-panel-counts" {{hintAttrs $.Language "collection-counts"}}>{{text $.Language "phase.cards"}} {{.CollectionCardCount}} · kudos {{.CollectionKudosCount}}</span>
+        {{template "retro-timer-controls" (retroTimerControls . "")}}
       </div>
     {{else if eq .Board.Retro.Phase "grouping"}}
       <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "grouping-progress"}}>{{text $.Language "phase.grouping_hint"}}</span>
@@ -67,6 +68,7 @@
       </div>
     {{else if eq .Board.Retro.Phase "discussion"}}
       <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "discussion-progress"}}>{{text $.Language "common.action_items_genitive"}} {{len .Board.ActionItems}}</span>
+      {{template "retro-timer-readout" .}}
     {{end}}
   </div>
   <div class="phase-panel-actions">

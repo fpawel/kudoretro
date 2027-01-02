@@ -3208,6 +3208,158 @@ button.nav-logout-link:hover {
   font-size: 0.82rem;
 }
 
+.retro-timer-controls {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.retro-timer {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--pico-color);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.retro-timer-countdown {
+  min-width: 3.2ch;
+  font-weight: 700;
+  text-align: center;
+}
+
+.retro-timer-expired {
+  color: var(--pico-del-color);
+  font-weight: 700;
+}
+
+.retro-timer-action-form {
+  display: flex;
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+}
+
+.retro-timer-action-form[hidden] {
+  display: none;
+}
+
+.retro-timer-action-form .owned-icon-button,
+.retro-timer-menu > summary.owned-icon-button {
+  width: 2rem;
+  min-width: 2rem;
+  height: 2rem;
+  min-height: 2rem;
+  padding: 0.35rem;
+  border-color: var(--icon-button-border);
+  background: transparent;
+  color: var(--icon-button-color);
+  box-shadow: none;
+}
+
+.retro-timer-action-form .owned-icon-button:hover,
+.retro-timer-menu > summary.owned-icon-button:hover {
+  border-color: var(--icon-button-border);
+  background: var(--icon-button-hover-background);
+  color: var(--icon-button-color);
+}
+
+.retro-timer-action-form .owned-icon-button:focus-visible,
+.retro-timer-menu > summary.owned-icon-button:focus-visible {
+  border-color: var(--icon-button-focus);
+  background: transparent;
+  color: var(--icon-button-color);
+  outline: 2px solid var(--icon-button-focus);
+  outline-offset: 2px;
+}
+
+.retro-timer-action-form svg,
+.retro-timer-menu > summary svg {
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.retro-timer-menu {
+  position: relative;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.retro-timer-menu > summary.owned-icon-button {
+  display: inline-grid;
+  list-style: none;
+  cursor: pointer;
+}
+
+.retro-timer-menu > summary.owned-icon-button::-webkit-details-marker {
+  display: none;
+}
+
+.retro-timer-menu > summary::after,
+.retro-timer-menu > summary::marker {
+  display: none;
+  content: none;
+}
+
+.retro-timer-menu-items {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  display: grid;
+  width: max-content;
+  min-width: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--pico-muted-border-color);
+  border-radius: var(--pico-border-radius);
+  background: var(--pico-card-background-color);
+  box-shadow: var(--pico-box-shadow);
+}
+
+.retro-timer-menu:not([open]) > .retro-timer-menu-items {
+  display: none;
+}
+
+.retro-timer-menu-items form {
+  width: auto;
+  margin: 0;
+}
+
+.retro-timer-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 1.65rem;
+  margin: 0;
+  padding: 0.2rem 0.55rem;
+  border: 0;
+  border-radius: calc(var(--pico-border-radius) * 0.7);
+  background: transparent;
+  color: var(--icon-button-color);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.retro-timer-menu-item:hover,
+.retro-timer-menu-item:focus-visible {
+  background: var(--icon-button-hover-background);
+  color: var(--icon-button-color);
+}
+
+.retro-timer-menu-item:focus-visible {
+  outline: 2px solid var(--icon-button-focus);
+  outline-offset: -2px;
+}
+
 .phase-panel-collect,
 .phase-panel-voting {
   flex: 1 1 auto;
@@ -3600,6 +3752,11 @@ button.nav-logout-link:hover {
   padding: 0.65rem 0.75rem;
   border-inline-start: 3px solid var(--retro-column-accent);
   background: var(--retro-group-surface);
+}
+
+.board-theme--timer-active {
+  outline: 2px solid var(--pico-primary);
+  outline-offset: -2px;
 }
 
 .board-card,

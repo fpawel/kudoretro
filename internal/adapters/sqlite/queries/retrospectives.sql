@@ -89,6 +89,53 @@ WHERE r.team_id = sqlc.arg(team_id) ORDER BY r.created_at DESC, r.id;
 SELECT id, team_id, title, phase, facilitator_member_id, created_at
 FROM retrospectives WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id);
 
+-- name: GetRetroTimer :one
+SELECT timer_phase, timer_theme_id, timer_end_at_ms, timer_remaining_ms
+FROM retrospectives WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id);
+
+-- name: StartRetroTimer :execrows
+UPDATE retrospectives
+SET timer_phase = sqlc.arg(timer_phase),
+    timer_theme_id = sqlc.arg(theme_id),
+    timer_end_at_ms = sqlc.arg(end_at_ms),
+    timer_remaining_ms = 0
+WHERE retrospectives.team_id = sqlc.arg(team_id) AND retrospectives.id = sqlc.arg(retro_id)
+  AND retrospectives.facilitator_member_id = sqlc.arg(member_id)
+  AND retrospectives.phase = sqlc.arg(timer_phase) AND retrospectives.phase IN ('collect', 'discussion')
+  AND ((retrospectives.phase = 'collect' AND sqlc.arg(theme_id) = '') OR (retrospectives.phase = 'discussion' AND EXISTS (
+      SELECT 1 FROM themes WHERE themes.retro_id = retrospectives.id AND themes.id = sqlc.arg(theme_id)
+  )));
+
+-- name: PauseRetroTimer :execrows
+UPDATE retrospectives
+SET timer_remaining_ms = MAX(0, timer_end_at_ms - sqlc.arg(now_ms)), timer_end_at_ms = 0
+WHERE retrospectives.team_id = sqlc.arg(team_id) AND retrospectives.id = sqlc.arg(retro_id)
+  AND retrospectives.facilitator_member_id = sqlc.arg(member_id)
+  AND retrospectives.timer_phase = retrospectives.phase AND retrospectives.timer_phase IN ('collect', 'discussion') AND retrospectives.timer_end_at_ms > 0;
+
+-- name: ResumeRetroTimer :execrows
+UPDATE retrospectives
+SET timer_end_at_ms = sqlc.arg(now_ms) + timer_remaining_ms, timer_remaining_ms = 0
+WHERE retrospectives.team_id = sqlc.arg(team_id) AND retrospectives.id = sqlc.arg(retro_id)
+  AND retrospectives.facilitator_member_id = sqlc.arg(member_id)
+  AND retrospectives.timer_phase = retrospectives.phase AND retrospectives.timer_phase IN ('collect', 'discussion')
+  AND retrospectives.timer_end_at_ms = 0 AND retrospectives.timer_remaining_ms > 0;
+
+-- name: AddMinuteToRetroTimer :execrows
+UPDATE retrospectives
+SET timer_end_at_ms = CASE WHEN timer_end_at_ms > 0 THEN MAX(timer_end_at_ms, CAST(sqlc.arg(now_ms) AS INTEGER)) + 60000 ELSE 0 END,
+    timer_remaining_ms = CASE WHEN timer_end_at_ms = 0 THEN timer_remaining_ms + 60000 ELSE 0 END
+WHERE retrospectives.team_id = sqlc.arg(team_id) AND retrospectives.id = sqlc.arg(retro_id)
+  AND retrospectives.facilitator_member_id = sqlc.arg(member_id)
+  AND retrospectives.timer_phase = retrospectives.phase AND retrospectives.timer_phase IN ('collect', 'discussion');
+
+-- name: StopRetroTimer :execrows
+UPDATE retrospectives
+SET timer_phase = '', timer_theme_id = '', timer_end_at_ms = 0, timer_remaining_ms = 0
+WHERE retrospectives.team_id = sqlc.arg(team_id) AND retrospectives.id = sqlc.arg(retro_id)
+  AND retrospectives.facilitator_member_id = sqlc.arg(member_id)
+  AND retrospectives.timer_phase = retrospectives.phase AND retrospectives.timer_phase IN ('collect', 'discussion');
+
 -- name: GetRetrospectiveFacilitator :one
 SELECT facilitator_member_id FROM retrospectives
 WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id);
@@ -123,7 +170,8 @@ UPDATE retrospectives SET phase = phase
 WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id) AND phase = 'collect';
 
 -- name: SetGroupingPhase :execrows
-UPDATE retrospectives SET phase = 'grouping'
+UPDATE retrospectives
+SET phase = 'grouping', timer_phase = '', timer_theme_id = '', timer_end_at_ms = 0, timer_remaining_ms = 0
 WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id) AND phase = 'collect';
 -- name: InsertRetroMemberKey :exec
 INSERT INTO retro_member_keys (retro_id, member_id, key_check)

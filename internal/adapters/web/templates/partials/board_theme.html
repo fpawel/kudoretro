@@ -3,7 +3,7 @@
 {{$theme := .Theme}}
 {{$voteCount := voteCount $theme.VoteCount}}
 <article
-  class="board-theme{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}} board-theme--voting{{end}}{{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $voteCount 0)}} board-theme--scored{{end}}"
+  class="board-theme{{if and $data.CanVote (eq $data.Board.Retro.Phase "voting")}} board-theme--voting{{end}}{{if and (or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")) (gt $voteCount 0)}} board-theme--scored{{end}}{{if timerMatchesTheme $data.Timer $data.Board.Retro.Phase $theme.ID}} board-theme--timer-active{{end}}"
   data-retro-id="{{$data.Board.Retro.ID}}"
   data-theme-id="{{$theme.ID}}"
   {{if $data.CanGroup}}
@@ -79,6 +79,9 @@
       <span class="board-theme-title-readonly" data-theme-collapse-title>{{$theme.Title}}</span>
     {{else}}
       <span class="board-theme-title-readonly board-theme-title-readonly--untitled" data-theme-collapse-title>{{text $.Data.Language "board.untitled"}}</span>
+    {{end}}
+    {{if and (eq $data.Board.Retro.Phase "discussion") (or $data.CanManageTimer (timerMatchesTheme $data.Timer $data.Board.Retro.Phase $theme.ID))}}
+      {{template "retro-timer-controls" (retroTimerControls $data $theme.ID)}}
     {{end}}
     {{if or (eq $data.Board.Retro.Phase "discussion") (eq $data.Board.Retro.Phase "results")}}
       <button

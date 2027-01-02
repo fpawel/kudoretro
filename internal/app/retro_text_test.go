@@ -53,6 +53,21 @@ func (r *textTestRepository) MemberSummary(_ context.Context, teamID, memberID d
 func (*textTestRepository) GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error) {
 	return domain.RetroBoard{}, nil
 }
+func (*textTestRepository) StartRetroTimer(context.Context, domain.ID, domain.ID, domain.ID, domain.RetroPhase, domain.ID, int64) error {
+	return nil
+}
+func (*textTestRepository) PauseRetroTimer(context.Context, domain.ID, domain.ID, domain.ID, int64) error {
+	return nil
+}
+func (*textTestRepository) ResumeRetroTimer(context.Context, domain.ID, domain.ID, domain.ID, int64) error {
+	return nil
+}
+func (*textTestRepository) AddMinuteToRetroTimer(context.Context, domain.ID, domain.ID, domain.ID, int64) error {
+	return nil
+}
+func (*textTestRepository) StopRetroTimer(context.Context, domain.ID, domain.ID, domain.ID) error {
+	return nil
+}
 func (*textTestRepository) ReassignFacilitator(context.Context, domain.ID, domain.ID, domain.ID) (domain.ID, error) {
 	return "", nil
 }

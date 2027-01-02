@@ -26,6 +26,22 @@ type Retrospective struct {
 	Phase               RetroPhase
 	FacilitatorMemberID ID
 	CreatedAt           time.Time
+	Timer               RetroTimer
+}
+
+type RetroTimer struct {
+	Phase           RetroPhase
+	ThemeID         ID
+	EndAtMillis     int64
+	RemainingMillis int64
+}
+
+func (t RetroTimer) Active() bool {
+	return t.Phase == PhaseCollect || t.Phase == PhaseDiscussion
+}
+
+func (t RetroTimer) Running() bool {
+	return t.Active() && t.EndAtMillis > 0
 }
 
 type RetroColumn struct {

@@ -231,6 +231,14 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 	if err != nil {
 		return domain.RetroBoard{}, fmt.Errorf("query retrospective board: %w", err)
 	}
+	timer, err := q.GetRetroTimer(ctx, sqlcgen.GetRetroTimerParams{TeamID: string(teamID), RetroID: string(retroID)})
+	if err != nil {
+		return domain.RetroBoard{}, fmt.Errorf("query retrospective timer: %w", err)
+	}
+	retro.Timer = domain.RetroTimer{
+		Phase: domain.RetroPhase(timer.TimerPhase), ThemeID: domain.ID(timer.TimerThemeID),
+		EndAtMillis: timer.TimerEndAtMs, RemainingMillis: timer.TimerRemainingMs,
+	}
 	board := domain.RetroBoard{Retro: retro, CardCounts: make(map[domain.ID]int)}
 	columns, err := q.ListRetroColumns(ctx, string(retroID))
 	if err != nil {
@@ -319,6 +327,52 @@ func (r RetroRepository) GetRetroBoard(ctx context.Context, teamID, retroID doma
 		}
 	}
 	return board, nil
+}
+
+func (r RetroRepository) StartRetroTimer(ctx context.Context, teamID, retroID, memberID domain.ID, phase domain.RetroPhase, themeID domain.ID, endAtMillis int64) error {
+	rows, err := sqlcgen.New(r.db).StartRetroTimer(ctx, sqlcgen.StartRetroTimerParams{
+		TimerPhase: string(phase), ThemeID: string(themeID), EndAtMs: endAtMillis,
+		TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+	})
+	return retroTimerUpdateResult(rows, err)
+}
+
+func (r RetroRepository) PauseRetroTimer(ctx context.Context, teamID, retroID, memberID domain.ID, nowMillis int64) error {
+	rows, err := sqlcgen.New(r.db).PauseRetroTimer(ctx, sqlcgen.PauseRetroTimerParams{
+		NowMs: nowMillis, TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+	})
+	return retroTimerUpdateResult(rows, err)
+}
+
+func (r RetroRepository) ResumeRetroTimer(ctx context.Context, teamID, retroID, memberID domain.ID, nowMillis int64) error {
+	rows, err := sqlcgen.New(r.db).ResumeRetroTimer(ctx, sqlcgen.ResumeRetroTimerParams{
+		NowMs: nowMillis, TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+	})
+	return retroTimerUpdateResult(rows, err)
+}
+
+func (r RetroRepository) AddMinuteToRetroTimer(ctx context.Context, teamID, retroID, memberID domain.ID, nowMillis int64) error {
+	rows, err := sqlcgen.New(r.db).AddMinuteToRetroTimer(ctx, sqlcgen.AddMinuteToRetroTimerParams{
+		NowMs: nowMillis, TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+	})
+	return retroTimerUpdateResult(rows, err)
+}
+
+func (r RetroRepository) StopRetroTimer(ctx context.Context, teamID, retroID, memberID domain.ID) error {
+	rows, err := sqlcgen.New(r.db).StopRetroTimer(ctx, sqlcgen.StopRetroTimerParams{
+		TeamID: string(teamID), RetroID: string(retroID), MemberID: string(memberID),
+	})
+	return retroTimerUpdateResult(rows, err)
+}
+
+func retroTimerUpdateResult(rows int64, err error) error {
+	if err != nil {
+		return fmt.Errorf("update retrospective timer: %w", err)
+	}
+	if rows == 0 {
+		return app.ErrTimerUnavailable
+	}
+	return nil
 }
 
 func (r RetroRepository) ReassignFacilitator(ctx context.Context, teamID, retroID, newFacilitatorID domain.ID) (domain.ID, error) {
