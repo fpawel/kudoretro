@@ -637,6 +637,42 @@ input:not([type="hidden"], [type="submit"], [type="button"], [type="reset"]) {
   min-width: 0;
 }
 
+.board-sticky-header {
+  position: relative;
+  z-index: auto;
+  background-color: var(--pico-background-color);
+}
+
+@media (min-width: 1024px) and (min-height: 601px) {
+  .board-sticky-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+  }
+
+  .board-sticky-header.is-stuck {
+    border-bottom: 1px solid var(--pico-muted-border-color);
+    box-shadow: 0 3px 8px rgb(0 0 0 / 12%);
+  }
+
+  .board-sticky-header.is-stuck .board-heading {
+    margin-bottom: 0.1rem;
+  }
+
+  .board-sticky-header.is-stuck .board-tab-row {
+    margin-bottom: 0.1rem;
+  }
+
+  .board-sticky-header.is-stuck .board-moderation-message:not([hidden]) {
+    margin-bottom: 0.35rem;
+    padding-block: 0.3rem;
+  }
+
+  html:has(.board-sticky-header) {
+    scroll-padding-block-start: 170px;
+  }
+}
+
 .retro-results {
   display: grid;
   gap: 1.25rem;
@@ -1381,6 +1417,10 @@ img.member-avatar {
   margin: 0;
   vertical-align: middle;
   z-index: 2;
+}
+
+.kudos-reaction-picker[open] {
+  z-index: 60;
 }
 
 .kudos-reaction-picker-anchor {
@@ -3138,6 +3178,10 @@ button.nav-logout-link:hover {
   flex: 1 1 auto;
   gap: 0.65rem;
   overflow: hidden;
+}
+
+.phase-panel-state:has(.voting-not-done) {
+  overflow: visible;
 }
 
 .phase-panel-status,

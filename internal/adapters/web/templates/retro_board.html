@@ -9,19 +9,22 @@
     hx-swap="none"
   >
     <span class="retro-delete-event" sse-swap="retro-deleted" hidden></span>
-    <header class="board-heading">
-      <div class="board-phase-leader">
-        {{template "retro-phase-steps" .Data}}
-        {{template "retro-facilitator" .Data}}
-      </div>
-      {{template "retro-board-action" .Data}}
-    </header>
-    {{template "board-moderation-message" .Data}}
-    {{template "board-columns" .Data}}
+    <div class="board-sticky-header" id="board-sticky-header">
+      <header class="board-heading">
+        <div class="board-phase-leader">
+          {{template "retro-phase-steps" .Data}}
+          {{template "retro-facilitator" .Data}}
+        </div>
+        {{template "retro-board-action" .Data}}
+      </header>
+      {{template "board-moderation-message" .Data}}
+      {{template "board-columns" .Data}}
+    </div>
     {{template "board-column-panels" .Data}}
     {{template "grouping-submit" .Data}}
   </div>
   <script src="/static/board-tabs.js" defer></script>
+  <script src="/static/board-sticky-header.js" defer></script>
   <script src="/static/board-theme-collapse.js" defer></script>
   <script src="/static/retro-delete-event.js" defer></script>
   <script src="/static/board-form-errors.js" defer></script>
