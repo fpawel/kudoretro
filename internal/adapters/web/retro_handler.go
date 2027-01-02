@@ -83,6 +83,7 @@ type boardPageData struct {
 	FacilitatorError        string
 	CSRF                    string
 	CanManage               bool
+	CanManageTimer          bool
 	CanReassignFacilitator  bool
 	CanModerateEntries      bool
 	ModerationMessage       string
@@ -105,11 +106,35 @@ type boardPageData struct {
 	VotingParticipants      int
 	VotingNotDone           []app.Member
 	VotingNotDoneMore       int
+	Timer                   retroTimerPageData
 	CanManageTeam           bool
 	UserID                  domain.ID
 	UserName                string
 	UserAvatar              app.Member
 	OOB                     bool
+}
+
+type retroTimerPageData struct {
+	Active          bool
+	Running         bool
+	Expired         bool
+	Phase           domain.RetroPhase
+	ThemeID         domain.ID
+	EndAtMillis     int64
+	RemainingMillis int64
+	ServerNowMillis int64
+	Display         string
+}
+
+type retroTimerControlsData struct {
+	Data    boardPageData
+	ThemeID domain.ID
+}
+
+type retroTimerActionData struct {
+	Data     boardPageData
+	Action   string
+	LabelKey string
 }
 
 type teamActionItemsPageData struct {
@@ -551,6 +576,66 @@ func (h *Handler) revealRetrospective(w http.ResponseWriter, r *http.Request) {
 	}
 	if !refreshAfterHTMX(w, r) {
 		http.Redirect(w, r, "/retrospectives/"+string(retroID), http.StatusSeeOther) //nolint:gosec // Редирект остаётся внутри сервиса и строится из ID маршрута.
+	}
+}
+
+func (h *Handler) startRetroTimer(w http.ResponseWriter, r *http.Request) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	minutes, valid := parseFormInt(w, r, "minutes")
+	if !valid {
+		return
+	}
+	if err := h.retros.StartTimer(r.Context(), sess.TeamID, domain.ID(r.PathValue("id")), sess.MemberID, domain.ID(r.FormValue("theme_id")), time.Duration(minutes)*time.Minute); err != nil {
+		retroTimerMutationError(w, r, err)
+		return
+	}
+	respondToGroupingMutation(w, r, domain.ID(r.PathValue("id")))
+}
+
+func (h *Handler) pauseRetroTimer(w http.ResponseWriter, r *http.Request) {
+	h.mutateRetroTimer(w, r, h.retros.PauseTimer)
+}
+
+func (h *Handler) resumeRetroTimer(w http.ResponseWriter, r *http.Request) {
+	h.mutateRetroTimer(w, r, h.retros.ResumeTimer)
+}
+
+func (h *Handler) addRetroTimerMinute(w http.ResponseWriter, r *http.Request) {
+	h.mutateRetroTimer(w, r, h.retros.AddTimerMinute)
+}
+
+func (h *Handler) stopRetroTimer(w http.ResponseWriter, r *http.Request) {
+	h.mutateRetroTimer(w, r, h.retros.StopTimer)
+}
+
+func (h *Handler) mutateRetroTimer(w http.ResponseWriter, r *http.Request, mutate func(context.Context, domain.ID, domain.ID, domain.ID) error) {
+	sess, ok := h.authorizeBoardPost(w, r)
+	if !ok {
+		return
+	}
+	retroID := domain.ID(r.PathValue("id"))
+	if err := mutate(r.Context(), sess.TeamID, retroID, sess.MemberID); err != nil {
+		retroTimerMutationError(w, r, err)
+		return
+	}
+	respondToGroupingMutation(w, r, retroID)
+}
+
+func retroTimerMutationError(w http.ResponseWriter, r *http.Request, cause error) {
+	switch {
+	case errors.Is(cause, app.ErrNotFound):
+		writeNotFound(w, r)
+	case errors.Is(cause, app.ErrTimerForbidden):
+		http.Error(w, text(pageLanguage(r), "error.forbidden"), http.StatusForbidden)
+	case errors.Is(cause, app.ErrTimerUnavailable):
+		http.Error(w, text(pageLanguage(r), "error.timer_unavailable"), http.StatusConflict)
+	case errors.Is(cause, app.ErrInvalidTimerDuration):
+		http.Error(w, text(pageLanguage(r), "error.timer_duration"), http.StatusBadRequest)
+	default:
+		internalError(w, r, "Failed to update retrospective timer", cause)
 	}
 }
 
@@ -1894,7 +1979,8 @@ func (h *Handler) exportRetroResultsConfluence(w http.ResponseWriter, r *http.Re
 
 func (h *Handler) boardData(r *http.Request, sess *session, board *domain.RetroBoard, votingKeyChangedOnOpen *bool) (boardPageData, error) {
 	hasMember := sess.MemberID != "" && sess.PersonalKey != nil
-	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanReassignFacilitator: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase != domain.PhaseResults, CanModerateEntries: canModerateEntries(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, ShowActionItemsTab: board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft), ActionItemMemberAvatars: make(map[domain.ID]app.Member), ActionItemToggleAllowed: make(map[domain.ID]bool)}
+	data := boardPageData{Board: *board, TeamName: sess.TeamName, Language: pageLanguage(r), CSRF: sess.CSRF, CanManageTeam: canManageTeam(&sess.Member), UserID: sess.MemberID, CanManage: canFacilitate(&sess.Member, &board.Retro), CanManageTimer: hasMember && sess.MemberID == board.Retro.FacilitatorMemberID, CanReassignFacilitator: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase != domain.PhaseResults, CanModerateEntries: canModerateEntries(&sess.Member, &board.Retro), CanManageActionItems: hasMember && canFacilitate(&sess.Member, &board.Retro) && board.Retro.Phase == domain.PhaseDiscussion, ShowActionItemsTab: board.Retro.Phase == domain.PhaseDiscussion || board.Retro.Phase == domain.PhaseResults, CanAddCards: hasMember && board.Retro.Phase == domain.PhaseCollect, CanGroup: hasMember && board.Retro.Phase == domain.PhaseGrouping, CardGroups: map[domain.ID][]domain.Card{}, ColumnItems: map[domain.ID][]boardColumnItem{}, KudosGroups: map[domain.ID][]kudosRecipientGroup{}, ColumnTitles: make(map[domain.ID]string), CardRemaining: make(map[domain.ID]int), VoteRemaining: make(map[domain.ID]int), OwnKudosVotes: make(map[domain.ID]bool), KudosReactions: make(map[domain.ID]kudosReactionMessageView), KudosRecipientsNoted: make(map[domain.ID]bool), KudosEditDrafts: make(map[domain.ID]kudosEditDraft), CardEditDrafts: make(map[domain.ID]cardEditDraft), ActionItemMemberAvatars: make(map[domain.ID]app.Member), ActionItemToggleAllowed: make(map[domain.ID]bool)}
+	data.Timer = retroTimerPageState(board.Retro.Timer, board.Retro.Phase, time.Now().UTC().UnixMilli())
 	if len(board.Columns) > 0 {
 		data.SelectedTab = boardTabKey(board.Columns[0])
 	}
@@ -2224,6 +2310,21 @@ func groupKudosByRecipient(items []domain.Kudos, groups map[domain.ID][]kudosRec
 		group := &groups[item.ColumnID][index]
 		group.Count++
 		group.Items = append(group.Items, *item)
+	}
+}
+
+func retroTimerPageState(timer domain.RetroTimer, phase domain.RetroPhase, serverNowMillis int64) retroTimerPageData {
+	if !timer.Active() || timer.Phase != phase {
+		return retroTimerPageData{}
+	}
+	remaining := timer.RemainingMillis
+	if timer.Running() {
+		remaining = max(0, timer.EndAtMillis-serverNowMillis)
+	}
+	return retroTimerPageData{
+		Active: true, Running: timer.Running(), Expired: remaining == 0, Phase: timer.Phase, ThemeID: timer.ThemeID,
+		EndAtMillis: timer.EndAtMillis, RemainingMillis: remaining, ServerNowMillis: serverNowMillis,
+		Display: fmt.Sprintf("%d:%02d", remaining/60_000, (remaining%60_000)/1000),
 	}
 }
 

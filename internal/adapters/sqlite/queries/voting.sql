@@ -3,7 +3,8 @@ SELECT phase, votes_per_column FROM retrospectives
 WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id);
 
 -- name: StartVoting :execrows
-UPDATE retrospectives SET phase = 'voting', votes_per_column = sqlc.arg(budget)
+UPDATE retrospectives
+SET phase = 'voting', votes_per_column = sqlc.arg(budget), timer_phase = '', timer_theme_id = '', timer_end_at_ms = 0, timer_remaining_ms = 0
 WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id) AND phase = 'grouping';
 
 -- name: ValidateVotingMember :one
@@ -121,7 +122,8 @@ ORDER BY m.position, m.id;
 SELECT CAST(count(*) AS INTEGER) FROM team_members WHERE team_id = sqlc.arg(team_id) AND archived_at IS NULL;
 
 -- name: FinishVoting :execrows
-UPDATE retrospectives SET phase = 'discussion'
+UPDATE retrospectives
+SET phase = 'discussion', timer_phase = '', timer_theme_id = '', timer_end_at_ms = 0, timer_remaining_ms = 0
 WHERE team_id = sqlc.arg(team_id) AND id = sqlc.arg(retro_id) AND phase = 'voting';
 
 -- name: StoreCardVoteCounts :exec

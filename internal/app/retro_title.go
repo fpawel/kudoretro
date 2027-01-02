@@ -9,8 +9,9 @@ import (
 
 func SuggestedRetroTitle(retros []domain.Retrospective, prefix string) string {
 	used := make(map[string]struct{}, len(retros))
-	var latest domain.Retrospective
-	for index, retro := range retros {
+	var latest *domain.Retrospective
+	for index := range retros {
+		retro := &retros[index]
 		used[retro.Title] = struct{}{}
 		if index == 0 || retro.CreatedAt.After(latest.CreatedAt) {
 			latest = retro

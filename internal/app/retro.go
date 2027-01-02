@@ -116,6 +116,11 @@ type RetroRepository interface {
 	ListRetrospectives(context.Context, domain.ID) ([]RetrospectiveListItem, error)
 	MemberSummary(context.Context, domain.ID, domain.ID) (MemberSummary, error)
 	GetRetroBoard(context.Context, domain.ID, domain.ID) (domain.RetroBoard, error)
+	StartRetroTimer(context.Context, domain.ID, domain.ID, domain.ID, domain.RetroPhase, domain.ID, int64) error
+	PauseRetroTimer(context.Context, domain.ID, domain.ID, domain.ID, int64) error
+	ResumeRetroTimer(context.Context, domain.ID, domain.ID, domain.ID, int64) error
+	AddMinuteToRetroTimer(context.Context, domain.ID, domain.ID, domain.ID, int64) error
+	StopRetroTimer(context.Context, domain.ID, domain.ID, domain.ID) error
 	ReassignFacilitator(context.Context, domain.ID, domain.ID, domain.ID) (domain.ID, error)
 	EnsureTeamRetrospective(context.Context, domain.ID, domain.ID) error
 	CreateCard(context.Context, domain.ID, string, *domain.Card) error
@@ -249,6 +254,109 @@ func (s RetroService) List(ctx context.Context, teamID domain.ID) ([]Retrospecti
 
 func (s RetroService) Board(ctx context.Context, teamID, retroID domain.ID) (domain.RetroBoard, error) {
 	return s.repository.GetRetroBoard(ctx, teamID, retroID)
+}
+
+func (s RetroService) StartTimer(ctx context.Context, teamID, retroID, memberID, themeID domain.ID, duration time.Duration) error {
+	if duration != 3*time.Minute && duration != 5*time.Minute && duration != 10*time.Minute {
+		return ErrInvalidTimerDuration
+	}
+	board, err := s.timerBoardForFacilitator(ctx, teamID, retroID, memberID)
+	if err != nil {
+		return err
+	}
+	phase := board.Retro.Phase
+	if phase != domain.PhaseCollect && phase != domain.PhaseDiscussion {
+		return ErrTimerUnavailable
+	}
+	if phase == domain.PhaseCollect {
+		themeID = ""
+	} else if !retroBoardHasTheme(&board, themeID) {
+		return ErrTimerUnavailable
+	}
+	endAt := time.Now().UTC().Add(duration).UnixMilli()
+	if err := s.repository.StartRetroTimer(ctx, teamID, retroID, memberID, phase, themeID, endAt); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) PauseTimer(ctx context.Context, teamID, retroID, memberID domain.ID) error {
+	if err := s.timerBoardForActiveFacilitator(ctx, teamID, retroID, memberID); err != nil {
+		return err
+	}
+	if err := s.repository.PauseRetroTimer(ctx, teamID, retroID, memberID, time.Now().UTC().UnixMilli()); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) ResumeTimer(ctx context.Context, teamID, retroID, memberID domain.ID) error {
+	if err := s.timerBoardForActiveFacilitator(ctx, teamID, retroID, memberID); err != nil {
+		return err
+	}
+	if err := s.repository.ResumeRetroTimer(ctx, teamID, retroID, memberID, time.Now().UTC().UnixMilli()); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) AddTimerMinute(ctx context.Context, teamID, retroID, memberID domain.ID) error {
+	if err := s.timerBoardForActiveFacilitator(ctx, teamID, retroID, memberID); err != nil {
+		return err
+	}
+	if err := s.repository.AddMinuteToRetroTimer(ctx, teamID, retroID, memberID, time.Now().UTC().UnixMilli()); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) StopTimer(ctx context.Context, teamID, retroID, memberID domain.ID) error {
+	if err := s.timerBoardForActiveFacilitator(ctx, teamID, retroID, memberID); err != nil {
+		return err
+	}
+	if err := s.repository.StopRetroTimer(ctx, teamID, retroID, memberID); err != nil {
+		return err
+	}
+	s.publish(ctx, retroID)
+	return nil
+}
+
+func (s RetroService) timerBoardForFacilitator(ctx context.Context, teamID, retroID, memberID domain.ID) (domain.RetroBoard, error) {
+	board, err := s.repository.GetRetroBoard(ctx, teamID, retroID)
+	if err != nil {
+		return domain.RetroBoard{}, err
+	}
+	if board.Retro.FacilitatorMemberID != memberID {
+		return domain.RetroBoard{}, ErrTimerForbidden
+	}
+	return board, nil
+}
+
+func (s RetroService) timerBoardForActiveFacilitator(ctx context.Context, teamID, retroID, memberID domain.ID) error {
+	board, err := s.timerBoardForFacilitator(ctx, teamID, retroID, memberID)
+	if err != nil {
+		return err
+	}
+	if board.Retro.Phase != domain.PhaseCollect && board.Retro.Phase != domain.PhaseDiscussion {
+		return ErrTimerUnavailable
+	}
+	if board.Retro.Timer.Phase != board.Retro.Phase || !board.Retro.Timer.Active() {
+		return ErrTimerUnavailable
+	}
+	return nil
+}
+
+func retroBoardHasTheme(board *domain.RetroBoard, themeID domain.ID) bool {
+	for _, theme := range board.Themes {
+		if theme.ID == themeID {
+			return true
+		}
+	}
+	return false
 }
 
 func (s RetroService) MemberSummary(ctx context.Context, teamID, memberID domain.ID) (MemberSummary, error) {

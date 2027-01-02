@@ -82,6 +82,12 @@ var (
 		"collection-counts":     {"hint.collection_counts_title", "hint.collection_counts"},
 		"theme-collapse":        {"board.collapse_theme", "hint.theme_collapse"},
 		"theme-collapse-column": {"board.collapse_all_themes", "hint.theme_collapse_column"},
+		"timer-start":           {"timer.start", "hint.timer_start"},
+		"timer-duration":        {"hint.timer_duration_title", "hint.timer_duration"},
+		"timer-pause":           {"timer.pause", "hint.timer_pause"},
+		"timer-resume":          {"timer.resume", "hint.timer_resume"},
+		"timer-add-minute":      {"timer.add_minute", "hint.timer_add_minute"},
+		"timer-stop":            {"timer.stop", "hint.timer_stop"},
 	}
 )
 

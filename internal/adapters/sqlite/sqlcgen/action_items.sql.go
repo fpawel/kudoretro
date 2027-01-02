@@ -392,7 +392,7 @@ func (q *Queries) SetActionItemCompleted(ctx context.Context, arg SetActionItemC
 
 const transitionDiscussionToResults = `-- name: TransitionDiscussionToResults :execrows
 UPDATE retrospectives
-SET phase = 'results'
+SET phase = 'results', timer_phase = '', timer_theme_id = '', timer_end_at_ms = 0, timer_remaining_ms = 0
 WHERE team_id = ?1 AND id = ?2 AND phase = 'discussion'
 `
 

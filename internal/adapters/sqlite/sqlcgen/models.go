@@ -137,6 +137,10 @@ type Retrospective struct {
 	VotesPerColumn      sql.NullInt64
 	FacilitatorMemberID string
 	CreatedAt           string
+	TimerPhase          string
+	TimerThemeID        string
+	TimerEndAtMs        int64
+	TimerRemainingMs    int64
 }
 
 type SchemaRelease struct {

@@ -1,0 +1,84 @@
+{{define "retro-timer-controls"}}
+{{$data := .Data}}
+{{$themeID := .ThemeID}}
+{{$timer := $data.Timer}}
+<div class="retro-timer-controls" data-retro-timer-controls>
+  {{if timerMatchesTheme $timer $data.Board.Retro.Phase $themeID}}
+    {{template "retro-timer-readout" $data}}
+    {{if $data.CanManageTimer}}
+      {{if $timer.Expired}}
+        {{template "retro-timer-action" (timerAction $data "add-minute")}}
+        {{template "retro-timer-action" (timerAction $data "stop")}}
+      {{else if $timer.Running}}
+        {{template "retro-timer-action" (timerAction $data "pause")}}
+        {{template "retro-timer-action" (timerAction $data "add-minute")}}
+        {{template "retro-timer-action" (timerAction $data "stop")}}
+      {{else}}
+        {{template "retro-timer-action" (timerAction $data "resume")}}
+        {{template "retro-timer-action" (timerAction $data "add-minute")}}
+        {{template "retro-timer-action" (timerAction $data "stop")}}
+      {{end}}
+    {{end}}
+  {{else if $data.CanManageTimer}}
+    <details class="retro-timer-menu">
+      <summary class="owned-icon-button" aria-label="{{text $data.Language "timer.start"}}" {{hintAttrs $data.Language "timer-start"}}>
+        <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="13" r="7.5" />
+          <path d="M12 9v4l2.5 1.5M9 2h6M12 2v3M18 5l1.5-1.5" />
+        </svg>
+      </summary>
+      <div class="retro-timer-menu-items">
+        {{range timerDurations}}
+          <form method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/timer/start" hx-post="/retrospectives/{{$data.Board.Retro.ID}}/timer/start">
+            <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+            <input type="hidden" name="theme_id" value="{{$themeID}}">
+            <input type="hidden" name="minutes" value="{{.}}">
+            <button type="submit" class="retro-timer-menu-item" aria-label="{{printf (text $data.Language "timer.duration") .}}" {{hintAttrs $data.Language "timer-duration" .}}>{{printf (text $data.Language "timer.duration") .}}</button>
+          </form>
+        {{end}}
+      </div>
+    </details>
+  {{end}}
+</div>
+{{end}}
+
+{{define "retro-timer-readout"}}
+{{$timer := .Timer}}
+{{if $timer.Active}}
+  <span
+    class="retro-timer"
+    data-retro-timer
+    data-running="{{$timer.Running}}"
+    data-end-at-ms="{{$timer.EndAtMillis}}"
+    data-remaining-ms="{{$timer.RemainingMillis}}"
+    data-server-now-ms="{{$timer.ServerNowMillis}}"
+  >
+    <span class="retro-timer-countdown" data-timer-countdown aria-label="{{text $.Language "timer.remaining"}}" {{if $timer.Expired}}hidden{{end}}>{{$timer.Display}}</span>
+    <span class="retro-timer-expired" data-timer-expired aria-live="polite" {{if not $timer.Expired}}hidden{{end}}>{{text $.Language "timer.expired"}}</span>
+  </span>
+{{end}}
+{{end}}
+
+{{define "retro-timer-action"}}
+{{$data := .Data}}
+{{$action := .Action}}
+<form class="retro-timer-action-form" data-timer-action="{{$action}}" method="post" action="/retrospectives/{{$data.Board.Retro.ID}}/timer/{{$action}}" hx-post="/retrospectives/{{$data.Board.Retro.ID}}/timer/{{$action}}">
+  <input type="hidden" name="csrf" value="{{$data.CSRF}}">
+  <button class="owned-icon-button" type="submit" aria-label="{{text $data.Language .LabelKey}}"
+    {{if eq $action "pause"}}{{hintAttrs $data.Language "timer-pause"}}{{end}}
+    {{if eq $action "resume"}}{{hintAttrs $data.Language "timer-resume"}}{{end}}
+    {{if eq $action "add-minute"}}{{hintAttrs $data.Language "timer-add-minute"}}{{end}}
+    {{if eq $action "stop"}}{{hintAttrs $data.Language "timer-stop"}}{{end}}
+  >
+    {{if eq $action "pause"}}
+      <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 5v14M16 5v14" /></svg>
+    {{else if eq $action "resume"}}
+      <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 5 11 7-11 7z" /></svg>
+    {{else if eq $action "add-minute"}}
+      <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+    {{else}}
+      <svg class="icon-stroke" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6h12v12H6z" /></svg>
+    {{end}}
+  </button>
+</form>
+{{end}}

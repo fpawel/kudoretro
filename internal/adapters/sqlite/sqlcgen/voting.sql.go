@@ -165,7 +165,8 @@ func (q *Queries) DeleteVotingDone(ctx context.Context, retroID string) error {
 }
 
 const finishVoting = `-- name: FinishVoting :execrows
-UPDATE retrospectives SET phase = 'discussion'
+UPDATE retrospectives
+SET phase = 'discussion', timer_phase = '', timer_theme_id = '', timer_end_at_ms = 0, timer_remaining_ms = 0
 WHERE team_id = ?1 AND id = ?2 AND phase = 'voting'
 `
 
@@ -457,7 +458,8 @@ func (q *Queries) MarkVotingDone(ctx context.Context, arg MarkVotingDoneParams) 
 }
 
 const startVoting = `-- name: StartVoting :execrows
-UPDATE retrospectives SET phase = 'voting', votes_per_column = ?1
+UPDATE retrospectives
+SET phase = 'voting', votes_per_column = ?1, timer_phase = '', timer_theme_id = '', timer_end_at_ms = 0, timer_remaining_ms = 0
 WHERE team_id = ?2 AND id = ?3 AND phase = 'grouping'
 `
 

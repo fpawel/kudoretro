@@ -2577,6 +2577,182 @@ const stickyBoardScenario = async (memberLogins, facilitatorName) => {
   await captureStickyBoardScreenshots(leader, "results-export", "facilitator", "results");
 };
 
+const retroTimerScenario = async (memberLogins, facilitatorName) => {
+  const facilitatorAccount = memberLogins.get(facilitatorName);
+  assert.ok(facilitatorAccount, "the timer fixture needs a facilitator");
+  const participantEntry = [...memberLogins.entries()].find(([name, account]) => name !== facilitatorName && sessions.some(session => session.email === account.email));
+  assert.ok(participantEntry, "the timer fixture needs a participant");
+  const [, participantAccount] = participantEntry;
+  const facilitatorSession = sessions.find(session => session.email === facilitatorAccount.email);
+  const participantSession = sessions.find(session => session.email === participantAccount.email);
+  assert.ok(facilitatorSession && participantSession, "timer fixture sessions must already be authenticated");
+  const leader = await facilitatorSession.context.newPage();
+  const participant = await participantSession.context.newPage();
+  await Promise.all([leader.clock.install({ time: new Date() }), participant.clock.install({ time: new Date() })]);
+
+  const retroID = randomUUID();
+  const title = `E2E Timer ${Date.now()}`;
+  const columnIDs = [randomUUID(), randomUUID(), randomUUID()];
+  const facilitatorMemberID = execFileSync("sqlite3", [databasePath, `SELECT id FROM team_members WHERE team_id='${e2eTeamID}' AND account_id=(SELECT id FROM accounts WHERE email='${facilitatorAccount.email}') AND archived_at IS NULL;`], { encoding: "utf8" }).trim();
+  execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase='results' WHERE team_id='${e2eTeamID}';
+    INSERT INTO retrospectives (id, team_id, title, phase, facilitator_member_id, created_at)
+    VALUES ('${retroID}', '${e2eTeamID}', '${title}', 'collect', '${facilitatorMemberID}', '2032-01-01T00:00:00Z');
+    INSERT INTO retro_columns (id, retro_id, title, kind, position) VALUES
+      ('${columnIDs[0]}', '${retroID}', 'What went well?', 'regular', 0),
+      ('${columnIDs[1]}', '${retroID}', 'What could improve?', 'regular', 1),
+      ('${columnIDs[2]}', '${retroID}', 'Kudos', 'kudos', 2);`]);
+
+  const boardURL = `${baseURL}/retrospectives/${retroID}`;
+  await Promise.all([leader.goto(boardURL), participant.goto(boardURL)]);
+  for (const page of [leader, participant]) {
+    await page.evaluate(() => {
+      window.__retroTimerSettles = 0;
+      document.body.addEventListener("htmx:afterSettle", () => { window.__retroTimerSettles += 1; });
+    });
+  }
+  for (const page of [leader, participant]) {
+    await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "collect");
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await page.locator(`#tab-${columnIDs[0]}`).click();
+  }
+
+  const screenshots = path.join(artifacts, "retro-timer");
+  await mkdir(screenshots, { recursive: true });
+  const setTheme = async theme => {
+    for (const page of [leader, participant]) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate(selectedTheme => {
+        localStorage.setItem("kudoretro-theme", selectedTheme);
+        document.documentElement.dataset.theme = selectedTheme;
+      }, theme);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    }
+  };
+  const capture = async (phase, state, theme, target) => {
+    await setTheme(theme);
+    await leader.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await leader.mouse.move(1, 1);
+    await expect(leader.locator("#control-hint")).toBeHidden();
+    const element = phase === "collect" ? leader.locator("#retro-board-action") : leader.locator(`.board-theme[data-theme-id="${columnIDs[0]}"]`);
+    await expect(element).toBeVisible();
+    await waitForAnimations(element);
+    await element.screenshot({ path: path.join(screenshots, `${phase}-${state}-1024-${theme}.png`) });
+    if (target === "theme") {
+      assert.equal(await leader.locator(`.board-theme[data-theme-id="${columnIDs[0]}"]`).evaluate(node => node.classList.contains("board-theme--timer-active")), true, "the active discussion theme is highlighted");
+    }
+  };
+  const startTimer = async (page, container) => {
+    await container.locator(".retro-timer-menu > summary").click();
+    await container.locator(".retro-timer-menu-item").filter({ hasText: "3 мин" }).click();
+    await expect(page.locator("[data-retro-timer][data-running='true']").first()).toBeVisible();
+  };
+  const waitForSSEState = async (selector, running) => {
+    for (const page of [leader, participant]) {
+      await expect(page.locator(selector).first()).toHaveAttribute("data-running", String(running));
+    }
+  };
+  const movePastTimerDeadline = async selector => {
+    for (const page of [leader, participant]) {
+      const state = await page.locator(selector).evaluate(node => ({
+        clientNow: Date.now(),
+        serverNow: Number(node.dataset.serverNowMs),
+        endAt: Number(node.dataset.endAtMs),
+      }));
+      await page.clock.setFixedTime(new Date(state.clientNow + state.endAt - state.serverNow + 1000));
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    }
+  };
+
+  const collectPanel = leader.locator("#retro-board-action");
+  await startTimer(leader, collectPanel);
+  await expect(participant.locator("#retro-board-action [data-retro-timer]")).toBeVisible();
+  const leaderEndAt = await leader.locator("#retro-board-action [data-retro-timer]").getAttribute("data-end-at-ms");
+  const participantEndAt = await participant.locator("#retro-board-action [data-retro-timer]").getAttribute("data-end-at-ms");
+  assert.equal(leaderEndAt, participantEndAt, "the facilitator and participant receive the same timer deadline through SSE");
+  await capture("collect", "running", "light", "panel");
+  await capture("collect", "running", "dark", "panel");
+  await leader.getByRole("button", { name: "Пауза" }).click();
+  await waitForSSEState("#retro-board-action [data-retro-timer]", false);
+  const pausedText = await participant.locator("#retro-board-action [data-timer-countdown]").textContent();
+  await capture("collect", "paused", "light", "panel");
+  await capture("collect", "paused", "dark", "panel");
+  await Promise.all([leader.clock.fastForward(10000), participant.clock.fastForward(10000)]);
+  await expect(participant.locator("#retro-board-action [data-timer-countdown]")).toHaveText(pausedText.trim());
+  const pausedRemaining = Number(await participant.locator("#retro-board-action [data-retro-timer]").getAttribute("data-remaining-ms"));
+  await leader.getByRole("button", { name: "+1 мин" }).click();
+  for (const page of [leader, participant]) {
+    await expect.poll(async () => Number(await page.locator("#retro-board-action [data-retro-timer]").getAttribute("data-remaining-ms"))).toBeGreaterThan(pausedRemaining);
+  }
+  const settleCounts = await Promise.all([leader, participant].map(page => page.evaluate(() => window.__retroTimerSettles)));
+  await leader.getByRole("button", { name: "Продолжить" }).click();
+  await waitForSSEState("#retro-board-action [data-retro-timer]", true);
+  for (const [index, page] of [leader, participant].entries()) {
+    await expect.poll(() => page.evaluate(() => window.__retroTimerSettles)).toBeGreaterThan(settleCounts[index]);
+  }
+  await movePastTimerDeadline("#retro-board-action [data-retro-timer]");
+  await expect(leader.locator("#retro-board-action [data-timer-expired]")).toBeVisible();
+  await expect(participant.locator("#retro-board-action [data-timer-expired]")).toBeVisible();
+  assert.equal(await leader.locator("#retro-board-action [data-timer-action='pause'], #retro-board-action [data-timer-action='resume']").evaluateAll(actions => actions.every(action => action.hidden)), true);
+  await expect(leader.locator("#retro-board-action [data-timer-action='add-minute'], #retro-board-action [data-timer-action='stop']")).toHaveCount(2);
+  await capture("collect", "expired", "light", "panel");
+  await capture("collect", "expired", "dark", "panel");
+
+  const themeID = columnIDs[0];
+  execFileSync("sqlite3", [databasePath, `UPDATE retrospectives SET phase='discussion', votes_per_column=3, timer_phase='', timer_theme_id='', timer_end_at_ms=0, timer_remaining_ms=0 WHERE id='${retroID}';
+    INSERT INTO themes (id, retro_id, column_id, title, position) VALUES ('${themeID}', '${retroID}', '${columnIDs[0]}', 'Timer theme', 0);`]);
+  await Promise.all([leader.goto(boardURL), participant.goto(boardURL)]);
+  for (const page of [leader, participant]) {
+    await page.evaluate(() => {
+      window.__retroTimerSettles = 0;
+      document.body.addEventListener("htmx:afterSettle", () => { window.__retroTimerSettles += 1; });
+    });
+  }
+  for (const page of [leader, participant]) {
+    await expect(page.locator("#retro-phase-live")).toHaveAttribute("data-phase", "discussion");
+    await page.locator(`#tab-${columnIDs[0]}`).click();
+  }
+  const discussionTheme = leader.locator(`.board-theme[data-theme-id="${themeID}"]`);
+  await startTimer(leader, discussionTheme);
+  await expect(participant.locator(`.board-theme[data-theme-id="${themeID}"]`)).toHaveClass(/board-theme--timer-active/);
+  await capture("discussion", "running", "light", "theme");
+  await capture("discussion", "running", "dark", "theme");
+  await leader.getByRole("button", { name: "Пауза" }).click();
+  await waitForSSEState(`.board-theme[data-theme-id="${themeID}"] [data-retro-timer]`, false);
+  await capture("discussion", "paused", "light", "theme");
+  await capture("discussion", "paused", "dark", "theme");
+  const discussionSettles = await Promise.all([leader, participant].map(page => page.evaluate(() => window.__retroTimerSettles)));
+  await leader.getByRole("button", { name: "Продолжить" }).click();
+  await waitForSSEState(`.board-theme[data-theme-id="${themeID}"] [data-retro-timer]`, true);
+  for (const [index, page] of [leader, participant].entries()) {
+    await expect.poll(() => page.evaluate(() => window.__retroTimerSettles)).toBeGreaterThan(discussionSettles[index]);
+  }
+  await movePastTimerDeadline(`.board-theme[data-theme-id="${themeID}"] [data-retro-timer]`);
+  await expect(leader.locator(`.board-theme[data-theme-id="${themeID}"] [data-timer-expired]`)).toBeVisible();
+  await expect(participant.locator(`.board-theme[data-theme-id="${themeID}"] [data-timer-expired]`)).toBeVisible();
+  assert.equal(await leader.locator(`.board-theme[data-theme-id="${themeID}"] [data-timer-action='pause'], .board-theme[data-theme-id="${themeID}"] [data-timer-action='resume']`).evaluateAll(actions => actions.every(action => action.hidden)), true);
+  await expect(leader.locator(`.board-theme[data-theme-id="${themeID}"] [data-timer-action='add-minute'], .board-theme[data-theme-id="${themeID}"] [data-timer-action='stop']`)).toHaveCount(2);
+  await capture("discussion", "expired", "light", "theme");
+  await capture("discussion", "expired", "dark", "theme");
+
+  const persistedDeadline = await leader.locator(`.board-theme[data-theme-id="${themeID}"] [data-retro-timer]`).getAttribute("data-end-at-ms");
+  await leader.reload();
+  const reloadedTimer = leader.locator(`.board-theme[data-theme-id="${themeID}"] [data-retro-timer]`);
+  await expect(reloadedTimer).toBeVisible();
+  await expect(reloadedTimer).toHaveAttribute("data-running", "true");
+  await expect(reloadedTimer).toHaveAttribute("data-end-at-ms", persistedDeadline);
+  await movePastTimerDeadline(`.board-theme[data-theme-id="${themeID}"] [data-retro-timer]`);
+  await expect(leader.locator(`.board-theme[data-theme-id="${themeID}"] [data-timer-expired]`)).toBeVisible();
+  await leader.once("dialog", dialog => dialog.accept());
+  await leader.getByRole("button", { name: "Завершить обсуждение" }).click();
+  await expect(leader.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+  await expect(participant.locator("#retro-phase-live")).toHaveAttribute("data-phase", "results");
+  await expect(leader.locator("[data-retro-timer]")).toHaveCount(0);
+  await expect(participant.locator("[data-retro-timer]")).toHaveCount(0);
+  await expect(participant.locator(`.board-theme[data-theme-id="${themeID}"]`)).not.toHaveClass(/board-theme--timer-active/);
+  await leader.close();
+  await participant.close();
+};
+
 const assertActionItemsTab = async (page, width, phase, label) => {
   await page.setViewportSize({ width, height: 900 });
   await assertCompactBoardButtons(page, `${label} ${phase} ${width}px`);
@@ -6000,6 +6176,7 @@ try {
   await sharedFormValidationScenario(memberLogins, adminSessions.promotedAdminPage);
   await languageSwitchScenario();
   await stickyBoardScenario(memberLogins, facilitatorName);
+  await retroTimerScenario(memberLogins, facilitatorName);
   for (const session of sessions) await session.context.tracing.stop();
   console.log(`Voting E2E passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s`);
   console.log(`Screenshots: ${path.relative(root, path.join(artifacts, "voting-light.png"))}, ${path.relative(root, path.join(artifacts, "voting-dark.png"))}`);

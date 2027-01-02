@@ -365,6 +365,17 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 		"boardTheme": func(data boardPageData, theme domain.Theme) boardThemeTemplateData {
 			return boardThemeTemplateData{Data: data, Theme: theme, OwnVoteCount: data.OwnVotes[app.VoteEntry{Kind: app.VoteTheme, ID: theme.ID}], Remaining: data.VoteRemaining[theme.ColumnID]}
 		},
+		"retroTimerControls": func(data boardPageData, themeID domain.ID) retroTimerControlsData {
+			return retroTimerControlsData{Data: data, ThemeID: themeID}
+		},
+		"timerAction": func(data boardPageData, action string) retroTimerActionData {
+			labelKey := "timer." + strings.ReplaceAll(action, "-", "_")
+			return retroTimerActionData{Data: data, Action: action, LabelKey: labelKey}
+		},
+		"timerMatchesTheme": func(timer retroTimerPageData, phase domain.RetroPhase, themeID domain.ID) bool {
+			return timer.Active && timer.Phase == phase && timer.ThemeID == themeID
+		},
+		"timerDurations": func() []int { return []int{3, 5, 10} },
 		"voteControls": func(data boardPageData, kind string, id domain.ID, count, remaining int) voteControlsTemplateData {
 			return voteControlsTemplateData{Data: data, Kind: kind, ID: id, Count: count, Remaining: remaining}
 		},
@@ -473,6 +484,11 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 	mux.HandleFunc("POST /retrospectives", handler.createRetrospective)
 	mux.HandleFunc("POST /retrospectives/{id}/delete", handler.deleteRetrospective)
 	mux.HandleFunc("POST /retrospectives/{id}/reveal", handler.revealRetrospective)
+	mux.HandleFunc("POST /retrospectives/{id}/timer/start", handler.startRetroTimer)
+	mux.HandleFunc("POST /retrospectives/{id}/timer/pause", handler.pauseRetroTimer)
+	mux.HandleFunc("POST /retrospectives/{id}/timer/resume", handler.resumeRetroTimer)
+	mux.HandleFunc("POST /retrospectives/{id}/timer/add-minute", handler.addRetroTimerMinute)
+	mux.HandleFunc("POST /retrospectives/{id}/timer/stop", handler.stopRetroTimer)
 	mux.HandleFunc("POST /retrospectives/{id}/facilitator", handler.reassignFacilitator)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/start", handler.startVoting)
 	mux.HandleFunc("POST /retrospectives/{id}/voting/finish", handler.finishVoting)
