@@ -3251,17 +3251,37 @@ button.nav-logout-link:hover {
 
 .retro-timer-action-form .owned-icon-button,
 .retro-timer-menu > summary.owned-icon-button {
-  width: 1.6rem;
-  min-width: 1.6rem;
-  height: 1.6rem;
-  min-height: 1.6rem;
-  padding: 0.2rem;
+  width: 2rem;
+  min-width: 2rem;
+  height: 2rem;
+  min-height: 2rem;
+  padding: 0.35rem;
+  border-color: var(--icon-button-border);
+  background: transparent;
+  color: var(--icon-button-color);
+  box-shadow: none;
+}
+
+.retro-timer-action-form .owned-icon-button:hover,
+.retro-timer-menu > summary.owned-icon-button:hover {
+  border-color: var(--icon-button-border);
+  background: var(--icon-button-hover-background);
+  color: var(--icon-button-color);
+}
+
+.retro-timer-action-form .owned-icon-button:focus-visible,
+.retro-timer-menu > summary.owned-icon-button:focus-visible {
+  border-color: var(--icon-button-focus);
+  background: transparent;
+  color: var(--icon-button-color);
+  outline: 2px solid var(--icon-button-focus);
+  outline-offset: 2px;
 }
 
 .retro-timer-action-form svg,
 .retro-timer-menu > summary svg {
-  width: 1rem;
-  height: 1rem;
+  width: 1.15rem;
+  height: 1.15rem;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
