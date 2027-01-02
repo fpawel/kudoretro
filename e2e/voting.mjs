@@ -2196,6 +2196,7 @@ const assertCheckedActionItemCheckbox = async (checkbox, label) => {
 };
 
 const assertPhasePanelAcrossThemes = async (page, role, phase) => {
+  const expectedStep = { collect: 0, grouping: 1, voting: 2, discussion: 3, results: 4 }[phase];
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.evaluate(selectedTheme => {
@@ -2204,6 +2205,26 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
     }, theme);
     for (const width of [1024, 1400]) {
       await page.setViewportSize({ width, height: 900 });
+      const stepState = await page.locator("#retro-phase-live .phase-steps li").evaluateAll(items => items.map(item => ({
+        className: item.className,
+        current: item.getAttribute("aria-current"),
+        number: item.querySelector(".phase-step-number")?.textContent.trim() ?? "",
+        check: item.querySelector(".phase-step-check")?.textContent.trim() ?? "",
+      })));
+      assert.equal(stepState.filter(step => step.current === "step").length, 1, `${role} ${phase}: exactly one phase should be current`);
+      assert.equal(stepState[expectedStep].current, "step", `${role} ${phase}: current phase should expose aria-current=step`);
+      for (let index = 0; index < stepState.length; index++) {
+        const step = stepState[index];
+        if (index < expectedStep) {
+          assert.match(step.className, /is-done/, `${role} ${phase}: earlier step ${index + 1} should be complete`);
+          assert.equal(step.check, "✓", `${role} ${phase}: completed step ${index + 1} should show a check`);
+          assert.equal(step.number, "", `${role} ${phase}: completed step should not show a number`);
+        } else {
+          assert.equal(step.number, String(index + 1), `${role} ${phase}: current and future steps should show their number`);
+          assert.equal(step.check, "", `${role} ${phase}: current and future steps should not show a check`);
+          assert.match(step.className, index === expectedStep ? /is-current/ : /is-future/);
+        }
+      }
       await waitForAnimations(page.locator("#retro-live .owned-icon-button, #retro-live .phase-icon-button, #retro-live .board-vote-controls button, #retro-live .kudos-vote-control button, #retro-live .kudos-reaction-picker > summary, #retro-live .group-card-actions button"));
       if (theme === "light") await assertLightFormControlBackgrounds(page, `${role} ${phase} board ${width}px`);
       await assertIconButtonGeometry(page, `${role} ${phase} ${width}px ${theme}`);
@@ -2215,11 +2236,7 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
       }
       await page.locator("#retro-live").screenshot({ path: path.join(artifacts, `issue127-board-${phase}-${role}-${width}-${theme}.png`) });
       const panel = page.locator("#retro-board-action");
-      if (phase === "results") {
-        await expect(panel).toHaveCount(0);
-      } else {
-        await expect(panel).toBeVisible();
-      }
+      await expect(panel).toBeVisible();
       const compactHeaderButtons = await page.evaluate(() => [...document.querySelectorAll(".board-heading button:not([role='tab']), .board-heading [role='button'], #board-tab-row button:not([role='tab']):not([data-results-export]), #board-tab-row [role='button']")].filter(button => button.getClientRects().length > 0 && getComputedStyle(button).visibility !== "hidden").map(button => {
         const bounds = button.getBoundingClientRect();
         const transition = button.matches(".phase-transition-form button.primary");
@@ -2237,6 +2254,11 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
         assert.ok(button.contained, `${role} ${phase} ${width}px ${theme}: ${button.label} extends beyond its container`);
       }
       if (phase === "results") {
+        await expect(panel.locator(".phase-panel-status")).toContainText("договорённост");
+        await expect(panel.locator(".phase-panel-status")).toContainText("выполнено:");
+        const panelHeight = await panel.evaluate(element => element.getBoundingClientRect().height);
+        assert.ok(Math.abs(panelHeight - 48) <= 1, `${role} results ${width}px ${theme}: phase panel should keep a 48px slot`);
+        if (width === 1024) await panel.screenshot({ path: path.join(artifacts, `phase-panel-results-${role}-1024-${theme}.png`) });
         await expect(page.locator("#results-tab-actions")).toBeVisible();
         if (role === "admin") {
           const buttonStyles = await page.evaluate(() => {
@@ -2343,7 +2365,6 @@ const assertPhasePanelAcrossThemes = async (page, role, phase) => {
 };
 
 const capturePhasePanel = async (page, role, phase) => {
-  if (phase === "results") return;
   await mkdir(artifacts, { recursive: true });
   for (const theme of ["light", "dark"]) {
     await page.emulateMedia({ colorScheme: theme });
@@ -3587,6 +3608,7 @@ const groupingScenario = async (memberLogins, facilitatorName) => {
   await assertCompactBoardButtons(leader, "results leader");
   await assertCompactBoardButtons(second, "results participant");
   await assertPhasePanelAcrossThemes(leader, "facilitator", "results");
+  await capturePhasePanel(leader, "facilitator", "results");
   await assertPhasePanelAcrossThemes(first, "participant", "results");
   await assertPhasePanelAcrossThemes(second, "participant", "results");
   const resultsRetroPath = new URL(leader.url()).pathname;

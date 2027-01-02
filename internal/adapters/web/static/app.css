@@ -3108,6 +3108,13 @@ button.nav-logout-link:hover {
   line-height: 1;
 }
 
+.phase-step-number {
+  display: inline-flex;
+  width: 1em;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .phase-steps .is-current {
   background: var(--pico-primary);
   color: var(--retro-primary-contrast);

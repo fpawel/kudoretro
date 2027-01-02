@@ -390,11 +390,13 @@ func NewHandler(teams app.TeamService, mailer app.CredentialMailer, passwordAuth
 			}
 			return current
 		},
-		"count":      cardCountLabel,
-		"voteLabel":  voteCountLabel,
-		"date":       formatDate,
-		"dateOnly":   formatDateOnly,
-		"kudosCount": kudosCountLabel,
+		"count":                    cardCountLabel,
+		"voteLabel":                voteCountLabel,
+		"actionItemCountLabel":     actionItemCountLabel,
+		"completedActionItemCount": completedActionItemCount,
+		"date":                     formatDate,
+		"dateOnly":                 formatDateOnly,
+		"kudosCount":               kudosCountLabel,
 		"memberIsActive": func(members []app.Member, memberID domain.ID) bool {
 			for index := range members {
 				member := &members[index]
@@ -2128,6 +2130,20 @@ func cardCountLabel(count int, language string) string {
 
 func voteCountLabel(count int, language string) string {
 	return strconv.Itoa(count) + " " + languagePlural(language, "count.vote", count)
+}
+
+func actionItemCountLabel(count int, language string) string {
+	return strconv.Itoa(count) + " " + languagePlural(language, "count.action_item", count)
+}
+
+func completedActionItemCount(items []domain.ActionItem) int {
+	completed := 0
+	for index := range items {
+		if items[index].Completed {
+			completed++
+		}
+	}
+	return completed
 }
 
 func formatDate(date time.Time, language string) string {

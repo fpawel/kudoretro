@@ -1,6 +1,11 @@
 {{define "retro-board-action"}}
 {{if eq .Board.Retro.Phase "results"}}
-<div id="retro-board-action" hx-swap-oob="delete"></div>
+<section class="phase-panel" id="retro-board-action" data-phase="results" {{if .OOB}}hx-swap-oob="outerHTML"{{end}}>
+  <div class="phase-panel-state">
+    <span class="phase-panel-status" data-hint-instance="phase-panel-status" {{hintAttrs $.Language "results-progress"}}>{{actionItemCountLabel (len .Board.ActionItems) $.Language}} · {{printf (text $.Language "phase.results_completed") (completedActionItemCount .Board.ActionItems)}}</span>
+  </div>
+  <div class="phase-panel-actions"></div>
+</section>
 {{else}}
 <section
   class="phase-panel"

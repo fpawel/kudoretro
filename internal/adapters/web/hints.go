@@ -39,6 +39,7 @@ var (
 		"collection-progress":   {"hint.collection_title", "hint.collection_progress"},
 		"voting-progress":       {"hint.voting_progress_title", "hint.voting_progress"},
 		"discussion-progress":   {"action_items.title", "hint.discussion_progress"},
+		"results-progress":      {"action_items.title", "hint.results_progress"},
 		"grouping-progress":     {"hint.phase_grouping", "hint.grouping_progress"},
 		"voting-not-done":       {"hint.voting_not_done_title", "hint.voting_not_done"},
 		"new-retro":             {"board.new_retro_title", "hint.new_retro"},
